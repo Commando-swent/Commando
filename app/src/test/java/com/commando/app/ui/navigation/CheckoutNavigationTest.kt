@@ -1,0 +1,159 @@
+package com.commando.app.ui.navigation
+
+// AI assistance: Claude Code (#419).
+import android.content.Context
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.credentials.Credential
+import com.commando.app.data.repository.FakeCommandoPositionRepository
+import com.commando.app.data.repository.FakeOrderRepository
+import com.commando.app.data.repository.FakeTripRepository
+import com.commando.app.data.repository.PaymentRepository
+import com.commando.app.model.*
+import com.commando.app.model.authentication.AuthUser
+import com.commando.app.model.authentication.FakeAuthRepository
+import com.commando.app.ui.auth.GoogleCredentialClient
+import com.commando.app.ui.orders.CheckoutTestTags
+import com.commando.app.ui.orders.FakeCheckoutPayments
+import com.commando.app.ui.orders.MyOrdersTestTags
+import com.commando.app.ui.orders.OrderDetailsTestTags
+import com.commando.app.ui.theme.SampleAppTheme
+import java.time.Instant
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "en-rUS-w412dp-h917dp-mdpi")
+class CheckoutNavigationTest {
+  @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+  private val auth = FakeAuthRepository(AuthUser("alice", displayName = "Alice"))
+  private val time = Instant.parse("2030-01-01T12:00:00Z")
+  private val trip =
+      Trip(
+          "trip",
+          "bob",
+          Location("Migros EPFL", 46.5, 6.5),
+          time,
+          Location("EPFL", 46.5, 6.5),
+          TripStatus.IN_PROGRESS,
+          time,
+          time,
+      )
+  private val order =
+      Order(
+          "order-1",
+          trip.id,
+          "alice",
+          listOf(OrderItem("milk", "Milk", 220, 2)),
+          150,
+          OrderStatus.ACCEPTED,
+          time,
+      )
+  // One store for the session: Order Details and checkout each build their own repository on it.
+  private val payments = FakeCheckoutPayments(order, trip.ownerId, { auth.currentUser?.uid })
+  private val credentials =
+      object : GoogleCredentialClient {
+        override suspend fun request(context: Context): Credential? = null
+
+        override suspend fun clearSession() {}
+      }
+
+  private fun show(paymentFactory: ((() -> String?) -> PaymentRepository)?) {
+    compose.setContent {
+      SampleAppTheme {
+        CommandoApp(
+            auth,
+            FakeTripRepository("alice", initialTrips = listOf(trip)),
+            credentials,
+            orderRepositoryFactory = { FakeOrderRepository(it, listOf(order)) },
+            ratingRepositoryFactory = { error("Checkout must not initialize ratings") },
+            positionRepositoryFactory = {
+              FakeCommandoPositionRepository(MutableStateFlow(auth.currentUser?.uid))
+            },
+            paymentRepositoryFactory = paymentFactory,
+        )
+      }
+    }
+  }
+
+  private fun openOrderDetails() {
+    compose.onNodeWithTag(AppTestTags.ORDERS_BUTTON).performClick()
+    compose.waitUntil(5_000) {
+      compose
+          .onAllNodesWithTag(MyOrdersTestTags.ORDER_CARD_PREFIX + order.id)
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+    compose.onNodeWithTag(MyOrdersTestTags.ORDER_CARD_PREFIX + order.id).performClick()
+    waitForTag(OrderDetailsTestTags.PAYMENT_STATUS)
+  }
+
+  private fun waitForTag(tag: String) =
+      compose.waitUntil(5_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+
+  @Test
+  fun acceptedOrderPaysThroughCheckoutAndDetailsReloadTheConfirmedStatus() {
+    show { payments }
+    openOrderDetails()
+    compose.onNodeWithTag(OrderDetailsTestTags.PAYMENT_STATUS).assertTextEquals("Not paid yet")
+    compose.onNodeWithTag(OrderDetailsTestTags.PAY).performScrollTo().performClick()
+    waitForTag(CheckoutTestTags.TOTAL)
+    compose.onNodeWithTag(CheckoutTestTags.TOTAL).assert(hasText("CHF 5.90", substring = true))
+    compose.onNodeWithTag(CheckoutTestTags.METHOD_CARD).performScrollTo().performClick()
+    compose.onNodeWithTag(CheckoutTestTags.METHOD_CARD).assertIsSelected()
+    compose.onNodeWithTag(CheckoutTestTags.PRIMARY).performClick()
+    waitForTag(CheckoutTestTags.CONFIRMED)
+    compose.onNodeWithTag(CheckoutTestTags.PRIMARY).performClick()
+    compose.waitUntil(5_000) {
+      compose
+          .onAllNodesWithText("Paid with Debit or credit card")
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+    compose.onNodeWithTag(OrderDetailsTestTags.PAY).assertDoesNotExist()
+    assertEquals(listOf(PaymentMethod.CARD), payments.calls)
+  }
+
+  @Test
+  fun systemBackFromCheckoutAlsoReloadsOrderDetails() {
+    show { payments }
+    openOrderDetails()
+    compose.onNodeWithTag(OrderDetailsTestTags.PAY).performScrollTo().performClick()
+    waitForTag(CheckoutTestTags.PRIMARY)
+    compose.onNodeWithTag(CheckoutTestTags.PRIMARY).performClick()
+    waitForTag(CheckoutTestTags.CONFIRMED)
+    compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+    compose.waitUntil(5_000) {
+      compose.onAllNodesWithText("Paid with TWINT").fetchSemanticsNodes().isNotEmpty()
+    }
+  }
+
+  @Test
+  fun withoutAPaymentBackendNoPaymentUiIsShown() {
+    show(null)
+    compose.onNodeWithTag(AppTestTags.ORDERS_BUTTON).performClick()
+    compose.waitUntil(5_000) {
+      compose
+          .onAllNodesWithTag(MyOrdersTestTags.ORDER_CARD_PREFIX + order.id)
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+    compose.onNodeWithTag(MyOrdersTestTags.ORDER_CARD_PREFIX + order.id).performClick()
+    compose.waitUntil(5_000) {
+      compose.onAllNodesWithText("Milk", substring = true).fetchSemanticsNodes().isNotEmpty()
+    }
+    compose.onNodeWithTag(OrderDetailsTestTags.PAYMENT_STATUS).assertDoesNotExist()
+    compose.onNodeWithTag(OrderDetailsTestTags.PAY).assertDoesNotExist()
+  }
+
+  @Test
+  fun checkoutRouteEncodesTheOpaqueOrderIdOnce() {
+    assertEquals("Checkout/a%20%2F%20%25%20%E9%9B%AA", CommandoScreens.checkoutRoute("a / % 雪"))
+  }
+}

@@ -2,6 +2,7 @@ package com.commando.app.ui.navigation
 
 // AI assistance: Claude Code moved the order destinations out of CommandoApp (#378).
 import android.os.Bundle
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -15,6 +16,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.commando.app.data.repository.PaymentRepository
 import com.commando.app.data.repository.RatingRepository
+import com.commando.app.ui.orders.CheckoutScreen
+import com.commando.app.ui.orders.CheckoutViewModel
 import com.commando.app.ui.orders.IncomingOrdersScreen
 import com.commando.app.ui.orders.IncomingOrdersViewModel
 import com.commando.app.ui.orders.MyOrdersScreen
@@ -26,6 +29,7 @@ import com.commando.app.ui.orders.ShoppingChecklistScreen
 import com.commando.app.ui.orders.ShoppingChecklistViewModel
 import kotlinx.coroutines.flow.StateFlow
 
+/** Set by chat and checkout on return so Order Details reloads the persisted order. */
 internal const val ORDER_REFRESH_AFTER_CHAT = "refreshOrderAfterChat"
 
 /**
@@ -33,9 +37,8 @@ internal const val ORDER_REFRESH_AFTER_CHAT = "refreshOrderAfterChat"
  * ViewModel reads the [session]'s repositories, so signing out discards them with the session.
  * [userId] is the signed-in requester, [ratingRepositoryFactory] builds the receipt rating
  * repository for the session, and [onBrowseTrips] leaves an empty My Orders for the trips list. A
- * null [paymentRepositoryFactory] hides the payment status, and refunds (#407) reuse the same
- * payment repository. No `onPay` is passed, so the Pay entry point stays hidden until the checkout
- * route exists (#419 Part 2).
+ * null [paymentRepositoryFactory] hides the payment status and checkout, and refunds (#407) reuse
+ * the same payment repository.
  */
 internal fun NavGraphBuilder.ordersRoutes(
     navController: NavHostController,
@@ -116,8 +119,18 @@ internal fun NavGraphBuilder.ordersRoutes(
           }
         },
         onEdit = { navController.openOrderEdit(model.uiState.value, orderId) },
+        onPay =
+            paymentRepositoryFactory?.let {
+              {
+                navController.navigate(CommandoScreens.checkoutRoute(orderId)) {
+                  launchSingleTop = true
+                }
+              }
+            },
     )
   }
+  if (paymentRepositoryFactory != null)
+      checkoutRoute(navController, session, paymentRepositoryFactory)
   composable(
       route = CommandoScreens.IncomingOrders.route,
       arguments =
@@ -166,6 +179,48 @@ internal fun NavGraphBuilder.ordersRoutes(
         }
     RefreshOnResume(checklist, checklist::refresh)
     ShoppingChecklistScreen(viewModel = checklist)
+  }
+}
+
+/** Checkout always reloads its order details on return, whichever way the user leaves. */
+private fun NavGraphBuilder.checkoutRoute(
+    navController: NavHostController,
+    session: SessionDependencies,
+    paymentRepositoryFactory: (() -> String?) -> PaymentRepository,
+) {
+  composable(
+      route = CommandoScreens.Checkout.route,
+      arguments =
+          listOf(navArgument(CommandoScreens.ORDER_ID_ARGUMENT) { type = NavType.StringType }),
+  ) { entry ->
+    val orderId =
+        requireRouteArgument(entry.arguments, CommandoScreens.ORDER_ID_ARGUMENT, "Checkout")
+    val orders = session.orders
+    val model: CheckoutViewModel =
+        viewModel(viewModelStoreOwner = entry) {
+          CheckoutViewModel(
+              orderId,
+              orders.repository,
+              session.trips,
+              paymentRepositoryFactory,
+              orders::currentUserId,
+              orders.sessionChanges,
+          )
+        }
+    val leave = {
+      navController.previousBackStackEntry?.savedStateHandle?.set(ORDER_REFRESH_AFTER_CHAT, true)
+      navController.popBackStack()
+      Unit
+    }
+    BackHandler(onBack = leave)
+    val state by model.uiState.collectAsState()
+    CheckoutScreen(
+        state = state,
+        onBack = leave,
+        onSelectMethod = model::selectMethod,
+        onPay = model::pay,
+        onRefresh = model::refresh,
+    )
   }
 }
 

@@ -4,6 +4,7 @@ package com.commando.app.ui.orders
 import com.commando.app.data.repository.PaymentError
 import com.commando.app.model.Order
 import com.commando.app.model.OrderStatus
+import com.commando.app.model.OrderTerms
 import com.commando.app.model.Payment
 import com.commando.app.model.PaymentMethod
 import com.commando.app.model.PaymentStatus
@@ -27,6 +28,8 @@ sealed interface CheckoutUiState {
       val selectedMethod: PaymentMethod = payment?.method ?: PaymentMethod.TWINT,
       val processing: Boolean = false,
       val error: PaymentError? = null,
+      /** Server-confirmed handoff from negotiation; never used to replace the persisted price. */
+      val agreedTerms: OrderTerms? = null,
   ) : CheckoutUiState {
     val status: PaymentStatus?
       get() = payment?.status

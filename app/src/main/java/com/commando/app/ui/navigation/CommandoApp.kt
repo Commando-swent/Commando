@@ -67,6 +67,7 @@ import com.commando.app.ui.home.HomeScreen
 import com.commando.app.ui.home.HomeTripUiState
 import com.commando.app.ui.home.HomeViewModel
 import com.commando.app.ui.map.PositionSharingCard
+import com.commando.app.ui.orders.OrderNegotiationIntegration
 import com.commando.app.ui.profile.AppLanguage
 import com.commando.app.ui.profile.ProfilePhotoSnackbarHost
 import com.commando.app.ui.profile.ProfileViewModel
@@ -98,6 +99,7 @@ fun CommandoApp(
     publicProfileRepositoryFactory: ((() -> String?) -> PublicProfileRepository)? = null,
     connectivityMonitor: ConnectivityMonitor? = null,
     tripRepositoryFactory: ((() -> String?) -> TripRepository)? = null,
+    negotiation: OrderNegotiationIntegration? = null,
 ) {
   val context = LocalContext.current
   val clearSessionError = stringResource(R.string.auth_google_clear_error)
@@ -161,6 +163,7 @@ fun CommandoApp(
               ratingRepositoryFactory =
                   ratingRepositoryFactory ?: { identity -> RatingRepositoryFirestore(identity) },
               paymentRepositoryFactory = paymentRepositoryFactory,
+              negotiation = negotiation,
               chatRepositoryFactory = chatRepositoryFactory,
               savedSearches = session.savedSearches,
               userId = user.uid,
@@ -197,6 +200,7 @@ private fun AuthenticatedApp(
     productRepository: ProductRepository?,
     ratingRepositoryFactory: (() -> String?) -> RatingRepository,
     paymentRepositoryFactory: ((() -> String?) -> PaymentRepository)?,
+    negotiation: OrderNegotiationIntegration?,
     chatRepositoryFactory: ((() -> String?) -> OrderChatRepository)?,
     savedSearches: SavedTripSearchRepository,
     userId: String,
@@ -343,6 +347,7 @@ private fun AuthenticatedApp(
           userId = userId,
           ratingRepositoryFactory = ratingRepositoryFactory,
           paymentRepositoryFactory = paymentRepositoryFactory,
+          negotiation = negotiation,
           onBrowseTrips = {
             appViewModel.switchMode(AppMode.Requester)
             navController.openScreen(CommandoScreens.AvailableTrips)

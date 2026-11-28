@@ -32,6 +32,10 @@ sealed interface PaymentResult<out T> {
  * account change. Cancellation propagates but cannot undo a server commit.
  */
 interface PaymentRepository {
+  /** Enables refund commands only for a configured backend; reads remain available otherwise. */
+  val supportsRefundRequests: Boolean
+    get() = false
+
   /** Reads the stored payment, or null, for the order's requester or its trip owner. */
   suspend fun getPayment(orderId: String): PaymentResult<Payment?>
 

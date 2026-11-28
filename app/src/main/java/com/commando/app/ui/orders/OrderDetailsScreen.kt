@@ -1,5 +1,7 @@
 package com.commando.app.ui.orders
 
+// AI assistance: OpenAI Codex (#407 refund feedback).
+
 // AI assistance: Claude Code (#147, Commando cancellation #402); OpenAI Codex (cancellation dialog
 // and KDoc).
 import androidx.annotation.StringRes
@@ -35,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.commando.app.R
 import com.commando.app.data.repository.OrderError
+import com.commando.app.data.repository.PaymentError
 import com.commando.app.data.repository.PaymentResult
 import com.commando.app.data.repository.RatingError
 import com.commando.app.model.*
@@ -88,6 +91,7 @@ object OrderDetailsTestTags {
  * @param onRatingScore Selects stars; [onRatingComment] edits the optional comment.
  * @param onRatingSubmit Submits or retries; [onRatingDismiss] closes idle feedback.
  * @param onPay Opens checkout for an eligible requester; null hides the entry point.
+ * @param onRefundRefresh Reconciles persisted refund status without submitting a refund.
  */
 @Composable
 fun OrderDetailsScreen(
@@ -109,6 +113,7 @@ fun OrderDetailsScreen(
     onRatingSubmit: () -> Unit = {},
     onRatingDismiss: () -> Unit = {},
     onPay: (() -> Unit)? = null,
+    onRefundRefresh: () -> Unit = {},
 ) {
   val colors = MaterialTheme.colorScheme
   Column(
@@ -174,6 +179,7 @@ fun OrderDetailsScreen(
           state.cachedAt?.let { com.commando.app.ui.components.CachedDataLabel(it) }
           OrderDetailsContent(state.order, state.trip)
           state.payment?.let { OrderPaymentStatus(state, it, onPay) }
+          OrderRefundStatus(state.refund, onRefundRefresh)
           if (onChat != null && state.isChatParticipant) OrderChatEntry(state, onChat)
           if (state.canRate) state.submittedRating?.let { SubmittedOrderRating(it) }
           if (ratingState.submitted || ratingState.error == RatingError.AlreadyRated) {
@@ -423,6 +429,54 @@ private fun OrderPaymentStatus(
             else stringResource(R.string.payment_open_status)
         )
       }
+    }
+  }
+}
+
+/** Selectors shared by refund UI and its tests. */
+object OrderRefundTestTags {
+  const val STATUS = "order_refund_status"
+  const val REFRESH = "order_refund_refresh"
+  const val PROGRESS = "order_refund_progress"
+}
+
+@Composable
+private fun OrderRefundStatus(
+    state: RefundUiState,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+  if (state == RefundUiState.Hidden) return
+  val content = state as? RefundUiState.Content
+  val error = (state as? RefundUiState.Unavailable)?.error ?: content?.error
+  val busy = state == RefundUiState.Loading || content?.processing == true
+  val message =
+      when {
+        busy -> R.string.refund_processing
+        error != null && error != PaymentError.UNKNOWN -> R.string.refund_ineligible
+        content == null || content.error != null -> R.string.refund_unavailable
+        content.payment.status != com.commando.app.model.PaymentStatus.CONFIRMED ->
+            R.string.refund_payment_unconfirmed
+        content.refund == null -> R.string.refund_required
+        else ->
+            when (content.refund.status) {
+              com.commando.app.model.RefundStatus.CONFIRMED -> R.string.refund_confirmed
+              com.commando.app.model.RefundStatus.PENDING -> R.string.refund_pending
+              com.commando.app.model.RefundStatus.FAILED -> R.string.refund_failed
+              com.commando.app.model.RefundStatus.UNCERTAIN -> R.string.refund_uncertain
+            }
+      }
+  OrderDetailsCard(modifier.testTag(OrderRefundTestTags.STATUS)) {
+    OrderDetailsSection(stringResource(R.string.refund_title))
+    content?.let { Text(money(it.payment.amountCents)) }
+    Text(stringResource(message), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().testTag(OrderRefundTestTags.PROGRESS))
+    TextButton(
+        onRefresh,
+        enabled = !busy,
+        modifier = Modifier.testTag(OrderRefundTestTags.REFRESH),
+    ) {
+      Text(stringResource(R.string.refund_refresh))
     }
   }
 }

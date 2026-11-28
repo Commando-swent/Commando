@@ -95,6 +95,7 @@ sealed class OrderDetailsUiState {
       val payment: PaymentResult<Payment?>? = null,
       val live: Boolean = true,
       val cachedAt: Instant? = null,
+      val refund: RefundUiState = RefundUiState.Hidden,
   ) : OrderDetailsUiState() {
     private val isEligibleOwner: Boolean
       get() =
@@ -248,10 +249,24 @@ class OrderDetailsViewModel(
         .invoke { if (session.hasEnded()) null else session.initialUserId }
   }
 
+  private val refunds = paymentRepository?.let { repository ->
+    OrderRefundController(
+        orderId,
+        repository,
+        { if (session.hasEnded()) null else session.initialUserId },
+        viewModelScope,
+    ) { refund ->
+      val current = mutableState.value as? OrderDetailsUiState.Content
+      if (current?.live == true && !isOffline && !endSessionIfChanged())
+          mutableState.value = current.copy(refund = refund)
+    }
+  }
+
   init {
     viewModelScope.launch {
       sessionChanges.collect { userId ->
         if (session.hasEnded(userId)) {
+          refunds?.endSession()
           invalidateRatingRead()
           invalidatePaymentRead()
           mutableState.value = OrderDetailsUiState.SessionEnded
@@ -345,6 +360,7 @@ class OrderDetailsViewModel(
 
   private fun endSessionIfChanged(): Boolean {
     if (session.hasEnded()) {
+      refunds?.endSession()
       invalidateRatingRead()
       invalidatePaymentRead()
       mutableState.value = OrderDetailsUiState.SessionEnded
@@ -361,6 +377,7 @@ class OrderDetailsViewModel(
   }
 
   private fun invalidatePaymentRead() {
+    refunds?.cancelRead()
     paymentReadJob?.cancel()
     paymentReadJob = null
   }
@@ -380,7 +397,16 @@ class OrderDetailsViewModel(
       if (endSessionIfChanged()) return@launch
       val current = mutableState.value as? OrderDetailsUiState.Content ?: return@launch
       mutableState.value = current.copy(payment = result)
+      refunds?.load(result, current.canCancel || current.canCancelAccepted)
     }
+  }
+
+  /** Reconciles the existing refund without submitting a second operation. */
+  fun refreshRefund() {
+    if (endSessionIfChanged() || isOffline) return
+    val content = mutableState.value as? OrderDetailsUiState.Content ?: return
+    if (content.live && !content.isSaving)
+        content.payment?.let { refunds?.load(it, content.canCancel || content.canCancelAccepted) }
   }
 
   private fun loadSubmittedRating() {
@@ -439,6 +465,11 @@ class OrderDetailsViewModel(
    */
   fun cancel() =
       saveOrder(isAllowed = { it.canCancel || it.canCancelAccepted }) {
+        paymentReadJob?.join()
+        if (endSessionIfChanged() || isOffline) return@saveOrder null
+        val payment = (mutableState.value as? OrderDetailsUiState.Content)?.payment
+        if (refunds != null && (payment == null || !refunds.beforeCancellation(payment)))
+            return@saveOrder null
         if (it.canCancelAccepted) orderRepository.cancelAcceptedOrder(orderId)
         else orderRepository.cancelOrder(orderId)
       }
@@ -577,7 +608,7 @@ class OrderDetailsViewModel(
   private fun saveOrder(
       isAllowed: (OrderDetailsUiState.Content) -> Boolean,
       onSuccess: (Order) -> Unit = {},
-      save: suspend (OrderDetailsUiState.Content) -> OrderResult<Order>,
+      save: suspend (OrderDetailsUiState.Content) -> OrderResult<Order>?,
   ) {
     if (endSessionIfChanged()) return
     val content = mutableState.value as? OrderDetailsUiState.Content ?: return
@@ -593,6 +624,12 @@ class OrderDetailsViewModel(
           }
       currentCoroutineContext().ensureActive()
       if (!endSessionIfChanged()) {
+        if (result == null) {
+          val current = mutableState.value as? OrderDetailsUiState.Content
+          if (current != null) mutableState.value = current.copy(mutation = OrderMutationState.Idle)
+          if (current?.live == false && !isOffline) load()
+          return@launch
+        }
         // Saving keeps the screen in Content; payment may have completed while the write was
         // active.
         cache?.remove(detailsKey)

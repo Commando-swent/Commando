@@ -457,7 +457,7 @@ private fun SubmittedOrderRating(rating: Rating) {
 }
 
 @Composable
-private fun OrderDetailsCard(
+internal fun OrderDetailsCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {

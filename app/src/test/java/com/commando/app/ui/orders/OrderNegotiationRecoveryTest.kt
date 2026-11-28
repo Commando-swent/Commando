@@ -1,0 +1,293 @@
+package com.commando.app.ui.orders
+
+// AI assistance: OpenAI Codex. Scripted boundary, not an emulator E2E test.
+import com.commando.app.data.repository.OrderError
+import com.commando.app.data.repository.OrderResult
+import com.commando.app.model.Order
+import com.commando.app.model.OrderDecision
+import com.commando.app.model.OrderNegotiation
+import com.commando.app.model.OrderTerms
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+internal class OrderNegotiationRecoveryTest : NegotiationViewModelTestBase() {
+  @Test
+  fun recreationReloadsWithoutAutomaticallyReplayingAnUncertainDecision() = runTest {
+    write = { throw IllegalStateException("Lost acknowledgement") }
+    val first = loaded()
+    first.respond(OrderDecision.ACCEPT)
+    advanceUntilIdle()
+    val recreated = loaded()
+    assertEquals(1, writes.size)
+    assertEquals(NegotiationNotice.UNCERTAIN, content(recreated).notice)
+    recreated.retry()
+    advanceUntilIdle()
+    assertEquals(writes.first(), writes.last())
+  }
+
+  @Test
+  fun initialOfflineEntryDoesNotReadOrWrite() = runTest {
+    online.value = false
+    val vm = loaded()
+    vm.retry()
+    vm.respond(OrderDecision.ACCEPT)
+    advanceUntilIdle()
+    assertEquals(0, reads)
+    assertTrue(writes.isEmpty())
+    assertEquals(OrderNegotiationState.Unavailable, vm.uiState.value)
+  }
+
+  @Test
+  fun reconnectionRefreshesButNeverResendsPendingOperations() = runTest {
+    write = { OrderResult.Error(OrderError.Unknown) }
+    val vm = loaded()
+    vm.propose(terms)
+    advanceUntilIdle()
+    online.value = false
+    advanceUntilIdle()
+    assertFalse(content(vm).online)
+    vm.retry()
+    advanceUntilIdle()
+    online.value = true
+    advanceUntilIdle()
+    assertEquals(1, writes.size)
+    assertEquals(2, reads)
+    assertFalse(content(vm).canAct)
+  }
+
+  @Test
+  fun accountSwitchClearsPrivateStateEvenIfOriginalAccountReturns() = runTest {
+    write = { OrderResult.Error(OrderError.Unknown) }
+    val vm = loaded()
+    vm.propose(terms)
+    advanceUntilIdle()
+    user = initial.order.requesterId
+    sessions.emit(user)
+    advanceUntilIdle()
+    user = initial.trip.ownerId
+    sessions.emit(user)
+    advanceUntilIdle()
+    vm.retry()
+    vm.propose(terms)
+    advanceUntilIdle()
+    assertEquals(OrderNegotiationState.SessionEnded, vm.uiState.value)
+    assertNull(identity?.invoke())
+    assertNull(saved.get<Any>(PendingNegotiation.KEY))
+    assertEquals(1, writes.size)
+  }
+
+  @Test
+  fun lateResponseCannotRestoreAnotherSession() = runTest {
+    val response = CompletableDeferred<OrderResult<OrderNegotiation>>()
+    read = { withContext(NonCancellable) { response.await() } }
+    val vm = model()
+    runCurrent()
+    user = null
+    sessions.emit(null)
+    runCurrent()
+    response.complete(OrderResult.Success(initial))
+    advanceUntilIdle()
+    assertEquals(OrderNegotiationState.SessionEnded, vm.uiState.value)
+    assertTrue(confirmed.isEmpty())
+  }
+
+  @Test
+  fun checkoutRereadsThePersistedAgreedFeeAndHandoff() = runTest {
+    user = initial.order.requesterId
+    read = { OrderResult.Success(agreed) }
+    val vm = loaded()
+    var checkout: Pair<Order, OrderTerms>? = null
+    vm.checkout { order, terms -> checkout = order to terms }
+    advanceUntilIdle()
+    assertEquals(2, reads)
+    assertEquals(agreed.order to terms, checkout)
+  }
+
+  @Test
+  fun competingChangePreventsCheckoutWithPreviouslyAgreedTerms() = runTest {
+    user = initial.order.requesterId
+    read = { OrderResult.Success(agreed) }
+    val vm = loaded()
+    read = { OrderResult.Success(counter) }
+    vm.checkout { _, _ -> fail("Stale checkout") }
+    advanceUntilIdle()
+    assertEquals(counter, content(vm).snapshot)
+  }
+
+  @Test
+  fun failedRevalidationDoesNotOpenCheckout() = runTest {
+    user = initial.order.requesterId
+    read = { OrderResult.Success(agreed) }
+    val vm = loaded()
+    read = { OrderResult.Error(OrderError.Unknown) }
+    vm.checkout { _, _ -> fail("Unverified checkout") }
+    advanceUntilIdle()
+  }
+
+  @Test
+  fun ownerCannotOpenRequesterCheckout() = runTest {
+    read = { OrderResult.Success(agreed) }
+    val vm = loaded()
+    vm.checkout { _, _ -> fail("Owner checkout") }
+    advanceUntilIdle()
+  }
+
+  @Test
+  fun signOutBeforeLoadingDoesNotConstructAPrivateSnapshot() = runTest {
+    user = null
+    val vm = loaded()
+    vm.refresh()
+    vm.checkout { _, _ -> fail("Ended session") }
+    assertEquals(0, reads)
+    assertEquals(OrderNegotiationState.SessionEnded, vm.uiState.value)
+  }
+
+  @Test
+  fun aSecondCheckoutCannotRaceAnInFlightRevalidation() = runTest {
+    user = initial.order.requesterId
+    read = { OrderResult.Success(agreed) }
+    val vm = loaded()
+    val response = CompletableDeferred<OrderResult<OrderNegotiation>>()
+    read = { response.await() }
+    var navigations = 0
+    vm.checkout { _, _ -> navigations++ }
+    runCurrent()
+    vm.checkout { _, _ -> fail("Duplicate checkout") }
+    response.complete(OrderResult.Success(agreed))
+    advanceUntilIdle()
+    assertEquals(1, navigations)
+    assertEquals(2, reads)
+  }
+
+  @Test
+  fun uncertainAcknowledgementBlocksCheckoutWithoutReading() = runTest {
+    write = { OrderResult.Error(OrderError.Unknown) }
+    val vm = loaded()
+    vm.propose(terms)
+    advanceUntilIdle()
+    vm.checkout { _, _ -> fail("Uncertain checkout") }
+    advanceUntilIdle()
+    assertEquals(1, reads)
+    assertEquals(1, writes.size)
+  }
+
+  @Test
+  fun offlineRefreshPreservesKnownTermsButBlocksCheckout() = runTest {
+    val vm = loaded()
+    online.value = false
+    advanceUntilIdle()
+    vm.refresh()
+    vm.propose(terms)
+    vm.checkout { _, _ -> fail("Offline checkout") }
+    assertEquals(initial, content(vm).snapshot)
+    assertEquals(1, reads)
+    assertTrue(writes.isEmpty())
+  }
+
+  @Test
+  fun checkoutPermissionLossHidesTermsAndDoesNotNavigate() = runTest {
+    user = initial.order.requesterId
+    read = { OrderResult.Success(agreed) }
+    val vm = loaded()
+    read = { OrderResult.Error(OrderError.NotFound) }
+    vm.checkout { _, _ -> fail("Deleted order checkout") }
+    advanceUntilIdle()
+    assertEquals(OrderNegotiationState.Unavailable, vm.uiState.value)
+  }
+
+  @Test
+  fun anUnknownWriteCanRecoverAfterRecreationWithNoInitialSnapshot() = runTest {
+    PendingNegotiation("pending", 0, terms).save(saved, user!!, initial.order.id)
+    read = { OrderResult.Error(OrderError.Unknown) }
+    val vm = loaded()
+    assertEquals(OrderNegotiationState.Unavailable, vm.uiState.value)
+    vm.propose(terms)
+    vm.retry()
+    advanceUntilIdle()
+    assertEquals("pending", writes.single().id)
+    assertEquals(counter, content(vm).snapshot)
+  }
+
+  @Test
+  fun mismatchedPersistedFeeDoesNotReachCheckout() = runTest {
+    user = initial.order.requesterId
+    read = { OrderResult.Success(agreed) }
+    val vm = loaded()
+    read = {
+      OrderResult.Success(
+          agreed.copy(order = agreed.order.copy(commissionCents = terms.feeCents + 1))
+      )
+    }
+    vm.checkout { _, _ -> fail("Mismatched fee checkout") }
+    advanceUntilIdle()
+    assertNull(content(vm).snapshot.checkoutOrder)
+  }
+
+  @Test
+  fun unchangedSessionDoesNotClearConfirmedTerms() = runTest {
+    val vm = loaded()
+    sessions.emit(user)
+    advanceUntilIdle()
+    assertEquals(initial, content(vm).snapshot)
+    assertTrue(content(vm).canAct)
+    assertEquals(user, identity?.invoke())
+  }
+
+  @Test
+  fun coldOfflineEntryLoadsWhenConnectivityReturns() = runTest {
+    online.value = false
+    val vm = loaded()
+    online.value = true
+    advanceUntilIdle()
+    assertEquals(initial, content(vm).snapshot)
+    assertTrue(content(vm).online)
+    assertEquals(1, reads)
+    assertTrue(writes.isEmpty())
+  }
+
+  @Test
+  fun checkoutRevalidationCannotNavigateAfterSignOut() = runTest {
+    user = initial.order.requesterId
+    read = { OrderResult.Success(agreed) }
+    val vm = loaded()
+    read = {
+      user = null
+      OrderResult.Success(agreed)
+    }
+    vm.checkout { _, _ -> fail("Signed-out checkout") }
+    advanceUntilIdle()
+    assertEquals(OrderNegotiationState.SessionEnded, vm.uiState.value)
+  }
+
+  @Test
+  fun connectivityLostDuringCheckoutReadPreventsNavigation() = runTest {
+    user = initial.order.requesterId
+    read = { OrderResult.Success(agreed) }
+    val vm = loaded()
+    read = {
+      online.value = false
+      OrderResult.Success(agreed)
+    }
+    vm.checkout { _, _ -> fail("Disconnected checkout") }
+    advanceUntilIdle()
+    assertFalse(content(vm).online)
+    assertFalse(content(vm).canAct)
+  }
+}

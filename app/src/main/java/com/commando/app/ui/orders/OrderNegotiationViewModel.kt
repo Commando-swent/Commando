@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.commando.app.data.repository.OrderError
 import com.commando.app.data.repository.OrderNegotiationRepository
 import com.commando.app.data.repository.OrderResult
+import com.commando.app.model.Order
 import com.commando.app.model.OrderDecision
 import com.commando.app.model.OrderNegotiation
 import com.commando.app.model.OrderTerms
@@ -16,9 +17,12 @@ import java.time.Clock
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -28,9 +32,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  * A cold offline open has no confirmed terms and exposes retryable
  * [OrderNegotiationState.Unavailable], the same generic loading failure used for missing or
  * inaccessible data. This does not assert that the order was deleted. With confirmed terms,
- * explicit refresh/action/retry updates the offline flag while retaining the snapshot and
- * submission outcome. Reactive connectivity and session observation are introduced by the recovery
- * layer (#503).
+ * connectivity updates the offline flag while retaining the snapshot and submission outcome.
+ * Reconnection reloads confirmed terms without replaying writes. Session changes permanently end
+ * this instance, even if the original account returns.
  */
 class OrderNegotiationViewModel(
     private val orderId: String,
@@ -38,6 +42,7 @@ class OrderNegotiationViewModel(
     currentUserId: () -> String?,
     private val savedState: SavedStateHandle,
     private val online: StateFlow<Boolean>,
+    sessionChanges: Flow<String?>,
     private val clock: Clock = Clock.systemDefaultZone(),
     private val onConfirmed: (OrderNegotiation) -> Unit = {},
 ) : ViewModel() {
@@ -52,6 +57,13 @@ class OrderNegotiationViewModel(
   private var pending = PendingNegotiation.restore(savedState, viewerId, orderId)
 
   init {
+    viewModelScope.launch { sessionChanges.collect { if (session.hasEnded(it)) endSession() } }
+    viewModelScope.launch {
+      online.drop(1).collect { connected ->
+        content()?.let { mutableState.value = it.copy(online = connected) }
+        if (connected) refresh()
+      }
+    }
     refresh()
   }
 
@@ -86,6 +98,19 @@ class OrderNegotiationViewModel(
             decision = decision,
         )
     )
+  }
+
+  /** Re-read before leaving; checkout receives only the latest persisted agreed price. */
+  fun checkout(onCheckout: (Order, OrderTerms) -> Unit) {
+    if (!active() || offline() || pending != null || job?.isActive == true) return
+    job = viewModelScope.launch {
+      load()
+      if (!active()) return@launch
+      val state = content() ?: return@launch
+      if (state.notice != null || !state.online) return@launch
+      val order = state.snapshot.checkoutOrder ?: return@launch
+      if (viewerId == order.requesterId) onCheckout(order, state.snapshot.offer.terms)
+    }
   }
 
   /** Explicit retry only; an uncertain write cannot be replaced by a new proposal. */

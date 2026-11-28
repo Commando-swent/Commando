@@ -546,12 +546,19 @@ internal class FirebaseOrderFirestoreDataSource(
         if (ownerTransition == OwnerOrderTransition.CANCEL_ACCEPTED) {
           { attempt(write = true, countLateCancellation = true).await() }
         } else null
-    return try {
+    suspend fun commit() =
+        try {
           attempt(write = true).await()
         } catch (denied: FirebaseFirestoreException) {
           reconcileDeniedTransition(denied, from, ::readBack, retryLateCancellation)
         }
-        .also { ensureSession() }
+
+    val stored =
+        if (target == OrderStatus.CANCELLED)
+            reconcileCancellationAfterNetworkFailure(from, ::commit, ::readBack)
+        else commit()
+    ensureSession()
+    return stored
   }
 
   /**

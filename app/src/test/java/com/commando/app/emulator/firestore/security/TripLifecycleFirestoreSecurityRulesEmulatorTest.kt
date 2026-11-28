@@ -304,6 +304,60 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
     }
   }
 
+  // AI assistance: OpenAI Codex (#506).
+  @Test
+  fun tripCancellationResumesAfterTheLastRequesterRefundIsConfirmed() = runTest {
+    withClients("owner" to true, "first" to true, "second" to true) { (owner, first, second) ->
+      val trip = publish(owner, "PUBLISHED")
+      val ownerOrders = orders(owner)
+      val ownerPayments =
+          PaymentRepositoryFirestore({ owner.auth.currentUser?.uid }, owner.firestore)
+      suspend fun paidOrder(requester: EmulatorClient): String {
+        val placed = orders(requester).createOrder(OrderDraft(trip, listOf(ITEM), 150))
+        val order = (placed as OrderResult.Success).data
+        assertTrue(ownerOrders.decideOrder(order.id, ACCEPT, order.revision) is OrderResult.Success)
+        val payments =
+            PaymentRepositoryFirestore({ requester.auth.currentUser?.uid }, requester.firestore)
+        assertTrue(payments.processPayment(order.id, PaymentMethod.TWINT) is PaymentResult.Success)
+        return order.id
+      }
+      val settled = paidOrder(first)
+      val outstanding = paidOrder(second)
+      assertTrue(ownerPayments.refundForCancellation(settled) is PaymentResult.Success)
+      val recorded = ownerOrders.cancelAcceptedOrder(settled)
+      assertTrue(recorded is OrderResult.Success)
+      val event = first.firestore.collection("orderEvents").document("${settled}_ORDER_CANCELLED")
+      val eventTime = event.get(Source.SERVER).await().getTimestamp("occurredAt")
+      assertTrue(eventTime != null)
+
+      val pending =
+          TransactionalPaymentRepository(
+              FirebasePaymentDataSource(owner.firestore),
+              { owner.auth.currentUser?.uid },
+          ) {
+            RefundStatus.PENDING
+          }
+      assertEquals(
+          RefundStatus.PENDING,
+          (pending.refundForCancellation(outstanding) as PaymentResult.Success).data.status,
+      )
+      assertTrue(ownerOrders.cancelAcceptedOrder(outstanding) is OrderResult.Error)
+      assertEquals(TripResult.Error(OrdersStillOpen), trips(owner).transitionTrip(trip, CANCEL))
+      assertEquals(recorded, orders(owner).cancelAcceptedOrder(settled))
+      assertEquals(eventTime, event.get(Source.SERVER).await().getTimestamp("occurredAt"))
+      assertEquals(1L, openOrderCount(owner, trip))
+
+      // Stand in for trusted confirmation only. Provider callbacks are exercised by #505.
+      updateDocumentAsOwner("refunds/$outstanding", mapOf("status" to "CONFIRMED"))
+      assertTrue(orders(owner).cancelAcceptedOrder(outstanding) is OrderResult.Success)
+      assertEquals(0L, openOrderCount(owner, trip))
+      assertEquals(
+          TripStatus.CANCELLED,
+          trips(owner).transitionTrip(trip, CANCEL).successData().status,
+      )
+    }
+  }
+
   private fun move(status: String): Map<String, Any> =
       mapOf("status" to status, "updatedAt" to FieldValue.serverTimestamp())
 

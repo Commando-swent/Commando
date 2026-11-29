@@ -51,6 +51,46 @@ class NotificationRepositoryFirestoreTest {
   @After fun tearDown() = unmockkStatic(FirebaseAuth::class)
 
   @Test
+  fun legacyCancellationKeepsItsIdAndReadState() =
+      persistedEvent(NotificationEventType.ORDER_CANCELLED)
+
+  @Test
+  fun additionalCancellationKeepsItsIdAndReadState() =
+      persistedEvent(NotificationEventType.ORDER_CANCELLED, true)
+
+  private fun persistedEvent(type: NotificationEventType, additional: Boolean = false) = runTest {
+    val expected = event.copy(type = type, isAdditionalRecipient = additional)
+    val id = "order_${type.name}" + if (additional) "_recipient" else ""
+    assertEquals(id, expected.id)
+    val data = Schema.eventData(expected)
+    every { events.documents } returns listOf(snapshot(data, id))
+    every { inbox.documents } returns
+        listOf(snapshot(data + mapOf(Schema.IS_READ to true, Schema.VISIBLE to true), id))
+    repeat(2) {
+      assertEquals(
+          OrderResult.Success(listOf(OrderNotification(expected, true))),
+          repository.getNotifications(),
+      )
+    }
+    verify(exactly = 0) { firestore.runTransaction(any<Transaction.Function<Any?>>()) }
+  }
+
+  @Test
+  fun recipientSuffixCannotBeUsedForAnotherRecipientOrEventType() = runTest {
+    for ((type, id) in
+        listOf(
+            NotificationEventType.ORDER_CANCELLED to "order_ORDER_CANCELLED_other",
+            NotificationEventType.ORDER_CANCELLED to "order_ORDER_CANCELLED_recipient_extra",
+            ORDER_PLACED to "order_ORDER_PLACED_recipient",
+        )) {
+      every { events.documents } returns
+          listOf(snapshot(Schema.eventData(event.copy(type = type)), id))
+      assertEquals(OrderResult.Error(OrderError.InvalidData), repository.getNotifications())
+    }
+    verify(exactly = 0) { firestore.runTransaction(any<Transaction.Function<Any?>>()) }
+  }
+
+  @Test
   fun unavailableProviderReturnsAnError() = runTest {
     every { settings.get(Source.SERVER) } returns
         Tasks.forException(
@@ -97,6 +137,7 @@ class NotificationRepositoryFirestoreTest {
                 "order_ORDER_FUTURE_TYPE",
             ),
             snapshot(data, "noncanonical"),
+            snapshot(data + (Schema.TYPE to "ORDER_FUTURE_TYPE"), "noncanonical"),
         )) {
       every { events.documents } returns listOf(document)
       assertEquals(OrderResult.Error(OrderError.InvalidData), repository.getNotifications())

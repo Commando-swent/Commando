@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
+import com.commando.app.R
 import com.commando.app.data.repository.*
 import com.commando.app.data.repository.OrderError
 import com.commando.app.model.*
@@ -85,7 +86,7 @@ class NotificationScreensTest {
   }
 
   @Test
-  fun aCommandoCancellationIsShownAsACancelledOrderDecision() {
+  fun cancellationUsesNeutralWordingForEitherParticipant() {
     val cancelled =
         notice.copy(event = notice.event.copy(type = NotificationEventType.ORDER_CANCELLED))
     compose.setContent {
@@ -101,8 +102,16 @@ class NotificationScreensTest {
         )
       }
     }
-    compose.onNodeWithText("Order cancelled").assertIsDisplayed()
-    compose.onNodeWithText("The commando cancelled your accepted order.").assertIsDisplayed()
+    compose
+        .onNodeWithText(compose.activity.getString(R.string.notifications_cancelled))
+        .assertIsDisplayed()
+    compose
+        .onNodeWithText(compose.activity.getString(R.string.notifications_cancelled_body))
+        .assertIsDisplayed()
+    assertEquals(
+        "This order has been cancelled.",
+        compose.activity.getString(R.string.notifications_cancelled_body),
+    )
     assertTrue(NotificationPreferences(orderDecisions = true).allows(cancelled.event.type))
     assertFalse(NotificationPreferences(orderDecisions = false).allows(cancelled.event.type))
   }

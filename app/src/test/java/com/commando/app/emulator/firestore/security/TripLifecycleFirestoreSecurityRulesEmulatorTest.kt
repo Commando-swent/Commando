@@ -17,10 +17,17 @@ import com.commando.app.model.TripTransition.CANCEL
 import com.commando.app.model.TripTransition.CLOSE
 import com.commando.app.model.TripTransition.COMPLETE
 import com.commando.app.model.authentication.AuthRepositoryFirebase
+import com.google.android.gms.tasks.Tasks
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Source
+import com.google.firebase.firestore.Transaction
+import io.mockk.every
+import io.mockk.mockk
 import java.time.Instant
+import java.util.concurrent.Executor
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -304,52 +311,139 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
     }
   }
 
-  // AI assistance: OpenAI Codex (#506).
   @Test
-  fun tripCancellationResumesAfterTheLastRequesterRefundIsConfirmed() = runTest {
+  fun tripCancellationResumesAfterPendingRefundConfirmation() =
+      cancellationResumesAfterConfirmation(RefundStatus.PENDING)
+
+  @Test
+  fun tripCancellationResumesAfterFailedRefundRecovery() =
+      cancellationResumesAfterConfirmation(RefundStatus.FAILED)
+
+  @Test
+  fun tripCancellationResumesAfterUncertainRefundReconciliation() =
+      cancellationResumesAfterConfirmation(RefundStatus.UNCERTAIN)
+
+  @Test
+  fun lostLateCancellationReplyPreservesOneEventAndOneReliabilityPenalty() = runTest {
+    withClients("owner" to true, "requester" to true) { (owner, requester) ->
+      val trip = publish(owner, "PUBLISHED")
+      val order = acceptedPaidOrder(owner, requester, trip)
+      val refund = payments(owner).refundForCancellation(order.id)
+      assertTrue(refund is PaymentResult.Success)
+      updateDocumentAsOwner(
+          "orderEvents/${order.id}_ORDER_ACCEPTED",
+          mapOf("occurredAt" to Timestamp(0, 0)),
+      )
+
+      // Run real transactions against production rules, dropping only the first committed reply.
+      val transport = mockk<FirebaseFirestore>()
+      every { transport.app } returns owner.app
+      every { transport.collection(any()) } answers { owner.firestore.collection(firstArg()) }
+      var replyLost = false
+      every {
+        transport.runTransaction(any<Transaction.Function<OrderFirestoreDocument>>())
+      } answers
+          {
+            owner.firestore
+                .runTransaction(firstArg<Transaction.Function<OrderFirestoreDocument>>())
+                .continueWithTask(Executor { it.run() }) { result ->
+                  if (
+                      result.isSuccessful &&
+                          result.result.data["status"] == "CANCELLED" &&
+                          !replyLost
+                  ) {
+                    replyLost = true
+                    Tasks.forException(
+                        FirebaseFirestoreException(
+                            "lost reply",
+                            FirebaseFirestoreException.Code.UNAVAILABLE,
+                        )
+                    )
+                  } else result
+                }
+          }
+      val source = FirebaseOrderFirestoreDataSource(transport) { owner.auth.currentUser?.uid }
+      val recovering = OrderRepositoryFirestore(source, { owner.auth.currentUser?.uid })
+      val cancelled = recovering.cancelAcceptedOrder(order.id)
+      assertEquals(OrderResult.Success(order.copy(status = OrderStatus.CANCELLED)), cancelled)
+      assertTrue(replyLost)
+      val event =
+          requester.firestore.collection("orderEvents").document("${order.id}_ORDER_CANCELLED")
+      val time = event.get(Source.SERVER).await().getTimestamp("occurredAt")
+      assertTrue(time != null)
+
+      assertEquals(cancelled, orders(owner).cancelAcceptedOrder(order.id))
+      assertEquals(time, event.get(Source.SERVER).await().getTimestamp("occurredAt"))
+      assertEquals(refund, payments(owner).refundForCancellation(order.id))
+      assertEquals(0L, openOrderCount(owner, trip))
+      assertEquals("PUBLISHED", statusOf(owner, trip))
+      assertEquals(
+          mapOf("completedCount" to 0L, "lateCancellationCount" to 1L),
+          owner.firestore
+              .collection("reliabilitySummaries")
+              .document(owner.auth.currentUser!!.uid)
+              .get(Source.SERVER)
+              .await()
+              .data,
+      )
+    }
+  }
+
+  private fun cancellationResumesAfterConfirmation(status: RefundStatus) = runTest {
     withClients("owner" to true, "first" to true, "second" to true) { (owner, first, second) ->
       val trip = publish(owner, "PUBLISHED")
       val ownerOrders = orders(owner)
-      val ownerPayments =
-          PaymentRepositoryFirestore({ owner.auth.currentUser?.uid }, owner.firestore)
-      suspend fun paidOrder(requester: EmulatorClient): String {
-        val placed = orders(requester).createOrder(OrderDraft(trip, listOf(ITEM), 150))
-        val order = (placed as OrderResult.Success).data
-        assertTrue(ownerOrders.decideOrder(order.id, ACCEPT, order.revision) is OrderResult.Success)
-        val payments =
-            PaymentRepositoryFirestore({ requester.auth.currentUser?.uid }, requester.firestore)
-        assertTrue(payments.processPayment(order.id, PaymentMethod.TWINT) is PaymentResult.Success)
-        return order.id
-      }
-      val settled = paidOrder(first)
-      val outstanding = paidOrder(second)
-      assertTrue(ownerPayments.refundForCancellation(settled) is PaymentResult.Success)
-      val recorded = ownerOrders.cancelAcceptedOrder(settled)
+      val ownerPayments = payments(owner)
+      val settled = acceptedPaidOrder(owner, first, trip)
+      val outstanding = acceptedPaidOrder(owner, second, trip)
+      val refund = ownerPayments.refundForCancellation(settled.id) as PaymentResult.Success
+      val recorded = ownerOrders.cancelAcceptedOrder(settled.id)
       assertTrue(recorded is OrderResult.Success)
-      val event = first.firestore.collection("orderEvents").document("${settled}_ORDER_CANCELLED")
+      val event =
+          first.firestore.collection("orderEvents").document("${settled.id}_ORDER_CANCELLED")
       val eventTime = event.get(Source.SERVER).await().getTimestamp("occurredAt")
       assertTrue(eventTime != null)
 
-      val pending =
+      val unresolved =
           TransactionalPaymentRepository(
               FirebasePaymentDataSource(owner.firestore),
               { owner.auth.currentUser?.uid },
-          ) {
-            RefundStatus.PENDING
-          }
+              simulateRefund = { status },
+          )
+      val reserved = unresolved.refundForCancellation(outstanding.id) as PaymentResult.Success
+      assertEquals(status, reserved.data.status)
       assertEquals(
-          RefundStatus.PENDING,
-          (pending.refundForCancellation(outstanding) as PaymentResult.Success).data.status,
+          OrderResult.Error(OrderError.PermissionDenied),
+          ownerOrders.cancelAcceptedOrder(outstanding.id),
       )
-      assertTrue(ownerOrders.cancelAcceptedOrder(outstanding) is OrderResult.Error)
+      assertEquals(
+          OrderStatus.ACCEPTED,
+          (orders(owner).getOrderById(outstanding.id) as OrderResult.Success).data.status,
+      )
       assertEquals(TripResult.Error(OrdersStillOpen), trips(owner).transitionTrip(trip, CANCEL))
-      assertEquals(recorded, orders(owner).cancelAcceptedOrder(settled))
-      assertEquals(eventTime, event.get(Source.SERVER).await().getTimestamp("occurredAt"))
+      assertEquals("PUBLISHED", statusOf(owner, trip))
       assertEquals(1L, openOrderCount(owner, trip))
+      val pendingEvents =
+          second.firestore
+              .collection("orderEvents")
+              .whereEqualTo("recipientId", second.auth.currentUser!!.uid)
+              .get(Source.SERVER)
+              .await()
+              .documents
+      assertTrue(pendingEvents.none { it.getString("type") == "ORDER_CANCELLED" })
+      assertPermissionDenied("another requester's refund") {
+        first.firestore.collection("refunds").document(outstanding.id).get(Source.SERVER).await()
+      }
 
-      // Stand in for trusted confirmation only. Provider callbacks are exercised by #505.
-      updateDocumentAsOwner("refunds/$outstanding", mapOf("status" to "CONFIRMED"))
-      assertTrue(orders(owner).cancelAcceptedOrder(outstanding) is OrderResult.Success)
+      // Seed only the trusted result; provider callbacks and sandbox execution belong to #505.
+      updateDocumentAsOwner("refunds/${outstanding.id}", mapOf("status" to "CONFIRMED"))
+      val reconciled = payments(owner).getRefund(outstanding.id) as PaymentResult.Success
+      assertEquals(reserved.data.copy(status = RefundStatus.CONFIRMED), reconciled.data)
+      assertEquals(reconciled, payments(owner).refundForCancellation(outstanding.id))
+      assertTrue(orders(owner).cancelAcceptedOrder(outstanding.id) is OrderResult.Success)
+      assertEquals(refund, payments(owner).refundForCancellation(settled.id))
+      assertEquals(recorded, orders(owner).cancelAcceptedOrder(settled.id))
+      assertEquals(eventTime, event.get(Source.SERVER).await().getTimestamp("occurredAt"))
       assertEquals(0L, openOrderCount(owner, trip))
       assertEquals(
           TripStatus.CANCELLED,
@@ -357,6 +451,25 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
       )
     }
   }
+
+  private suspend fun acceptedPaidOrder(
+      owner: EmulatorClient,
+      requester: EmulatorClient,
+      trip: String,
+  ): Order {
+    val order =
+        (orders(requester).createOrder(OrderDraft(trip, listOf(ITEM), 150)) as OrderResult.Success)
+            .data
+    val accepted =
+        (orders(owner).decideOrder(order.id, ACCEPT, order.revision) as OrderResult.Success).data
+    assertTrue(
+        payments(requester).processPayment(order.id, PaymentMethod.TWINT) is PaymentResult.Success
+    )
+    return accepted
+  }
+
+  private fun payments(client: EmulatorClient) =
+      PaymentRepositoryFirestore({ client.auth.currentUser?.uid }, client.firestore)
 
   private fun move(status: String): Map<String, Any> =
       mapOf("status" to status, "updatedAt" to FieldValue.serverTimestamp())

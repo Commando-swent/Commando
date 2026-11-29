@@ -159,6 +159,17 @@ cancelled. Refunds (#385) are out of scope while no payment exists on main.
 A race between `cancelAcceptedOrder` and `markReadyForHandoff` on two devices leaves exactly one winner:
 the loser returns AlreadyDecided(persistedOrder), and `ORDER_CANCELLED` exists only if the cancellation won.
 
+After an unavailable/deadline-exceeded cancellation write, the adapter re-reads the same order in a
+read-only, actor-authorized transaction. A persisted CANCELLED result is an idempotent success;
+a competing status uses the existing AlreadyDecided result. An unchanged source status keeps the
+original error. Recovery never resubmits the write or retries a failed recovery read, and session
+checks still apply. The server-validated late-cancellation alternative uses the same recovery path.
+When cancelling a published trip, an unresolved refund keeps its order ACCEPTED and the trip
+PUBLISHED. Resolve each order separately, then cancel the trip through its existing open-order guard.
+Confirmed refunds,
+cancellation events and counter changes already committed are preserved on retries. Provider
+confirmation and deployment remain dependent on #505/#484; this recovery does not enable refunds.
+
 ## Trip cancellation — #396 / #449
 
 AI assistance: Claude Code.

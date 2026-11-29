@@ -4,7 +4,6 @@ package com.commando.app.data.repository
 import com.commando.app.model.*
 import com.google.firebase.Timestamp
 import java.time.Instant
-import kotlinx.coroutines.CancellationException
 
 /** Null revisions leave content-independent transitions unrestricted; legacy documents use zero. */
 internal fun OrderFirestoreDocument.staleRevision(expected: Int?): Boolean =
@@ -68,22 +67,3 @@ internal fun Map<String, Any?>.isEditableOrderTrip(uid: String, now: Instant): B
     this["ownerId"] as String? != uid &&
         this["status"] as String? == TripStatus.PUBLISHED.name &&
         (this["scheduledAt"] as Timestamp?)?.toInstant()?.isAfter(now) == true
-
-/**
- * A dropped cancellation response can follow a commit. Read the same order once through the
- * original actor-authorized transaction. A changed status is classified by [transitionResult]. An
- * unchanged order leaves the failure recoverable without replaying the write.
- */
-internal suspend fun reconcileCancellationAfterNetworkFailure(
-    from: OrderStatus,
-    commit: suspend () -> OrderFirestoreDocument,
-    readBack: suspend () -> OrderFirestoreDocument,
-): OrderFirestoreDocument =
-    try {
-      commit()
-    } catch (cancelled: CancellationException) {
-      throw cancelled
-    } catch (failure: Exception) {
-      if (failure.toFirestoreFailure() != FirestoreFailure.NETWORK_UNAVAILABLE) throw failure
-      readBack().also { if (it.data["status"] == from.name) throw failure }
-    }

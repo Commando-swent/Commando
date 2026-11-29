@@ -453,6 +453,34 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
 
   @Test fun confirmedPaymentAllowsHandoff() = handoff(PaymentStatus.CONFIRMED)
 
+  @Test
+  fun reservedRefundWinsBeforeHandoffWithoutPublishingCancellation() =
+      withOrder(OrderStatus.ACCEPTED) {
+        val reserved = repo(owner, RefundStatus.PENDING).refundForCancellation(order.id)
+        assertEquals(RefundStatus.PENDING, (reserved as PaymentResult.Success).data.status)
+
+        assertEquals(denied, orders().markReadyForHandoff(order.id))
+        assertEquals(denied, orders().cancelAcceptedOrder(order.id))
+        assertEquals("ACCEPTED", doc("orders").get(Source.SERVER).await().getString("status"))
+        assertTrue(events().none { it.getString("type") == "ORDER_CANCELLED" })
+        assertEquals(reserved, repo(owner).getRefund(order.id))
+      }
+
+  @Test
+  fun committedHandoffMakesRefundIneligibleAndKeepsCancellationUnfinished() =
+      withOrder(OrderStatus.ACCEPTED) {
+        assertTrue(orders().markReadyForHandoff(order.id) is OrderResult.Success)
+
+        assertEquals(failure(INELIGIBLE), repo(owner).refundForCancellation(order.id))
+        val cancellation = orders().cancelAcceptedOrder(order.id) as OrderResult.Error
+        assertEquals(
+            OrderError.AlreadyDecided(order.copy(status = OrderStatus.READY_FOR_HANDOFF)),
+            cancellation.error,
+        )
+        assertEquals(PaymentResult.Success(null), repo(owner).getRefund(order.id))
+        assertTrue(events().none { it.getString("type") == "ORDER_CANCELLED" })
+      }
+
   private fun handoff(status: PaymentStatus) =
       withOrder(OrderStatus.ACCEPTED) {
         updateDocumentAsOwner("payments/${order.id}", mapOf("status" to status.name))

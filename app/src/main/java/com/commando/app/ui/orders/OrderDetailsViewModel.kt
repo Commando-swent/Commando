@@ -469,18 +469,21 @@ class OrderDetailsViewModel(
    */
   fun cancel() =
       saveOrder(isAllowed = { it.canCancel || it.canCancelAccepted }) {
-        paymentReadJob?.join()
-        if (endSessionIfChanged() || isOffline) return@saveOrder null
-        if (refunds != null) {
-          loadPayment(loadRefund = false)
-          paymentReadJob?.join()
-          if (endSessionIfChanged() || isOffline) return@saveOrder null
-          val payment = (mutableState.value as? OrderDetailsUiState.Content)?.payment
-          if (payment == null || !refunds.beforeCancellation(payment)) return@saveOrder null
-        }
+        if (!refundAllowsCancellation()) return@saveOrder null
         if (it.canCancelAccepted) orderRepository.cancelAcceptedOrder(orderId)
         else orderRepository.cancelOrder(orderId)
       }
+
+  private suspend fun refundAllowsCancellation(): Boolean {
+    paymentReadJob?.join()
+    if (endSessionIfChanged() || isOffline) return false
+    val controller = refunds ?: return true
+    loadPayment(loadRefund = false)
+    paymentReadJob?.join()
+    if (endSessionIfChanged() || isOffline) return false
+    val payment = (mutableState.value as? OrderDetailsUiState.Content)?.payment ?: return false
+    return controller.beforeCancellation(payment)
+  }
 
   /**
    * Confirms receipt using repository-confirmed status, offering rating once after eligible

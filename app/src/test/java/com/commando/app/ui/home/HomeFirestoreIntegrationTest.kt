@@ -1,6 +1,7 @@
 package com.commando.app.ui.home
 
-// AI assistance: OpenAI Codex; open-order counter signature (#449): Claude Code.
+// AI assistance: OpenAI Codex; open-order counter signature (#449) and server reads (#463):
+// Claude Code.
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.*
@@ -22,6 +23,8 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
+import com.google.firebase.firestore.SnapshotMetadata
+import com.google.firebase.firestore.Source
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -86,7 +89,12 @@ class HomeFirestoreIntegrationTest {
     val data = document("alice")
     every { firestore.collection("trips") } returns collection
     every { collection.whereEqualTo("ownerId", "alice") } returns query
-    every { query.get() } returns Tasks.forResult(snapshot)
+    every { query.get(Source.SERVER) } returns Tasks.forResult(snapshot)
+    every { snapshot.metadata } returns
+        mockk<SnapshotMetadata> {
+          every { isFromCache } returns false
+          every { hasPendingWrites() } returns false
+        }
     every { snapshot.documents } returns listOf(storedTrip)
     every { storedTrip.id } returns data.id
     every { storedTrip.data } returns data.data

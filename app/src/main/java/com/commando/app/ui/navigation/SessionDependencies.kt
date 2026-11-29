@@ -1,7 +1,7 @@
 package com.commando.app.ui.navigation
 
 // AI assistance: Claude Code moved the session dependency wiring out of CommandoApp (#322) and
-// added the session cache (#428).
+// added the session cache (#428) and the session-bound trips (#463).
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
@@ -52,6 +52,7 @@ internal fun rememberSessionDependencies(
     userId: String,
     authRepository: AuthRepository,
     tripRepository: TripRepository?,
+    tripRepositoryFactory: ((() -> String?) -> TripRepository)?,
     orderRepositoryFactory: ((() -> String?) -> OrderRepository)?,
     checklistRepositoryFactory: ((() -> String?) -> ShoppingChecklistRepository)?,
     savedSearchRepositoryFactory: ((() -> String?) -> SavedTripSearchRepository)?,
@@ -60,15 +61,18 @@ internal fun rememberSessionDependencies(
     publicProfileRepositoryFactory: ((() -> String?) -> PublicProfileRepository)? = null,
 ): SessionDependencies {
   val context = LocalContext.current
-  val trips: SessionTripRepositoryViewModel = viewModel {
-    SessionTripRepositoryViewModel(
-        tripRepository ?: TripRepositoryFirestore(authRepository = authRepository)
-    )
-  }
   val orders: SessionOrderViewModel = viewModel {
     SessionOrderViewModel(userId, authRepository) { currentUserId ->
       orderRepositoryFactory?.invoke(currentUserId) ?: OrderRepositoryFirestore(currentUserId)
     }
+  }
+  // Trips use the orders' session identity, so a late trip result cannot reach the next account.
+  val trips: SessionTripRepositoryViewModel = viewModel {
+    SessionTripRepositoryViewModel(
+        tripRepository
+            ?: tripRepositoryFactory?.invoke(orders::currentUserId)
+            ?: TripRepositoryFirestore(authRepository, currentUserId = orders::currentUserId)
+    )
   }
   // Bound to the same session identity as the orders, so an account change ends it too.
   val checklists =

@@ -74,6 +74,32 @@ actions or updating the confirmation time.
 Future offline consumers may retain previously confirmed data on `NetworkError` (including an
 unconfirmed pending-write snapshot) or `Unknown`, visibly stale and with its original timestamp.
 `NotFound`, `PermissionDenied` and `InvalidData` must invalidate that trip's entry. Cancellation
-propagates to the caller. This change does not implement screen caching or change the source policy
-of the one-shot upcoming/owned trip lists. By-ID publication reconciliation and transition
-prechecks also require confirmation; they cannot report cached success while offline.
+propagates to the caller. This change does not implement screen caching. By-ID publication
+reconciliation and transition prechecks also require confirmation; they cannot report cached
+success while offline.
+
+## Trips across accounts
+
+<!-- AI assistance: Claude Code (#463). -->
+
+Firestore's local cache is shared by every account on the device, so each layer guarantees
+something different for trips (#390, #391, #392):
+
+- **Session binding.** `TripRepositoryFirestore` takes the session identity
+  (`orders::currentUserId`, null once auth no longer matches the account) and checks it before
+  every read and write, and again when the result arrives. A call after sign-out or an account change, or a late
+  response from the previous session, returns `PermissionDenied` and no data. `transitionTrip`
+  also checks before its write. `observeUpcomingTrips` emits `PermissionDenied` (and stops on the
+  next listener event) once the session changes. A `PermissionDenied` after the session ended may
+  hide a write that already happened, so it must never be read as "not created".
+- **Server reads.** By-ID reads and both trip lists use `Source.SERVER` and reject snapshots that
+  are from cache or hold pending writes; the live feed drops such snapshots. Offline, the result
+  is `NetworkError`, never another account's cached trips. `getMyTrips` also drops any decoded trip
+  whose owner is not the session account.
+- **Security rules.** The server decides what an account may read: a list returns PUBLISHED trips
+  or the reader's own; a by-ID get returns any status (requesters keep their trip after it closes,
+  #449), so `getTripById` adds no owner check of its own.
+
+Limit: the previous account's trips stay in Firestore's disk cache until #464 purges it. The app
+never reads them from there, but anyone with access to the app's storage could.
+

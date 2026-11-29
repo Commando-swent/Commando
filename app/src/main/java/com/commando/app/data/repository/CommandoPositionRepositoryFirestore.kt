@@ -1,6 +1,7 @@
 package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex.
+// AI assistance: Claude Code for the offline-safe position write (#463).
 import com.commando.app.model.CommandoPosition
 import com.commando.app.model.OrderStatus
 import com.commando.app.model.isActiveForTracking
@@ -49,28 +50,27 @@ class CommandoPositionRepositoryFirestore(
   private suspend fun write(tripId: String, position: CommandoPosition, discoverable: Boolean) {
     val uid = user()
     require(tripId.isDocumentId() && position.isFresh(clock.instant()))
+    val positionData =
+        mapOf(
+            "tripId" to tripId,
+            "latitude" to position.latitude,
+            "longitude" to position.longitude,
+            "accuracyMeters" to position.accuracyMeters,
+            "capturedAt" to Timestamp(position.capturedAt),
+            "updatedAt" to FieldValue.serverTimestamp(),
+        )
+    val consentData =
+        mapOf(
+            "enabled" to discoverable,
+            "tripId" to tripId,
+            "updatedAt" to FieldValue.serverTimestamp(),
+        )
+    // A transaction fails offline instead of being queued, so a stale fix is never sent later.
     firestore
-        .batch()
-        .set(
-            positions.document(uid),
-            mapOf(
-                "tripId" to tripId,
-                "latitude" to position.latitude,
-                "longitude" to position.longitude,
-                "accuracyMeters" to position.accuracyMeters,
-                "capturedAt" to Timestamp(position.capturedAt),
-                "updatedAt" to FieldValue.serverTimestamp(),
-            ),
-        )
-        .set(
-            consent(uid),
-            mapOf(
-                "enabled" to discoverable,
-                "tripId" to tripId,
-                "updatedAt" to FieldValue.serverTimestamp(),
-            ),
-        )
-        .commit()
+        .runTransaction { transaction ->
+          transaction.set(positions.document(uid), positionData)
+          transaction.set(consent(uid), consentData)
+        }
         .await()
     checkSession(uid)
   }
@@ -104,6 +104,7 @@ class CommandoPositionRepositoryFirestore(
 
   override suspend fun stopSharing() {
     val uid = user()
+    // Stays a queued batch: deleting later is the privacy-safe direction, the next publish repairs.
     firestore.batch().delete(consent(uid)).delete(positions.document(uid)).commit().await()
     checkSession(uid)
   }

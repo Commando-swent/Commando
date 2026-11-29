@@ -1,7 +1,7 @@
 package com.commando.app.data.repository
 
 // AI assistance: Claude Code for trip transition tests (#233, #449) and idempotent publication
-// (#394).
+// (#394), and session-bound reads (#463).
 import com.commando.app.data.repository.TripError.*
 import com.commando.app.model.Location
 import com.commando.app.model.NewTrip
@@ -21,6 +21,7 @@ import java.util.concurrent.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -689,6 +690,78 @@ class TripRepositoryFirestoreTest {
         documents[TRIP_ID] = validStoredTrip(status = status)
       }
 
+  @Test
+  fun endedSession_deniesEveryCallWithoutReadingOrWriting() = runTest {
+    val dataSource = InMemoryTripFirestoreDataSource()
+    dataSource.documents[TRIP_ID] = validStoredTrip()
+    // The default identity follows the auth user, who signed out.
+    val repository = createRepository(dataSource, userId = null)
+
+    assertTripError(
+        PermissionDenied,
+        repository.publishTrip(newTripAt(currentTime.plusSeconds(60))),
+    )
+    assertTripError(PermissionDenied, repository.getTripById(TRIP_ID))
+    assertTripError(PermissionDenied, repository.getUpcomingTrips())
+    assertTripError(PermissionDenied, repository.getMyTrips())
+    assertTripError(PermissionDenied, repository.transitionTrip(TRIP_ID, CLOSE))
+    assertEquals(TripResult.Error(PermissionDenied), repository.observeUpcomingTrips().first())
+    assertEquals(0, dataSource.createCalls + dataSource.getTripCalls + dataSource.ownerQueryCalls)
+    assertEquals(0, dataSource.transitionCalls)
+  }
+
+  @Test
+  fun lateResultAfterSessionSwitch_isDropped() = runTest {
+    val dataSource = InMemoryTripFirestoreDataSource()
+    dataSource.ownerDocuments = listOf(storedDocument(TRIP_ID, validStoredTrip()))
+    dataSource.upcomingDocuments = dataSource.ownerDocuments
+    var session: String? = "authenticated-user"
+    val repository =
+        TripRepositoryFirestore(
+            dataSource,
+            fakeAuthRepository("authenticated-user"),
+            { currentTime },
+        ) {
+          session
+        }
+    dataSource.beforeRead = { session = "next-account" }
+    assertTripError(PermissionDenied, repository.getMyTrips())
+    session = "authenticated-user"
+    assertTripError(PermissionDenied, repository.getUpcomingTrips())
+  }
+
+  @Test
+  fun getMyTrips_dropsTripsOfAnotherOwner() = runTest {
+    val dataSource = InMemoryTripFirestoreDataSource()
+    dataSource.ownerDocuments =
+        listOf(
+            storedDocument("mine", validStoredTrip()),
+            storedDocument("foreign", validStoredTrip(ownerId = "previous-account")),
+        )
+
+    val trips = createRepository(dataSource).getMyTrips().successData()
+
+    assertEquals(listOf("mine"), trips.map { it.id })
+  }
+
+  @Test
+  fun transitionTrip_sessionEndingDuringItsReads_neverWrites() = runTest {
+    val dataSource = dataSourceWithTrip(PUBLISHED)
+    var session: String? = "authenticated-user"
+    val repository =
+        TripRepositoryFirestore(
+            dataSource,
+            fakeAuthRepository("authenticated-user"),
+            { currentTime },
+        ) {
+          session
+        }
+    dataSource.beforeRead = { session = "next-account" }
+
+    assertTripError(PermissionDenied, repository.transitionTrip(TRIP_ID, CLOSE))
+    assertEquals(0, dataSource.transitionCalls)
+  }
+
   private fun createRepository(
       dataSource: InMemoryTripFirestoreDataSource,
       userId: String? = "authenticated-user",
@@ -757,6 +830,8 @@ class TripRepositoryFirestoreTest {
     var beforeTransition: (() -> Unit)? = null
     /** Runs after the write and before the trip is read back, e.g. another device's change. */
     var afterTransition: (() -> Unit)? = null
+    /** Runs while a read is in flight, e.g. a sign-out before the response arrives. */
+    var beforeRead: (() -> Unit)? = null
 
     /** Mirrors the transaction: an existing trip is returned unchanged, never overwritten. */
     override suspend fun createTripIfAbsent(
@@ -773,6 +848,7 @@ class TripRepositoryFirestoreTest {
     override suspend fun getTrip(tripId: String): TripFirestoreDocument? {
       getTripCalls += 1
       throwFailureIfPresent()
+      beforeRead?.invoke()
       return documents[tripId]?.let { TripFirestoreDocument(id = tripId, data = it) }
     }
 
@@ -783,6 +859,7 @@ class TripRepositoryFirestoreTest {
       throwFailureIfPresent()
       lastUpcomingStatus = status
       lastScheduledAfter = scheduledAfter
+      beforeRead?.invoke()
       return upcomingDocuments
     }
 
@@ -790,6 +867,7 @@ class TripRepositoryFirestoreTest {
       ownerQueryCalls += 1
       throwFailureIfPresent()
       lastOwnerId = ownerId
+      beforeRead?.invoke()
       return ownerDocuments
     }
 

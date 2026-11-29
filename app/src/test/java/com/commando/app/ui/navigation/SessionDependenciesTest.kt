@@ -1,6 +1,7 @@
 package com.commando.app.ui.navigation
 
-// AI assistance: Claude Code (characterization tests for session-scoped dependencies, #322).
+// AI assistance: Claude Code (characterization tests for session-scoped dependencies, #322;
+// session-bound trips, #463).
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -59,7 +60,9 @@ class SessionDependenciesTest {
   private val trip = Trip("trip", "commando", epfl, time, epfl, TripStatus.IN_PROGRESS, time, time)
   private val milk = OrderItem("milk", "Milk", 220, 2)
   private val order = Order("order", trip.id, "alice", listOf(milk), 150, OrderStatus.PENDING, time)
-  private val trips = FakeTripRepository("alice", { time.minusSeconds(60) }, listOf(trip))
+  private val trips = Recorder { _ ->
+    FakeTripRepository("alice", { time.minusSeconds(60) }, listOf(trip))
+  }
   private val orders = Recorder { id -> FakeOrderRepository(id, listOf(order)) }
   private val checklists = Recorder(::FakeShoppingChecklistRepository)
   private val savedSearches = Recorder { SavedTripSearchRepositoryLocal(context, it) }
@@ -75,8 +78,8 @@ class SessionDependenciesTest {
       SampleAppTheme {
         CommandoApp(
             auth,
-            trips,
-            NoCredentials,
+            tripRepositoryFactory = trips,
+            googleCredentials = NoCredentials,
             orderRepositoryFactory = orders,
             checklistRepositoryFactory = checklists,
             savedSearchRepositoryFactory = savedSearches,
@@ -118,13 +121,13 @@ class SessionDependenciesTest {
   fun accountChangeCreatesNewRepositoriesBoundToTheNewAccountAndEndsTheOldIdentity() = runTest {
     show()
     visitNotifications()
-    assertUids(listOf("alice"), orders, checklists, savedSearches, notifications)
+    assertUids(listOf("alice"), trips, orders, checklists, savedSearches, notifications)
     auth.signInWithEmailResult = Result.success(AuthUser("bob"))
     auth.signInWithEmail("", "")
     compose.onNodeWithTag(NavigationTestTags.HOME_SCREEN).assertIsDisplayed()
     visitNotifications()
     // Alice's identity no longer reports her once Bob's session replaces it.
-    assertUids(listOf(null, "bob"), orders, checklists, savedSearches, notifications)
+    assertUids(listOf(null, "bob"), trips, orders, checklists, savedSearches, notifications)
   }
 
   @Test
@@ -140,7 +143,7 @@ class SessionDependenciesTest {
     click(AppTestTags.ORDERS_BUTTON)
     compose.onNodeWithTag(MyOrdersTestTags.ORDER_CARD_PREFIX + order.id).assertIsDisplayed()
     visitNotifications()
-    assertUids(listOf("alice"), orders, checklists, savedSearches, notifications)
+    assertUids(listOf("alice"), trips, orders, checklists, savedSearches, notifications)
   }
 
   @Test
@@ -152,7 +155,7 @@ class SessionDependenciesTest {
     visitNotifications()
     // Orders live in a ViewModel and survive. Checklists, presets and the lazy notification holder
     // are remember(orders), so recreation rebuilds them; reopening notifications reads the new one.
-    assertUids(listOf("alice"), orders)
+    assertUids(listOf("alice"), trips, orders)
     assertUids(listOf("alice", "alice"), checklists, savedSearches, notifications)
   }
 

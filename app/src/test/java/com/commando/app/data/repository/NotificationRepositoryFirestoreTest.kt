@@ -51,6 +51,84 @@ class NotificationRepositoryFirestoreTest {
   @After fun tearDown() = unmockkStatic(FirebaseAuth::class)
 
   @Test
+  fun nonCancellationEventCannotHaveARecipientSuffix() {
+    assertThrows(IllegalArgumentException::class.java) {
+      event.type.eventId(event.orderId, event.recipientId)
+    }
+  }
+
+  @Test
+  fun cancellationEventCannotHaveABlankRecipientSuffix() {
+    assertThrows(IllegalArgumentException::class.java) {
+      NotificationEventType.ORDER_CANCELLED.eventId(event.orderId, " ")
+    }
+  }
+
+  @Test
+  fun nonCancellationEventCannotBeMarkedAsAnAdditionalRecipient() {
+    assertThrows(IllegalArgumentException::class.java) { event.copy(isAdditionalRecipient = true) }
+  }
+
+  @Test
+  fun unknownEventTypeWithNoncanonicalIdIsMalformed() {
+    val data = Schema.eventData(event) + (Schema.TYPE to "ORDER_FUTURE_TYPE")
+    val error =
+        assertThrows(FirebaseFirestoreException::class.java) {
+          Schema.decodeEvent("noncanonical", data)
+        }
+    assertEquals(FirebaseFirestoreException.Code.DATA_LOSS, error.code)
+  }
+
+  @Test
+  fun knownEventTypeWithNoncanonicalIdIsMalformed() {
+    val error =
+        assertThrows(FirebaseFirestoreException::class.java) {
+          Schema.decodeEvent("noncanonical", Schema.eventData(event))
+        }
+    assertEquals(FirebaseFirestoreException.Code.DATA_LOSS, error.code)
+  }
+
+  @Test
+  fun legacyCancellationKeepsItsIdAndReadState() =
+      persistedEvent(NotificationEventType.ORDER_CANCELLED)
+
+  @Test
+  fun additionalCancellationKeepsItsIdAndReadState() =
+      persistedEvent(NotificationEventType.ORDER_CANCELLED, true)
+
+  private fun persistedEvent(type: NotificationEventType, additional: Boolean = false) = runTest {
+    val expected = event.copy(type = type, isAdditionalRecipient = additional)
+    val id = "order_${type.name}" + if (additional) "_recipient" else ""
+    assertEquals(id, expected.id)
+    val data = Schema.eventData(expected)
+    every { events.documents } returns listOf(snapshot(data, id))
+    every { inbox.documents } returns
+        listOf(snapshot(data + mapOf(Schema.IS_READ to true, Schema.VISIBLE to true), id))
+    repeat(2) {
+      assertEquals(
+          OrderResult.Success(listOf(OrderNotification(expected, true))),
+          repository.getNotifications(),
+      )
+    }
+    verify(exactly = 0) { firestore.runTransaction(any<Transaction.Function<Any?>>()) }
+  }
+
+  @Test
+  fun recipientSuffixCannotBeUsedForAnotherRecipientOrEventType() = runTest {
+    for ((type, id) in
+        listOf(
+            NotificationEventType.ORDER_CANCELLED to "order_ORDER_CANCELLED_other",
+            NotificationEventType.ORDER_CANCELLED to "order_ORDER_CANCELLED_recipient_extra",
+            ORDER_PLACED to "order_ORDER_PLACED_recipient",
+        )) {
+      every { events.documents } returns
+          listOf(snapshot(Schema.eventData(event.copy(type = type)), id))
+      assertEquals(OrderResult.Error(OrderError.InvalidData), repository.getNotifications())
+    }
+    verify(exactly = 0) { firestore.runTransaction(any<Transaction.Function<Any?>>()) }
+  }
+
+  @Test
   fun unavailableProviderReturnsAnError() = runTest {
     every { settings.get(Source.SERVER) } returns
         Tasks.forException(
@@ -96,7 +174,6 @@ class NotificationRepositoryFirestoreTest {
                 data + (Schema.TYPE to "ORDER_FUTURE_TYPE") - Schema.OCCURRED_AT,
                 "order_ORDER_FUTURE_TYPE",
             ),
-            snapshot(data, "noncanonical"),
         )) {
       every { events.documents } returns listOf(document)
       assertEquals(OrderResult.Error(OrderError.InvalidData), repository.getNotifications())

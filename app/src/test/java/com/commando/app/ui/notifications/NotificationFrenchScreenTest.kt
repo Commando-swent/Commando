@@ -70,11 +70,43 @@ class NotificationFrenchScreenTest {
         .assertIsDisplayed()
     compose.onNodeWithTag(NotificationTestTags.READ + rejected.event.id).assertDoesNotExist()
     compose
-        .onNodeWithTag(NotificationTestTags.ROW + notifications.last().event.id)
-        .performScrollTo()
+        .onNodeWithTag(NotificationTestTags.LIST)
+        .performScrollToKey(notifications.last().event.id)
     compose
         .onNodeWithText(compose.activity.getString(R.string.notifications_cancelled))
         .assertIsDisplayed()
+  }
+
+  @Test
+  fun cancellationShowsNeutralFrenchWording() {
+    showEvent(
+        NotificationEventType.ORDER_CANCELLED,
+        R.string.notifications_cancelled,
+        R.string.notifications_cancelled_body,
+    )
+    org.junit.Assert.assertEquals(
+        "Cette commande a été annulée.",
+        compose.activity.getString(R.string.notifications_cancelled_body),
+    )
+  }
+
+  private fun showEvent(type: NotificationEventType, title: Int, body: Int) {
+    val notification = notifications.single { it.event.type == type }
+    compose.setContent {
+      SampleAppTheme {
+        NotificationInboxScreen(
+            NotificationPageState.Content(listOf(notification)),
+            {},
+            {},
+            {},
+            {},
+            {},
+            {},
+        )
+      }
+    }
+    compose.onNodeWithText(compose.activity.getString(title)).assertIsDisplayed()
+    compose.onNodeWithText(compose.activity.getString(body)).assertIsDisplayed()
   }
 
   @Test

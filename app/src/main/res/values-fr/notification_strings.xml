@@ -21,7 +21,7 @@
     <string name="notifications_accepted_body">Le commando a accepté votre commande.</string>
     <string name="notifications_rejected_body">Le commando a refusé votre commande.</string>
     <string name="notifications_cancelled">Commande annulée</string>
-    <string name="notifications_cancelled_body">Le commando a annulé votre commande acceptée.</string>
+    <string name="notifications_cancelled_body">Cette commande a été annulée.</string>
     <string name="notifications_read">Lue</string>
     <string name="notifications_unread">Non lue</string>
     <string name="notifications_order_reference">Commande · %1$s</string>

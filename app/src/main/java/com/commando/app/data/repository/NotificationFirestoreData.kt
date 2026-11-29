@@ -38,9 +38,15 @@ internal object NotificationFirestoreData {
     val recipient = (data[RECIPIENT_ID] as? String)?.takeIf { it.isDocumentId() } ?: malformed()
     val name = (data[TYPE] as? String)?.takeIf { it.isDocumentId() } ?: malformed()
     val time = data[OCCURRED_AT] as? Timestamp ?: malformed()
-    if (id != "${order}_$name") malformed()
-    val type = NotificationEventType.entries.find { it.name == name } ?: return null
-    return OrderNotificationEvent(order, recipient, type, time.toInstant())
+    val type = NotificationEventType.entries.find { it.name == name }
+    if (type == null) {
+      if (id != "${order}_$name") malformed()
+      return null
+    }
+    val additionalRecipient =
+        type == NotificationEventType.ORDER_CANCELLED && id == type.eventId(order, recipient)
+    if (id != type.eventId(order) && !additionalRecipient) malformed()
+    return OrderNotificationEvent(order, recipient, type, time.toInstant(), additionalRecipient)
   }
 
   private fun malformed(): Nothing =

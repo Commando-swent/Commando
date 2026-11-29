@@ -62,9 +62,8 @@ Order Details shares one saving/outcome state for decisions and readiness, displ
 uses authoritative conflicts, and keeps confirmed content on recoverable failures for retry.
 
 Integration with #206: order creation and Accept/Reject publish their canonical notification event
-atomically with the order write. Cancellation uses requester authorization and changes only status;
-it does not publish a notification or remove earlier placement events. Readiness also publishes no
-additional event. Checklist eligibility remains ACCEPTED only, so ready orders leave its aggregation while
+atomically with the order write. Cancellation and readiness also publish their required events (#509)
+without removing earlier placement events. Checklist eligibility remains ACCEPTED only, so ready orders leave its aggregation while
 saved purchased quantities remain. Ghali/team must agree quantity accounting across lifecycle changes.
 No shopping-completion prerequisite or trip-status/time restriction is added.
 `cancelOrder(id)` atomically verifies requester ownership and changes only PENDING to CANCELLED.
@@ -156,14 +155,36 @@ AI assistance: Claude Code.
 only the associated trip owner, excluding self-orders, changes ACCEPTED to CANCELLED. Authorized repeats
 at CANCELLED return Success without writing; every other status returns AlreadyDecided(persistedOrder).
 The transition commits atomically with an `orderEvents/{id}_ORDER_CANCELLED` event addressed to the
-requester, and the rules require that event (`hasOrderEvent`) exactly like Accept/Reject.
+requester and an `orderEvents/{id}_ORDER_CANCELLED_{ownerUid}` event addressed to the persisted trip owner.
+Rules require both events alongside the status/counter changes; denied writes roll back the whole transaction.
 
 Trusted times come from the server, never from the device: the acceptance time is the `occurredAt` of the
 existing `ORDER_ACCEPTED` event and the cancellation time is the `occurredAt` of `ORDER_CANCELLED`.
 `isPenaltyFreeCancellation(acceptedAt, cancelledAt)` classifies a cancellation strictly within
 `COMMANDO_CANCELLATION_GRACE` (10 minutes) as penalty-free; the reliability score (#387) consumes it.
-The inbox shows the event to the requester as an order decision. READY_FOR_HANDOFF and later cannot be
-cancelled. Refunds (#385) are out of scope while no payment exists on main.
+Both recipients use the existing order-decisions preference. READY_FOR_HANDOFF and later cannot be cancelled.
+Existing refund rules require a matching CONFIRMED refund when payment exists; #407/#506 own refund
+orchestration. Pending, failed or uncertain refunds cannot commit cancellation or its events.
+
+### Notification publication and rollout — #509
+
+Requester PENDING cancellation publishes the same two cancellation events. Owner UIDs come from the
+trip read inside the order transaction, never caller input. ACCEPTED → READY_FOR_HANDOFF atomically
+publishes `{id}_ORDER_READY_FOR_HANDOFF` for the requester. All event times are server timestamps.
+Read-back and idempotent repeats publish nothing; refund confirmation alone publishes nothing.
+Acceptance/rejection IDs and semantics stay unchanged for negotiation integration (#487).
+Historical events remain readable without migration or backfill; the additional owner cancellation ID
+is validated against its recipient during decoding and against trip ownership by rules.
+Both new events use `orderDecisions`; visibility is fixed at first materialization, including permanent
+muted records. Reprocessing preserves stored visibility and read state. No inbox storage changes are needed.
+Production activation is BLOCKED pending an owner-approved rollout decision and deployment of the
+compatibility reader to the supported tester population. No minimum-version enforcement exists.
+Rules enforce complete event sets, not client versions: obsolete writes are denied. Obsolete readers
+can still reject suffixed IDs; the prerequisite release cannot force installation. Mixed-version operation
+is not guaranteed. New publishers also require the activation rules. Do not deploy these rules or enable
+publication until the owner accepts the cutover and obsolete-client limitations.
+No historical cancellation replay is attempted. #420 owns mandatory-payment handoff policy; #506 owns paid
+finalization/recovery. Trusted provider refund confirmation remains a dependency beyond simulated rules.
 
 A race between `cancelAcceptedOrder` and `markReadyForHandoff` on two devices leaves exactly one winner:
 the loser returns AlreadyDecided(persistedOrder), and `ORDER_CANCELLED` exists only if the cancellation won.

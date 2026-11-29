@@ -458,6 +458,7 @@ service cloud.firestore {
             getAfter(/databases/$(database)/documents/payments/$(orderId)).data, resource.data))
         && (request.resource.data.status == "CANCELLED"
           ? paidCancellationAllowed(orderId, resource.data)
+            && hasCancellationEvents(orderId, resource.data)
           : !existsAfter(/databases/$(database)/documents/refunds/$(orderId)))
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status"])
         && (!isSettledOrderStatus(request.resource.data.status)
@@ -468,11 +469,11 @@ service cloud.firestore {
                     && request.resource.data.status in ["ACCEPTED", "REJECTED"]
                     && hasOrderEvent(orderId, "ORDER_" + request.resource.data.status, resource.data.requesterId))
                   || (resource.data.status == "ACCEPTED"
-                    && request.resource.data.status == "READY_FOR_HANDOFF")
+                    && request.resource.data.status == "READY_FOR_HANDOFF"
+                    && hasOrderEvent(orderId, "ORDER_READY_FOR_HANDOFF", resource.data.requesterId))
                   // Commando cancellation (#388) publishes its trusted cancellation time.
                   || (resource.data.status == "ACCEPTED"
                     && request.resource.data.status == "CANCELLED"
-                    && hasOrderEvent(orderId, "ORDER_CANCELLED", resource.data.requesterId)
                     && (penaltyFreeCancellation(orderId) || recordsReliability(orderId, resource.data, false)))))
             || (resource.data.status == "PENDING"
               && resource.data.requesterId == request.auth.uid
@@ -483,11 +484,11 @@ service cloud.firestore {
               && recordsReliability(orderId, resource.data, true)));
       // Requester edits preserve identity/status and independently revalidate the whole payload.
       allow update: if isAuthenticated()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["items", "commissionCents", "revision"])
         && hasNoPayment(orderId)
         && !existsAfter(/databases/$(database)/documents/refunds/$(orderId))
         && resource.data.requesterId == request.auth.uid
         && resource.data.status == "PENDING"
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["items", "commissionCents", "revision"])
         && request.resource.data.revision is int
         && request.resource.data.revision == resource.data.get("revision", 0) + 1
         && request.resource.data.revision <= 2147483647
@@ -631,9 +632,19 @@ service cloud.firestore {
     // Every event and its order transition must commit together; neither side can be forged alone.
     function hasOrderEvent(orderId, type, recipient) {
       let eventId = orderId + "_" + type;
-      let event = getAfter(/databases/$(database)/documents/orderEvents/$(eventId)).data;
-      return event.orderId == orderId && event.type == type
-        && event.recipientId == recipient && event.occurredAt == request.time;
+      let event = getAfter(/databases/$(database)/documents/orderEvents/$(eventId));
+      return event != null && event.data.orderId == orderId && event.data.type == type
+        && event.data.recipientId == recipient && event.data.occurredAt == request.time;
+    }
+
+    function hasCancellationEvents(orderId, order) {
+      let owner = get(/databases/$(database)/documents/trips/$(order.tripId)).data.ownerId;
+      let eventId = orderId + "_ORDER_CANCELLED_" + owner;
+      let event = getAfter(/databases/$(database)/documents/orderEvents/$(eventId));
+      return event != null && owner != order.requesterId
+        && hasOrderEvent(orderId, "ORDER_CANCELLED", order.requesterId)
+        && event.data.orderId == orderId && event.data.type == "ORDER_CANCELLED"
+        && event.data.recipientId == owner && event.data.occurredAt == request.time;
     }
 
     function validOrderEvent(eventId, data) {
@@ -644,14 +655,22 @@ service cloud.firestore {
         && data.keys().hasOnly(["orderId", "recipientId", "type", "occurredAt"])
         && data.orderId is string && data.orderId.matches('[^/]+')
         && data.recipientId is string && data.recipientId.matches('[^/]+')
-        && eventId == data.orderId + "_" + data.type && data.occurredAt == request.time
+        && eventId == data.orderId + "_" + data.type
+          + (data.type == "ORDER_CANCELLED" && data.recipientId == trip.ownerId
+            ? "_" + trip.ownerId : "")
+        && data.occurredAt == request.time
         && (data.type == "ORDER_PLACED"
           ? (!exists(path) && order.status == "PENDING" && order.createdAt == request.time
             && request.auth.uid == order.requesterId && data.recipientId == trip.ownerId)
           : (exists(path) && data.type == "ORDER_" + order.status
-            && ((get(path).data.status == "PENDING" && data.type in ["ORDER_ACCEPTED", "ORDER_REJECTED"])
-              || (get(path).data.status == "ACCEPTED" && data.type == "ORDER_CANCELLED"))
-            && request.auth.uid == trip.ownerId && data.recipientId == order.requesterId));
+            && (data.type == "ORDER_CANCELLED"
+              ? (trip.ownerId != order.requesterId
+                && data.recipientId in [order.requesterId, trip.ownerId]
+                && ((get(path).data.status == "PENDING" && request.auth.uid == order.requesterId)
+                  || (get(path).data.status == "ACCEPTED" && request.auth.uid == trip.ownerId)))
+              : (((get(path).data.status == "PENDING" && data.type in ["ORDER_ACCEPTED", "ORDER_REJECTED"])
+                  || (get(path).data.status == "ACCEPTED" && data.type == "ORDER_READY_FOR_HANDOFF"))
+                && request.auth.uid == trip.ownerId && data.recipientId == order.requesterId))));
     }
 
     match /orderEvents/{eventId} {

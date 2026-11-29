@@ -263,6 +263,7 @@ private fun NotificationCard(
         NotificationEventType.ORDER_PLACED -> R.string.notifications_placed
         NotificationEventType.ORDER_ACCEPTED -> R.string.notifications_accepted
         NotificationEventType.ORDER_REJECTED -> R.string.notifications_rejected
+        NotificationEventType.ORDER_READY_FOR_HANDOFF -> R.string.notifications_ready
         NotificationEventType.ORDER_CANCELLED -> R.string.notifications_cancelled
       }
   val message =
@@ -270,6 +271,7 @@ private fun NotificationCard(
         NotificationEventType.ORDER_PLACED -> R.string.notifications_placed_body
         NotificationEventType.ORDER_ACCEPTED -> R.string.notifications_accepted_body
         NotificationEventType.ORDER_REJECTED -> R.string.notifications_rejected_body
+        NotificationEventType.ORDER_READY_FOR_HANDOFF -> R.string.notifications_ready_body
         NotificationEventType.ORDER_CANCELLED -> R.string.notifications_cancelled_body
       }
   val locale = LocalConfiguration.current.locales[0]
@@ -313,6 +315,7 @@ private fun NotificationCard(
             NotificationEventType.ORDER_PLACED -> OrderStatus.PENDING
             NotificationEventType.ORDER_ACCEPTED -> OrderStatus.ACCEPTED
             NotificationEventType.ORDER_REJECTED -> OrderStatus.REJECTED
+            NotificationEventType.ORDER_READY_FOR_HANDOFF -> OrderStatus.READY_FOR_HANDOFF
             NotificationEventType.ORDER_CANCELLED -> OrderStatus.CANCELLED
           }
       )

@@ -529,14 +529,19 @@ internal class FirebaseOrderFirestoreDataSource(
       // Retried callbacks authorize current persisted data before writing.
       ensureSession()
       if (changesOrder) {
-        if (target == OrderStatus.DELIVERED || countLateCancellation) {
-          transaction.recordReliability(ref, checkNotNull(ownerId), target == OrderStatus.DELIVERED)
+        ownerId?.let {
+          if (target == OrderStatus.DELIVERED || countLateCancellation) {
+            transaction.recordReliability(ref, it, target == OrderStatus.DELIVERED)
+          }
+          if (target == OrderStatus.CANCELLED) {
+            transaction.setCancellationEvents(ref, document, it)
+          }
         }
         val status = target.name
         transaction.update(ref, "status", status)
-        if (target == OrderStatus.CANCELLED) {
-          transaction.setCancellationEvents(ref, document, checkNotNull(ownerId))
-        } else ownerTransition?.let { transaction.setDecisionEvent(ref, document, it) }
+        if (target != OrderStatus.CANCELLED) {
+          ownerTransition?.let { transaction.setDecisionEvent(ref, document, it) }
+        }
         if (!target.blocksTripCompletion()) {
           val tripId = document.data.getValue("tripId") as String
           transaction.update(tripReference(tripId), openOrderCountMove(-1))
@@ -681,7 +686,7 @@ internal class FirebaseOrderFirestoreDataSource(
         when (transition) {
           OwnerOrderTransition.ACCEPT -> NotificationEventType.ORDER_ACCEPTED
           OwnerOrderTransition.REJECT -> NotificationEventType.ORDER_REJECTED
-          OwnerOrderTransition.CANCEL_ACCEPTED -> return // Published for both participants above.
+          OwnerOrderTransition.CANCEL_ACCEPTED -> NotificationEventType.ORDER_CANCELLED
           OwnerOrderTransition.MARK_READY -> NotificationEventType.ORDER_READY_FOR_HANDOFF
         }
     set(
@@ -697,10 +702,7 @@ internal class FirebaseOrderFirestoreDataSource(
       ownerId: String,
   ) {
     val type = NotificationEventType.ORDER_CANCELLED
-    set(
-        ref.firestore.collection(NotificationFirestoreData.EVENTS).document(type.eventId(ref.id)),
-        publishedEvent(ref.id, order.data.getValue("requesterId") as String, type),
-    )
+    setDecisionEvent(ref, order, OwnerOrderTransition.CANCEL_ACCEPTED)
     set(
         ref.firestore
             .collection(NotificationFirestoreData.EVENTS)

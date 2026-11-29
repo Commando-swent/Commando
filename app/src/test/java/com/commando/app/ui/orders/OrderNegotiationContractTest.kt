@@ -138,4 +138,29 @@ class OrderNegotiationContractTest {
         initial.acceptsTerms(initial.offer.terms.copy(feeCents = -1), NegotiationFixture.now)
     )
   }
+
+  @Test
+  fun ownerAuthoredRevisionZeroCannotReverseTheInitialTurn() {
+    val malformed = initial.copy(offer = initial.offer.copy(proposerId = initial.trip.ownerId))
+    assertFalse(malformed.canRespond(initial.order.requesterId))
+    assertFalse(malformed.canRespond(initial.trip.ownerId))
+  }
+
+  @Test
+  fun blankViewerCannotActOnValidTerms() {
+    assertFalse(OrderNegotiationState.Content(initial, "").canAct)
+  }
+
+  @Test
+  fun blankOwnerCannotGrantRequesterOrAnonymousActions() {
+    val malformed = initial.copy(trip = initial.trip.copy(ownerId = ""))
+    assertFalse(OrderNegotiationState.Content(malformed, "").canAct)
+    assertFalse(malformed.isParticipant(initial.order.requesterId))
+  }
+
+  @Test
+  fun blankRequesterCannotGrantOwnerActions() {
+    val malformed = initial.copy(order = initial.order.copy(requesterId = ""))
+    assertFalse(malformed.isParticipant(initial.trip.ownerId))
+  }
 }

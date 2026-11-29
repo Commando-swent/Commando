@@ -12,6 +12,10 @@ enum class NegotiationNotice {
   UNCERTAIN,
 }
 
+/**
+ * Session-scoped presentation of a confirmed offer. Loading/unavailable states carry no private
+ * terms; an ended session hides them, and uncertain writes keep new actions disabled.
+ */
 sealed interface OrderNegotiationState {
   data object Loading : OrderNegotiationState
 

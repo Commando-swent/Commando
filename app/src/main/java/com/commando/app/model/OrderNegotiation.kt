@@ -13,6 +13,7 @@ data class OrderTerms(val feeCents: Int, val location: String, val at: Instant) 
  */
 data class OrderOffer(val revision: Int, val proposerId: String, val terms: OrderTerms)
 
+/** Confirmed offer lifecycle; only OPEN permits a new response before order acceptance. */
 enum class OfferStatus {
   OPEN,
   AGREED,
@@ -30,13 +31,17 @@ data class OrderNegotiation(
     get() = if (offer.proposerId == order.requesterId) trip.ownerId else order.requesterId
 
   fun isParticipant(userId: String): Boolean =
-      order.tripId == trip.id &&
+      userId.isNotBlank() &&
+          order.requesterId.isNotBlank() &&
+          trip.ownerId.isNotBlank() &&
+          order.tripId == trip.id &&
           order.requesterId != trip.ownerId &&
           (userId == order.requesterId || userId == trip.ownerId)
 
   fun canRespond(userId: String): Boolean =
       isParticipant(userId) &&
           offer.revision >= 0 &&
+          (offer.revision != 0 || offer.proposerId == order.requesterId) &&
           (offer.proposerId == order.requesterId || offer.proposerId == trip.ownerId) &&
           nextActorId == userId &&
           status == OfferStatus.OPEN &&

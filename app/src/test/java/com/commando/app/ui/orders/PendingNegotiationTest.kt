@@ -100,4 +100,22 @@ class PendingNegotiationTest {
     operation.save(handle, user, order)
     assertNull(PendingNegotiation.restore(handle, "", order))
   }
+
+  @Test
+  fun unexpectedSavedRootTypeIsDiscardedWithoutThrowing() {
+    handle[PendingNegotiation.KEY] = "damaged-payload"
+    assertNull(PendingNegotiation.restore(handle, user, order))
+    assertNull(handle.get<Any>(PendingNegotiation.KEY))
+    val corrected = PendingNegotiation("operation", 1, NegotiationFixture.terms)
+    corrected.save(handle, user, order)
+    assertEquals(corrected, PendingNegotiation.restore(handle, user, order))
+  }
+
+  @Test
+  fun nonStringSavedFieldsAreDiscardedWithoutThrowing() {
+    handle[PendingNegotiation.KEY] =
+        arrayListOf<Any>(user, order, "operation", 1, "", "", "", "ACCEPT")
+    assertNull(PendingNegotiation.restore(handle, user, order))
+    assertNull(handle.get<Any>(PendingNegotiation.KEY))
+  }
 }

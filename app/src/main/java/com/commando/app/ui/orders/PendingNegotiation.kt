@@ -32,8 +32,13 @@ internal data class PendingNegotiation(
     const val KEY = "pending_order_negotiation"
 
     fun restore(handle: SavedStateHandle, userId: String, orderId: String): PendingNegotiation? {
-      val fields = handle.get<ArrayList<String>>(KEY) ?: return null
       val restored = runCatching {
+        val raw = handle.get<Any>(KEY) ?: return@runCatching null
+        require(raw is ArrayList<*>)
+        val fields = raw.map {
+          require(it is String)
+          it
+        }
         require(
             fields.size == 8 && userId.isNotBlank() && fields[0] == userId && fields[1] == orderId
         )
@@ -49,7 +54,7 @@ internal data class PendingNegotiation(
         }
       }
           .getOrNull()
-      if (restored == null) handle.remove<ArrayList<String>>(KEY)
+      if (restored == null) handle.remove<Any>(KEY)
       return restored
     }
   }

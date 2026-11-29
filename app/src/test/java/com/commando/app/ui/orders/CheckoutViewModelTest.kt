@@ -1,6 +1,10 @@
 package com.commando.app.ui.orders
 
 // AI assistance: Claude Code (#419).
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.commando.app.data.repository.FakeOrderRepository
 import com.commando.app.data.repository.FakeTripRepository
 import com.commando.app.data.repository.OrderRepository
@@ -8,6 +12,8 @@ import com.commando.app.data.repository.OrderResult
 import com.commando.app.data.repository.PaymentError
 import com.commando.app.data.repository.PaymentRepository
 import com.commando.app.data.repository.PaymentResult
+import com.commando.app.data.repository.TripRepository
+import com.commando.app.data.repository.TripResult
 import com.commando.app.model.*
 import com.commando.app.ui.orders.OrderPaymentFixture.order
 import com.commando.app.ui.orders.OrderPaymentFixture.payment
@@ -248,6 +254,52 @@ class CheckoutViewModelTest {
     val owner = viewModel(payments())
     advanceUntilIdle()
     assertTrue(owner.uiState.value !is CheckoutUiState.Content)
+  }
+
+  @Test
+  fun tripThatDoesNotMatchTheOrderIsIneligible() = runTest {
+    val trips =
+        object : TripRepository by FakeTripRepository(trip.ownerId, initialTrips = listOf(trip)) {
+          override suspend fun getTripById(tripId: String) =
+              TripResult.Success(trip.copy(id = "other-trip"))
+        }
+    val payments = payments()
+    val vm =
+        CheckoutViewModel(
+            order.id,
+            FakeOrderRepository({ user }, listOf(order)),
+            trips,
+            { payments },
+            { user },
+        )
+    advanceUntilIdle()
+    assertEquals(CheckoutUiState.Ineligible, vm.uiState.value)
+    vm.pay()
+    advanceUntilIdle()
+    assertTrue(payments.calls.isEmpty())
+  }
+
+  @Test
+  fun leavingDuringProcessingCancelsAndReopeningOnlyReadsTheStoredPayment() = runTest {
+    val payments = payments()
+    payments.gate = CompletableDeferred()
+    val store = ViewModelStore()
+    val first =
+        ViewModelProvider.create(store, viewModelFactory { initializer { viewModel(payments) } })[
+                CheckoutViewModel::class]
+    advanceUntilIdle()
+    first.pay()
+    runCurrent()
+    assertTrue(first.content().processing)
+    store.clear()
+    advanceUntilIdle()
+    assertEquals(1, payments.calls.size)
+    // The server may still have committed the first attempt; reopening reconciles, never resubmits.
+    val reopened = viewModel(payments(payment(PaymentStatus.PENDING, PaymentMethod.CARD)))
+    advanceUntilIdle()
+    assertEquals(PaymentStatus.PENDING, reopened.content().status)
+    assertTrue(reopened.content().methodLocked)
+    assertFalse(reopened.content().processing)
   }
 
   @Test

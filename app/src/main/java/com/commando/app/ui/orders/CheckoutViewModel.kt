@@ -135,6 +135,8 @@ class CheckoutViewModel(
           is TripResult.Success -> result.data
           else -> return CheckoutUiState.LoadFailed
         }
+    // Same rule as Order Details' Pay entry: never charge against a mismatched trip.
+    if (trip.id != order.tripId) return CheckoutUiState.Ineligible
     val payment =
         when (val result = guarded { payments.getPayment(orderId) }) {
           is PaymentResult.Success -> result.data

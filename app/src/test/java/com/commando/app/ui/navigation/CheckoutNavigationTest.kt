@@ -3,9 +3,12 @@ package com.commando.app.ui.navigation
 // AI assistance: Claude Code (#419).
 import android.content.Context
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.credentials.Credential
+import com.commando.app.data.connectivity.FakeConnectivityMonitor
 import com.commando.app.data.repository.FakeCommandoPositionRepository
 import com.commando.app.data.repository.FakeOrderRepository
 import com.commando.app.data.repository.FakeTripRepository
@@ -20,6 +23,7 @@ import com.commando.app.ui.orders.MyOrdersTestTags
 import com.commando.app.ui.orders.OrderDetailsTestTags
 import com.commando.app.ui.theme.SampleAppTheme
 import java.time.Instant
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -57,6 +61,8 @@ class CheckoutNavigationTest {
       )
   // One store for the session: Order Details and checkout each build their own repository on it.
   private val payments = FakeCheckoutPayments(order, trip.ownerId, { auth.currentUser?.uid })
+  private val trips = FakeTripRepository("alice", initialTrips = listOf(trip))
+  private val connectivity = FakeConnectivityMonitor()
   private val credentials =
       object : GoogleCredentialClient {
         override suspend fun request(context: Context): Credential? = null
@@ -64,21 +70,25 @@ class CheckoutNavigationTest {
         override suspend fun clearSession() {}
       }
 
-  private fun show(paymentFactory: ((() -> String?) -> PaymentRepository)?) {
-    compose.setContent {
-      SampleAppTheme {
-        CommandoApp(
-            auth,
-            FakeTripRepository("alice", initialTrips = listOf(trip)),
-            credentials,
-            orderRepositoryFactory = { FakeOrderRepository(it, listOf(order)) },
-            ratingRepositoryFactory = { error("Checkout must not initialize ratings") },
-            positionRepositoryFactory = {
-              FakeCommandoPositionRepository(MutableStateFlow(auth.currentUser?.uid))
-            },
-            paymentRepositoryFactory = paymentFactory,
-        )
-      }
+  private fun show(paymentFactory: ((() -> String?) -> PaymentRepository)?) = compose.setContent {
+    app(paymentFactory)
+  }
+
+  @Composable
+  private fun app(paymentFactory: ((() -> String?) -> PaymentRepository)?) {
+    SampleAppTheme {
+      CommandoApp(
+          auth,
+          trips,
+          credentials,
+          orderRepositoryFactory = { FakeOrderRepository(it, listOf(order)) },
+          ratingRepositoryFactory = { error("Checkout must not initialize ratings") },
+          positionRepositoryFactory = {
+            FakeCommandoPositionRepository(MutableStateFlow(auth.currentUser?.uid))
+          },
+          paymentRepositoryFactory = paymentFactory,
+          connectivityMonitor = connectivity,
+      )
     }
   }
 
@@ -132,6 +142,26 @@ class CheckoutNavigationTest {
     compose.waitUntil(5_000) {
       compose.onAllNodesWithText("Paid with TWINT").fetchSemanticsNodes().isNotEmpty()
     }
+  }
+
+  @Test
+  fun recreationDuringProcessingKeepsTheSingleInFlightPayment() {
+    val gate = CompletableDeferred<Unit>()
+    payments.gate = gate
+    val restoration = StateRestorationTester(compose)
+    restoration.setContent { app { payments } }
+    openOrderDetails()
+    compose.onNodeWithTag(OrderDetailsTestTags.PAY).performScrollTo().performClick()
+    waitForTag(CheckoutTestTags.PRIMARY)
+    compose.onNodeWithTag(CheckoutTestTags.METHOD_CARD).performScrollTo().performClick()
+    compose.onNodeWithTag(CheckoutTestTags.PRIMARY).performClick()
+    waitForTag(CheckoutTestTags.PROCESSING)
+    restoration.emulateSavedInstanceStateRestore()
+    waitForTag(CheckoutTestTags.PROCESSING)
+    compose.onNodeWithTag(CheckoutTestTags.METHOD_CARD).assertIsSelected()
+    gate.complete(Unit)
+    waitForTag(CheckoutTestTags.CONFIRMED)
+    assertEquals(listOf(PaymentMethod.CARD), payments.calls)
   }
 
   @Test

@@ -96,6 +96,10 @@ class NotificationRepositoryFirestoreTest {
   fun additionalCancellationKeepsItsIdAndReadState() =
       persistedEvent(NotificationEventType.ORDER_CANCELLED, true)
 
+  @Test
+  fun handoffKeepsItsIdAndReadState() =
+      persistedEvent(NotificationEventType.ORDER_READY_FOR_HANDOFF)
+
   private fun persistedEvent(type: NotificationEventType, additional: Boolean = false) = runTest {
     val expected = event.copy(type = type, isAdditionalRecipient = additional)
     val id = "order_${type.name}" + if (additional) "_recipient" else ""
@@ -119,6 +123,8 @@ class NotificationRepositoryFirestoreTest {
         listOf(
             NotificationEventType.ORDER_CANCELLED to "order_ORDER_CANCELLED_other",
             NotificationEventType.ORDER_CANCELLED to "order_ORDER_CANCELLED_recipient_extra",
+            NotificationEventType.ORDER_READY_FOR_HANDOFF to
+                "order_ORDER_READY_FOR_HANDOFF_recipient",
             ORDER_PLACED to "order_ORDER_PLACED_recipient",
         )) {
       every { events.documents } returns

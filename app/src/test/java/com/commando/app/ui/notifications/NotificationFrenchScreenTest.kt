@@ -78,6 +78,14 @@ class NotificationFrenchScreenTest {
   }
 
   @Test
+  fun handoffShowsFrenchReadyWording() =
+      showEvent(
+          NotificationEventType.ORDER_READY_FOR_HANDOFF,
+          R.string.notifications_ready,
+          R.string.notifications_ready_body,
+      )
+
+  @Test
   fun cancellationShowsNeutralFrenchWording() {
     showEvent(
         NotificationEventType.ORDER_CANCELLED,

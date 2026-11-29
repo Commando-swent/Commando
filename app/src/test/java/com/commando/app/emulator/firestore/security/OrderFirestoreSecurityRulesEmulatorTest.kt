@@ -591,15 +591,12 @@ class OrderFirestoreSecurityRulesEmulatorTest {
               mapOf("createdAt" to Timestamp(0, 0)),
               mapOf("extra" to true),
           )) {
-        assertPermissionDenied { ref.update(mutation + ("status" to "CANCELLED")).await() }
+        assertPermissionDenied {
+          writeDecision(requester, saved.id, "CANCELLED", mutation = mutation)
+        }
       }
       assertEquals(original, ref.get(Source.SERVER).await().data)
-      requester.firestore
-          .runBatch {
-            it.update(ref, "status", "CANCELLED")
-            it.moveOpenOrderCount(requester, saved.tripId, saved.id, -1)
-          }
-          .await()
+      writeDecision(requester, saved.id, "CANCELLED")
       assertEquals(original + ("status" to "CANCELLED"), ref.get(Source.SERVER).await().data)
       for (client in listOf(requester, owner)) for (status in OrderStatus.entries) {
         assertPermissionDenied {
@@ -733,10 +730,9 @@ class OrderFirestoreSecurityRulesEmulatorTest {
         assertEquals(OrderResult.Error(error), orders(client).markReadyForHandoff(saved.id))
       }
       val accepted = createOrder(requester, publish(owner))
-      val readyRef = owner.firestore.collection("orders").document(accepted.id)
       writeDecision(owner, accepted.id, "ACCEPTED")
       for (mutation in mutations) assertPermissionDenied {
-        readyRef.update(mutation + ("status" to "READY_FOR_HANDOFF")).await()
+        writeDecision(owner, accepted.id, "READY_FOR_HANDOFF", mutation = mutation)
       }
       for (client in listOf(requester, other, signedOut)) {
         assertPermissionDenied {
@@ -1009,6 +1005,15 @@ class OrderFirestoreSecurityRulesEmulatorTest {
     val stored = runCatching { ref.get(Source.SERVER).await() }.getOrNull()
     val requester = recipient ?: stored!!.getString("requesterId")!!
     val tripId = stored?.getString("tripId")
+    val owner =
+        if (status == "CANCELLED" && tripId != null)
+            client.firestore
+                .collection("trips")
+                .document(tripId)
+                .get(Source.SERVER)
+                .await()
+                .getString("ownerId")
+        else null
     client.firestore
         .runBatch {
           it.update(ref, mutation + ("status" to status))
@@ -1016,7 +1021,15 @@ class OrderFirestoreSecurityRulesEmulatorTest {
               client.firestore.collection("orderEvents").document("${id}_ORDER_$status"),
               event(id, requester, "ORDER_$status"),
           )
-          if (status != "ACCEPTED" && tripId != null) it.moveOpenOrderCount(client, tripId, id, -1)
+          if (owner != null)
+              it.set(
+                  client.firestore
+                      .collection("orderEvents")
+                      .document("${id}_ORDER_CANCELLED_$owner"),
+                  event(id, owner, "ORDER_CANCELLED"),
+              )
+          if (status in listOf("REJECTED", "CANCELLED") && tripId != null)
+              it.moveOpenOrderCount(client, tripId, id, -1)
         }
         .await()
   }
@@ -1082,7 +1095,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
   }
 
   @Test
-  fun cancellationAndReadinessRaceLeavesOneWinnerAndAnEventOnlyForACancellation() = runTest {
+  fun cancellationAndReadinessRacePublishesOnlyTheWinnersEventSet() = runTest {
     withClients("owner" to true, "requester" to true) { (owner, requester) ->
       val order = acceptedOrder(owner, requester)
       val gate = CompletableDeferred<Unit>()
@@ -1114,6 +1127,84 @@ class OrderFirestoreSecurityRulesEmulatorTest {
       }
       // The requester can read its own events; a missing one is denied like a foreign one.
       if (cancelled) cancelledEvent() else assertPermissionDenied("event") { cancelledEvent() }
+      for (client in listOf(owner, requester)) {
+        val types =
+            client.firestore
+                .collection("orderEvents")
+                .whereEqualTo("recipientId", client.auth.currentUser!!.uid)
+                .get(Source.SERVER)
+                .await()
+                .documents
+                .map { it.getString("type") }
+                .toSet()
+        assertEquals(
+            if (client == owner)
+                setOf("ORDER_PLACED") + (if (cancelled) setOf("ORDER_CANCELLED") else emptySet())
+            else
+                setOf(
+                    "ORDER_ACCEPTED",
+                    if (cancelled) "ORDER_CANCELLED" else "ORDER_READY_FOR_HANDOFF",
+                ),
+            types,
+        )
+      }
+    }
+  }
+
+  @Test fun requesterCancellationRequiresOwnerEvent() = missingCancellationEvent(false)
+
+  @Test fun requesterCancellationRequiresRequesterEvent() = missingCancellationEvent(true)
+
+  @Test fun ownerCancellationRequiresOwnerEvent() = missingCancellationEvent(false, true)
+
+  @Test fun ownerCancellationRequiresRequesterEvent() = missingCancellationEvent(true, true)
+
+  private fun missingCancellationEvent(omitRequester: Boolean, accepted: Boolean = false) =
+      runTest {
+        withClients("owner" to true, "requester" to true) { (owner, requester) ->
+          val order =
+              if (accepted) acceptedOrder(owner, requester)
+              else createOrder(requester, publish(owner))
+          val actor = if (accepted) owner else requester
+          val uid = if (omitRequester) owner.auth.currentUser!!.uid else order.requesterId
+          val type = NotificationEventType.ORDER_CANCELLED
+          val id = type.eventId(order.id, uid.takeIf { omitRequester })
+          val ref = actor.firestore.collection("orders").document(order.id)
+          val trip = actor.firestore.collection("trips").document(order.tripId)
+          val before = trip.get(Source.SERVER).await().data
+          assertPermissionDenied {
+            actor.firestore
+                .runBatch {
+                  it.update(ref, "status", "CANCELLED")
+                  it.moveOpenOrderCount(actor, order.tripId, order.id, -1)
+                  it.set(
+                      actor.firestore.collection("orderEvents").document(id),
+                      event(order.id, uid, type.name),
+                  )
+                }
+                .await()
+          }
+          assertEquals(OrderResult.Success(order), orders(requester).getOrderById(order.id))
+          assertEquals(before, trip.get(Source.SERVER).await().data)
+          val client = if (omitRequester) owner else requester
+          assertPermissionDenied {
+            client.firestore.collection("orderEvents").document(id).get(Source.SERVER).await()
+          }
+        }
+      }
+
+  @Test
+  fun handoffWithoutItsEventLeavesAcceptedOrderUnchanged() = runTest {
+    withClients("owner" to true, "requester" to true) { (owner, requester) ->
+      val order = acceptedOrder(owner, requester)
+      assertPermissionDenied {
+        owner.firestore
+            .collection("orders")
+            .document(order.id)
+            .update("status", "READY_FOR_HANDOFF")
+            .await()
+      }
+      assertEquals(OrderResult.Success(order), orders(requester).getOrderById(order.id))
     }
   }
 
@@ -1358,6 +1449,14 @@ class OrderFirestoreSecurityRulesEmulatorTest {
                         .document("${order.id}_ORDER_CANCELLED"),
                     event(order.id, order.requesterId, "ORDER_CANCELLED"),
                 )
+                val uid = owner.auth.currentUser!!.uid
+                it.set(
+                    owner.firestore
+                        .collection("orderEvents")
+                        .document("${order.id}_ORDER_CANCELLED_$uid"),
+                    event(order.id, uid, "ORDER_CANCELLED"),
+                )
+                it.moveOpenOrderCount(owner, order.tripId, order.id, -1)
                 it.set(reliability(owner), counts(0, 1))
                 it.set(
                     owner.firestore
@@ -1387,6 +1486,15 @@ class OrderFirestoreSecurityRulesEmulatorTest {
     )
     assertEquals(before, reliability(owner).get(Source.SERVER).await().data)
     assertEquals(OrderResult.Success(order), orders(owner).getOrderById(order.id))
+    val types =
+        owner.firestore
+            .collection("orderEvents")
+            .whereEqualTo("recipientId", owner.auth.currentUser!!.uid)
+            .get(Source.SERVER)
+            .await()
+            .documents
+            .map { it.getString("type") }
+    assertEquals(listOf("ORDER_PLACED"), types)
   }
 
   @Test

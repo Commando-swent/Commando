@@ -158,8 +158,90 @@ class OrderRefundControllerTest {
     assertFalse((f.state as RefundUiState.Content).processing)
   }
 
-  private class Fixture(scope: CoroutineScope, refund: Refund? = null) {
-    var uid: String? = PaymentFixtures.order.requesterId
+  @Test
+  fun refreshDuringSubmissionIsIgnored() = runTest {
+    val f = Fixture(this)
+    val gate = CompletableDeferred<Unit>()
+    f.request = {
+      gate.await()
+      f.backend.refundForCancellation("order")
+    }
+    val request = async { f.controller.beforeCancellation(payment) }
+    runCurrent()
+    f.controller.load(payment, true)
+    assertEquals(1, f.reads)
+    gate.complete(Unit)
+    assertTrue(request.await())
+  }
+
+  @Test
+  fun endedSessionCannotRefresh() = runTest {
+    val f = Fixture(this)
+    f.controller.endSession()
+    f.controller.load(payment, true)
+    assertEquals(0, f.reads)
+    assertEquals(RefundUiState.Hidden, f.state)
+  }
+
+  @Test
+  fun signedOutSessionCannotSubmitOrRead() = runTest {
+    val f = Fixture(this, initialUser = null)
+    f.controller.load(payment, true)
+    assertFalse(f.controller.beforeCancellation(payment))
+    assertEquals(0, f.reads + f.requests)
+  }
+
+  @Test
+  fun blankSessionCannotSubmitOrRead() = runTest {
+    val f = Fixture(this, initialUser = " ")
+    assertFalse(f.controller.beforeCancellation(payment))
+    assertEquals(0, f.reads + f.requests)
+  }
+
+  @Test
+  fun accountChangeDuringReconciliationNeverSubmits() = runTest {
+    val f = Fixture(this)
+    f.read = {
+      f.uid = "another-account"
+      PaymentResult.Success(null)
+    }
+    assertFalse(f.controller.beforeCancellation(payment))
+    assertEquals(0, f.requests)
+    assertEquals(RefundUiState.Hidden, f.state)
+  }
+
+  @Test
+  fun accountChangeDuringRequestDiscardsConfirmation() = runTest {
+    val f = Fixture(this)
+    f.request = {
+      f.uid = "another-account"
+      PaymentResult.Success(PaymentFixtures.refund())
+    }
+    assertFalse(f.controller.beforeCancellation(payment))
+    assertEquals(RefundUiState.Content(PaymentFixtures.captured, null, processing = true), f.state)
+  }
+
+  @Test
+  fun pendingCommandResultDoesNotAuthorizeCancellation() = runTest {
+    val f = Fixture(this)
+    f.request = { PaymentResult.Success(PaymentFixtures.refund(RefundStatus.PENDING)) }
+    assertFalse(f.controller.beforeCancellation(payment))
+    assertEquals(RefundStatus.PENDING, (f.state as RefundUiState.Content).refund?.status)
+  }
+
+  @Test
+  fun productionRepositoryKeepsRefundCommandsDisabled() {
+    val repository =
+        PaymentRepositoryFirestore({ PaymentFixtures.order.requesterId }, io.mockk.mockk())
+    assertFalse(repository.supportsRefundRequests)
+  }
+
+  private class Fixture(
+      scope: CoroutineScope,
+      refund: Refund? = null,
+      initialUser: String? = PaymentFixtures.order.requesterId,
+  ) {
+    var uid: String? = initialUser
     var enabled = true
     var reads = 0
     var requests = 0

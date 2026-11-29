@@ -5,13 +5,16 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.commando.app.MainDispatcherRule
 import com.commando.app.R
+import com.commando.app.data.cache.SessionCache
 import com.commando.app.data.repository.*
 import com.commando.app.model.*
 import com.commando.app.testing.PaymentFixtures
 import com.commando.app.ui.orders.OrderPaymentFixture.order
 import com.commando.app.ui.orders.OrderPaymentFixture.trip
 import com.commando.app.ui.theme.SampleAppTheme
+import kotlinx.coroutines.*
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Rule
@@ -32,6 +35,14 @@ class OrderRefundIntegrationTest {
       PaymentFixtures.refund().copy(amountCents = payment.amountCents, requestedBy = trip.ownerId)
   private var saved: Refund? = null
   private var enabled = true
+  private val user = MutableStateFlow<String?>(trip.ownerId)
+  private val online = MutableStateFlow(true)
+  private val cache by lazy { SessionCache { user.value } }
+  private var paymentRead: suspend () -> PaymentResult<Payment?> = {
+    PaymentResult.Success(payment)
+  }
+  private var refundRead: suspend () -> PaymentResult<Refund?> = { PaymentResult.Success(saved) }
+  private var reads = 0
   private val payments =
       object :
           PaymentRepository by FakePaymentRepository(
@@ -43,7 +54,12 @@ class OrderRefundIntegrationTest {
         override val supportsRefundRequests
           get() = enabled
 
-        override suspend fun getRefund(orderId: String) = PaymentResult.Success(saved)
+        override suspend fun getPayment(orderId: String) = paymentRead()
+
+        override suspend fun getRefund(orderId: String): PaymentResult<Refund?> {
+          reads++
+          return refundRead()
+        }
 
         override suspend fun refundForCancellation(orderId: String): PaymentResult<Refund> {
           saved = refund
@@ -51,13 +67,17 @@ class OrderRefundIntegrationTest {
         }
       }
 
-  private fun model() =
+  private fun model(configured: Boolean = true, stored: Order = order, useCache: Boolean = true) =
       OrderDetailsViewModel(
           order.id,
-          orders,
+          if (stored == order) orders
+          else FakeOrderRepository({ user.value }, listOf(stored), tripRepository = trips),
           trips,
-          { trip.ownerId },
-          paymentRepositoryFactory = { payments },
+          { user.value },
+          sessionChanges = user,
+          paymentRepositoryFactory = if (configured) ({ payments }) else null,
+          online = online,
+          cache = if (useCache) cache else null,
       )
 
   @Test
@@ -105,6 +125,162 @@ class OrderRefundIntegrationTest {
     val content = vm.uiState.value as OrderDetailsUiState.Content
     assertEquals(OrderStatus.ACCEPTED, content.order.status)
     assertTrue(content.refund is RefundUiState.Unavailable)
+    assertNull(saved)
+  }
+
+  @Test
+  fun refreshWhileLoadingDoesNotStartARefundRead() = runTest {
+    val vm = model()
+    vm.refreshRefund()
+    assertEquals(0, reads)
+    advanceUntilIdle()
+  }
+
+  @Test
+  fun refreshWithoutPaymentIntegrationDoesNothing() = runTest {
+    val vm = model(configured = false)
+    advanceUntilIdle()
+    vm.refreshRefund()
+    assertEquals(RefundUiState.Hidden, (vm.uiState.value as OrderDetailsUiState.Content).refund)
+  }
+
+  @Test
+  fun refreshAfterAccountChangeEndsTheSession() = runTest {
+    val vm = model()
+    advanceUntilIdle()
+    user.value = "another-account"
+    vm.refreshRefund()
+    assertEquals(OrderDetailsUiState.SessionEnded, vm.uiState.value)
+  }
+
+  @Test
+  fun offlineRefreshCannotReadRefunds() = runTest {
+    val vm = model()
+    advanceUntilIdle()
+    online.value = false
+    runCurrent()
+    val previous = reads
+    vm.refreshRefund()
+    advanceUntilIdle()
+    assertEquals(previous, reads)
+    assertEquals(RefundUiState.Hidden, (vm.uiState.value as OrderDetailsUiState.Content).refund)
+  }
+
+  @Test
+  fun refreshDuringCancellationDoesNotDuplicateRefundReads() = runTest {
+    val gate = CompletableDeferred<PaymentResult<Refund?>>()
+    val vm = model()
+    advanceUntilIdle()
+    refundRead = { gate.await() }
+    vm.cancel()
+    runCurrent()
+    val previous = reads
+    vm.refreshRefund()
+    assertEquals(previous, reads)
+    gate.complete(PaymentResult.Success(refund))
+    advanceUntilIdle()
+    assertEquals(
+        OrderStatus.CANCELLED,
+        (vm.uiState.value as OrderDetailsUiState.Content).order.status,
+    )
+  }
+
+  @Test
+  fun requesterCanCancelAnUnpaidPendingOrder() = runTest {
+    user.value = order.requesterId
+    paymentRead = { PaymentResult.Success(null) }
+    val vm = model(stored = order.copy(status = OrderStatus.PENDING))
+    advanceUntilIdle()
+    vm.refreshRefund()
+    advanceUntilIdle()
+    vm.cancel()
+    advanceUntilIdle()
+    assertEquals(
+        OrderStatus.CANCELLED,
+        (vm.uiState.value as OrderDetailsUiState.Content).order.status,
+    )
+    assertEquals(0, reads)
+  }
+
+  @Test
+  fun requesterRefreshOfAcceptedOrderHidesMissingRefund() = runTest {
+    user.value = order.requesterId
+    val vm = model()
+    advanceUntilIdle()
+    vm.refreshRefund()
+    advanceUntilIdle()
+    assertEquals(RefundUiState.Hidden, (vm.uiState.value as OrderDetailsUiState.Content).refund)
+  }
+
+  @Test
+  fun lateRefundCannotRestoreAnotherAccountsContent() = runTest {
+    val gate = CompletableDeferred<PaymentResult<Refund?>>()
+    refundRead = { withContext(NonCancellable) { gate.await() } }
+    val vm = model()
+    runCurrent()
+    user.value = "another-account"
+    runCurrent()
+    gate.complete(PaymentResult.Success(refund))
+    advanceUntilIdle()
+    assertEquals(OrderDetailsUiState.SessionEnded, vm.uiState.value)
+  }
+
+  @Test
+  fun reconnectDoesNotRefreshRefundsFromCachedContent() = runTest {
+    val vm = model()
+    advanceUntilIdle()
+    online.value = false
+    runCurrent()
+    val previous = reads
+    online.value = true
+    vm.refreshRefund()
+    assertEquals(previous, reads)
+    assertFalse((vm.uiState.value as OrderDetailsUiState.Content).live)
+    advanceUntilIdle()
+  }
+
+  @Test
+  fun disconnectWithoutACachedOrderReleasesCancellation() = runTest {
+    val gate = CompletableDeferred<PaymentResult<Payment?>>()
+    paymentRead = { gate.await() }
+    val vm = model(useCache = false)
+    runCurrent()
+    vm.cancel()
+    runCurrent()
+    online.value = false
+    advanceUntilIdle()
+    assertEquals(OrderDetailsUiState.OfflineUnavailable, vm.uiState.value)
+    assertNull(saved)
+  }
+
+  @Test
+  fun accountChangeWhileAwaitingPaymentPreventsCancellation() = runTest {
+    val gate = CompletableDeferred<PaymentResult<Payment?>>()
+    paymentRead = { gate.await() }
+    val vm = model()
+    runCurrent()
+    vm.cancel()
+    runCurrent()
+    user.value = "another-account"
+    advanceUntilIdle()
+    assertEquals(OrderDetailsUiState.SessionEnded, vm.uiState.value)
+    assertNull(saved)
+  }
+
+  @Test
+  fun disconnectWhileWaitingForPaymentDoesNotCancelTheOrder() = runTest {
+    val gate = CompletableDeferred<PaymentResult<Payment?>>()
+    paymentRead = { gate.await() }
+    val vm = model()
+    runCurrent()
+    vm.cancel()
+    runCurrent()
+    online.value = false
+    advanceUntilIdle()
+    val content = vm.uiState.value as OrderDetailsUiState.Content
+    assertFalse(content.live)
+    assertFalse(content.isSaving)
+    assertEquals(OrderStatus.ACCEPTED, content.order.status)
     assertNull(saved)
   }
 }
@@ -168,4 +344,42 @@ class OrderRefundScreenTest {
     show(RefundUiState.Hidden)
     compose.onNodeWithTag(OrderRefundTestTags.STATUS).assertDoesNotExist()
   }
+
+  @Test
+  fun processingShowsProgressAndDisablesRefresh() {
+    show(RefundUiState.Content(PaymentFixtures.captured, null, processing = true))
+    compose.onNodeWithTag(OrderRefundTestTags.PROGRESS).assertExists()
+    compose.onNodeWithTag(OrderRefundTestTags.REFRESH).performScrollTo().assertIsNotEnabled()
+  }
+
+  private fun feedback(state: RefundUiState, message: Int) {
+    show(state)
+    val context =
+        androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+    compose.onNodeWithText(context.getString(message)).performScrollTo().assertIsDisplayed()
+  }
+
+  @Test
+  fun pendingPaymentRequiresConfirmation() =
+      feedback(
+          RefundUiState.Content(
+              PaymentFixtures.captured.copy(status = PaymentStatus.PENDING),
+              null,
+          ),
+          R.string.refund_payment_unconfirmed,
+      )
+
+  @Test
+  fun missingRefundRequiresARefundBeforeCancellation() =
+      feedback(
+          RefundUiState.Content(PaymentFixtures.captured, null),
+          R.string.refund_required,
+      )
+
+  @Test
+  fun failedRefundCommandShowsUnavailableFeedback() =
+      feedback(
+          RefundUiState.Content(PaymentFixtures.captured, null, error = PaymentError.UNKNOWN),
+          R.string.refund_unavailable,
+      )
 }

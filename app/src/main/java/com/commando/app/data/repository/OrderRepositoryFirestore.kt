@@ -529,25 +529,14 @@ internal class FirebaseOrderFirestoreDataSource(
       // Retried callbacks authorize current persisted data before writing.
       ensureSession()
       if (changesOrder) {
-        ownerId?.let {
-          if (target == OrderStatus.DELIVERED || countLateCancellation) {
-            transaction.recordReliability(ref, it, target == OrderStatus.DELIVERED)
-          }
-          if (target == OrderStatus.CANCELLED) {
-            transaction.setCancellationEvents(ref, document, it)
-          }
-        }
-        val status = target.name
-        transaction.update(ref, "status", status)
-        if (target != OrderStatus.CANCELLED) {
-          ownerTransition?.let { transaction.setDecisionEvent(ref, document, it) }
-        }
-        if (!target.blocksTripCompletion()) {
-          val tripId = document.data.getValue("tripId") as String
-          transaction.update(tripReference(tripId), openOrderCountMove(-1))
-          transaction.set(counterWitness(tripId), mapOf(FIELD_LAST_ORDER_ID to id))
-        }
-        document.copy(data = document.data + ("status" to status))
+        transaction.applyOrderTransition(
+            ref,
+            document,
+            target,
+            ownerId,
+            ownerTransition,
+            countLateCancellation,
+        )
       } else document
     }
     suspend fun readBack() = attempt(write = false).await().also { ensureSession() }
@@ -563,6 +552,36 @@ internal class FirebaseOrderFirestoreDataSource(
           reconcileDeniedTransition(denied, from, ::readBack, retryLateCancellation)
         }
         .also { ensureSession() }
+  }
+
+  /** Applies transition writes after all transactional reads and session checks. */
+  private fun Transaction.applyOrderTransition(
+      ref: DocumentReference,
+      document: OrderFirestoreDocument,
+      target: OrderStatus,
+      ownerId: String?,
+      ownerTransition: OwnerOrderTransition?,
+      countLateCancellation: Boolean,
+  ): OrderFirestoreDocument {
+    ownerId?.let {
+      if (target == OrderStatus.DELIVERED || countLateCancellation) {
+        recordReliability(ref, it, target == OrderStatus.DELIVERED)
+      }
+      if (target == OrderStatus.CANCELLED) {
+        setCancellationEvents(ref, document, it)
+      }
+    }
+    val status = target.name
+    update(ref, "status", status)
+    if (target != OrderStatus.CANCELLED) {
+      ownerTransition?.let { setDecisionEvent(ref, document, it) }
+    }
+    if (!target.blocksTripCompletion()) {
+      val tripId = document.data.getValue("tripId") as String
+      update(tripReference(tripId), openOrderCountMove(-1))
+      set(counterWitness(tripId), mapOf(FIELD_LAST_ORDER_ID to ref.id))
+    }
+    return document.copy(data = document.data + ("status" to status))
   }
 
   /**

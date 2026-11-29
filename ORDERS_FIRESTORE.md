@@ -139,6 +139,15 @@ Only the persisted trip owner can create a notice for an `ACCEPTED` or `READY_FO
 
 Unknown send outcomes retain the original ID and duration for reconciliation. Definitive failures discard both; a subsequent text send uses the typed draft, while the delay-specific retry explicitly submits the failed duration with a new ID.
 
+### Notification reader compatibility prerequisite
+
+The compatibility APK accepts legacy and recipient-suffixed cancellation IDs, preserving stored read
+state and visibility. It does not publish additional events or change Firestore rules. Unknown canonical
+future event types are skipped. Neutral cancellation wording supports either recipient.
+Release this reader before #509 activation. Installation is not enforced: obsolete APKs may reject
+suffixed IDs, and strict activation rules reject their incomplete writes. Mixed-version compatibility
+is not guaranteed; production activation remains blocked pending an owner-approved rollout decision.
+
 ## Commando cancellation of accepted orders — #388 / #401
 
 AI assistance: Claude Code.

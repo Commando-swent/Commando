@@ -3,16 +3,22 @@ package com.commando.app.model
 // AI assistance: OpenAI Codex; Commando cancellation event (#401): Claude Code.
 import java.time.Instant
 
-/** In-app order events; handoff events are outside #190. */
+/** Immutable in-app events published with their authoritative order transitions. */
 enum class NotificationEventType {
   ORDER_PLACED,
   ORDER_ACCEPTED,
   ORDER_REJECTED,
-  /** The trip owner cancelled an accepted order; its time is the trusted cancellation time. */
+  /** A committed cancellation; owner cancellations also provide the trusted cancellation time. */
   ORDER_CANCELLED;
 
-  /** A stable document ID, reused by event publication and inbox processing. */
-  fun eventId(orderId: String): String = "${orderId}_${name}"
+  /** Legacy ID, or the additional cancellation recipient's ID; acceptance IDs never change. */
+  fun eventId(orderId: String, additionalRecipientId: String? = null): String {
+    require(
+        additionalRecipientId == null ||
+            (this == ORDER_CANCELLED && additionalRecipientId.isNotBlank())
+    )
+    return "${orderId}_${name}" + (additionalRecipientId?.let { "_$it" } ?: "")
+  }
 }
 
 /** A persisted order event, independent of presentation language and read state. */
@@ -21,13 +27,16 @@ data class OrderNotificationEvent(
     val recipientId: String,
     val type: NotificationEventType,
     val occurredAt: Instant,
+    /** True only for the additional cancellation recipient; legacy events keep the default. */
+    val isAdditionalRecipient: Boolean = false,
 ) {
   init {
     require(orderId.isNotBlank() && recipientId.isNotBlank())
+    require(!isAdditionalRecipient || type == NotificationEventType.ORDER_CANCELLED)
   }
 
-  /** Stable across retries; scoped to the recipient's inbox by the repository. */
-  val id: String = type.eventId(orderId)
+  /** Stable canonical identity, also used for the recipient's persisted inbox entry. */
+  val id: String = type.eventId(orderId, recipientId.takeIf { isAdditionalRecipient })
 }
 
 /** The recipient's read state for an immutable event. */

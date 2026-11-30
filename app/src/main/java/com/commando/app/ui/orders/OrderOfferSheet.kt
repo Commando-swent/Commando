@@ -7,6 +7,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -33,16 +34,15 @@ internal fun OrderOfferSheet(
     clock: Clock,
 ) {
   val initial = snapshot.offer.terms
-  val key = "${snapshot.order.id}:$viewerId:${snapshot.offer.revision}"
+  val scope = snapshot.editorScope(viewerId)
   var fee by
-      rememberSaveable(key) {
-        mutableStateOf(BigDecimal(initial.feeCents).movePointLeft(2).toPlainString())
-      }
-  var location by rememberSaveable(key) { mutableStateOf(initial.location) }
-  var instant by rememberSaveable(key) { mutableStateOf(initial.at.toString()) }
+      rememberDraftField(scope, BigDecimal(initial.feeCents).movePointLeft(2).toPlainString())
+  var location by rememberDraftField(scope, initial.location)
+  var instant by rememberDraftField(scope, initial.at.toString())
   var datePicker by remember { mutableStateOf(false) }
   var timePicker by remember { mutableStateOf(false) }
   val time = Instant.parse(instant).atZone(clock.zone)
+  val now = rememberOfferTime(clock, time.toInstant())
   val cents = commissionCents(fee)
   val terms = cents?.let { OrderTerms(it, location.trim(), time.toInstant()) }
   ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -72,14 +72,18 @@ internal fun OrderOfferSheet(
       )
       Text(formatTripDeparture(time.toInstant(), LocalConfiguration.current.locales[0], clock.zone))
       Row {
-        TextButton({ datePicker = true }) { Text(stringResource(R.string.create_trip_date_label)) }
-        TextButton({ timePicker = true }) { Text(stringResource(R.string.chat_meetup_time)) }
+        TextButton({ datePicker = true }, Modifier.testTag(NegotiationTestTags.DATE)) {
+          Text(stringResource(R.string.create_trip_date_label))
+        }
+        TextButton({ timePicker = true }, Modifier.testTag(NegotiationTestTags.TIME)) {
+          Text(stringResource(R.string.chat_meetup_time))
+        }
       }
       Text(stringResource(R.string.negotiation_validation))
       Button(
           { if (terms != null && snapshot.acceptsTerms(terms, clock.instant())) onPropose(terms) },
           Modifier.fillMaxWidth().testTag(NegotiationTestTags.SEND),
-          enabled = terms != null && snapshot.acceptsTerms(terms, clock.instant()),
+          enabled = terms != null && snapshot.acceptsTerms(terms, now),
       ) {
         Text(stringResource(R.string.negotiation_send))
       }
@@ -99,3 +103,16 @@ internal fun OrderOfferSheet(
         timePicker = false
       }
 }
+
+@Composable
+private fun rememberDraftField(scope: List<String>, initial: String): MutableState<String> =
+    rememberSaveable(
+        scope,
+        stateSaver =
+            listSaver(
+                save = { scope + it },
+                restore = { if (it.dropLast(1) == scope) it.last() else initial },
+            ),
+    ) {
+      mutableStateOf(initial)
+    }

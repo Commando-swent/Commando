@@ -9,16 +9,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
 import com.commando.app.model.*
 import com.commando.app.ui.theme.SampleAppTheme
 import java.io.File
 import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
 import java.time.ZoneOffset
 import org.junit.Assert.*
 import org.junit.Rule
@@ -47,24 +51,32 @@ class OrderNegotiationPanelTest {
   private val proposals = mutableListOf<OrderTerms>()
   private val checkout = mutableListOf<Order>()
 
-  private fun show(override: OrderNegotiationState? = null) = compose.setContent {
-    SampleAppTheme {
-      Column(
-          Modifier.fillMaxSize()
-              .background(MaterialTheme.colorScheme.background)
-              .verticalScroll(rememberScrollState())
-              .padding(16.dp)
-      ) {
-        OrderNegotiationPanel(
-            override ?: state.value,
-            proposals::add,
-            decisions::add,
-            {},
-            onCheckout = { order, _ -> checkout += order },
-            clock = Clock.fixed(NegotiationFixture.now, ZoneOffset.UTC),
-        )
+  private fun show(
+      override: OrderNegotiationState? = null,
+      clock: Clock = Clock.fixed(NegotiationFixture.now, ZoneOffset.UTC),
+      restoration: StateRestorationTester? = null,
+      current: () -> OrderNegotiationState = { override ?: state.value },
+  ) {
+    val content: @Composable () -> Unit = {
+      SampleAppTheme {
+        Column(
+            Modifier.fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp)
+        ) {
+          OrderNegotiationPanel(
+              current(),
+              proposals::add,
+              decisions::add,
+              {},
+              onCheckout = { order, _ -> checkout += order },
+              clock = clock,
+          )
+        }
       }
     }
+    if (restoration == null) compose.setContent(content) else restoration.setContent(content)
   }
 
   @Test
@@ -224,7 +236,7 @@ class OrderNegotiationPanelTest {
   fun unchangedDateSelectionPreservesTheHandoffInstant() {
     show()
     tag(NegotiationTestTags.SUGGEST).performScrollTo().performClick()
-    compose.onNodeWithText("Date").performClick()
+    tag(NegotiationTestTags.DATE).performClick()
     compose.onNodeWithText("OK").performClick()
     tag(NegotiationTestTags.SEND).performScrollTo().performClick()
     assertEquals(listOf(original.offer.terms), proposals)
@@ -234,7 +246,7 @@ class OrderNegotiationPanelTest {
   fun unchangedTimeSelectionPreservesTheHandoffInstant() {
     show()
     tag(NegotiationTestTags.SUGGEST).performScrollTo().performClick()
-    compose.onNode(hasText("Meeting time") and hasClickAction()).performClick()
+    tag(NegotiationTestTags.TIME).performClick()
     compose.onNodeWithText("OK").performClick()
     tag(NegotiationTestTags.SEND).performScrollTo().performClick()
     assertEquals(listOf(original.offer.terms), proposals)
@@ -251,20 +263,210 @@ class OrderNegotiationPanelTest {
   }
 
   @Test
-  fun checkoutStaysDisabledDuringUncertainBusyOrOfflineState() {
-    val accepted = agreed()
+  fun checkoutStaysDisabledDuringUncertainState() =
+      disabledCheckout(notice = NegotiationNotice.UNCERTAIN)
+
+  @Test fun checkoutStaysDisabledDuringBusyState() = disabledCheckout(busy = true)
+
+  @Test fun checkoutStaysDisabledOffline() = disabledCheckout(online = false)
+
+  private fun disabledCheckout(
+      notice: NegotiationNotice? = null,
+      busy: Boolean = false,
+      online: Boolean = true,
+  ) {
     state.value =
         state.value.copy(
-            snapshot = accepted,
+            snapshot = agreed(),
             viewerId = original.order.requesterId,
-            notice = NegotiationNotice.UNCERTAIN,
+            notice = notice,
+            busy = busy,
+            online = online,
         )
     show()
     tag(NegotiationTestTags.CHECKOUT).assertIsNotEnabled()
-    state.value = state.value.copy(notice = null, busy = true)
-    tag(NegotiationTestTags.CHECKOUT).assertIsNotEnabled()
-    state.value = state.value.copy(busy = false, online = false)
-    tag(NegotiationTestTags.CHECKOUT).assertIsNotEnabled()
+  }
+
+  @Test
+  fun uncertainResponseRemainsUncertainAfterConnectivityLoss() {
+    state.value = state.value.copy(notice = NegotiationNotice.UNCERTAIN)
+    show()
+    state.value = state.value.copy(online = false)
+    tag(NegotiationTestTags.NOTICE)
+        .assertTextEquals(
+            org.robolectric.RuntimeEnvironment.getApplication()
+                .getString(com.commando.app.R.string.negotiation_uncertain)
+        )
+    tag(NegotiationTestTags.RETRY).assertIsNotEnabled()
+  }
+
+  @Test
+  fun editorDismissesOfflineAndDoesNotReopenOnReconnect() {
+    show()
+    tag(NegotiationTestTags.SUGGEST).performScrollTo().performClick()
+    tag(NegotiationTestTags.FEE).performTextReplacement("4.50")
+    state.value = state.value.copy(online = false)
+    tag(NegotiationTestTags.FEE).assertDoesNotExist()
+    state.value = state.value.copy(online = true)
+    tag(NegotiationTestTags.FEE).assertDoesNotExist()
+    tag(NegotiationTestTags.SUGGEST).performScrollTo().performClick()
+    tag(NegotiationTestTags.FEE).assertTextContains("3.00")
+    assertTrue(proposals.isEmpty())
+  }
+
+  @Test
+  fun offerExpiresWithoutAnyRepositoryUpdate() {
+    val clock = MutableClock()
+    show(clock = clock)
+    tag(NegotiationTestTags.ACCEPT).assertIsEnabled()
+    compose.runOnIdle { clock.time = original.offer.terms.at }
+    compose.mainClock.advanceTimeBy(1100)
+    tag(NegotiationTestTags.ACCEPT).assertIsNotEnabled()
+    tag(NegotiationTestTags.DECLINE).assertIsEnabled()
+  }
+
+  @Test
+  fun acceptRechecksExpiryBeforeTheNextTimerTick() {
+    val clock = MutableClock()
+    show(clock = clock)
+    tag(NegotiationTestTags.ACCEPT).performScrollTo()
+    compose.runOnIdle { clock.time = original.offer.terms.at }
+    tag(NegotiationTestTags.ACCEPT).performClick()
+    assertTrue(decisions.isEmpty())
+  }
+
+  @Test
+  fun confirmedHandoffUsesTheInjectedTimeZone() {
+    val zone = ZoneId.of("Asia/Tokyo")
+    show(clock = Clock.fixed(NegotiationFixture.now, zone))
+    val expected =
+        com.commando.app.ui.trips.formatTripDeparture(
+            original.offer.terms.at,
+            java.util.Locale.US,
+            zone,
+        )
+    compose.onNodeWithText(expected).assertExists()
+  }
+
+  @Test
+  fun sameRevisionDraftSurvivesRestoration() {
+    restoreEditor { it }
+    tag(NegotiationTestTags.FEE).assertTextContains("4.50")
+    tag(NegotiationTestTags.LOCATION).assertTextContains("Draft location")
+  }
+
+  @Test
+  fun supersedingRevisionDiscardsRestoredDraft() {
+    restoreEditor { it.copy(snapshot = counter) }
+    assertInitialDraft()
+  }
+
+  @Test
+  fun differentOrderDiscardsRestoredDraft() {
+    restoreEditor {
+      it.copy(snapshot = original.copy(order = original.order.copy(id = "another-order")))
+    }
+    assertInitialDraft()
+  }
+
+  @Test
+  fun differentAccountDiscardsRestoredDraft() {
+    restoreEditor { it.copy(viewerId = original.order.requesterId) }
+    assertInitialDraft()
+  }
+
+  private fun assertInitialDraft() {
+    tag(NegotiationTestTags.FEE).assertTextContains("3.00")
+    tag(NegotiationTestTags.LOCATION).assertTextContains(original.offer.terms.location)
+  }
+
+  private fun restoreEditor(
+      change: (OrderNegotiationState.Content) -> OrderNegotiationState.Content
+  ) {
+    var content = state.value
+    val restoration = StateRestorationTester(compose)
+    restoration.setContent {
+      SampleAppTheme {
+        OrderOfferSheet(
+            content.snapshot,
+            content.viewerId,
+            {},
+            proposals::add,
+            Clock.fixed(NegotiationFixture.now, ZoneOffset.UTC),
+        )
+      }
+    }
+    tag(NegotiationTestTags.FEE).performTextReplacement("4.50")
+    tag(NegotiationTestTags.LOCATION).performTextReplacement("Draft location")
+    content = change(content)
+    restoration.emulateSavedInstanceStateRestore()
+  }
+
+  @Test
+  fun sameRevisionRestoresOpenEditor() {
+    val restoration = StateRestorationTester(compose)
+    show(restoration = restoration)
+    tag(NegotiationTestTags.SUGGEST).performScrollTo().performClick()
+    tag(NegotiationTestTags.FEE).performTextReplacement("4.50")
+    restoration.emulateSavedInstanceStateRestore()
+    tag(NegotiationTestTags.FEE).assertTextContains("4.50")
+  }
+
+  @Test
+  fun supersedingRevisionDoesNotRestoreOpenEditor() {
+    var content = state.value
+    val restoration = StateRestorationTester(compose)
+    show(restoration = restoration, current = { content })
+    tag(NegotiationTestTags.SUGGEST).performScrollTo().performClick()
+    content = content.copy(snapshot = counter, viewerId = original.order.requesterId)
+    restoration.emulateSavedInstanceStateRestore()
+    tag(NegotiationTestTags.FEE).assertDoesNotExist()
+  }
+
+  @Test
+  fun closedEditorStaysClosedAfterRestoration() {
+    val restoration = StateRestorationTester(compose)
+    show(restoration = restoration)
+    restoration.emulateSavedInstanceStateRestore()
+    tag(NegotiationTestTags.FEE).assertDoesNotExist()
+    tag(NegotiationTestTags.SUGGEST).assertIsEnabled()
+  }
+
+  @Test
+  fun editorSendRechecksExpiryBeforeTheNextTimerTick() {
+    val clock = MutableClock()
+    show(clock = clock)
+    tag(NegotiationTestTags.SUGGEST).performScrollTo().performClick()
+    tag(NegotiationTestTags.SEND).performScrollTo()
+    compose.runOnIdle { clock.time = original.offer.terms.at }
+    tag(NegotiationTestTags.SEND).performClick()
+    assertTrue(proposals.isEmpty())
+  }
+
+  @Test
+  fun editorSendDisablesWhenTheDraftHandoffExpires() {
+    val clock = MutableClock()
+    show(clock = clock)
+    tag(NegotiationTestTags.SUGGEST).performScrollTo().performClick()
+    tag(NegotiationTestTags.SEND).assertIsEnabled()
+    compose.runOnIdle { clock.time = original.offer.terms.at }
+    compose.mainClock.advanceTimeBy(1100)
+    tag(NegotiationTestTags.SEND).assertIsNotEnabled()
+  }
+
+  @Test
+  fun busyRetryCannotStartAnotherReconciliation() {
+    state.value = state.value.copy(notice = NegotiationNotice.FAILED, busy = true)
+    show()
+    tag(NegotiationTestTags.RETRY).assertIsNotEnabled()
+  }
+
+  private class MutableClock(var time: Instant = NegotiationFixture.now) : Clock() {
+    override fun instant(): Instant = time
+
+    override fun getZone(): ZoneId = ZoneOffset.UTC
+
+    override fun withZone(zone: ZoneId): Clock = Clock.fixed(time, zone)
   }
 
   private fun capture(name: String) {

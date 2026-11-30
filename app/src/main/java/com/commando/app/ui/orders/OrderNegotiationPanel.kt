@@ -4,6 +4,7 @@ package com.commando.app.ui.orders
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -15,6 +16,9 @@ import com.commando.app.R
 import com.commando.app.model.*
 import com.commando.app.ui.trips.formatTripDeparture
 import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import kotlinx.coroutines.delay
 
 object NegotiationTestTags {
   const val CARD = "negotiation_card"
@@ -23,6 +27,8 @@ object NegotiationTestTags {
   const val DECLINE = "negotiation_decline"
   const val FEE = "negotiation_fee"
   const val LOCATION = "negotiation_location"
+  const val DATE = "negotiation_date"
+  const val TIME = "negotiation_time"
   const val SEND = "negotiation_send"
   const val NOTICE = "negotiation_notice"
   const val RETRY = "negotiation_retry"
@@ -71,8 +77,21 @@ private fun NegotiationContent(
 ) {
   val snapshot = state.snapshot
   val offer = snapshot.offer
+  val scope = snapshot.editorScope(state.viewerId)
   var editing by
-      rememberSaveable(snapshot.order.id, state.viewerId, offer.revision) { mutableStateOf(false) }
+      rememberSaveable(
+          scope,
+          stateSaver =
+              Saver<Boolean, List<String>>(
+                  save = { scope + it.toString() },
+                  restore = { it.dropLast(1) == scope && it.last().toBoolean() },
+              ),
+      ) {
+        mutableStateOf(false)
+      }
+  // Losing permission/connectivity dismisses an unsent editor; reconnect never reopens it.
+  LaunchedEffect(state.canAct) { if (!state.canAct) editing = false }
+  val now = rememberOfferTime(clock, offer.terms.at)
   OrderDetailsCard(Modifier.testTag(NegotiationTestTags.CARD)) {
     Text(
         stringResource(R.string.negotiation_title, offer.revision.toLong() + 1),
@@ -83,7 +102,7 @@ private fun NegotiationContent(
     Text(stringResource(R.string.chat_meetup_location))
     Text(offer.terms.location)
     Text(stringResource(R.string.chat_meetup_time))
-    Text(formatTripDeparture(offer.terms.at, LocalConfiguration.current.locales[0]))
+    Text(formatTripDeparture(offer.terms.at, LocalConfiguration.current.locales[0], clock.zone))
     val label =
         when (snapshot.status) {
           OfferStatus.AGREED -> R.string.negotiation_agreed
@@ -113,9 +132,12 @@ private fun NegotiationContent(
         Text(stringResource(R.string.order_decision_reject))
       }
       Button(
-          { onRespond(OrderDecision.ACCEPT) },
+          {
+            if (state.canAct && snapshot.acceptsTerms(offer.terms, clock.instant()))
+                onRespond(OrderDecision.ACCEPT)
+          },
           Modifier.weight(1f).testTag(NegotiationTestTags.ACCEPT),
-          enabled = state.canAct && snapshot.acceptsTerms(offer.terms, clock.instant()),
+          enabled = state.canAct && snapshot.acceptsTerms(offer.terms, now),
       ) {
         Text(stringResource(R.string.order_decision_accept))
       }
@@ -131,7 +153,9 @@ private fun NegotiationContent(
       Text(stringResource(R.string.negotiation_checkout, money(order.totalCents)))
     }
   }
-  val notice = if (!state.online) NegotiationNotice.OFFLINE else state.notice
+  val notice =
+      if (!state.online && state.notice != NegotiationNotice.UNCERTAIN) NegotiationNotice.OFFLINE
+      else state.notice
   notice?.let {
     val text =
         when (it) {
@@ -179,4 +203,26 @@ private fun NegotiationContent(
         clock = clock,
     )
   }
+}
+
+/**
+ * Identity is persisted with the values, since rememberSaveable inputs alone do not validate
+ * restoration.
+ */
+internal fun OrderNegotiation.editorScope(viewerId: String) =
+    listOf(order.id, viewerId, offer.revision.toString())
+
+/**
+ * Recompose at expiry even without a repository update; handlers also validate the clock on click.
+ */
+@Composable
+internal fun rememberOfferTime(clock: Clock, deadline: Instant): Instant {
+  var now by remember(clock, deadline) { mutableStateOf(clock.instant()) }
+  LaunchedEffect(clock, deadline) {
+    while (now < deadline) {
+      delay(Duration.between(clock.instant(), deadline).toMillis().coerceIn(1, 1000))
+      now = clock.instant()
+    }
+  }
+  return now
 }

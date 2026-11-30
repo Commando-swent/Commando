@@ -711,6 +711,21 @@ class TripRepositoryFirestoreTest {
   }
 
   @Test
+  fun blankSessionIdentity_isDeniedWithoutReading() = runTest {
+    val dataSource = InMemoryTripFirestoreDataSource()
+    val repository =
+        TripRepositoryFirestore(
+            dataSource,
+            fakeAuthRepository("authenticated-user"),
+            { currentTime },
+        ) {
+          ""
+        }
+    assertTripError(PermissionDenied, repository.getMyTrips())
+    assertEquals(0, dataSource.ownerQueryCalls)
+  }
+
+  @Test
   fun lateResultAfterSessionSwitch_isDropped() = runTest {
     val dataSource = InMemoryTripFirestoreDataSource()
     dataSource.ownerDocuments = listOf(storedDocument(TRIP_ID, validStoredTrip()))

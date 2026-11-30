@@ -66,12 +66,18 @@ class CommandoPositionRepositoryFirestore(
             "updatedAt" to FieldValue.serverTimestamp(),
         )
     // A transaction fails offline instead of being queued, so a stale fix is never sent later.
-    firestore
-        .runTransaction { transaction ->
-          transaction.set(positions.document(uid), positionData)
-          transaction.set(consent(uid), consentData)
-        }
-        .await()
+    try {
+      firestore
+          .runTransaction { transaction ->
+            transaction.set(positions.document(uid), positionData)
+            transaction.set(consent(uid), consentData)
+          }
+          .await()
+    } catch (error: FirebaseFirestoreException) {
+      throw if (error.code == FirebaseFirestoreException.Code.UNAVAILABLE)
+          PositionUnavailableException()
+      else error
+    }
     checkSession(uid)
   }
 

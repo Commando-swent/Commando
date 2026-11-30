@@ -29,10 +29,16 @@ import com.commando.app.ui.notifications.NotificationTestTags
 import com.commando.app.ui.orders.MyOrdersTestTags
 import com.commando.app.ui.orders.OrderDetailsTestTags
 import com.commando.app.ui.theme.SampleAppTheme
+import com.google.firebase.firestore.FirebaseFirestore
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
 import java.time.Instant
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -116,6 +122,36 @@ class SessionDependenciesTest {
       compose.runOnIdle {
         recorders.forEach { assertEquals(expected, it.uids()) }
       }
+
+  @Test
+  fun sessionTripsPreferTheInjectedRepositoryThenTheFactoryThenFirestore() = runTest {
+    val auth = FakeAuthRepository(AuthUser("alice"))
+    val identity: () -> String? = { null }
+    val injected = FakeTripRepository(currentUserId = "alice")
+    assertSame(injected, sessionTripRepository(injected, { error("unused") }, auth, identity))
+    val made = FakeTripRepository(currentUserId = "alice")
+    assertSame(
+        made,
+        sessionTripRepository(
+            null,
+            { made.also { _ -> assertSame(identity, it) } },
+            auth,
+            identity,
+        ),
+    )
+    mockkStatic(FirebaseFirestore::class)
+    try {
+      every { FirebaseFirestore.getInstance() } returns mockk(relaxed = true)
+      // Firestore trips follow the session identity, not the auth user who is still signed in.
+      val firestore = sessionTripRepository(null, null, auth, identity)
+      assertEquals(TripResult.Error(TripError.PermissionDenied), firestore.getMyTrips())
+      // Without a session identity, the repository follows the auth user, here signed out.
+      val signedOut = TripRepositoryFirestore(FakeAuthRepository(null))
+      assertEquals(TripResult.Error(TripError.PermissionDenied), signedOut.getMyTrips())
+    } finally {
+      unmockkStatic(FirebaseFirestore::class)
+    }
+  }
 
   @Test
   fun accountChangeCreatesNewRepositoriesBoundToTheNewAccountAndEndsTheOldIdentity() = runTest {

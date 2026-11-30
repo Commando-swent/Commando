@@ -7,6 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.commando.app.data.cache.SessionCache
 import com.commando.app.data.repository.CommandoPositionRepository
@@ -67,13 +68,16 @@ internal fun rememberSessionDependencies(
     }
   }
   // Trips use the orders' session identity, so a late trip result cannot reach the next account.
-  val trips: SessionTripRepositoryViewModel = viewModel {
-    SessionTripRepositoryViewModel(
-        tripRepository
-            ?: tripRepositoryFactory?.invoke(orders::currentUserId)
-            ?: TripRepositoryFirestore(authRepository, currentUserId = orders::currentUserId)
-    )
-  }
+  val trips: SessionTripRepositoryViewModel =
+      viewModel(
+          initializer =
+              sessionTrips(
+                  tripRepository,
+                  tripRepositoryFactory,
+                  authRepository,
+                  orders::currentUserId,
+              )
+      )
   // Bound to the same session identity as the orders, so an account change ends it too.
   val checklists =
       remember(orders) {
@@ -156,3 +160,29 @@ internal class SessionCacheHolder(val cache: SessionCache, sessionChanges: Flow<
  */
 internal fun signOutClosing(cache: SessionCache, signOut: () -> Boolean): Boolean =
     signOut().also { if (it) cache.close() }
+
+/** Built outside the composition, so Compose adds no change checks for the captured values. */
+private fun sessionTrips(
+    tripRepository: TripRepository?,
+    tripRepositoryFactory: ((() -> String?) -> TripRepository)?,
+    authRepository: AuthRepository,
+    currentUserId: () -> String?,
+): CreationExtras.() -> SessionTripRepositoryViewModel = {
+  SessionTripRepositoryViewModel(
+      sessionTripRepository(tripRepository, tripRepositoryFactory, authRepository, currentUserId)
+  )
+}
+
+/**
+ * The session's trips: an injected repository, else the factory, else Firestore, all bound to
+ * [currentUserId].
+ */
+internal fun sessionTripRepository(
+    tripRepository: TripRepository?,
+    tripRepositoryFactory: ((() -> String?) -> TripRepository)?,
+    authRepository: AuthRepository,
+    currentUserId: () -> String?,
+): TripRepository =
+    tripRepository
+        ?: tripRepositoryFactory?.invoke(currentUserId)
+        ?: TripRepositoryFirestore(authRepository, currentUserId = currentUserId)

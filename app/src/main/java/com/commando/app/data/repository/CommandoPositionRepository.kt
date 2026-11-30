@@ -1,6 +1,6 @@
 package com.commando.app.data.repository
 
-// AI assistance: OpenAI Codex.
+// AI assistance: OpenAI Codex; Claude Code for PositionUnavailableException (#463).
 import com.commando.app.model.CommandoPosition
 import java.time.Clock
 import java.time.Duration
@@ -9,9 +9,15 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.transformLatest
 
+/** The server could not be reached; nothing was written or queued, so retrying later is safe. */
+class PositionUnavailableException : Exception()
+
 /** One shared position per commando; consumers must cancel observation when their session ends. */
 interface CommandoPositionRepository {
-  /** Replaces the signed-in owner's position. [tripId] identifies an owned eligible trip. */
+  /**
+   * Replaces the owner's position for owned eligible [tripId]; offline:
+   * [PositionUnavailableException].
+   */
   suspend fun publish(tripId: String, position: CommandoPosition)
 
   /**

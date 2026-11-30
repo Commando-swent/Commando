@@ -9,6 +9,7 @@ import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Transaction
 import io.mockk.*
 import java.time.Clock
@@ -89,6 +90,15 @@ class CommandoPositionSessionTest {
     verify { transaction.set(position, match<Map<String, Any?>> { it["latitude"] == 46.52 }) }
     verify { transaction.set(consent, match<Map<String, Any?>> { it["enabled"] == false }) }
     verify(exactly = 0) { firestore.batch() }
+
+    // Offline is a domain error the ViewModel can retry; other failures keep their Firebase type.
+    fun failWith(code: FirebaseFirestoreException.Code) =
+        every { firestore.runTransaction(any<Transaction.Function<Any>>()) } returns
+            Tasks.forException(FirebaseFirestoreException(code.name, code))
+    failWith(FirebaseFirestoreException.Code.UNAVAILABLE)
+    expect<PositionUnavailableException> { repo.publish("trip", fix) }
+    failWith(FirebaseFirestoreException.Code.PERMISSION_DENIED)
+    expect<FirebaseFirestoreException> { repo.publish("trip", fix) }
   }
 
   private suspend inline fun <reified T : Throwable> expect(action: () -> Unit) {

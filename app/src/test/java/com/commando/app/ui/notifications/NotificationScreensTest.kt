@@ -117,6 +117,34 @@ class NotificationScreensTest {
   }
 
   @Test
+  fun handoffShowsReadyLabelAndOpensTheOrder() {
+    val ready =
+        notice.copy(event = notice.event.copy(type = NotificationEventType.ORDER_READY_FOR_HANDOFF))
+    var opened = ""
+    compose.setContent {
+      SampleAppTheme {
+        NotificationInboxScreen(
+            NotificationPageState.Content(listOf(ready)),
+            {},
+            {},
+            {},
+            {},
+            {},
+            { opened = it },
+        )
+      }
+    }
+    compose
+        .onNodeWithText(compose.activity.getString(R.string.notifications_ready))
+        .assertIsDisplayed()
+    compose
+        .onNodeWithText(compose.activity.getString(R.string.notifications_ready_body))
+        .assertIsDisplayed()
+    node(NotificationTestTags.ORDER + ready.event.id).performClick()
+    compose.runOnIdle { assertEquals(ready.event.orderId, opened) }
+  }
+
+  @Test
   fun loadingEmptyErrorRetryAndSessionEndNeverShowStaleRows() {
     var state by
         mutableStateOf<NotificationPageState<List<OrderNotification>>>(

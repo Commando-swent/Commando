@@ -521,22 +521,22 @@ internal class FirebaseOrderFirestoreDataSource(
       val document = transaction.readOrder(ref, uid, requester)
       val changesOrder = write && document.canTransition(from, expectedRevision)
       val ownerId =
-          if (changesOrder && (target == OrderStatus.DELIVERED || countLateCancellation)) {
+          if (
+              changesOrder && (target == OrderStatus.DELIVERED || target == OrderStatus.CANCELLED)
+          ) {
             transaction.readTripOwner(ref, document)
           } else null
       // Retried callbacks authorize current persisted data before writing.
       ensureSession()
       if (changesOrder) {
-        ownerId?.let { transaction.recordReliability(ref, it, target == OrderStatus.DELIVERED) }
-        val status = target.name
-        transaction.update(ref, "status", status)
-        ownerTransition?.let { transaction.setDecisionEvent(ref, document, it) }
-        if (!target.blocksTripCompletion()) {
-          val tripId = document.data.getValue("tripId") as String
-          transaction.update(tripReference(tripId), openOrderCountMove(-1))
-          transaction.set(counterWitness(tripId), mapOf(FIELD_LAST_ORDER_ID to id))
-        }
-        document.copy(data = document.data + ("status" to status))
+        transaction.applyOrderTransition(
+            ref,
+            document,
+            target,
+            ownerId,
+            ownerTransition,
+            countLateCancellation,
+        )
       } else document
     }
     suspend fun readBack() = attempt(write = false).await().also { ensureSession() }
@@ -552,6 +552,36 @@ internal class FirebaseOrderFirestoreDataSource(
           reconcileDeniedTransition(denied, from, ::readBack, retryLateCancellation)
         }
         .also { ensureSession() }
+  }
+
+  /** Applies transition writes after all transactional reads and session checks. */
+  private fun Transaction.applyOrderTransition(
+      ref: DocumentReference,
+      document: OrderFirestoreDocument,
+      target: OrderStatus,
+      ownerId: String?,
+      ownerTransition: OwnerOrderTransition?,
+      countLateCancellation: Boolean,
+  ): OrderFirestoreDocument {
+    ownerId?.let {
+      if (target == OrderStatus.DELIVERED || countLateCancellation) {
+        recordReliability(ref, it, target == OrderStatus.DELIVERED)
+      }
+      if (target == OrderStatus.CANCELLED) {
+        setCancellationEvents(ref, document, it)
+      }
+    }
+    val status = target.name
+    update(ref, "status", status)
+    if (target != OrderStatus.CANCELLED) {
+      ownerTransition?.let { setDecisionEvent(ref, document, it) }
+    }
+    if (!target.blocksTripCompletion()) {
+      val tripId = document.data.getValue("tripId") as String
+      update(tripReference(tripId), openOrderCountMove(-1))
+      set(counterWitness(tripId), mapOf(FIELD_LAST_ORDER_ID to ref.id))
+    }
+    return document.copy(data = document.data + ("status" to status))
   }
 
   /**
@@ -614,7 +644,7 @@ internal class FirebaseOrderFirestoreDataSource(
     )
   }
 
-  // Requester cancellation changes status only; owner transitions publish their own events.
+  // Requester and owner cancellation publish the same terminal event set.
   override suspend fun cancel(id: String, requesterId: String): OrderFirestoreDocument =
       transitionOrder(id, requesterId, OrderStatus.PENDING, OrderStatus.CANCELLED, requester = true)
 
@@ -676,11 +706,27 @@ internal class FirebaseOrderFirestoreDataSource(
           OwnerOrderTransition.ACCEPT -> NotificationEventType.ORDER_ACCEPTED
           OwnerOrderTransition.REJECT -> NotificationEventType.ORDER_REJECTED
           OwnerOrderTransition.CANCEL_ACCEPTED -> NotificationEventType.ORDER_CANCELLED
-          OwnerOrderTransition.MARK_READY -> return
+          OwnerOrderTransition.MARK_READY -> NotificationEventType.ORDER_READY_FOR_HANDOFF
         }
     set(
         ref.firestore.collection(NotificationFirestoreData.EVENTS).document(type.eventId(ref.id)),
         publishedEvent(ref.id, order.data.getValue("requesterId") as String, type),
+    )
+  }
+
+  /** Adds both immutable recipient events to the terminal order/counter transaction. */
+  private fun Transaction.setCancellationEvents(
+      ref: DocumentReference,
+      order: OrderFirestoreDocument,
+      ownerId: String,
+  ) {
+    val type = NotificationEventType.ORDER_CANCELLED
+    setDecisionEvent(ref, order, OwnerOrderTransition.CANCEL_ACCEPTED)
+    set(
+        ref.firestore
+            .collection(NotificationFirestoreData.EVENTS)
+            .document(type.eventId(ref.id, ownerId)),
+        publishedEvent(ref.id, ownerId, type),
     )
   }
 

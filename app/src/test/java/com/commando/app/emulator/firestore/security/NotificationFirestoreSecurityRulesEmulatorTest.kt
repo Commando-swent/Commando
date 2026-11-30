@@ -206,7 +206,7 @@ class NotificationFirestoreSecurityRulesEmulatorTest {
     for ((preferences, visible) in
         listOf(
             NotificationPreferences(false, true) to
-                setOf(ORDER_ACCEPTED, ORDER_REJECTED, ORDER_CANCELLED),
+                setOf(ORDER_ACCEPTED, ORDER_REJECTED, ORDER_READY_FOR_HANDOFF, ORDER_CANCELLED),
             NotificationPreferences(true, false) to setOf(ORDER_PLACED),
         )) {
       withClients("recipient" to true) { (client) ->
@@ -226,6 +226,10 @@ class NotificationFirestoreSecurityRulesEmulatorTest {
   @Test
   fun concurrentCancellationMaterializationPreservesReadState() =
       materializationRetry(ORDER_CANCELLED)
+
+  @Test
+  fun concurrentHandoffMaterializationPreservesReadState() =
+      materializationRetry(ORDER_READY_FOR_HANDOFF)
 
   private fun materializationRetry(type: NotificationEventType) = runTest {
     withClients("first" to false, "second" to false) { (first, second) ->

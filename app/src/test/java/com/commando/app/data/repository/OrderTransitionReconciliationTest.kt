@@ -1,6 +1,7 @@
 package com.commando.app.data.repository
 
-// AI assistance: OpenAI Codex authored targeted #387 adapter failure regressions for human review.
+// AI assistance: OpenAI Codex authored targeted #387/#509 adapter failure regressions for human
+// review.
 import com.commando.app.model.OrderDraft
 import com.commando.app.model.OrderStatus
 import com.commando.app.testing.PaymentFixtures
@@ -62,8 +63,20 @@ class OrderTransitionReconciliationTest {
   @After fun teardown() = unmockkStatic(FirebaseAuth::class)
 
   @Test
-  fun missingTripOwnerAbortsDeliveryBeforeAnyWrite() = runTest {
-    val stored = document(OrderStatus.READY_FOR_HANDOFF)
+  fun missingTripOwnerAbortsDeliveryBeforeAnyWrite() =
+      missingTripOwnerAbortsBeforeAnyWrite(OrderStatus.READY_FOR_HANDOFF) {
+        source.confirmReceipt(order.id, actor)
+      }
+
+  @Test
+  fun missingTripOwnerAbortsRequesterCancellationBeforeAnyWrite() =
+      missingTripOwnerAbortsBeforeAnyWrite(OrderStatus.PENDING) { source.cancel(order.id, actor) }
+
+  private fun missingTripOwnerAbortsBeforeAnyWrite(
+      status: OrderStatus,
+      operation: suspend () -> OrderFirestoreDocument,
+  ) = runTest {
+    val stored = document(status)
     every { transaction.get(orderRef) } returns
         mockk {
           every { exists() } returns true
@@ -72,7 +85,7 @@ class OrderTransitionReconciliationTest {
         }
     every { transaction.get(tripRef) } returns mockk { every { getString("ownerId") } returns null }
 
-    val failure = runCatching { source.confirmReceipt(order.id, actor) }.exceptionOrNull()
+    val failure = runCatching { operation() }.exceptionOrNull()
 
     assertTrue(failure is FirebaseFirestoreException)
     assertEquals(

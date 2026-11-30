@@ -8,6 +8,7 @@ enum class NotificationEventType {
   ORDER_PLACED,
   ORDER_ACCEPTED,
   ORDER_REJECTED,
+  ORDER_READY_FOR_HANDOFF,
   /** A committed cancellation; owner cancellations also provide the trusted cancellation time. */
   ORDER_CANCELLED;
 
@@ -53,6 +54,7 @@ data class NotificationPreferences(
         NotificationEventType.ORDER_PLACED -> newOrders
         NotificationEventType.ORDER_ACCEPTED,
         NotificationEventType.ORDER_REJECTED,
+        NotificationEventType.ORDER_READY_FOR_HANDOFF,
         NotificationEventType.ORDER_CANCELLED -> orderDecisions
       }
 }

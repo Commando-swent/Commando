@@ -87,14 +87,13 @@ class OrderNegotiationViewModel(
     job = viewModelScope.launch {
       val result = request {
         val terms = operation.terms
-        if (terms != null) repository.propose(orderId, operation.id, operation.revision, terms)
-        else
-            repository.respond(
-                orderId,
-                operation.id,
-                operation.revision,
-                requireNotNull(operation.decision),
-            )
+        val decision = operation.decision
+        when {
+          terms != null -> repository.propose(orderId, operation.id, operation.revision, terms)
+          decision != null ->
+              repository.respond(orderId, operation.id, operation.revision, decision)
+          else -> OrderResult.Error(OrderError.InvalidData)
+        }
       }
       if (!active()) return@launch
       when (result) {
@@ -132,7 +131,7 @@ class OrderNegotiationViewModel(
 
   private suspend fun load(notice: NegotiationNotice? = null) {
     content()?.let { mutableState.value = it.copy(busy = true) }
-    val result = request { repository.get(orderId) }
+    val result = request { repository[orderId] }
     if (!active()) return
     when (result) {
       is OrderResult.Success -> {

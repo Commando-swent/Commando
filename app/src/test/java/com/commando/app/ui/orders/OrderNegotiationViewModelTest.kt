@@ -313,4 +313,139 @@ internal class OrderNegotiationViewModelTest : NegotiationViewModelTestBase() {
     assertEquals(NegotiationNotice.FAILED, content(vm).notice)
     assertNull(saved.get<Any>(PendingNegotiation.KEY))
   }
+
+  @Test
+  fun missingIdentityDoesNotReadPrivateData() = runTest {
+    user = null
+    assertEquals(OrderNegotiationState.SessionEnded, loaded().uiState.value)
+    assertEquals(0, reads)
+  }
+
+  @Test
+  fun offlineInitialLoadDoesNotReadOrSubmit() = runTest {
+    online.value = false
+    val vm = loaded()
+    vm.retry()
+    vm.propose(terms)
+    vm.respond(OrderDecision.ACCEPT)
+    advanceUntilIdle()
+    assertEquals(OrderNegotiationState.Unavailable, vm.uiState.value)
+    assertEquals(0, reads)
+    assertTrue(writes.isEmpty())
+  }
+
+  @Test
+  fun offlineRefreshKeepsConfirmedTermsWithoutARead() = runTest {
+    val vm = loaded()
+    online.value = false
+    vm.refresh()
+    advanceUntilIdle()
+    assertEquals(initial, content(vm).snapshot)
+    assertEquals(1, reads)
+  }
+
+  @Test
+  fun inFlightReadRejectsRefreshRetryAndDecisions() = runTest {
+    read = {
+      delay(100)
+      OrderResult.Success(initial)
+    }
+    val vm = model()
+    vm.refresh()
+    vm.retry()
+    vm.respond(OrderDecision.ACCEPT)
+    advanceUntilIdle()
+    assertEquals(1, reads)
+    assertTrue(writes.isEmpty())
+  }
+
+  @Test
+  fun unavailableSnapshotCannotBeUsedForADecision() = runTest {
+    read = { OrderResult.Error(OrderError.NotFound) }
+    val vm = loaded()
+    vm.respond(OrderDecision.ACCEPT)
+    advanceUntilIdle()
+    assertTrue(writes.isEmpty())
+  }
+
+  @Test
+  fun accountSwitchDuringReadDropsTheResult() = runTest {
+    read = {
+      user = "another-account"
+      OrderResult.Success(initial)
+    }
+    val vm = loaded()
+    assertEquals(OrderNegotiationState.SessionEnded, vm.uiState.value)
+    assertNull(identity?.invoke())
+    assertTrue(confirmed.isEmpty())
+  }
+
+  @Test
+  fun accountSwitchDuringWriteDropsTheAcknowledgement() = runTest {
+    val vm = loaded()
+    write = {
+      user = "another-account"
+      OrderResult.Success(counter)
+    }
+    vm.propose(terms)
+    advanceUntilIdle()
+    assertEquals(OrderNegotiationState.SessionEnded, vm.uiState.value)
+    assertEquals(listOf(initial), confirmed)
+    assertNull(saved.get<Any>(PendingNegotiation.KEY))
+  }
+
+  @Test
+  fun thrownTransportFailureDoesNotClaimSuccess() = runTest {
+    read = { throw IllegalStateException("transport unavailable") }
+    assertEquals(OrderNegotiationState.Unavailable, loaded().uiState.value)
+    assertTrue(confirmed.isEmpty())
+  }
+
+  @Test
+  fun restoredOperationWaitsForExplicitRetryAfterReadFailure() = runTest {
+    val pending = PendingNegotiation("restored-operation", 0, terms)
+    pending.save(saved, requireNotNull(user), initial.order.id)
+    read = { OrderResult.Error(OrderError.NetworkError) }
+    val vm = loaded()
+    assertTrue(writes.isEmpty())
+    vm.retry()
+    advanceUntilIdle()
+    assertEquals(listOf(pending), writes)
+    assertEquals(NegotiationNotice.SAVED, content(vm).notice)
+  }
+
+  @Test
+  fun confirmedReadKeepsARestoredWriteUncertain() = runTest {
+    PendingNegotiation("restored-operation", 0, terms)
+        .save(saved, requireNotNull(user), initial.order.id)
+    val vm = loaded()
+    assertEquals(NegotiationNotice.UNCERTAIN, content(vm).notice)
+    assertTrue(writes.isEmpty())
+  }
+
+  @Test
+  fun blankRequesterSnapshotIsRejected() =
+      invalidSnapshot(initial.copy(order = initial.order.copy(requesterId = "")))
+
+  @Test
+  fun blankOwnerSnapshotIsRejected() =
+      invalidSnapshot(initial.copy(trip = initial.trip.copy(ownerId = "")))
+
+  @Test
+  fun unrelatedProposerSnapshotIsRejected() =
+      invalidSnapshot(initial.copy(offer = initial.offer.copy(proposerId = "unrelated")))
+
+  @Test
+  fun negativeFeeSnapshotIsRejected() =
+      invalidSnapshot(initial.copy(offer = initial.offer.copy(terms = terms.copy(feeCents = -1))))
+
+  @Test
+  fun blankLocationSnapshotIsRejected() =
+      invalidSnapshot(initial.copy(offer = initial.offer.copy(terms = terms.copy(location = " "))))
+
+  private fun invalidSnapshot(snapshot: OrderNegotiation) = runTest {
+    read = { OrderResult.Success(snapshot) }
+    assertEquals(OrderNegotiationState.Unavailable, loaded().uiState.value)
+    assertTrue(confirmed.isEmpty())
+  }
 }

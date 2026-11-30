@@ -1,11 +1,12 @@
 package com.commando.app.emulator.firestore.security
 
-// AI assistance: Claude Code for the open-order counter fixture (#449).
+// AI assistance: Claude Code (#449); OpenAI Codex for notification safeguards (#509).
 import com.commando.app.data.repository.*
 import com.commando.app.data.repository.PaymentError.*
 import com.commando.app.model.*
 import com.commando.app.testing.PaymentFixtures
 import com.google.firebase.Timestamp
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.Source
 import java.util.UUID
 import kotlinx.coroutines.*
@@ -263,16 +264,29 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
         assertEquals(refund, repo().getRefund(order.id))
         val result = orders().cancelAcceptedOrder(order.id)
         val events = events().filter { it.getString("type") == "ORDER_CANCELLED" }
+        val ownerEvent = doc("orderEvents", "${order.id}_ORDER_CANCELLED_$ownerId", owner)
         if (status == RefundStatus.CONFIRMED) {
           assertEquals(OrderResult.Success(order.copy(status = OrderStatus.CANCELLED)), result)
           val event = events.single()
           assertEquals(order.requesterId, event.getString("recipientId"))
           assertEquals("ORDER_CANCELLED", event.getString("type"))
           assertNotNull(event.getTimestamp("occurredAt"))
+          val additional = ownerEvent.get(Source.SERVER).await()
+          assertEquals(ownerId, additional.getString("recipientId"))
+          assertEquals(order.id, additional.getString("orderId"))
+          assertEquals("ORDER_CANCELLED", additional.getString("type"))
+          assertEquals(event.getTimestamp("occurredAt"), additional.getTimestamp("occurredAt"))
+          assertEquals(result, orders().cancelAcceptedOrder(order.id))
+          assertEquals(additional.data, ownerEvent.get(Source.SERVER).await().data)
         } else {
           assertEquals(denied, result)
           assertTrue(events.isEmpty())
+          assertPermissionDenied { ownerEvent.get(Source.SERVER).await() }
         }
+        assertEquals(
+            if (status == RefundStatus.CONFIRMED) 0L else 1L,
+            doc("trips", order.tripId).get(Source.SERVER).await().getLong("openOrderCount"),
+        )
         assertEquals(
             if (status == RefundStatus.CONFIRMED) "CANCELLED" else "ACCEPTED",
             doc("orders").get(Source.SERVER).await().getString("status"),
@@ -290,16 +304,48 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
       }
 
   @Test
+  fun failedRefundBlocksRequesterCancellationEvents() =
+      blockedRequesterCancellation(RefundStatus.FAILED)
+
+  @Test
+  fun uncertainRefundBlocksRequesterCancellationEvents() =
+      blockedRequesterCancellation(RefundStatus.UNCERTAIN)
+
+  private fun blockedRequesterCancellation(status: RefundStatus) = withOrder {
+    val refund = repo(requester, status).refundForCancellation(order.id)
+    assertEquals(status, (refund as PaymentResult.Success).data.status)
+    assertPermissionDenied { cancelDirectly() }
+    assertEquals("PENDING", doc("orders").get(Source.SERVER).await().getString("status"))
+    assertEquals(
+        1L,
+        doc("trips", order.tripId).get(Source.SERVER).await().getLong("openOrderCount"),
+    )
+    assertTrue(events().isEmpty())
+    val id = NotificationEventType.ORDER_CANCELLED.eventId(order.id, owner.auth.currentUser!!.uid)
+    assertPermissionDenied { doc("orderEvents", id, owner).get(Source.SERVER).await() }
+  }
+
+  @Test
   fun pendingRefundSurvivesReloadAndRetryBeforeRequesterCancellation() = withOrder {
     val pending = repo(requester, RefundStatus.PENDING).refundForCancellation(order.id)
     assertEquals(RefundStatus.PENDING, (pending as PaymentResult.Success).data.status)
     assertEquals(pending, repo().getRefund(order.id))
     assertPermissionDenied { cancelDirectly() }
+    assertTrue(events().isEmpty())
     assertEquals(
         RefundStatus.CONFIRMED,
         (repo().refundForCancellation(order.id) as PaymentResult.Success).data.status,
     )
     cancelDirectly()
+    assertEquals(setOf("${order.id}_ORDER_CANCELLED"), events().map { it.id }.toSet())
+    val ownerId = owner.auth.currentUser!!.uid
+    assertEquals(
+        ownerId,
+        doc("orderEvents", "${order.id}_ORDER_CANCELLED_$ownerId", owner)
+            .get(Source.SERVER)
+            .await()
+            .getString("recipientId"),
+    )
     assertTrue(repo().refundForCancellation(order.id) is PaymentResult.Success)
   }
 
@@ -522,10 +568,23 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
 
   /** The requester's direct cancellation, with the counter move the rules require (#449). */
   private suspend fun cancelDirectly() {
+    val type = NotificationEventType.ORDER_CANCELLED
+    val ownerId = owner.auth.currentUser!!.uid
     requester.firestore
         .runBatch {
           it.update(doc("orders"), "status", "CANCELLED")
           it.moveOpenOrderCount(requester, order.tripId, order.id, -1)
+          for ((recipient, additional) in listOf(order.requesterId to false, ownerId to true)) {
+            it.set(
+                doc("orderEvents", type.eventId(order.id, recipient.takeIf { additional })),
+                mapOf(
+                    "orderId" to order.id,
+                    "recipientId" to recipient,
+                    "type" to type.name,
+                    "occurredAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+          }
         }
         .await()
   }

@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
+import com.commando.app.R
 import com.commando.app.data.repository.*
 import com.commando.app.data.repository.OrderError
 import com.commando.app.model.*
@@ -85,7 +86,7 @@ class NotificationScreensTest {
   }
 
   @Test
-  fun aCommandoCancellationIsShownAsACancelledOrderDecision() {
+  fun cancellationUsesNeutralWordingForEitherParticipant() {
     val cancelled =
         notice.copy(event = notice.event.copy(type = NotificationEventType.ORDER_CANCELLED))
     compose.setContent {
@@ -101,10 +102,46 @@ class NotificationScreensTest {
         )
       }
     }
-    compose.onNodeWithText("Order cancelled").assertIsDisplayed()
-    compose.onNodeWithText("The commando cancelled your accepted order.").assertIsDisplayed()
+    compose
+        .onNodeWithText(compose.activity.getString(R.string.notifications_cancelled))
+        .assertIsDisplayed()
+    compose
+        .onNodeWithText(compose.activity.getString(R.string.notifications_cancelled_body))
+        .assertIsDisplayed()
+    assertEquals(
+        "This order has been cancelled.",
+        compose.activity.getString(R.string.notifications_cancelled_body),
+    )
     assertTrue(NotificationPreferences(orderDecisions = true).allows(cancelled.event.type))
     assertFalse(NotificationPreferences(orderDecisions = false).allows(cancelled.event.type))
+  }
+
+  @Test
+  fun handoffShowsReadyLabelAndOpensTheOrder() {
+    val ready =
+        notice.copy(event = notice.event.copy(type = NotificationEventType.ORDER_READY_FOR_HANDOFF))
+    var opened = ""
+    compose.setContent {
+      SampleAppTheme {
+        NotificationInboxScreen(
+            NotificationPageState.Content(listOf(ready)),
+            {},
+            {},
+            {},
+            {},
+            {},
+            { opened = it },
+        )
+      }
+    }
+    compose
+        .onNodeWithText(compose.activity.getString(R.string.notifications_ready))
+        .assertIsDisplayed()
+    compose
+        .onNodeWithText(compose.activity.getString(R.string.notifications_ready_body))
+        .assertIsDisplayed()
+    node(NotificationTestTags.ORDER + ready.event.id).performClick()
+    compose.runOnIdle { assertEquals(ready.event.orderId, opened) }
   }
 
   @Test

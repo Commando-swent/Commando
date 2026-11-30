@@ -19,7 +19,10 @@ class FakePaymentRepository(
         currentUserId,
         simulatePayment,
         simulateRefund,
-    )
+    ) {
+  // AI assistance: OpenAI Codex. Deterministic fixtures may exercise refund commands.
+  override val supportsRefundRequests: Boolean = true
+}
 
 /** Commits only after the complete callback, so exceptions and ended sessions roll back writes. */
 internal class FakePaymentDataSource(

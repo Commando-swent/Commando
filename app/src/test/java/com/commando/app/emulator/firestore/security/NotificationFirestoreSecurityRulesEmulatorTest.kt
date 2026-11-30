@@ -55,7 +55,8 @@ class NotificationFirestoreSecurityRulesEmulatorTest {
       val existing = seed(client)
       inbox(client)
       successful(repo(client).updatePreferences(false, false))
-      val muted = NotificationEventType.entries.map { seed(client, it) }
+      val muted =
+          NotificationEventType.entries.map { seed(client, it, additional = it == ORDER_CANCELLED) }
       assertEquals(listOf(OrderNotification(existing)), inbox(client))
       successful(repo(client).updatePreferences(true, true))
       assertEquals(listOf(OrderNotification(existing)), inbox(client))
@@ -72,7 +73,7 @@ class NotificationFirestoreSecurityRulesEmulatorTest {
   fun foreignAndSignedOutClientsCannotAccessRecipientData() = runTest {
     withClients("recipient" to true, "other" to true, "signedOut" to false) {
         (client, other, signedOut) ->
-      val event = seed(client)
+      val event = seed(client, ORDER_CANCELLED, additional = true)
       inbox(client)
       val user = client.auth.currentUser!!.uid
       for (attacker in listOf(other, signedOut)) {
@@ -91,6 +92,23 @@ class NotificationFirestoreSecurityRulesEmulatorTest {
         }
       }
       assertTrue(inbox(other).isEmpty())
+    }
+  }
+
+  @Test
+  fun recipientCannotMaterializeAnotherAccountsCancellation() = runTest {
+    withClients("recipient" to true, "other" to true) { (client, other) ->
+      val event = seed(client, ORDER_CANCELLED, additional = true)
+      val data = Schema.eventData(event) + mapOf(Schema.VISIBLE to true, Schema.IS_READ to false)
+      assertPermissionDenied { entries(other).document(event.id).set(data).await() }
+      assertPermissionDenied {
+        entries(other)
+            .document(event.id)
+            .set(data + (Schema.RECIPIENT_ID to other.auth.currentUser!!.uid))
+            .await()
+      }
+      assertTrue(inbox(other).isEmpty())
+      assertEquals(listOf(OrderNotification(event)), inbox(client))
     }
   }
 
@@ -188,7 +206,7 @@ class NotificationFirestoreSecurityRulesEmulatorTest {
     for ((preferences, visible) in
         listOf(
             NotificationPreferences(false, true) to
-                setOf(ORDER_ACCEPTED, ORDER_REJECTED, ORDER_CANCELLED),
+                setOf(ORDER_ACCEPTED, ORDER_REJECTED, ORDER_READY_FOR_HANDOFF, ORDER_CANCELLED),
             NotificationPreferences(true, false) to setOf(ORDER_PLACED),
         )) {
       withClients("recipient" to true) { (client) ->
@@ -202,12 +220,23 @@ class NotificationFirestoreSecurityRulesEmulatorTest {
   }
 
   @Test
-  fun transactionRetryPreservesAnEntryMarkedReadByAnotherClient() = runTest {
+  fun transactionRetryPreservesAnEntryMarkedReadByAnotherClient() =
+      materializationRetry(ORDER_PLACED)
+
+  @Test
+  fun concurrentCancellationMaterializationPreservesReadState() =
+      materializationRetry(ORDER_CANCELLED)
+
+  @Test
+  fun concurrentHandoffMaterializationPreservesReadState() =
+      materializationRetry(ORDER_READY_FOR_HANDOFF)
+
+  private fun materializationRetry(type: NotificationEventType) = runTest {
     withClients("first" to false, "second" to false) { (first, second) ->
       val email = "retry-${UUID.randomUUID()}@example.test"
       first.auth.createUserWithEmailAndPassword(email, "emulator-password").await()
       second.auth.signInWithEmailAndPassword(email, "emulator-password").await()
-      val event = seed(first)
+      val event = seed(first, type, additional = type == ORDER_CANCELLED)
       val staged = CompletableDeferred<Unit>()
       val resume = CountDownLatch(1)
       val attempts = AtomicInteger()
@@ -254,9 +283,17 @@ class NotificationFirestoreSecurityRulesEmulatorTest {
       client: EmulatorClient,
       type: NotificationEventType = ORDER_PLACED,
       time: Timestamp = EVENT_TIME,
+      additional: Boolean = false,
   ): OrderNotificationEvent {
     val uid = client.auth.currentUser!!.uid
-    val event = OrderNotificationEvent(UUID.randomUUID().toString(), uid, type, time.toInstant())
+    val event =
+        OrderNotificationEvent(
+            UUID.randomUUID().toString(),
+            uid,
+            type,
+            time.toInstant(),
+            additional,
+        )
     createDocumentAsOwner(Schema.EVENTS, event.id, Schema.eventData(event))
     return event
   }

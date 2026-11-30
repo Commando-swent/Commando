@@ -46,3 +46,12 @@ satisfy offline reads, and refunds are not queued. A transport failure returns
 `PaymentError.UNKNOWN`, never a missing record or confirmed refund. Keep the order
 unchanged, show retry feedback, and reconcile persisted state after reconnection
 before retrying the same operation; a lost response may follow a server commit.
+
+## Order Details refund integration (#407)
+
+Order Details reuses its payment read, then reads the refund separately. Paid cancellation
+waits for CONFIRMED; PENDING/UNCERTAIN only allow status reconciliation. A failed refund may
+retry the same operation. Session changes discard private feedback; offline copies hide it.
+`supportsRefundRequests` defaults to false: the current client-simulated Firestore adapter
+cannot initiate refunds from this flow. A trusted backend from #505 must explicitly enable
+commands before paid cancellation is activated. Existing confirmed refunds remain readable.

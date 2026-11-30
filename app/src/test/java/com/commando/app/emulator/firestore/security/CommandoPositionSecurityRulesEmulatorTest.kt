@@ -4,6 +4,7 @@ package com.commando.app.emulator.firestore.security
 // Claude Code.
 import com.commando.app.data.repository.CommandoPositionRepositoryFirestore
 import com.commando.app.model.CommandoPosition
+import com.commando.app.model.NotificationEventType
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -273,6 +274,21 @@ class CommandoPositionSecurityRulesEmulatorTest {
                     "CANCELLED",
                 )
                 it.moveOpenOrderCount(requester, trip, orderId, -1)
+                val type = NotificationEventType.ORDER_CANCELLED
+                for ((recipient, additional) in
+                    listOf(requester.auth.currentUser!!.uid to false, uid to true)) {
+                  it.set(
+                      requester.firestore
+                          .collection("orderEvents")
+                          .document(type.eventId(orderId, recipient.takeIf { additional })),
+                      mapOf(
+                          "orderId" to orderId,
+                          "recipientId" to recipient,
+                          "type" to type.name,
+                          "occurredAt" to FieldValue.serverTimestamp(),
+                      ),
+                  )
+                }
               }
               .await()
           val error = withTimeout(10_000) { revoked.await() }

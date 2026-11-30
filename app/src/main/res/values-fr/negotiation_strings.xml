@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="negotiation_title">Conditions · offre %1$d</string>
+    <string name="negotiation_fee">Frais de livraison</string>
+    <string name="negotiation_your_turn">À vous de répondre</string>
+    <string name="negotiation_waiting_owner">En attente du Commando</string>
+    <string name="negotiation_waiting_requester">En attente du demandeur</string>
+    <string name="negotiation_agreed">Conditions acceptées par les deux participants</string>
+    <string name="negotiation_declined">Conditions refusées · commande clôturée</string>
+    <string name="negotiation_suggest">Proposer d’autres conditions</string>
+    <string name="negotiation_send">Envoyer l’offre</string>
+    <string name="negotiation_validation">Saisissez des frais positifs ou nuls en CHF, un lieu et un rendez-vous futur après les courses.</string>
+    <string name="negotiation_saved">Votre réponse a été enregistrée.</string>
+    <string name="negotiation_superseded">Ces conditions ont changé. Consultez la dernière offre avant de répondre.</string>
+    <string name="negotiation_offline">Reconnectez-vous pour proposer ou répondre.</string>
+    <string name="negotiation_failed">Impossible de charger les dernières conditions. Réessayez.</string>
+    <string name="negotiation_uncertain">Cette réponse a peut-être été enregistrée. Vérifiez son état ou réessayez la même réponse.</string>
+    <string name="negotiation_checkout">Passer au paiement · %1$s</string>
+</resources>

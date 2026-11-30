@@ -1,12 +1,24 @@
 package com.commando.app.ui.orders
 
 // AI assistance: OpenAI Codex. Scripted boundary, not an emulator E2E test.
-import com.commando.app.data.repository.*
-import com.commando.app.model.*
-import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.test.*
-import org.junit.Assert.*
+import com.commando.app.data.repository.OrderError
+import com.commando.app.data.repository.OrderResult
+import com.commando.app.model.OfferStatus
+import com.commando.app.model.OrderDecision
+import com.commando.app.model.OrderNegotiation
+import com.commando.app.model.OrderStatus
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -342,6 +354,47 @@ internal class OrderNegotiationViewModelTest : NegotiationViewModelTestBase() {
     advanceUntilIdle()
     assertEquals(initial, content(vm).snapshot)
     assertEquals(1, reads)
+    assertFalse(content(vm).online)
+    assertFalse(content(vm).canAct)
+  }
+
+  @Test
+  fun offlineProposalUpdatesPresentationWithoutSubmitting() = offlineAction { it.propose(terms) }
+
+  @Test
+  fun offlineDecisionUpdatesPresentationWithoutSubmitting() = offlineAction {
+    it.respond(OrderDecision.ACCEPT)
+  }
+
+  @Test fun offlineRetryUpdatesPresentationWithoutSubmitting() = offlineAction { it.retry() }
+
+  private fun offlineAction(action: (OrderNegotiationViewModel) -> Unit) = runTest {
+    val vm = loaded()
+    online.value = false
+    action(vm)
+    advanceUntilIdle()
+    assertFalse(content(vm).online)
+    assertFalse(content(vm).canAct)
+    assertEquals(initial, content(vm).snapshot)
+    assertEquals(1, reads)
+    assertTrue(writes.isEmpty())
+  }
+
+  @Test
+  fun offlineRetryPreservesAnUncertainOperation() = runTest {
+    write = { OrderResult.Error(OrderError.NetworkError) }
+    val vm = loaded()
+    vm.propose(terms)
+    advanceUntilIdle()
+    val pending = saved.get<Any>(PendingNegotiation.KEY)
+    online.value = false
+    vm.retry()
+    advanceUntilIdle()
+    assertFalse(content(vm).online)
+    assertFalse(content(vm).canAct)
+    assertEquals(NegotiationNotice.UNCERTAIN, content(vm).notice)
+    assertEquals(pending, saved.get<Any>(PendingNegotiation.KEY))
+    assertEquals(1, writes.size)
   }
 
   @Test

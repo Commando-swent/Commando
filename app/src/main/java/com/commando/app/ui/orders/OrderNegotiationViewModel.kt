@@ -4,15 +4,34 @@ package com.commando.app.ui.orders
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.commando.app.data.repository.*
-import com.commando.app.model.*
+import com.commando.app.data.repository.OrderError
+import com.commando.app.data.repository.OrderNegotiationRepository
+import com.commando.app.data.repository.OrderResult
+import com.commando.app.model.OrderDecision
+import com.commando.app.model.OrderNegotiation
+import com.commando.app.model.OrderTerms
+import com.commando.app.model.isValidChatText
 import com.commando.app.ui.session.SessionGuard
 import java.time.Clock
 import java.util.UUID
-import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
-/** Serializes versioned actions. A lost acknowledgement is retried with the original operation. */
+/**
+ * Serializes versioned actions; lost acknowledgements retry only the original operation.
+ *
+ * A cold offline open has no confirmed terms and exposes retryable
+ * [OrderNegotiationState.Unavailable], the same generic loading failure used for missing or
+ * inaccessible data. This does not assert that the order was deleted. With confirmed terms,
+ * explicit refresh/action/retry updates the offline flag while retaining the snapshot and
+ * submission outcome. Reactive connectivity and session observation are introduced by the recovery
+ * layer (#503).
+ */
 class OrderNegotiationViewModel(
     private val orderId: String,
     repositoryFactory: (() -> String?) -> OrderNegotiationRepository,
@@ -38,11 +57,12 @@ class OrderNegotiationViewModel(
 
   /** Reads never replay pending writes, including on connectivity recovery or recreation. */
   fun refresh() {
-    if (!active() || job?.isActive == true) return
-    if (!online.value) {
+    if (!active()) return
+    if (offline()) {
       if (content() == null) mutableState.value = OrderNegotiationState.Unavailable
       return
     }
+    if (job?.isActive == true) return
     job = viewModelScope.launch { load() }
   }
 
@@ -70,13 +90,20 @@ class OrderNegotiationViewModel(
 
   /** Explicit retry only; an uncertain write cannot be replaced by a new proposal. */
   fun retry() {
-    if (!active() || !online.value || job?.isActive == true) return
+    if (!active() || offline() || job?.isActive == true) return
     val operation = pending
     if (operation == null) refresh() else submit(operation)
   }
 
+  /** Keep the presentation consistent with the guard without clearing a confirmed outcome. */
+  private fun offline(): Boolean {
+    if (online.value) return false
+    content()?.let { mutableState.value = it.copy(online = false) }
+    return true
+  }
+
   private fun actionable(): OrderNegotiationState.Content? {
-    if (!active() || !online.value || pending != null || job?.isActive == true) return null
+    if (!active() || offline() || pending != null || job?.isActive == true) return null
     return content()?.takeIf { it.canAct }
   }
 

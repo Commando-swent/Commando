@@ -53,8 +53,9 @@ retryable. Returning from background requires a new explicit opt-in.
 
 The publisher checks owned trips each cycle and prioritizes IN_PROGRESS over future PUBLISHED.
 It waits 10 seconds between acquisition/publication cycles; network and acquisition time add to
-the interval. A fetch failure stops sharing until explicit retry, rather than treating cached or
-unknown eligibility as authorization. Rules independently reject ineligible publication.
+the interval. A network failure (trip fetch or position write) skips that cycle and the next one
+retries; any other fetch failure stops sharing until explicit retry, rather than treating cached
+or unknown eligibility as authorization. Rules independently reject ineligible publication.
 
 Order Details exposes tracking only to the selected active order's requester. The tracking
 ViewModel resolves its persisted order/trip, then observes that owner with the order witness.

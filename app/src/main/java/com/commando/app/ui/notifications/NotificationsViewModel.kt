@@ -30,6 +30,7 @@ sealed interface NotificationPageState<out T> {
       val isSaving: Boolean = false,
       val saveError: OrderError? = null,
       val refreshError: OrderError? = null,
+      val isRefreshing: Boolean = false,
   ) : NotificationPageState<T>
 
   /** A failed load, retryable through the corresponding page refresh. */
@@ -49,16 +50,22 @@ class NotificationsViewModel(
     sessionChanges: Flow<String?>,
 ) : ViewModel() {
   private val session = SessionGuard(currentUserId)
-  private val inboxPage = PageController {
-    when (val result = repository.getNotifications()) {
-      is OrderResult.Success ->
-          if (result.data.any { it.event.recipientId != session.initialUserId })
-              OrderResult.Error(OrderError.PermissionDenied)
-          else result
-      is OrderResult.Error -> result
-    }
-  }
-  private val preferencesPage = PageController(repository::getPreferences)
+  private val inboxPage =
+      PageController<List<OrderNotification>>(
+          reconcile = { fresh, previous ->
+            val readIds = previous.filter { it.isRead }.map { it.event.id }.toSet()
+            fresh.map { if (it.event.id in readIds) it.copy(isRead = true) else it }
+          }
+      ) {
+        when (val result = repository.getNotifications()) {
+          is OrderResult.Success ->
+              if (result.data.any { it.event.recipientId != session.initialUserId })
+                  OrderResult.Error(OrderError.PermissionDenied)
+              else result
+          is OrderResult.Error -> result
+        }
+      }
+  private val preferencesPage = PageController(read = repository::getPreferences)
 
   /** Inbox entries in repository order; a failed read update never optimistically marks them. */
   val inbox: StateFlow<NotificationPageState<List<OrderNotification>>> = inboxPage.uiState
@@ -75,8 +82,8 @@ class NotificationsViewModel(
     }
   }
 
-  /** Loads or retries the inbox; navigation may call this on resume. */
-  fun refreshInbox() = inboxPage.refresh()
+  /** Reloads visible entries on demand or resume, retaining content and failed read retries. */
+  fun refreshInbox() = inboxPage.refresh(keepContent = true)
 
   /** Restores the persisted preferences when their page opens or retries. */
   fun refreshPreferences() = preferencesPage.refresh()
@@ -91,11 +98,27 @@ class NotificationsViewModel(
    * Marks a visible unread entry. Disable inbox mutation controls while its page isSaving; further
    * writes on that page, unknown entries and already-read entries are ignored.
    */
-  fun markAsRead(notificationId: String) {
+  fun markAsRead(notificationId: String) = readNotification(notificationId)
+
+  /**
+   * Opens a visible entry after its read is confirmed; already-read entries need no write. The
+   * route owns [onOpen] and must reject callbacks after leaving its destination. Failed-write
+   * retries save only and never retain this navigation callback.
+   */
+  fun openNotification(notificationId: String, onOpen: (String) -> Unit) {
+    if (!active()) return
+    val content = inbox.value as? NotificationPageState.Content ?: return
+    if (content.isSaving) return
+    val entry = content.value.find { it.event.id == notificationId } ?: return
+    if (entry.isRead) onOpen(entry.event.orderId)
+    else readNotification(notificationId) { onOpen(entry.event.orderId) }
+  }
+
+  private fun readNotification(notificationId: String, onSuccess: () -> Unit = {}) {
     if (!active()) return
     val content = inbox.value as? NotificationPageState.Content ?: return
     if (content.value.none { it.event.id == notificationId && !it.isRead }) return
-    inboxPage.save({ repository.markAsRead(notificationId) }) { entries ->
+    inboxPage.save({ repository.markAsRead(notificationId) }, onSuccess = onSuccess) { entries ->
       entries.map { if (it.event.id == notificationId) it.copy(isRead = true) else it }
     }
   }
@@ -133,7 +156,10 @@ class NotificationsViewModel(
   }
 
   /** Shared lifecycle for the two pages, without sharing their data, loading or failure state. */
-  private inner class PageController<T>(private val read: suspend () -> OrderResult<T>) {
+  private inner class PageController<T>(
+      private val reconcile: (T, T) -> T = { fresh, _ -> fresh },
+      private val read: suspend () -> OrderResult<T>,
+  ) {
     private val state = MutableStateFlow<NotificationPageState<T>>(NotificationPageState.Loading)
     val uiState: StateFlow<NotificationPageState<T>> = state.asStateFlow()
     private var job: Job? = null
@@ -142,8 +168,8 @@ class NotificationsViewModel(
 
     fun retry() {
       val content = state.value as? NotificationPageState.Content ?: return
-      if (content.refreshError != null) refresh(keepContent = true)
-      else if (content.saveError != null) retrySave?.invoke()
+      if (content.saveError != null) retrySave?.invoke()
+      else if (content.refreshError != null) refresh(keepContent = true)
     }
 
     fun refresh(keepContent: Boolean = false) {
@@ -154,18 +180,23 @@ class NotificationsViewModel(
       }
       job?.cancel()
       refreshAfterSave = false
-      retrySave = null
+      if (!keepContent) retrySave = null
       val confirmed = (state.value as? NotificationPageState.Content)?.takeIf { keepContent }
-      state.value = confirmed?.copy(refreshError = null) ?: NotificationPageState.Loading
+      state.value = confirmed?.copy(isRefreshing = true) ?: NotificationPageState.Loading
       job =
           viewModelScope.launch(start = CoroutineStart.LAZY) {
             val result = request(read)
             if (active()) {
               state.value =
                   when (result) {
-                    is OrderResult.Success -> NotificationPageState.Content(result.data)
+                    is OrderResult.Success ->
+                        confirmed?.copy(
+                            value = reconcile(result.data, confirmed.value),
+                            refreshError = null,
+                            isRefreshing = false,
+                        ) ?: NotificationPageState.Content(result.data)
                     is OrderResult.Error ->
-                        confirmed?.copy(refreshError = result.error)
+                        confirmed?.copy(refreshError = result.error, isRefreshing = false)
                             ?: NotificationPageState.Error(result.error)
                   }
             }
@@ -176,15 +207,16 @@ class NotificationsViewModel(
     fun save(
         write: suspend () -> OrderResult<Unit>,
         reloadAfterSuccess: Boolean = false,
+        onSuccess: () -> Unit = {},
         confirmed: (T) -> T,
     ) {
       if (!active()) return
       val content = state.value as? NotificationPageState.Content ?: return
       if (content.isSaving) return
       job?.cancel()
-      retrySave = { save(write, reloadAfterSuccess, confirmed) }
-      refreshAfterSave = refreshAfterSave || reloadAfterSuccess
-      state.value = content.copy(isSaving = true, saveError = null, refreshError = null)
+      retrySave = { save(write, reloadAfterSuccess, confirmed = confirmed) }
+      refreshAfterSave = refreshAfterSave || reloadAfterSuccess || content.isRefreshing
+      state.value = content.copy(isSaving = true, saveError = null, isRefreshing = false)
       job =
           viewModelScope.launch(start = CoroutineStart.LAZY) {
             val result = request(write)
@@ -192,11 +224,16 @@ class NotificationsViewModel(
             if (result is OrderResult.Success) retrySave = null
             state.value =
                 when (result) {
-                  is OrderResult.Success -> NotificationPageState.Content(confirmed(content.value))
+                  is OrderResult.Success ->
+                      content.copy(
+                          value = confirmed(content.value),
+                          saveError = null,
+                          isRefreshing = false,
+                      )
                   is OrderResult.Error ->
-                      content.copy(saveError = result.error, refreshError = null)
+                      content.copy(saveError = result.error, isRefreshing = false)
                 }
-            // Preserve the error and pending reload until a retry succeeds or an explicit refresh.
+            if (result is OrderResult.Success) onSuccess()
             if (result is OrderResult.Success && refreshAfterSave) refresh(keepContent = true)
           }
       job?.start()

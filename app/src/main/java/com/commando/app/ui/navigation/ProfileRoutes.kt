@@ -5,12 +5,18 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
@@ -79,8 +85,21 @@ internal fun NavGraphBuilder.profileRoutes(
         },
     )
   }
-  composable(route = CommandoScreens.Notifications.name) {
+  composable(route = CommandoScreens.Notifications.name) { entry ->
     val model = notificationsViewModel(session.notifications, session.orders)
+    var visit by remember(entry) { mutableStateOf(0) }
+    var navigated by remember(entry) { mutableStateOf(false) }
+    DisposableEffect(entry) {
+      val observer = LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_PAUSE) visit++
+        if (event == Lifecycle.Event.ON_RESUME) navigated = false
+      }
+      entry.lifecycle.addObserver(observer)
+      onDispose {
+        visit++
+        entry.lifecycle.removeObserver(observer)
+      }
+    }
     RefreshOnResume(model, model::refreshInbox)
     val state by model.inbox.collectAsState()
     NotificationInboxScreen(
@@ -90,8 +109,23 @@ internal fun NavGraphBuilder.profileRoutes(
         model::refreshInbox,
         model::markAsRead,
         model::retryReadUpdate,
-        {
-          navController.navigate(CommandoScreens.orderDetailsRoute(it)) { launchSingleTop = true }
+        { notificationId ->
+          val openingVisit = visit
+          if (!navigated && entry.lifecycle.currentState == Lifecycle.State.RESUMED) {
+            model.openNotification(notificationId) { orderId ->
+              if (
+                  openingVisit == visit &&
+                      !navigated &&
+                      navController.currentBackStackEntry == entry &&
+                      entry.lifecycle.currentState == Lifecycle.State.RESUMED
+              ) {
+                navigated = true
+                navController.navigate(CommandoScreens.orderDetailsRoute(orderId)) {
+                  launchSingleTop = true
+                }
+              }
+            }
+          }
         },
     )
   }

@@ -4,6 +4,7 @@ package com.commando.app.ui.notifications
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.*
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -23,6 +24,7 @@ import com.commando.app.ui.auth.WelcomeTestTags
 import com.commando.app.ui.navigation.*
 import com.commando.app.ui.theme.SampleAppTheme
 import java.time.Instant
+import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -48,6 +50,143 @@ class NotificationNavigationTest {
       )
 
   private fun node(tag: String) = compose.onNodeWithTag(tag)
+
+  private val auth = FakeAuthRepository(AuthUser("alice", "Alice", "alice@example.com"))
+  private val repository = RecordingNotifications(listOf(notice))
+  private val requestedOrders = mutableListOf<String>()
+
+  private fun openInbox() {
+    compose.setContent {
+      SampleAppTheme {
+        CommandoApp(
+            auth,
+            FakeTripRepository("alice"),
+            object : GoogleCredentialClient {
+              override suspend fun request(context: Context) = null
+
+              override suspend fun clearSession() = Unit
+            },
+            orderRepositoryFactory = { uid ->
+              object : OrderRepository by FakeOrderRepository(uid, initialOrders = emptyList()) {
+                override suspend fun getOrderById(orderId: String): OrderResult<Order> {
+                  requestedOrders += orderId
+                  return OrderResult.Error(OrderError.NotFound)
+                }
+              }
+            },
+            notificationRepositoryFactory = { repository },
+            connectivityMonitor = FakeConnectivityMonitor(),
+        )
+      }
+    }
+    node(AppTestTags.PROFILE_BUTTON).performClick()
+    node(NotificationTestTags.INBOX).performScrollTo().performClick()
+  }
+
+  private fun openNotice() =
+      node(NotificationTestTags.ORDER + notice.event.id).performScrollTo().performClick()
+
+  private fun back() = compose.runOnIdle {
+    compose.activity.onBackPressedDispatcher.onBackPressed()
+  }
+
+  @Test
+  fun delayedConfirmationAndRepeatedTapsProduceOneNavigation() {
+    val saved = CompletableDeferred<OrderResult<Unit>>()
+    repository.mark = { saved.await() }
+    openInbox()
+    openNotice()
+    openNotice()
+    compose.runOnIdle { assertTrue(requestedOrders.isEmpty()) }
+    compose.runOnIdle { saved.complete(OrderResult.Success(Unit)) }
+    compose.runOnIdle {
+      assertEquals(listOf(notice.event.orderId), requestedOrders)
+      assertEquals(listOf(notice.event.id), repository.markedIds)
+    }
+  }
+
+  @Test
+  fun repeatedAlreadyReadClicksCannotPushDuplicateOrderDestinations() {
+    repository.entries = listOf(notice.copy(isRead = true))
+    openInbox()
+    node(NotificationTestTags.ORDER + notice.event.id).performScrollTo().performSemanticsAction(
+        SemanticsActions.OnClick
+    ) { click ->
+      click()
+      click()
+    }
+    compose.runOnIdle { assertEquals(listOf(notice.event.orderId), requestedOrders) }
+    back()
+    node(NotificationTestTags.LIST).assertIsDisplayed()
+    compose.runOnIdle { assertTrue(repository.markedIds.isEmpty()) }
+  }
+
+  @Test
+  fun distinctNotificationIdsOpenTheirOrdersAndBackRefreshesTheInbox() {
+    val other = notice.copy(event = notice.event.copy(orderId = "other"), isRead = true)
+    repository.entries = listOf(notice.copy(isRead = true), other)
+    openInbox()
+    openNotice()
+    var reads = 0
+    compose.runOnIdle { reads = repository.inboxReads }
+    back()
+    node(NotificationTestTags.ORDER + other.event.id).performScrollTo().performClick()
+    compose.runOnIdle {
+      assertTrue(repository.inboxReads > reads)
+      assertEquals(listOf(notice.event.orderId, other.event.orderId), requestedOrders)
+      assertTrue(repository.markedIds.isEmpty())
+    }
+  }
+
+  @Test
+  fun leavingAndReturningBeforeConfirmationDiscardsTheOldOpenIntent() {
+    val saved = CompletableDeferred<OrderResult<Unit>>()
+    repository.mark = { saved.await() }
+    openInbox()
+    openNotice()
+    node(NotificationTestTags.SETTINGS).performScrollTo().performClick()
+    node(NotificationTestTags.BACK).performClick()
+    compose.runOnIdle { saved.complete(OrderResult.Success(Unit)) }
+    node(NotificationTestTags.LIST).assertIsDisplayed()
+    compose.runOnIdle { assertTrue(requestedOrders.isEmpty()) }
+    openNotice()
+    compose.runOnIdle { assertEquals(listOf(notice.event.orderId), requestedOrders) }
+  }
+
+  @Test
+  fun confirmationWhileAwayCannotReplaceThePreferencesDestination() {
+    val saved = CompletableDeferred<OrderResult<Unit>>()
+    repository.mark = { saved.await() }
+    openInbox()
+    openNotice()
+    node(NotificationTestTags.SETTINGS).performScrollTo().performClick()
+    compose.runOnIdle { saved.complete(OrderResult.Success(Unit)) }
+    node(NotificationTestTags.NEW_ORDERS).assertExists()
+    compose.runOnIdle { assertTrue(requestedOrders.isEmpty()) }
+    node(NotificationTestTags.BACK).performClick()
+    node(NotificationTestTags.READ + notice.event.id).assertDoesNotExist()
+    compose.runOnIdle { assertEquals(listOf(notice.event.id), repository.markedIds) }
+  }
+
+  @Test
+  fun accountSwitchDuringConfirmationCannotOpenThePreviousAccountsOrder() {
+    val saved = CompletableDeferred<OrderResult<Unit>>()
+    repository.mark = { withContext(NonCancellable) { saved.await() } }
+    openInbox()
+    openNotice()
+    compose.runOnIdle {
+      val nextUser = AuthUser("bob", "Bob", "bob@example.com")
+      auth.signInWithEmailResult = Result.success(nextUser)
+      runBlocking { auth.signInWithEmail(nextUser.email!!, "unused") }
+    }
+    node(AppTestTags.PROFILE_BUTTON).assertIsDisplayed()
+    compose.runOnIdle { saved.complete(OrderResult.Success(Unit)) }
+    compose.runOnIdle {
+      assertEquals("bob", auth.currentUser?.uid)
+      assertTrue(requestedOrders.isEmpty())
+    }
+    node(NotificationTestTags.LIST).assertDoesNotExist()
+  }
 
   @Test
   fun profileInboxAndPreferencesUseTheRepositoryAndClearOnAccountChange() {

@@ -40,19 +40,150 @@ class NotificationsViewModelTest {
   @After fun closeModels() = models.forEach { it.viewModelScope.cancel() }
 
   @Test
-  fun retryReadUpdateRepeatsTheFailedIdAndClearsItsError() = runTest {
+  fun interruptedRefreshResumesAfterFailedOpenRetryWithoutNavigation() = runTest {
+    val opened = mutableListOf<String>()
     repository.mark = { OrderResult.Error(OrderError.Unknown) }
     val vm = model()
     vm.refreshInbox()
     advanceUntilIdle()
-    vm.markAsRead(notice.event.id)
+    val stale = CompletableDeferred<OrderResult<List<OrderNotification>>>()
+    repository.loadInbox = { withContext(NonCancellable) { stale.await() } }
+    vm.refreshInbox()
+    runCurrent()
+    repository.loadInbox = { OrderResult.Success(listOf(notice)) }
+    vm.openNotification(notice.event.id, opened::add)
     advanceUntilIdle()
     assertFalse((vm.inbox.value as NotificationPageState.Content).value.single().isRead)
+    assertTrue(opened.isEmpty())
+    assertEquals(OrderError.Unknown, (vm.inbox.value as NotificationPageState.Content).saveError)
     repository.mark = { OrderResult.Success(Unit) }
     vm.retryReadUpdate()
     advanceUntilIdle()
     assertEquals(NotificationPageState.Content(listOf(notice.copy(isRead = true))), vm.inbox.value)
     assertEquals(listOf(notice.event.id, notice.event.id), repository.markedIds)
+    assertTrue(opened.isEmpty())
+    assertEquals(2, repository.inboxReads)
+    stale.complete(OrderResult.Success(listOf(notice)))
+    advanceUntilIdle()
+    assertEquals(NotificationPageState.Content(listOf(notice.copy(isRead = true))), vm.inbox.value)
+  }
+
+  @Test
+  fun refreshErrorSurvivesSaveRecoveryAndClearsOnlyAfterSuccessfulRefresh() = runTest {
+    val vm = model()
+    vm.refreshInbox()
+    runCurrent()
+    repository.loadInbox = { OrderResult.Error(OrderError.Unknown) }
+    vm.refreshInbox()
+    runCurrent()
+    val previous = NotificationPageState.Content(listOf(notice), refreshError = OrderError.Unknown)
+    val saved = CompletableDeferred<OrderResult<Unit>>()
+    repository.mark = { saved.await() }
+    vm.markAsRead(notice.event.id)
+    runCurrent()
+    assertEquals(previous.copy(isSaving = true), vm.inbox.value)
+    saved.complete(OrderResult.Error(OrderError.NotFound))
+    runCurrent()
+    assertEquals(previous.copy(saveError = OrderError.NotFound), vm.inbox.value)
+    vm.refreshInbox()
+    runCurrent()
+    assertEquals(previous.copy(saveError = OrderError.NotFound), vm.inbox.value)
+    repository.mark = { OrderResult.Success(Unit) }
+    vm.retryReadUpdate()
+    assertEquals(previous.copy(isSaving = true), vm.inbox.value)
+    runCurrent()
+    val confirmed = previous.copy(value = listOf(notice.copy(isRead = true)))
+    assertEquals(confirmed, vm.inbox.value)
+    val refreshed = CompletableDeferred<OrderResult<List<OrderNotification>>>()
+    repository.loadInbox = { refreshed.await() }
+    vm.retryReadUpdate()
+    runCurrent()
+    assertEquals(confirmed.copy(isRefreshing = true), vm.inbox.value)
+    refreshed.complete(OrderResult.Success(listOf(notice)))
+    runCurrent()
+    assertEquals(NotificationPageState.Content(confirmed.value), vm.inbox.value)
+    assertEquals(listOf(notice.event.id, notice.event.id), repository.markedIds)
+  }
+
+  @Test
+  fun openingWaitsForConfirmationAndRejectsConflictingActions() = runTest {
+    val saved = CompletableDeferred<OrderResult<Unit>>()
+    repository.mark = { saved.await() }
+    val other = notice.copy(event = notice.event.copy(orderId = "other"))
+    repository.entries = listOf(notice, other)
+    val vm = model()
+    vm.refreshInbox()
+    advanceUntilIdle()
+    val stale = CompletableDeferred<OrderResult<List<OrderNotification>>>()
+    repository.loadInbox = { withContext(NonCancellable) { stale.await() } }
+    vm.refreshInbox()
+    runCurrent()
+    val reconciled = listOf(notice.copy(isRead = true), other.copy(isRead = true))
+    repository.loadInbox = { OrderResult.Success(listOf(notice, other.copy(isRead = true))) }
+    val opened = mutableListOf<String>()
+    vm.openNotification(notice.event.id) {
+      assertTrue((vm.inbox.value as NotificationPageState.Content).value.first().isRead)
+      opened += it
+    }
+    runCurrent()
+    vm.openNotification(notice.event.id, opened::add)
+    vm.openNotification(other.event.id, opened::add)
+    vm.markAsRead(other.event.id)
+    vm.retryReadUpdate()
+    assertTrue(opened.isEmpty())
+    assertEquals(NotificationPageState.Content(repository.entries, isSaving = true), vm.inbox.value)
+    saved.complete(OrderResult.Success(Unit))
+    advanceUntilIdle()
+    assertEquals(listOf(notice.event.orderId), opened)
+    assertEquals(listOf(notice.event.id), repository.markedIds)
+    assertEquals(NotificationPageState.Content(reconciled), vm.inbox.value)
+    stale.complete(OrderResult.Success(listOf(notice, other)))
+    advanceUntilIdle()
+    assertEquals(NotificationPageState.Content(reconciled), vm.inbox.value)
+  }
+
+  @Test
+  fun alreadyReadOpeningNavigatesWithoutWritingAndIgnoresUnknownIds() = runTest {
+    val vm = model()
+    val opened = mutableListOf<String>()
+    vm.openNotification(notice.event.id, opened::add)
+    repository.entries = listOf(notice.copy(isRead = true))
+    vm.refreshInbox()
+    advanceUntilIdle()
+    vm.openNotification("missing", opened::add)
+    vm.openNotification(notice.event.id, opened::add)
+    assertEquals(listOf(notice.event.orderId), opened)
+    assertTrue(repository.markedIds.isEmpty())
+  }
+
+  @Test
+  fun accountSwitchDiscardsALateInboxRefresh() = runTest {
+    val delayed = CompletableDeferred<OrderResult<List<OrderNotification>>>()
+    repository.loadInbox = { withContext(NonCancellable) { delayed.await() } }
+    val vm = model()
+    vm.refreshInbox()
+    runCurrent()
+    identity.value = "bob"
+    runCurrent()
+    delayed.complete(OrderResult.Success(listOf(notice)))
+    advanceUntilIdle()
+    assertEquals(NotificationPageState.SessionEnded, vm.inbox.value)
+  }
+
+  @Test
+  fun refreshReconcilesOtherDeviceReadsWithoutRevertingConfirmedReads() = runTest {
+    val vm = model()
+    vm.refreshInbox()
+    advanceUntilIdle()
+    repository.entries = listOf(notice.copy(isRead = true))
+    vm.refreshInbox()
+    advanceUntilIdle()
+    assertEquals(NotificationPageState.Content(repository.entries), vm.inbox.value)
+    repository.entries = listOf(notice)
+    vm.refreshInbox()
+    advanceUntilIdle()
+    assertEquals(NotificationPageState.Content(listOf(notice.copy(isRead = true))), vm.inbox.value)
+    assertTrue(repository.markedIds.isEmpty())
   }
 
   @Test
@@ -155,6 +286,8 @@ class NotificationsViewModelTest {
     advanceUntilIdle()
     repository.mark = { OrderResult.Error(OrderError.Unknown) }
     vm.markAsRead(notice.event.id)
+    vm.refreshInbox()
+    advanceUntilIdle()
     vm.refreshInbox()
     advanceUntilIdle()
     assertEquals(
@@ -269,13 +402,14 @@ class NotificationsViewModelTest {
 
   @Test
   fun signOutClearsBothPagesEvenWhenTheOriginalAccountReturns() = runTest {
+    val opened = mutableListOf<String>()
     val delayed = CompletableDeferred<OrderResult<Unit>>()
     repository.mark = { withContext(NonCancellable) { delayed.await() } }
     val vm = model()
     vm.refreshInbox()
     vm.refreshPreferences()
     advanceUntilIdle()
-    vm.markAsRead(notice.event.id)
+    vm.openNotification(notice.event.id, opened::add)
     runCurrent()
     identity.value = null
     runCurrent()
@@ -287,6 +421,7 @@ class NotificationsViewModelTest {
     vm.refreshPreferences()
     assertEquals(NotificationPageState.SessionEnded, vm.inbox.value)
     assertEquals(NotificationPageState.SessionEnded, vm.preferences.value)
+    assertTrue(opened.isEmpty())
   }
 
   @Test
@@ -366,7 +501,7 @@ class NotificationsViewModelTest {
     vm.updatePreferences(changed)
     runCurrent()
     // The confirmed switches stay on screen while the background reload is pending.
-    assertEquals(NotificationPageState.Content(changed), vm.preferences.value)
+    assertEquals(NotificationPageState.Content(changed, isRefreshing = true), vm.preferences.value)
     reload.complete(OrderResult.Error(OrderError.Unknown))
     advanceUntilIdle()
     assertEquals(
@@ -440,7 +575,7 @@ class NotificationsViewModelTest {
 }
 
 /** Records interface calls and injects suspended responses; it does not emulate Firebase rules. */
-private class RecordingNotifications(var entries: List<OrderNotification>) :
+internal class RecordingNotifications(var entries: List<OrderNotification>) :
     NotificationRepository {
   var settings = NotificationPreferences()
   var inboxReads = 0

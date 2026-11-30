@@ -2,6 +2,7 @@
 <!-- AI assistance: OpenAI Codex; order cancellation strings (#401): Claude Code. -->
 <resources>
     <string name="notifications_title">Notifications</string>
+    <string name="notifications_history">Historique des événements. Ouvrez les détails de la commande pour voir son état actuel.</string>
     <string name="notifications_preferences">Préférences de notifications</string>
     <string name="notifications_empty">Aucune notification pour le moment. Les mises à jour de vos commandes apparaîtront ici.</string>
     <string name="notifications_choose">Choisissez vos notifications</string>
@@ -23,7 +24,7 @@
     <string name="notifications_cancelled">Commande annulée</string>
     <string name="notifications_cancelled_body">Cette commande a été annulée.</string>
     <string name="notifications_ready">Commande prête à être remise</string>
-    <string name="notifications_ready_body">Votre commande est prête à être récupérée.</string>
+    <string name="notifications_ready_body">Votre commande a été signalée prête à être remise.</string>
     <string name="notifications_read">Lue</string>
     <string name="notifications_unread">Non lue</string>
     <string name="notifications_order_reference">Commande · %1$s</string>

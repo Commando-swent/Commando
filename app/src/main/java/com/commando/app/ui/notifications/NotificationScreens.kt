@@ -28,7 +28,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.commando.app.R
 import com.commando.app.model.*
-import com.commando.app.ui.orders.OrderStatusBadge
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -66,7 +65,7 @@ private const val REFERENCE_SUFFIX_LENGTH = 8
  * must leave this destination when the session ends.
  *
  * @param onMarkRead receives the full event ID; writes are disabled while the page is saving.
- * @param onOrder receives the full order ID, including characters hidden in the displayed suffix.
+ * @param onOrder receives the full notification ID; the caller confirms reading before navigation.
  * @param onRetrySave retries the last failed read-state update.
  */
 @Composable
@@ -95,34 +94,37 @@ fun NotificationInboxScreen(
           Text(stringResource(R.string.notifications_preferences))
         }
       }
-      if (state is NotificationPageState.Content && state.value.isNotEmpty()) {
+      if (state is NotificationPageState.Content) {
         item {
           val unread = state.value.count { !it.isRead }
           Text(
               pluralStringResource(R.plurals.notifications_unread, unread, unread),
+              modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
               style = MaterialTheme.typography.titleSmall,
           )
+          Text(stringResource(R.string.notifications_history))
+          PageActionButton(
+              onRefresh,
+              NotificationTestTags.REFRESH,
+              R.string.notifications_refresh,
+          )
+          if (state.isRefreshing) {
+            CircularProgressIndicator(Modifier.testTag(NotificationTestTags.LOADING))
+            Text(stringResource(R.string.notifications_loading))
+          }
           SaveFeedback(
               state.isSaving,
               state.saveError != null,
               onRetrySave,
               state.refreshError != null,
           )
+          if (state.value.isEmpty() && state.refreshError == null)
+              Text(stringResource(R.string.notifications_empty))
         }
         items(state.value, key = { it.event.id }) { notification ->
           NotificationCard(notification, !state.isSaving, onMarkRead, onOrder)
         }
-      } else
-          item {
-            PageState(state, onRefresh) {
-              Text(stringResource(R.string.notifications_empty))
-              PageActionButton(
-                  onRefresh,
-                  NotificationTestTags.REFRESH,
-                  R.string.notifications_refresh,
-              )
-            }
-          }
+      } else item { PageState(state, onRefresh) {} }
     }
   }
 }
@@ -310,15 +312,6 @@ private fun NotificationCard(
             style = MaterialTheme.typography.bodySmall,
         )
       }
-      OrderStatusBadge(
-          when (event.type) {
-            NotificationEventType.ORDER_PLACED -> OrderStatus.PENDING
-            NotificationEventType.ORDER_ACCEPTED -> OrderStatus.ACCEPTED
-            NotificationEventType.ORDER_REJECTED -> OrderStatus.REJECTED
-            NotificationEventType.ORDER_READY_FOR_HANDOFF -> OrderStatus.READY_FOR_HANDOFF
-            NotificationEventType.ORDER_CANCELLED -> OrderStatus.CANCELLED
-          }
-      )
       Text(
           date,
           style = MaterialTheme.typography.bodySmall,
@@ -337,8 +330,9 @@ private fun NotificationCard(
       // A wrapping flow keeps both actions reachable with large fonts and narrow displays.
       FlowRow(horizontalArrangement = Arrangement.spacedBy(LINE_GAP)) {
         TextButton(
-            { onOrder(event.orderId) },
+            { onOrder(event.id) },
             Modifier.testTag(NotificationTestTags.ORDER + event.id),
+            enabled = enabled,
         ) {
           Text(stringResource(R.string.notifications_view_order))
         }
@@ -406,6 +400,13 @@ private fun SaveFeedback(
             if (failed || refreshFailed) MaterialTheme.colorScheme.error
             else MaterialTheme.colorScheme.onSurfaceVariant,
     )
+    if (failed && refreshFailed) {
+      Text(
+          stringResource(R.string.notifications_refresh_error),
+          Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+          color = MaterialTheme.colorScheme.error,
+      )
+    }
     if (failed || refreshFailed) PageActionButton(onRetry, NotificationTestTags.SAVE_RETRY)
   }
 }

@@ -4,9 +4,12 @@ package com.commando.app.ui.notifications
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.unit.Density
 import com.commando.app.R
 import com.commando.app.model.*
 import com.commando.app.ui.theme.SampleAppTheme
@@ -84,6 +87,52 @@ class NotificationFrenchScreenTest {
           R.string.notifications_ready,
           R.string.notifications_ready_body,
       )
+
+  @Test
+  fun historicalWordingAndNamedControlsRemainReachableWithLargeFonts() {
+    val ready = notifications.single {
+      it.event.type == NotificationEventType.ORDER_READY_FOR_HANDOFF
+    }
+    compose.setContent {
+      val density = LocalDensity.current
+      CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 2f)) {
+        SampleAppTheme {
+          NotificationInboxScreen(
+              NotificationPageState.Content(listOf(ready)),
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+          )
+        }
+      }
+    }
+    val messages =
+        listOf(
+            compose.activity.getString(R.string.notifications_history),
+            "Votre commande a été signalée prête à être remise.",
+        )
+    for (message in messages) {
+      compose.onNodeWithText(message).performScrollTo().assertIsDisplayed()
+    }
+    val controls =
+        listOf(
+            NotificationTestTags.ORDER + ready.event.id to "Voir la commande",
+            NotificationTestTags.READ + ready.event.id to "Marquer comme lue",
+            NotificationTestTags.REFRESH to "Actualiser",
+        )
+    for ((tag, label) in controls) {
+      compose
+          .onNodeWithTag(tag)
+          .performScrollTo()
+          .assertIsDisplayed()
+          .assertTextEquals(label)
+          .assertHasClickAction()
+          .assertIsEnabled()
+    }
+  }
 
   @Test
   fun cancellationShowsNeutralFrenchWording() {

@@ -105,6 +105,7 @@ internal fun NavGraphBuilder.ordersRoutes(
         onDecision = model::decide,
         onMarkReadyForHandoff = model::markReadyForHandoff,
         onCancel = model::cancel,
+        onRefundRefresh = model::refreshRefund,
         onConfirmReceipt = model::confirmReceipt,
         onChat = {
           navController.navigate(CommandoScreens.orderChatRoute(orderId)) { launchSingleTop = true }

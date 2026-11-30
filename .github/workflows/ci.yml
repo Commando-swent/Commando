@@ -291,10 +291,16 @@ jobs:
           force-avd-creation: false
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: >-
-            npx --yes "firebase-tools@${FIREBASE_TOOLS_VERSION}" emulators:exec
-            --non-interactive --project demo-commando --config firebase.json --only auth,firestore
-            './gradlew connectedCheck --parallel --build-cache -Pandroid.testInstrumentationRunnerArguments.firebaseEmulatorHost=10.0.2.2'
+          script: |
+            npx --yes "firebase-tools@${FIREBASE_TOOLS_VERSION}" emulators:exec --non-interactive --project demo-commando --config firebase.json --only auth,firestore './gradlew connectedCheck --parallel --build-cache -Pandroid.testInstrumentationRunnerArguments.firebaseEmulatorHost=10.0.2.2 -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true'
+            adb pull /sdcard/Android/data/com.android.sample/files app/build/outputs/device-screenshots
+
+      - name: Upload refund UI screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: refund-ui-screenshots
+          path: app/build/outputs/device-screenshots/refund-*.png
+          if-no-files-found: error
 
       - name: Upload Android test coverage
         uses: actions/upload-artifact@v4

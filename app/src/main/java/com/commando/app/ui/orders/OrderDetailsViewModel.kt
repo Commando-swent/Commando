@@ -88,13 +88,13 @@ sealed class OrderDetailsUiState {
       /** Repository-confirmed requester feedback; absent while loading or unavailable. */
       val submittedRating: Rating? = null,
       /**
-       * The destination's only payment read, for the requester or trip owner; null while loading,
-       * when payments are not configured, or when the viewer is neither. Refund presentation (#407)
-       * reuses this result and reads only the refund, so Order Details shows one payment card.
+       * Latest participant-authorized payment read; null while loading or when unconfigured.
+       * Refresh and cancellation preflight reconcile this value before checking the refund.
        */
       val payment: PaymentResult<Payment?>? = null,
       val live: Boolean = true,
       val cachedAt: Instant? = null,
+      val refund: RefundUiState = RefundUiState.Hidden,
   ) : OrderDetailsUiState() {
     private val isEligibleOwner: Boolean
       get() =
@@ -127,7 +127,11 @@ sealed class OrderDetailsUiState {
       get() = isEligibleOwner && order.status == OrderStatus.PENDING
 
     val canMarkReadyForHandoff: Boolean
-      get() = isEligibleOwner && order.status == OrderStatus.ACCEPTED
+      get() =
+          isEligibleOwner &&
+              order.status == OrderStatus.ACCEPTED &&
+              refund != RefundUiState.Loading &&
+              (refund as? RefundUiState.Content)?.refund == null
 
     /**
      * Presentation eligibility; the repository independently authorizes the persisted requester.
@@ -248,10 +252,24 @@ class OrderDetailsViewModel(
         .invoke { if (session.hasEnded()) null else session.initialUserId }
   }
 
+  private val refunds = paymentRepository?.let { repository ->
+    OrderRefundController(
+        orderId,
+        repository,
+        { if (session.hasEnded()) null else session.initialUserId },
+        viewModelScope,
+    ) { refund ->
+      val current = mutableState.value as? OrderDetailsUiState.Content
+      if (current?.live == true && !isOffline && !endSessionIfChanged())
+          mutableState.value = current.copy(refund = refund)
+    }
+  }
+
   init {
     viewModelScope.launch {
       sessionChanges.collect { userId ->
         if (session.hasEnded(userId)) {
+          refunds?.endSession()
           invalidateRatingRead()
           invalidatePaymentRead()
           mutableState.value = OrderDetailsUiState.SessionEnded
@@ -345,6 +363,7 @@ class OrderDetailsViewModel(
 
   private fun endSessionIfChanged(): Boolean {
     if (session.hasEnded()) {
+      refunds?.endSession()
       invalidateRatingRead()
       invalidatePaymentRead()
       mutableState.value = OrderDetailsUiState.SessionEnded
@@ -361,26 +380,37 @@ class OrderDetailsViewModel(
   }
 
   private fun invalidatePaymentRead() {
+    refunds?.cancelRead()
     paymentReadJob?.cancel()
     paymentReadJob = null
   }
 
-  /** Payment status must not delay the order actions that were already available on this screen. */
-  private fun loadPayment() {
+  /** Reconciles payment status through one session-bound read before optional refund feedback. */
+  private fun loadPayment(loadRefund: Boolean = true) {
     val content = mutableState.value as? OrderDetailsUiState.Content ?: return
     val repository = paymentRepository ?: return
     val viewer = session.initialUserId
     if (viewer == null || (viewer != content.order.requesterId && viewer != content.trip.ownerId)) {
       return
     }
-    if (endSessionIfChanged()) return
+    if (endSessionIfChanged() || paymentReadJob?.isActive == true) return
+    refunds?.cancelRead()
+    if (loadRefund) mutableState.value = content.copy(refund = RefundUiState.Loading)
     paymentReadJob = viewModelScope.launch {
       val result = readPayment(repository)
       currentCoroutineContext().ensureActive()
       if (endSessionIfChanged()) return@launch
       val current = mutableState.value as? OrderDetailsUiState.Content ?: return@launch
       mutableState.value = current.copy(payment = result)
+      if (loadRefund) refunds?.load(result, current.canCancel || current.canCancelAccepted)
     }
+  }
+
+  /** Re-reads payment and refund status without submitting a second operation. */
+  fun refreshRefund() {
+    if (endSessionIfChanged() || isOffline) return
+    val content = mutableState.value as? OrderDetailsUiState.Content ?: return
+    if (content.live && !content.isSaving) loadPayment()
   }
 
   private fun loadSubmittedRating() {
@@ -439,9 +469,21 @@ class OrderDetailsViewModel(
    */
   fun cancel() =
       saveOrder(isAllowed = { it.canCancel || it.canCancelAccepted }) {
+        if (!refundAllowsCancellation()) return@saveOrder null
         if (it.canCancelAccepted) orderRepository.cancelAcceptedOrder(orderId)
         else orderRepository.cancelOrder(orderId)
       }
+
+  private suspend fun refundAllowsCancellation(): Boolean {
+    paymentReadJob?.join()
+    if (endSessionIfChanged() || isOffline) return false
+    val controller = refunds ?: return true
+    loadPayment(loadRefund = false)
+    paymentReadJob?.join()
+    if (endSessionIfChanged() || isOffline) return false
+    val payment = (mutableState.value as? OrderDetailsUiState.Content)?.payment ?: return false
+    return controller.beforeCancellation(payment)
+  }
 
   /**
    * Confirms receipt using repository-confirmed status, offering rating once after eligible
@@ -577,7 +619,7 @@ class OrderDetailsViewModel(
   private fun saveOrder(
       isAllowed: (OrderDetailsUiState.Content) -> Boolean,
       onSuccess: (Order) -> Unit = {},
-      save: suspend (OrderDetailsUiState.Content) -> OrderResult<Order>,
+      save: suspend (OrderDetailsUiState.Content) -> OrderResult<Order>?,
   ) {
     if (endSessionIfChanged()) return
     val content = mutableState.value as? OrderDetailsUiState.Content ?: return
@@ -592,17 +634,32 @@ class OrderDetailsViewModel(
             OrderResult.Error(OrderError.Unknown)
           }
       currentCoroutineContext().ensureActive()
-      if (!endSessionIfChanged()) {
-        // Saving keeps the screen in Content; payment may have completed while the write was
-        // active.
-        cache?.remove(detailsKey)
-        cache?.remove(historyKey(content.order.requesterId))
-        val latest = mutableState.value as? OrderDetailsUiState.Content ?: return@launch
-        mutableState.value = mutationResult(latest, result)
-        if (result is OrderResult.Success && latest.live) onSuccess(result.data)
-        if (!latest.live && !isOffline) load()
-      }
+      if (!endSessionIfChanged()) finishOrderMutation(content, result, onSuccess)
     }
+  }
+
+  private fun finishOrderMutation(
+      original: OrderDetailsUiState.Content,
+      result: OrderResult<Order>?,
+      onSuccess: (Order) -> Unit,
+  ) {
+    if (result == null) {
+      releaseCancellation()
+      return
+    }
+    cache?.remove(detailsKey)
+    cache?.remove(historyKey(original.order.requesterId))
+    // Preserve payment/refund feedback received while the mutation was running.
+    val latest = mutableState.value as? OrderDetailsUiState.Content ?: return
+    mutableState.value = mutationResult(latest, result)
+    if (result is OrderResult.Success && latest.live) onSuccess(result.data)
+    if (!latest.live && !isOffline) load()
+  }
+
+  private fun releaseCancellation() {
+    val current = mutableState.value as? OrderDetailsUiState.Content ?: return
+    mutableState.value = current.copy(mutation = OrderMutationState.Idle)
+    if (!current.live && !isOffline) load()
   }
 
   private fun mutationResult(

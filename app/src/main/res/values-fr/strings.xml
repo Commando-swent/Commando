@@ -552,4 +552,15 @@
         <item quantity="many">%s engagements évalués</item>
         <item quantity="other">%s engagements évalués</item>
     </plurals>
+    <string name="refund_title">Remboursement</string>
+    <string name="refund_processing">Vérification du remboursement…</string>
+    <string name="refund_unavailable">Les informations ou demandes de remboursement sont indisponibles. Actualisez avant d’annuler.</string>
+    <string name="refund_ineligible">Les demandes de remboursement ne sont pas disponibles pour cette commande.</string>
+    <string name="refund_payment_unconfirmed">Le paiement n’est pas confirmé. L’annulation ne peut pas être finalisée.</string>
+    <string name="refund_required">Un remboursement confirmé est nécessaire avant d’annuler cette commande payée.</string>
+    <string name="refund_confirmed">Remboursement confirmé</string>
+    <string name="refund_pending">Remboursement en attente. La commande n’est pas encore annulée.</string>
+    <string name="refund_failed">Échec du remboursement. Réessayez l’annulation lorsqu’elle est disponible.</string>
+    <string name="refund_uncertain">Remboursement non confirmé. Actualisez son statut avant de réessayer.</string>
+    <string name="refund_refresh">Actualiser le remboursement</string>
 </resources>

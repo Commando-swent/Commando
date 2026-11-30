@@ -9,7 +9,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.transformLatest
 
-/** The server could not be reached; nothing was written or queued, so retrying later is safe. */
+/**
+ * The network failed or timed out. Nothing was queued, but a timed-out write may still have been
+ * applied; publishing again only replaces it with a fresher position, so retrying later is safe.
+ */
 class PositionUnavailableException : Exception()
 
 /** One shared position per commando; consumers must cancel observation when their session ends. */

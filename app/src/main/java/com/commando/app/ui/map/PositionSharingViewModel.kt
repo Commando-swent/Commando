@@ -49,10 +49,10 @@ enum class DiscoverySharingState {
 }
 
 /**
- * Publishes only with explicit consent. Eligibility is rechecked each publication cycle; failures
- * stop sharing until the user retries. [createRepository] is lazy to avoid pre-consent backend
- * work. [trips] supplies owned trips, [provider] supplies fixes and session inputs prevent stale
- * uploads.
+ * Publishes only with explicit consent. Eligibility is rechecked each publication cycle; a network
+ * failure skips that cycle, and other failures stop sharing until the user retries.
+ * [createRepository] is lazy to avoid pre-consent backend work. [trips] supplies owned trips,
+ * [provider] supplies fixes and session inputs prevent stale uploads.
  */
 class PositionSharingViewModel(
     createRepository: () -> CommandoPositionRepository,
@@ -162,7 +162,9 @@ class PositionSharingViewModel(
                 ?: throw SharingFailure(SharingFailureReason.NO_TRIP)
         try {
           publishPosition(trip)
-        } catch (_: PositionUnavailableException) {}
+        } catch (_: PositionUnavailableException) {
+          // Offline: retry on the next cycle.
+        }
         delay(PUBLICATION_INTERVAL_MILLIS)
       }
     } catch (cancelled: CancellationException) {

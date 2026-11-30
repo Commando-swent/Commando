@@ -74,7 +74,7 @@ class CommandoPositionRepositoryFirestore(
           }
           .await()
     } catch (error: FirebaseFirestoreException) {
-      throw if (error.code == FirebaseFirestoreException.Code.UNAVAILABLE)
+      throw if (error.toFirestoreFailure() == FirestoreFailure.NETWORK_UNAVAILABLE)
           PositionUnavailableException()
       else error
     }

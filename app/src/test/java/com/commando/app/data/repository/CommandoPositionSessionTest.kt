@@ -97,6 +97,8 @@ class CommandoPositionSessionTest {
             Tasks.forException(FirebaseFirestoreException(code.name, code))
     failWith(FirebaseFirestoreException.Code.UNAVAILABLE)
     expect<PositionUnavailableException> { repo.publish("trip", fix) }
+    failWith(FirebaseFirestoreException.Code.DEADLINE_EXCEEDED)
+    expect<PositionUnavailableException> { repo.publish("trip", fix) }
     failWith(FirebaseFirestoreException.Code.PERMISSION_DENIED)
     expect<FirebaseFirestoreException> { repo.publish("trip", fix) }
   }

@@ -60,15 +60,19 @@ emulator runs do not publish rules to the shared backend.
 No shared-backend deployment is performed by this PR's local preparation.
 [Firebase deployment reference](https://firebase.google.com/docs/rules/manage-deploy).
 
-## Proposed #509 cutover — agreement required
+## Shared Firebase cutover for #509
 
-Merge is BLOCKED pending a named publisher with verified deployment access, an agreed cutover window,
-tester APK update arrangements and owner approval of obsolete-client limitations; none is confirmed here.
+Publisher: Marwa Saidi. The team agreed to deploy immediately after #515 approval and merge.
+Deployment access, tester APK distribution and owner approval of obsolete-client limitations are confirmed.
 The #206 publisher assignment above is historical. #509 has no runtime publication switch.
+
+#449 prerequisite completed: Ghali deployed its rules and initialized 46 legacy trip counters on
+November 26. Independent read-only verification on `command-o` found 48 trips, 49 orders and 0 counters
+to set. No additional trip-counter backfill is required for this cutover.
 
 1. Before cutover, distribute the #511 compatibility reader to supported testers, pause shared order
    operations, and retain the previous release SHA, APK and deployed rules. Installation is not enforced.
-2. After agreement and merge, the confirmed publisher checks out clean merged `main`, verifies target
+2. Immediately after #515 approval and merge, Marwa Saidi checks out clean merged `main`, verifies target
    `command-o`, and deploys its checked-in rules: `firebase deploy --only firestore:rules --project command-o`.
 3. Allow propagation and update testers to the matching #509 APK before resuming. New publishers fail
    against old rules; old incomplete writes fail against new rules. Mixed builds are not guaranteed.
@@ -79,7 +83,7 @@ The #206 publisher assignment above is historical. #509 has no runtime publicati
    Preserve those records and their read/visibility state; do not delete or replay them. Verify the rollback
    reader/rules can handle retained data before resuming; the original APK may require a compatible reader.
 
-CI and emulator results do not establish shared-backend readiness. This procedure authorizes no deployment.
+CI and emulator results do not establish shared-backend readiness. This documentation update performs no deployment.
 
 ## Notification state management — #202
 

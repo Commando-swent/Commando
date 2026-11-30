@@ -145,7 +145,7 @@ state and visibility. It does not publish additional events or change Firestore 
 future event types are skipped. Neutral cancellation wording supports either recipient.
 Release this reader before #509 activation. Installation is not enforced: obsolete APKs may reject
 suffixed IDs, and strict activation rules reject their incomplete writes. Mixed-version compatibility
-is not guaranteed; production activation remains blocked pending an owner-approved rollout decision.
+is not guaranteed; the agreed #509 cutover below coordinates rules deployment and APK updates.
 
 ## Commando cancellation of accepted orders — #388 / #401
 
@@ -178,13 +178,13 @@ Historical events remain readable without migration or backfill; the additional 
 is validated against its recipient during decoding and against trip ownership by rules.
 Both new events use `orderDecisions`; visibility is fixed at first materialization, including permanent
 muted records. Reprocessing preserves stored visibility and read state. No inbox storage changes are needed.
-Merge and shared-backend cutover are BLOCKED pending agreement on publisher, deployment access,
-update window and tester APK updates; these are not confirmed. Follow the
-[proposed #509 cutover](NOTIFICATIONS.md#proposed-509-cutover--agreement-required), including retained-event handling on rollback.
+Publisher: Marwa Saidi; the team agreed to deploy immediately after #515 approval and merge.
+Deployment access, tester APK distribution and owner approval of obsolete-client limitations are confirmed.
+Follow the [#509 cutover](NOTIFICATIONS.md#shared-firebase-cutover-for-509), including retained-event handling on rollback.
 Publication has no runtime switch: every #509 build publishes these events and requires matching rules.
 Distribute the compatibility reader first; no minimum-version enforcement exists and installation cannot
 be forced. Old readers may reject suffixed IDs, old incomplete writes are denied by new rules, and new
-publishers fail against old rules. Owner approval must cover these obsolete-client limitations.
+publishers fail against old rules. The owner-approved cutover accounts for these obsolete-client limitations.
 No historical cancellation replay is attempted. #420 owns mandatory-payment handoff policy; #506 owns paid
 finalization/recovery. Trusted provider refund confirmation remains a dependency beyond simulated rules.
 

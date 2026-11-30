@@ -1,6 +1,6 @@
 package com.commando.app.ui.map
 
-// AI assistance: OpenAI Codex.
+// AI assistance: OpenAI Codex; Claude Code for retrying after network loss (#463).
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -49,10 +49,10 @@ enum class DiscoverySharingState {
 }
 
 /**
- * Publishes only with explicit consent. Eligibility is rechecked each publication cycle; failures
- * stop sharing until the user retries. [createRepository] is lazy to avoid pre-consent backend
- * work. [trips] supplies owned trips, [provider] supplies fixes and session inputs prevent stale
- * uploads.
+ * Publishes only with explicit consent. Eligibility is rechecked each publication cycle; a network
+ * failure skips that cycle, and other failures stop sharing until the user retries.
+ * [createRepository] is lazy to avoid pre-consent backend work. [trips] supplies owned trips,
+ * [provider] supplies fixes and session inputs prevent stale uploads.
  */
 class PositionSharingViewModel(
     createRepository: () -> CommandoPositionRepository,
@@ -142,8 +142,14 @@ class PositionSharingViewModel(
     var failure: SharingFailureReason? = null
     try {
       while (currentCoroutineContext().isActive) {
+        val result = trips.getMyTrips()
+        // A network loss skips this cycle and keeps the current state; the next cycle retries.
+        if (result == TripResult.Error(TripError.NetworkError)) {
+          delay(PUBLICATION_INTERVAL_MILLIS)
+          continue
+        }
         val owned =
-            (trips.getMyTrips() as? TripResult.Success)?.data
+            (result as? TripResult.Success)?.data
                 ?: throw SharingFailure(SharingFailureReason.PUBLISH)
         val mine = owned.filter { it.ownerId == session.initialUserId }
         val trip =
@@ -154,7 +160,11 @@ class PositionSharingViewModel(
                     }
                     .minByOrNull { it.scheduledAt }
                 ?: throw SharingFailure(SharingFailureReason.NO_TRIP)
-        publishPosition(trip)
+        try {
+          publishPosition(trip)
+        } catch (_: PositionUnavailableException) {
+          // Offline: retry on the next cycle.
+        }
         delay(PUBLICATION_INTERVAL_MILLIS)
       }
     } catch (cancelled: CancellationException) {

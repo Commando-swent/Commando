@@ -1,17 +1,20 @@
 package com.commando.app.data.repository
 
-// AI assistance: OpenAI Codex (#391 / #392).
+// AI assistance: OpenAI Codex (#391 / #392); Claude Code for the list reads (#463).
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.SnapshotMetadata
 import com.google.firebase.firestore.Source
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import java.time.Instant
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -65,6 +68,42 @@ class TripReadConfirmationTest {
   @Test
   fun cachedSnapshotIsRejectedBeforeDecodingOrReportingAbsence() = runTest {
     assertUnconfirmed(source(cached = true))
+  }
+
+  @Test
+  fun ownerQueryReadsTheServerAndRejectsCachedResults() = runTest {
+    val source = source(cached = true)
+    val query = mockk<Query>()
+    val results = mockk<QuerySnapshot>()
+    every { collection.whereEqualTo("ownerId", "owner") } returns query
+    every { query.get(Source.SERVER) } returns Tasks.forResult(results)
+    every { results.metadata } returns metadata
+    try {
+      source.getTripsByOwner("owner")
+      fail("A cached owner query must fail")
+    } catch (error: FirebaseFirestoreException) {
+      assertEquals(FirebaseFirestoreException.Code.UNAVAILABLE, error.code)
+    }
+    verify(exactly = 0) { results.documents }
+  }
+
+  @Test
+  fun upcomingQueryReadsTheServerAndRejectsCachedResults() = runTest {
+    val source = source(cached = true)
+    val query = mockk<Query>()
+    val results = mockk<QuerySnapshot>()
+    every { collection.whereEqualTo("status", "PUBLISHED") } returns query
+    every { query.whereGreaterThan(any<String>(), any()) } returns query
+    every { query.orderBy(any<String>(), any()) } returns query
+    every { query.get(Source.SERVER) } returns Tasks.forResult(results)
+    every { results.metadata } returns metadata
+    try {
+      source.getUpcomingTrips("PUBLISHED", Instant.EPOCH)
+      fail("A cached upcoming query must fail")
+    } catch (error: FirebaseFirestoreException) {
+      assertEquals(FirebaseFirestoreException.Code.UNAVAILABLE, error.code)
+    }
+    verify(exactly = 0) { results.documents }
   }
 
   private suspend fun assertUnconfirmed(source: FirebaseTripFirestoreDataSource) {

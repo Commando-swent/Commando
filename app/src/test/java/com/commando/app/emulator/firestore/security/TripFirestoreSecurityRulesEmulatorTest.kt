@@ -1,7 +1,7 @@
 package com.commando.app.emulator.firestore.security
 
 // AI assistance: Claude Code for trip status seeding (#233), trip ID reuse (#394) and cancelled
-// trip reads and the open-order counter at publication (#449).
+// trip reads and the open-order counter at publication (#449), and account isolation (#463).
 
 import com.commando.app.data.repository.TripError
 import com.commando.app.data.repository.TripRepositoryFirestore
@@ -11,6 +11,7 @@ import com.commando.app.data.repository.successData
 import com.commando.app.model.Location
 import com.commando.app.model.NewTrip
 import com.commando.app.model.TripStatus
+import com.commando.app.model.authentication.AuthRepositoryFirebase
 import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.google.firebase.Timestamp
@@ -329,6 +330,51 @@ class TripFirestoreSecurityRulesEmulatorTest {
           reader.firestore.enableNetwork().await()
         }
         assertEquals(TripResult.Error(TripError.NotFound), repository.getTripById(id))
+      } finally {
+        retained.remove()
+      }
+    }
+  }
+
+  @Test
+  fun nextAccountOffline_cannotReadPreviousAccountsTripsFromCache() = runTest {
+    withClients("device" to true) { (device) ->
+      val first = checkNotNull(device.auth.currentUser).uid
+      val auth = AuthRepositoryFirebase(device.auth)
+      // Like SessionOrderViewModel.currentUserId: null once auth no longer reports the account.
+      fun session(uid: String) = { device.auth.currentUser?.uid?.takeIf { it == uid } }
+      val firstTrips = TripRepositoryFirestore(auth, device.firestore, session(first)) { NOW }
+      val id = "private-${UUID.randomUUID()}"
+      device.firestore.collection(TRIPS_COLLECTION).document(id).set(storedTrip(first)).await()
+      setStatusAsAdmin(id, TripStatus.IN_PROGRESS)
+      // Keep the first account's trip in the shared local cache.
+      val retained =
+          device.firestore
+              .collection(TRIPS_COLLECTION)
+              .whereEqualTo("ownerId", first)
+              .addSnapshotListener({ it.run() }) { _, _ -> }
+      try {
+        assertEquals(listOf(id), firstTrips.getMyTrips().successData().map { it.id })
+        device.auth.signOut()
+        device.auth.signInAnonymously().await()
+        val second = checkNotNull(device.auth.currentUser).uid
+        val secondTrips = TripRepositoryFirestore(auth, device.firestore, session(second)) { NOW }
+        device.firestore.disableNetwork().await()
+        try {
+          val denied = TripResult.Error(TripError.PermissionDenied)
+          assertEquals(denied, firstTrips.getMyTrips())
+          assertEquals(denied, firstTrips.getTripById(id))
+          for (result in
+              listOf(
+                  secondTrips.getMyTrips(),
+                  secondTrips.getUpcomingTrips(),
+                  secondTrips.getTripById(id),
+              )) {
+            assertEquals(TripResult.Error(TripError.NetworkError), result)
+          }
+        } finally {
+          device.firestore.enableNetwork().await()
+        }
       } finally {
         retained.remove()
       }

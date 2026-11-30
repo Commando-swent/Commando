@@ -1,6 +1,7 @@
 package com.commando.app.ui.navigation
 
-// AI assistance: Claude Code (characterization tests for session-scoped dependencies, #322).
+// AI assistance: Claude Code (characterization tests for session-scoped dependencies, #322;
+// session-bound trips, #463).
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -28,10 +29,16 @@ import com.commando.app.ui.notifications.NotificationTestTags
 import com.commando.app.ui.orders.MyOrdersTestTags
 import com.commando.app.ui.orders.OrderDetailsTestTags
 import com.commando.app.ui.theme.SampleAppTheme
+import com.google.firebase.firestore.FirebaseFirestore
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
 import java.time.Instant
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -59,7 +66,9 @@ class SessionDependenciesTest {
   private val trip = Trip("trip", "commando", epfl, time, epfl, TripStatus.IN_PROGRESS, time, time)
   private val milk = OrderItem("milk", "Milk", 220, 2)
   private val order = Order("order", trip.id, "alice", listOf(milk), 150, OrderStatus.PENDING, time)
-  private val trips = FakeTripRepository("alice", { time.minusSeconds(60) }, listOf(trip))
+  private val trips = Recorder { _ ->
+    FakeTripRepository("alice", { time.minusSeconds(60) }, listOf(trip))
+  }
   private val orders = Recorder { id -> FakeOrderRepository(id, listOf(order)) }
   private val checklists = Recorder(::FakeShoppingChecklistRepository)
   private val savedSearches = Recorder { SavedTripSearchRepositoryLocal(context, it) }
@@ -75,8 +84,8 @@ class SessionDependenciesTest {
       SampleAppTheme {
         CommandoApp(
             auth,
-            trips,
-            NoCredentials,
+            tripRepositoryFactory = trips,
+            googleCredentials = NoCredentials,
             orderRepositoryFactory = orders,
             checklistRepositoryFactory = checklists,
             savedSearchRepositoryFactory = savedSearches,
@@ -115,16 +124,46 @@ class SessionDependenciesTest {
       }
 
   @Test
+  fun sessionTripsPreferTheInjectedRepositoryThenTheFactoryThenFirestore() = runTest {
+    val auth = FakeAuthRepository(AuthUser("alice"))
+    val identity: () -> String? = { null }
+    val injected = FakeTripRepository(currentUserId = "alice")
+    assertSame(injected, sessionTripRepository(injected, { error("unused") }, auth, identity))
+    val made = FakeTripRepository(currentUserId = "alice")
+    assertSame(
+        made,
+        sessionTripRepository(
+            null,
+            { made.also { _ -> assertSame(identity, it) } },
+            auth,
+            identity,
+        ),
+    )
+    mockkStatic(FirebaseFirestore::class)
+    try {
+      every { FirebaseFirestore.getInstance() } returns mockk(relaxed = true)
+      // Firestore trips follow the session identity, not the auth user who is still signed in.
+      val firestore = sessionTripRepository(null, null, auth, identity)
+      assertEquals(TripResult.Error(TripError.PermissionDenied), firestore.getMyTrips())
+      // Without a session identity, the repository follows the auth user, here signed out.
+      val signedOut = TripRepositoryFirestore(FakeAuthRepository(null))
+      assertEquals(TripResult.Error(TripError.PermissionDenied), signedOut.getMyTrips())
+    } finally {
+      unmockkStatic(FirebaseFirestore::class)
+    }
+  }
+
+  @Test
   fun accountChangeCreatesNewRepositoriesBoundToTheNewAccountAndEndsTheOldIdentity() = runTest {
     show()
     visitNotifications()
-    assertUids(listOf("alice"), orders, checklists, savedSearches, notifications)
+    assertUids(listOf("alice"), trips, orders, checklists, savedSearches, notifications)
     auth.signInWithEmailResult = Result.success(AuthUser("bob"))
     auth.signInWithEmail("", "")
     compose.onNodeWithTag(NavigationTestTags.HOME_SCREEN).assertIsDisplayed()
     visitNotifications()
     // Alice's identity no longer reports her once Bob's session replaces it.
-    assertUids(listOf(null, "bob"), orders, checklists, savedSearches, notifications)
+    assertUids(listOf(null, "bob"), trips, orders, checklists, savedSearches, notifications)
   }
 
   @Test
@@ -140,7 +179,7 @@ class SessionDependenciesTest {
     click(AppTestTags.ORDERS_BUTTON)
     compose.onNodeWithTag(MyOrdersTestTags.ORDER_CARD_PREFIX + order.id).assertIsDisplayed()
     visitNotifications()
-    assertUids(listOf("alice"), orders, checklists, savedSearches, notifications)
+    assertUids(listOf("alice"), trips, orders, checklists, savedSearches, notifications)
   }
 
   @Test
@@ -152,7 +191,7 @@ class SessionDependenciesTest {
     visitNotifications()
     // Orders live in a ViewModel and survive. Checklists, presets and the lazy notification holder
     // are remember(orders), so recreation rebuilds them; reopening notifications reads the new one.
-    assertUids(listOf("alice"), orders)
+    assertUids(listOf("alice"), trips, orders)
     assertUids(listOf("alice", "alice"), checklists, savedSearches, notifications)
   }
 

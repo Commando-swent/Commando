@@ -88,13 +88,14 @@ interface OrderRepository {
    * it.
    *
    * Trip owner only, excluding self-orders. Atomically changes only [OrderStatus.ACCEPTED] to
-   * [OrderStatus.CANCELLED] and publishes an `ORDER_CANCELLED` event to the requester, whose server
-   * time is the trusted cancellation time. Authorized repeats at CANCELLED return Success without
-   * writing; every other status returns [OrderError.AlreadyDecided] with the persisted order.
-   * Firestore also records late cancellations atomically in the trip owner's reliability counts.
-   * Server rules apply the grace boundary from [com.commando.app.model.isPenaltyFreeCancellation];
-   * missing historical acceptance evidence is penalty-free. A denied write does not classify an
-   * order as late: a bounded alternative must independently pass timing, refund and access rules.
+   * [OrderStatus.CANCELLED] and publishes `ORDER_CANCELLED` events to both the requester and
+   * persisted trip owner. Their server time is the trusted cancellation time. Authorized CANCELLED
+   * repeats return Success without writing; other statuses return [OrderError.AlreadyDecided] with
+   * the persisted order. Firestore also records late cancellations atomically in the trip owner's
+   * reliability counts. Server rules apply the grace boundary from
+   * [com.commando.app.model.isPenaltyFreeCancellation]; missing historical acceptance evidence is
+   * penalty-free. A denied write does not classify an order as late: a bounded alternative must
+   * independently pass timing, refund and access rules.
    *
    * @param orderId Firestore document ID; blank IDs and document paths are invalid.
    * @return Persisted order or typed failure, including [OrderError.NotAuthenticated] for ended

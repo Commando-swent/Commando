@@ -67,8 +67,8 @@ without removing earlier placement events. Checklist eligibility remains ACCEPTE
 saved purchased quantities remain. Ghali/team must agree quantity accounting across lifecycle changes.
 No shopping-completion prerequisite or trip-status/time restriction is added.
 `cancelOrder(id)` atomically verifies requester ownership and changes only PENDING to CANCELLED.
-Repeating cancellation returns the persisted CANCELLED order without another write. Accepted or rejected
-orders cannot be cancelled. A trip owner, outsider or signed-out caller cannot cancel the requester's
+Repeating cancellation returns the persisted CANCELLED order without another write. This requester operation
+cannot cancel accepted or rejected orders. A trip owner, outsider or signed-out caller cannot use it on the requester's
 order. Cancelled orders remain queryable history; no document or immutable order field is deleted.
 
 #194 receipt confirmation: `confirmReceipt(id)` authorizes the persisted requester before any outcome
@@ -77,16 +77,16 @@ Success without writing; other statuses return AlreadyDecided with the persisted
 are not the requester and unrelated callers are denied, including repeats and conflicts. Rules enforce
 the exact transition and status-only changes independently, rejecting repeated direct writes and
 reversals. No delivery timestamp, payment, reward, or trip completion is introduced.
-The requester transaction needs no trip lookup; Order Details still requires a readable associated
-trip to render. The existing route exposes confirmation only to the ready order's requester, disables
-it while saving, and displays repository-confirmed results through the shared mutation state. Session
+The receipt transaction reads the trip owner before writing the delivery reliability counts.
+Order Details also requires a readable trip; it exposes confirmation only to the ready order's requester,
+disables it while saving, and displays repository-confirmed results through the shared mutation state. Session
 changes suppress late results but cannot undo committed delivery. Older clients that do not recognize
 DELIVERED cannot decode delivered orders; coordinate application and production rules rollout.
 
-Integration boundaries: cancellation remains Adam's separate requester operation; it must not reuse
-owner-only authorization. ORDER_PLACED is published atomically with creation; ORDER_ACCEPTED and
-ORDER_REJECTED are published atomically with their corresponding decisions. Rules require matching
-events for those writes. READY_FOR_HANDOFF and DELIVERED publish no event and preserve existing events.
+Integration boundaries: requester and owner cancellation retain distinct authorization policies.
+Creation publishes ORDER_PLACED to the owner; Accept/Reject and readiness publish their matching events
+to the requester. Both cancellations require requester and owner events in the same transaction (#509).
+DELIVERED publishes no event; existing events remain immutable across all transitions.
 Checklist eligibility remains ACCEPTED only, so ready orders leave its aggregation while
 saved purchased quantities remain. Ghali/team must agree quantity accounting across lifecycle changes.
 No shopping-completion prerequisite or trip-status/time restriction is added.
@@ -163,8 +163,9 @@ existing `ORDER_ACCEPTED` event and the cancellation time is the `occurredAt` of
 `isPenaltyFreeCancellation(acceptedAt, cancelledAt)` classifies a cancellation strictly within
 `COMMANDO_CANCELLATION_GRACE` (10 minutes) as penalty-free; the reliability score (#387) consumes it.
 Both recipients use the existing order-decisions preference. READY_FOR_HANDOFF and later cannot be cancelled.
-Existing refund rules require a matching CONFIRMED refund when payment exists; #407/#506 own refund
-orchestration. Pending, failed or uncertain refunds cannot commit cancellation or its events.
+With no payment or a FAILED payment, cancellation requires no refund document; otherwise rules require
+a matching CONFIRMED refund and payment. #407/#506 own orchestration. Pending, failed or uncertain
+refunds cannot commit cancellation or its events.
 
 ### Notification publication and rollout — #509
 
@@ -177,12 +178,13 @@ Historical events remain readable without migration or backfill; the additional 
 is validated against its recipient during decoding and against trip ownership by rules.
 Both new events use `orderDecisions`; visibility is fixed at first materialization, including permanent
 muted records. Reprocessing preserves stored visibility and read state. No inbox storage changes are needed.
-Production activation is BLOCKED pending an owner-approved rollout decision and deployment of the
-compatibility reader to the supported tester population. No minimum-version enforcement exists.
-Rules enforce complete event sets, not client versions: obsolete writes are denied. Obsolete readers
-can still reject suffixed IDs; the prerequisite release cannot force installation. Mixed-version operation
-is not guaranteed. New publishers also require the activation rules. Do not deploy these rules or enable
-publication until the owner accepts the cutover and obsolete-client limitations.
+Merge and shared-backend cutover are BLOCKED pending agreement on publisher, deployment access,
+update window and tester APK updates; these are not confirmed. Follow the
+[proposed #509 cutover](NOTIFICATIONS.md#proposed-509-cutover--agreement-required), including retained-event handling on rollback.
+Publication has no runtime switch: every #509 build publishes these events and requires matching rules.
+Distribute the compatibility reader first; no minimum-version enforcement exists and installation cannot
+be forced. Old readers may reject suffixed IDs, old incomplete writes are denied by new rules, and new
+publishers fail against old rules. Owner approval must cover these obsolete-client limitations.
 No historical cancellation replay is attempted. #420 owns mandatory-payment handoff policy; #506 owns paid
 finalization/recovery. Trusted provider refund confirmation remains a dependency beyond simulated rules.
 

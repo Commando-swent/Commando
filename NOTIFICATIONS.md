@@ -4,24 +4,28 @@ AI assistance: OpenAI Codex (implementation, tests and documentation, including 
 
 NotificationRepository uses authenticated session identity, SERVER reads and account-change guards.
 Screens cannot supply recipients or publish events directly. #204 publishes events through order
-writes; #202 adds state management. Screens/navigation are planned for S5. No push/background delivery.
+writes; #202 adds state management. The inbox supports EN/FR and Order Details navigation. No push/background delivery.
 
 orderEvents/{orderId}_{eventType} stores immutable orderId, recipientId, type and occurredAt.
-Types: ORDER_PLACED/ORDER_ACCEPTED/ORDER_REJECTED. Valid future types are skipped; extra fields ignored.
+Types: ORDER_PLACED, ORDER_ACCEPTED, ORDER_REJECTED, ORDER_READY_FOR_HANDOFF and ORDER_CANCELLED.
+Additional owner cancellation IDs are `{orderId}_ORDER_CANCELLED_{ownerUid}`; legacy IDs remain readable.
+Valid future types are skipped; extra fields ignored.
 Malformed required fields still fail. Order creation publishes ORDER_PLACED in the same batch;
 Accept/Reject publishes its event in the same transaction. Rules require both writes together,
 validate the persisted transition and recipient, and deny event updates/deletes. Repeated decisions
 read the final state without publishing again. Recipient storage tests use admin-seeded events;
 integration tests exercise real authenticated order writes.
-The existing ACCEPTED -> READY_FOR_HANDOFF transition remains available without publishing another
-notification event; its retries preserve the already-published decision event. Requester confirmation
-from READY_FOR_HANDOFF to DELIVERED also publishes no event, including authorized repeated confirmations.
+ORDER_PLACED targets the trip owner; Accept/Reject and ACCEPTED -> READY_FOR_HANDOFF target the requester.
+Readiness atomically publishes ORDER_READY_FOR_HANDOFF. Requester PENDING cancellation and owner ACCEPTED
+cancellation atomically publish ORDER_CANCELLED to both participants: canonical requester ID and suffixed owner ID.
+Required refunds must be CONFIRMED before cancellation commits; denied/uncommitted transitions publish nothing.
+Authorized retries preserve events and publish nothing. READY_FOR_HANDOFF -> DELIVERED publishes no event.
 
 users/{uid}/notificationPreferences/settings stores newOrders/orderDecisions (both default true).
 Saves specify only changed toggles; transactions preserve other-device updates and initialize defaults.
 users/{uid}/notifications/{eventId} copies its event with visible/isRead. First processing reads current
 preferences transactionally; muted records prevent replay, while existing entries retain visibility/read.
-Applying preferences at processing time remains a contract proposal for teammate review.
+ORDER_PLACED uses newOrders; all other supported events use orderDecisions, including handoff/cancellation.
 
 Rules enforce recipient privacy, typed settings, canonical identity, immutable content and read-to-true.
 Refresh reloads full recipient history and processes unseen events sequentially; reads/latency grow.
@@ -56,6 +60,27 @@ emulator runs do not publish rules to the shared backend.
 No shared-backend deployment is performed by this PR's local preparation.
 [Firebase deployment reference](https://firebase.google.com/docs/rules/manage-deploy).
 
+## Proposed #509 cutover — agreement required
+
+Merge is BLOCKED pending a named publisher with verified deployment access, an agreed cutover window,
+tester APK update arrangements and owner approval of obsolete-client limitations; none is confirmed here.
+The #206 publisher assignment above is historical. #509 has no runtime publication switch.
+
+1. Before cutover, distribute the #511 compatibility reader to supported testers, pause shared order
+   operations, and retain the previous release SHA, APK and deployed rules. Installation is not enforced.
+2. After agreement and merge, the confirmed publisher checks out clean merged `main`, verifies target
+   `command-o`, and deploys its checked-in rules: `firebase deploy --only firestore:rules --project command-o`.
+3. Allow propagation and update testers to the matching #509 APK before resuming. New publishers fail
+   against old rules; old incomplete writes fail against new rules. Mixed builds are not guaranteed.
+4. Smoke-test placement, Accept/Reject, readiness, both cancellation actors/recipients, retry deduplication
+   and refund-blocked cancellation. Record release SHA, publisher, rules revision, tester updates and results.
+5. If checks fail, keep operations paused and restore matching rules/APK together. Inventory events and
+   inbox records already published: rollback does not undo committed order changes or notifications.
+   Preserve those records and their read/visibility state; do not delete or replay them. Verify the rollback
+   reader/rules can handle retained data before resuming; the original APK may require a compatible reader.
+
+CI and emulator results do not establish shared-backend readiness. This procedure authorizes no deployment.
+
 ## Notification state management — #202
 
 NotificationsViewModel loads inbox and preferences independently and clears both on session changes.
@@ -69,4 +94,4 @@ controls during saves. Profile opens the inbox and preferences; order links forw
 to the existing Order Details route. The authenticated graph owns the repository and page models.
 After a successful save, a background reload keeps confirmed content visible. A failed reload
 has its own retry feedback; retrying it reads again without repeating the successful write.
-New lifecycle-event types listed in #236 remain outside these screen/navigation increments.
+The inbox renders all five supported event types; other proposed lifecycle events remain out of scope.

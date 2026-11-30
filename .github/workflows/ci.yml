@@ -72,7 +72,7 @@ jobs:
           'node --test tools/catalog-import/import.test.mjs tools/trip-counters/backfill.test.mjs'
 
       - name: Test CI discovery and coverage checks
-        run: python3 scripts/ci/test_ci_checks.py
+        run: python3 -B -m unittest discover -s scripts/ci -p "test_*.py"
 
       - name: Grant execute permission for gradlew
         run: |
@@ -208,6 +208,7 @@ jobs:
   android-tests:
     name: Android tests
     runs-on: ubuntu-latest
+    timeout-minutes: 25
 
     steps:
       - name: Checkout
@@ -244,29 +245,7 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-firebase-emulators-
 
-      # Cache the Emulator, if the cache does not hit, create the emulator.
-      # API 34 matches targetSdk. compileSdk 37 is only the compile platform.
-      - name: AVD cache
-        uses: actions/cache@v6
-        id: avd-cache
-        with:
-          path: |
-            ~/.android/avd/*
-            ~/.android/adb*
-          key: avd-34
-
-      - name: create AVD and generate snapshot for caching
-        if: steps.avd-cache.outputs.cache-hit != 'true'
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          target: google_apis
-          arch: x86_64
-          force-avd-creation: false
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          disable-animations: false
-          script: echo "Generated AVD snapshot for caching."
-
+      # Start a clean API 34 device: snapshots/userdata must not leak between CI runs.
       - name: Grant execute permission for gradlew
         run: |
           chmod +x ./gradlew
@@ -283,17 +262,27 @@ jobs:
 
       # Run connected tests on the emulator
       - name: Run Android tests with Firebase emulators
+        timeout-minutes: 20
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
           target: google_apis
           arch: x86_64
-          force-avd-creation: false
-          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          force-avd-creation: true
+          emulator-options: -no-snapshot -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: |
-            npx --yes "firebase-tools@${FIREBASE_TOOLS_VERSION}" emulators:exec --non-interactive --project demo-commando --config firebase.json --only auth,firestore './gradlew connectedCheck --parallel --build-cache -Pandroid.testInstrumentationRunnerArguments.firebaseEmulatorHost=10.0.2.2 -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true'
-            adb pull /sdcard/Android/data/com.android.sample/files app/build/outputs/device-screenshots
+          script: bash scripts/ci/run-android-emulator-tests.sh
+
+      - name: Upload Android test diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-test-diagnostics
+          path: |
+            app/build/reports/ci-android/
+            app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/
+          if-no-files-found: warn
 
       - name: Upload refund UI screenshots
         uses: actions/upload-artifact@v4

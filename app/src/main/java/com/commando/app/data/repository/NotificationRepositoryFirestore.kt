@@ -19,11 +19,15 @@ class NotificationRepositoryFirestore(
   override suspend fun getNotifications(): OrderResult<List<OrderNotification>> =
       session { uid, guard ->
         val events = firestore.collection(Schema.EVENTS).whereEqualTo(Schema.RECIPIENT_ID, uid)
-        val documents = events.get(Source.SERVER).await().documents
+        val eventSnapshot = events.get(Source.SERVER).await()
         guard()
+        eventSnapshot.metadata.requireServerConfirmation()
+        val documents = eventSnapshot.documents
         val inbox = firestore.notificationUser(uid).collection(Schema.INBOX)
-        val stored = inbox.get(Source.SERVER).await().documents.associateBy { it.id }
+        val inboxSnapshot = inbox.get(Source.SERVER).await()
         guard()
+        inboxSnapshot.metadata.requireServerConfirmation()
+        val stored = inboxSnapshot.documents.associateBy { it.id }
         val notifications = documents.mapNotNull { document ->
           val data = document.data.orEmpty()
           val event = Schema.decodeEvent(document.id, data)

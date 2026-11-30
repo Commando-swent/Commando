@@ -12,7 +12,7 @@
     <string name="negotiation_validation">Enter a non-negative CHF fee, a meeting location and a future handoff after the shopping time.</string>
     <string name="negotiation_saved">Your response was saved.</string>
     <string name="negotiation_superseded">These terms changed. Check the latest offer before responding.</string>
-    <string name="negotiation_offline">Reconnect to propose or respond. Nothing was sent.</string>
+    <string name="negotiation_offline">Reconnect to propose or respond.</string>
     <string name="negotiation_failed">Could not load the latest terms. Try again.</string>
     <string name="negotiation_uncertain">This response may have been saved. Check its status or retry the same response.</string>
     <string name="negotiation_checkout">Continue to payment · %1$s</string>

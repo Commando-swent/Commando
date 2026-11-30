@@ -113,7 +113,7 @@ class OrderNegotiationPanelTest {
   }
 
   @Test
-  fun offlineActionsAreDisabledAndExplainThatNothingWasSent() {
+  fun offlineActionsAreDisabledAndExplainReconnection() {
     state.value = state.value.copy(online = false)
     show()
     tag(NegotiationTestTags.ACCEPT).assertIsNotEnabled()
@@ -298,6 +298,25 @@ class OrderNegotiationPanelTest {
                 .getString(com.commando.app.R.string.negotiation_uncertain)
         )
     tag(NegotiationTestTags.RETRY).assertIsNotEnabled()
+  }
+
+  @Test
+  fun savedResponseThenOfflineShowsNeutralConnectivityMessage() =
+      savedThenOffline("Reconnect to propose or respond.")
+
+  @Test
+  @Config(qualifiers = "fr-rFR-w320dp-h917dp")
+  fun frenchSavedResponseThenOfflineShowsNeutralConnectivityMessage() =
+      savedThenOffline("Reconnectez-vous pour proposer ou répondre.")
+
+  private fun savedThenOffline(expectedNotice: String) {
+    state.value = state.value.copy(notice = NegotiationNotice.SAVED)
+    show()
+    state.value = state.value.copy(online = false)
+    tag(NegotiationTestTags.NOTICE).assertTextEquals(expectedNotice)
+    // The banner describes connectivity; the confirmed submission outcome remains saved.
+    assertEquals(NegotiationNotice.SAVED, state.value.notice)
+    tag(NegotiationTestTags.ACCEPT).assertIsNotEnabled()
   }
 
   @Test

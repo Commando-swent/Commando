@@ -58,7 +58,8 @@ error in its repository first.
 
 - Memory only: the cache is lost when Android stops the app, and nothing is written to disk.
 - It does not replace Firestore's own offline cache, which is shared by all accounts on the
-  device. Do not read private data from it without checking its owner against the session.
+  device. Do not read private data from it without checking its owner against the session: the
+  cache is only purged on sign-out when it is safe (see below).
 - Showing cached data never proves it is current; always mark it as stale with `confirmedAt`.
 
 ## Trip details reads
@@ -100,6 +101,35 @@ something different for trips (#390, #391, #392):
   or the reader's own; a by-ID get returns any status (requesters keep their trip after it closes,
   #449), so `getTripById` adds no owner check of its own.
 
-Limit: the previous account's trips stay in Firestore's disk cache until #464 purges it. The app
-never reads them from there, but anyone with access to the app's storage could.
+Limit: the previous account's trips can stay in Firestore's disk cache (see the purge below). The
+app never reads them from there, but anyone with access to the app's storage could.
+
+## Firestore cache purge on sign-out
+
+<!-- AI assistance: Claude Code (#464). -->
+
+In-app sign-out goes through the `FirestoreCachePurger` that `MainActivity` passes to
+`CommandoApp` (tests without one never purge), in an activity-scoped ViewModel that ignores a second
+tap while one runs and disables the sign-out button:
+
+1. While the account is still signed in, `waitForPendingWrites()` runs for at most
+   `CHECK_TIMEOUT_MS` (2 s). Firestore keeps pending writes per user, so this check cannot run after
+   sign-out.
+2. Auth signs out (and the session cache is closed). If it fails, nothing else happens. A sign-out
+   cancelled during the check (the activity finishes) still signs out, without purging.
+3. If the check completed, the instance is terminated and its persistence cleared. These local
+   steps are not timed out: the next account waits, behind a progress indicator, until they end.
+   Otherwise (usually offline with queued writes) the purge is skipped and logged, so those pending
+   writes are kept; they are sent once their account signs in again online.
+
+Limit: `waitForPendingWrites()` only covers writes issued before it started. A write issued during
+the check window (at most 2 s, after the user tapped sign-out) may still be cleared. This is rare
+but not excluded.
+
+A purge failure is logged and never fails the sign-out. After `terminate()`,
+`FirebaseFirestore.getInstance()` returns a new instance: session repositories are rebuilt for the
+next account, and `CommandoApp` creates them only once `purging` is false, so they never get the
+terminated one. A repository kept across accounts must resolve the instance on each call, as
+`ProfilePhotoRepositoryFirestore` does. A sign-out from outside the app (token revoked, account
+deleted elsewhere) does not purge.
 

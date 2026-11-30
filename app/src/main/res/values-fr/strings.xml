@@ -563,4 +563,5 @@
     <string name="refund_failed">Échec du remboursement. Réessayez l’annulation lorsqu’elle est disponible.</string>
     <string name="refund_uncertain">Remboursement non confirmé. Actualisez son statut avant de réessayer.</string>
     <string name="refund_refresh">Actualiser le remboursement</string>
+    <string name="sign_out_cache_purge">Effacement des données du compte précédent</string>
 </resources>

@@ -13,18 +13,21 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.core.os.LocaleListCompat
 import androidx.core.view.WindowCompat
+import com.commando.app.data.cache.FirestoreCachePurger
 import com.commando.app.data.repository.PaymentRepositoryFirestore
 import com.commando.app.data.repository.ProfilePhotoRepositoryFirestore
 import com.commando.app.model.authentication.AuthRepositoryProvider
 import com.commando.app.resources.C
 import com.commando.app.ui.navigation.CommandoApp
 import com.commando.app.ui.theme.SampleAppTheme
+import com.google.firebase.firestore.FirebaseFirestore
 
 /** Hosts Compose and Android's persisted, installation-wide language preference. */
 class MainActivity : AppCompatActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    // AI assistance: OpenAI Codex. Compose draws behind transparent system bars.
+    // AI assistance: OpenAI Codex. Compose draws behind transparent system bars. Claude Code wired
+    // the sign-out cache purge (#464).
     WindowCompat.enableEdgeToEdge(window)
     setContent {
       SampleAppTheme {
@@ -39,6 +42,8 @@ class MainActivity : AppCompatActivity() {
               repository = auth,
               photoRepository = photos,
               paymentRepositoryFactory = { identity -> PaymentRepositoryFirestore(identity) },
+              // Purges Firestore's disk cache on sign-out when no write is pending (#464).
+              cachePurger = remember { FirestoreCachePurger(FirebaseFirestore::getInstance) },
               onLanguageSelected = { language ->
                 AppCompatDelegate.setApplicationLocales(
                     LocaleListCompat.forLanguageTags(language.tag)

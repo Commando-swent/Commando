@@ -1,5 +1,6 @@
 package com.commando.app.data.repository
 
+// AI assistance: Claude Code (#464).
 import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
@@ -16,14 +17,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
-/** Private Firestore photos with image encoding delegated to the injected IO dispatcher. */
+/**
+ * Private Firestore photos with image encoding delegated to the injected IO dispatcher. The
+ * activity keeps this repository across accounts, so [firestore] is resolved on each call: the
+ * sign-out cache purge replaces the instance (#464).
+ */
 class ProfilePhotoRepositoryFirestore(
     private val resolver: ContentResolver,
     private val auth: AuthRepository,
-    private val firestore: FirebaseFirestore = FirebaseFirestore.getInstance(),
+    private val firestore: () -> FirebaseFirestore = FirebaseFirestore::getInstance,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ProfilePhotoRepository {
-  private fun document(userId: String) = firestore.collection("profilePhotos").document(userId)
+  private fun document(userId: String) = firestore().collection("profilePhotos").document(userId)
 
   private fun checkSession(userId: String) = check(auth.currentUser?.uid == userId)
 

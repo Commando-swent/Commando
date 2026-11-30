@@ -2,7 +2,7 @@ package com.commando.app.ui.navigation
 
 // AI assistance: OpenAI Codex (real-trip map integration and conflict resolution); Claude Code
 // (connectivity monitor wiring, #393, and into trip publication, #429; session cache closed on
-// sign-out, #428; session-bound trips, #463).
+// sign-out, #428; session-bound trips, #463; cache purged on sign-out, #464).
 // Claude Code contributed the shared resume refresh, incoming orders (#147), checklist (#193)
 // and the trip owner's close and complete actions (#233), and moved the shared helpers, session
 // dependencies, authentication, trip and map routes into their own files (#322). OpenAI Codex
@@ -11,7 +11,10 @@ package com.commando.app.ui.navigation
 // Order into the order-flow routes (#379).
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -19,12 +22,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.credentials.exceptions.ClearCredentialException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -38,6 +43,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.commando.app.R
+import com.commando.app.data.cache.FirestoreCachePurger
 import com.commando.app.data.connectivity.AndroidConnectivityMonitor
 import com.commando.app.data.connectivity.ConnectivityMonitor
 import com.commando.app.data.location.DeviceLocationProvider
@@ -74,6 +80,9 @@ import com.commando.app.ui.profile.PublicNameWritesViewModel
 import com.commando.app.ui.session.SessionViewModel
 import com.commando.app.ui.trips.SavedTripSearchViewModel
 import com.commando.app.ui.trips.TripLocationFilterViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -98,13 +107,13 @@ fun CommandoApp(
     publicProfileRepositoryFactory: ((() -> String?) -> PublicProfileRepository)? = null,
     connectivityMonitor: ConnectivityMonitor? = null,
     tripRepositoryFactory: ((() -> String?) -> TripRepository)? = null,
+    cachePurger: FirestoreCachePurger? = null,
 ) {
   val context = LocalContext.current
   val clearSessionError = stringResource(R.string.auth_google_clear_error)
   val googleClient =
       googleCredentials
           ?: remember(context) { AndroidGoogleCredentialClient(context.applicationContext) }
-  val scope = rememberCoroutineScope()
   val sessionViewModel: SessionViewModel = viewModel { SessionViewModel(repository) }
   val sessionUiState by sessionViewModel.uiState.collectAsState()
   // Submitted name writes outlive the authenticated graph, just like the activity's monitor.
@@ -117,6 +126,12 @@ fun CommandoApp(
   // One monitor for the activity, kept across rotations and account changes (#393).
   val connectivity =
       connectivityMonitor ?: viewModel { ConnectivityViewModel(context.applicationContext) }.monitor
+  // Survives rotation, so a sign-out in progress is not cancelled with the activity (#464). Without
+  // a purger (tests, previews), sign-out keeps the cache.
+  val cachePurge: CachePurgeViewModel = viewModel { CachePurgeViewModel(cachePurger) }
+  val purging by cachePurge.purging.collectAsState()
+  val signingOut by cachePurge.signingOut.collectAsState()
+  val appContext = context.applicationContext
 
   // Each account gets its own controller and back stack. Signing out removes the whole
   // authenticated graph, rather than leaving protected destinations behind the login screen.
@@ -139,6 +154,15 @@ fun CommandoApp(
         )
       } else {
         composable(route = CommandoScreens.App.name) {
+          // Until the previous account's cache is purged, getInstance() returns the instance being
+          // terminated, so the next account's repositories are created only afterwards (#464).
+          if (purging) {
+            val purgeLabel = stringResource(R.string.sign_out_cache_purge)
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+              CircularProgressIndicator(Modifier.semantics { contentDescription = purgeLabel })
+            }
+            return@composable
+          }
           val session =
               rememberSessionDependencies(
                   userId = user.uid,
@@ -165,17 +189,17 @@ fun CommandoApp(
               savedSearches = session.savedSearches,
               userId = user.uid,
               onSignOut = {
-                if (signOutClosing(session.cache, sessionViewModel::signOut)) {
-                  scope.launch {
-                    try {
-                      googleClient.clearSession()
-                    } catch (_: ClearCredentialException) {
-                      Toast.makeText(context, clearSessionError, Toast.LENGTH_LONG).show()
-                    }
+                // Runs in the ViewModel, so a rotation cannot drop the provider cleanup.
+                cachePurge.signOut({ signOutClosing(session.cache, sessionViewModel::signOut) }) {
+                  try {
+                    googleClient.clearSession()
+                  } catch (_: ClearCredentialException) {
+                    Toast.makeText(appContext, clearSessionError, Toast.LENGTH_LONG).show()
                   }
                 }
               },
               signOutError = sessionUiState.signOutError,
+              signingOut = signingOut,
               onLanguageSelected = onLanguageSelected,
               positions = session.positions,
               locationProvider = locationProvider,
@@ -202,6 +226,7 @@ private fun AuthenticatedApp(
     userId: String,
     onSignOut: () -> Unit,
     signOutError: AuthException?,
+    signingOut: Boolean,
     onLanguageSelected: (AppLanguage) -> Unit,
     positions: Lazy<CommandoPositionRepository>,
     locationProvider: DeviceLocationProvider?,
@@ -409,6 +434,7 @@ private fun AuthenticatedApp(
               ProfileRouteActions(
                   signOut = sharing.signOut,
                   signOutError = signOutError,
+                  signingOut = signingOut,
                   selectLanguage = onLanguageSelected,
               ),
       )
@@ -419,6 +445,30 @@ private fun AuthenticatedApp(
 /** Owns the activity's connectivity monitor; its scope stops the callback when cleared. */
 private class ConnectivityViewModel(context: Context) : ViewModel() {
   val monitor = AndroidConnectivityMonitor(context, viewModelScope)
+}
+
+/**
+ * Runs one sign-out at a time, with the cache purge that follows it, in a scope that outlives the
+ * activity. [signingOut] is true from the tap until auth sign-out and the purge are done.
+ */
+private class CachePurgeViewModel(private val purger: FirestoreCachePurger?) : ViewModel() {
+  private val running = MutableStateFlow(false)
+  val signingOut: StateFlow<Boolean> = running.asStateFlow()
+  val purging: StateFlow<Boolean> = purger?.purging ?: MutableStateFlow(false)
+
+  fun signOut(signOut: () -> Boolean, onSignedOut: suspend () -> Unit) {
+    if (running.value) return
+    running.value = true
+    viewModelScope.launch {
+      val signedOut =
+          try {
+            purger?.signOut(signOut) ?: signOut()
+          } finally {
+            running.value = false
+          }
+      if (signedOut) onSignedOut()
+    }
+  }
 }
 
 /** Shares drafts only with the matching order details; other entry paths own their draft. */

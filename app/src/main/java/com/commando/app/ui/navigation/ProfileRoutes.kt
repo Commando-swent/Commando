@@ -1,6 +1,6 @@
 package com.commando.app.ui.navigation
 
-// AI assistance: OpenAI Codex (#323).
+// AI assistance: OpenAI Codex (#323). Claude Code: sign-out in progress (#464).
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.SnackbarHostState
@@ -36,11 +36,13 @@ import com.commando.app.ui.profile.rememberProfilePhotoActions
 
 /**
  * The app-level account actions Profile triggers: [signOut] reports a failure through
- * [signOutError], and [selectLanguage] applies the chosen app language.
+ * [signOutError] and is disabled while [signingOut], and [selectLanguage] applies the chosen app
+ * language.
  */
 internal class ProfileRouteActions(
     val signOut: () -> Unit,
     val signOutError: AuthException?,
+    val signingOut: Boolean,
     val selectLanguage: (AppLanguage) -> Unit,
 )
 
@@ -61,6 +63,7 @@ internal fun NavGraphBuilder.profileRoutes(
         onBack = { navController.popBackStack() },
         onSignOut = actions.signOut,
         signOutError = actions.signOutError,
+        signingOut = actions.signingOut,
         photo = photo,
         onPhotoClick = onPhotoClick,
         onOrderHistory = {

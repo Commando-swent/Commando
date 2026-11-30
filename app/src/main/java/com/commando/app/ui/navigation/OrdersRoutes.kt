@@ -31,7 +31,7 @@ import com.commando.app.ui.orders.ShoppingChecklistViewModel
 import kotlinx.coroutines.flow.StateFlow
 
 /** Set by chat and checkout on return so Order Details reloads the persisted order. */
-internal const val ORDER_REFRESH_AFTER_CHAT = "refreshOrderAfterChat"
+internal const val ORDER_DETAILS_REFRESH_REQUESTED = "refreshOrderAfterChat"
 
 /**
  * Registers My Orders, Order Details, Incoming Orders and the Shopping Checklist. Every order
@@ -210,7 +210,12 @@ private fun NavGraphBuilder.checkoutRoute(
         }
     // A double tap must not pop Order Details as well.
     val leave = dropUnlessResumed {
-      navController.previousBackStackEntry?.savedStateHandle?.set(ORDER_REFRESH_AFTER_CHAT, true)
+      navController.previousBackStackEntry
+          ?.savedStateHandle
+          ?.set(
+              ORDER_DETAILS_REFRESH_REQUESTED,
+              true,
+          )
       navController.popBackStack()
     }
     BackHandler(onBack = leave)
@@ -248,10 +253,10 @@ internal fun requireRouteArgument(arguments: Bundle?, name: String, screen: Stri
 @Composable
 private fun RefreshOrderAfterChat(entry: NavBackStackEntry, model: OrderDetailsViewModel) {
   val refreshAfterChat by
-      entry.savedStateHandle.getStateFlow(ORDER_REFRESH_AFTER_CHAT, false).collectAsState()
+      entry.savedStateHandle.getStateFlow(ORDER_DETAILS_REFRESH_REQUESTED, false).collectAsState()
   LaunchedEffect(refreshAfterChat) {
     if (refreshAfterChat) {
-      entry.savedStateHandle[ORDER_REFRESH_AFTER_CHAT] = false
+      entry.savedStateHandle[ORDER_DETAILS_REFRESH_REQUESTED] = false
       model.retry()
     }
   }

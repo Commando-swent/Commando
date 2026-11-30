@@ -3,11 +3,12 @@ package com.commando.app.ui.navigation
 // AI assistance: Claude Code (#419).
 import android.content.Context
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.credentials.Credential
+import com.commando.app.R
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
 import com.commando.app.data.repository.FakeCommandoPositionRepository
 import com.commando.app.data.repository.FakeOrderRepository
@@ -63,6 +64,7 @@ class CheckoutNavigationTest {
   private val payments = FakeCheckoutPayments(order, trip.ownerId, { auth.currentUser?.uid })
   private val trips = FakeTripRepository("alice", initialTrips = listOf(trip))
   private val connectivity = FakeConnectivityMonitor()
+  private lateinit var content: @Composable () -> Unit
   private val credentials =
       object : GoogleCredentialClient {
         override suspend fun request(context: Context): Credential? = null
@@ -70,8 +72,9 @@ class CheckoutNavigationTest {
         override suspend fun clearSession() {}
       }
 
-  private fun show(paymentFactory: ((() -> String?) -> PaymentRepository)?) = compose.setContent {
-    CheckoutTestApp(paymentFactory)
+  private fun show(paymentFactory: ((() -> String?) -> PaymentRepository)?) {
+    content = { CheckoutTestApp(paymentFactory) }
+    compose.setContent(content)
   }
 
   @Composable
@@ -111,7 +114,9 @@ class CheckoutNavigationTest {
   fun acceptedOrderPaysThroughCheckoutAndDetailsReloadTheConfirmedStatus() {
     show { payments }
     openOrderDetails()
-    compose.onNodeWithTag(OrderDetailsTestTags.PAYMENT_STATUS).assertTextEquals("Not paid yet")
+    compose
+        .onNodeWithTag(OrderDetailsTestTags.PAYMENT_STATUS)
+        .assertTextEquals(compose.activity.getString(R.string.payment_status_unpaid))
     compose.onNodeWithTag(OrderDetailsTestTags.PAY).performScrollTo().performClick()
     waitForTag(CheckoutTestTags.TOTAL)
     compose.onNodeWithTag(CheckoutTestTags.TOTAL).assert(hasText("CHF 5.90", substring = true))
@@ -125,12 +130,15 @@ class CheckoutNavigationTest {
       advanceEventTime(100)
       click()
     }
-    compose.waitUntil(5_000) {
-      compose
-          .onAllNodesWithText("Paid with Debit or credit card")
-          .fetchSemanticsNodes()
-          .isNotEmpty()
-    }
+    waitForTag(OrderDetailsTestTags.PAYMENT_STATUS)
+    compose
+        .onNodeWithTag(OrderDetailsTestTags.PAYMENT_STATUS)
+        .assertTextEquals(
+            compose.activity.getString(
+                R.string.payment_status_confirmed,
+                compose.activity.getString(R.string.payment_card),
+            )
+        )
     compose.onNodeWithTag(OrderDetailsTestTags.PAY).assertDoesNotExist()
     assertEquals(listOf(PaymentMethod.CARD), payments.calls)
   }
@@ -144,26 +152,32 @@ class CheckoutNavigationTest {
     compose.onNodeWithTag(CheckoutTestTags.PRIMARY).performClick()
     waitForTag(CheckoutTestTags.CONFIRMED)
     compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-    compose.waitUntil(5_000) {
-      compose.onAllNodesWithText("Paid with TWINT").fetchSemanticsNodes().isNotEmpty()
-    }
+    waitForTag(OrderDetailsTestTags.PAYMENT_STATUS)
+    compose
+        .onNodeWithTag(OrderDetailsTestTags.PAYMENT_STATUS)
+        .assertTextEquals(
+            compose.activity.getString(
+                R.string.payment_status_confirmed,
+                compose.activity.getString(R.string.payment_twint),
+            )
+        )
   }
 
   @Test
-  fun recreationDuringProcessingKeepsTheSingleInFlightPayment() {
+  fun recreationKeepsTheSelectedMethodAndSubmitsOnce() {
     val gate = CompletableDeferred<Unit>()
     payments.gate = gate
-    val restoration = StateRestorationTester(compose)
-    restoration.setContent { CheckoutTestApp { payments } }
+    show { payments }
     openOrderDetails()
     compose.onNodeWithTag(OrderDetailsTestTags.PAY).performScrollTo().performClick()
     waitForTag(CheckoutTestTags.PRIMARY)
     compose.onNodeWithTag(CheckoutTestTags.METHOD_CARD).performScrollTo().performClick()
+    compose.activityRule.scenario.recreate()
+    compose.activityRule.scenario.onActivity { activity -> activity.setContent(content = content) }
+    waitForTag(CheckoutTestTags.METHOD_CARD)
+    compose.onNodeWithTag(CheckoutTestTags.METHOD_CARD).assertIsSelected()
     compose.onNodeWithTag(CheckoutTestTags.PRIMARY).performClick()
     waitForTag(CheckoutTestTags.PROCESSING)
-    restoration.emulateSavedInstanceStateRestore()
-    waitForTag(CheckoutTestTags.PROCESSING)
-    compose.onNodeWithTag(CheckoutTestTags.METHOD_CARD).assertIsSelected()
     gate.complete(Unit)
     waitForTag(CheckoutTestTags.CONFIRMED)
     assertEquals(listOf(PaymentMethod.CARD), payments.calls)

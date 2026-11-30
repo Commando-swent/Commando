@@ -8,10 +8,11 @@ import com.commando.app.model.*
 import kotlinx.coroutines.CompletableDeferred
 
 /**
- * Checkout test double: reads, refunds and validation come from the shared [FakePaymentRepository];
- * `processPayment` records calls, may be [gate]d, and stores the [outcome] so later reads observe
- * it, letting tests force pending, failed and uncertain results. Like #418, a stored CONFIRMED
- * payment is never reprocessed.
+ * Checkout test double: reads, refunds and validation come from the shared [FakePaymentRepository].
+ * Like `TransactionalPaymentRepository`, `processPayment` returns any stored payment that is not
+ * FAILED unchanged; otherwise it stores the [outcome] before waiting on [gate], so an attempt can
+ * be persisted while its caller is still waiting. [loseReply] then throws after storing, as a lost
+ * acknowledgement would.
  */
 internal class FakeCheckoutPayments(
     private val order: Order,
@@ -22,8 +23,11 @@ internal class FakeCheckoutPayments(
   var outcome: (PaymentMethod) -> PaymentResult<Payment> = { stored(it, PaymentStatus.CONFIRMED) }
   var gate: CompletableDeferred<Unit>? = null
   var readFailure: Exception? = null
+  var loseReply = false
   val calls = mutableListOf<PaymentMethod>()
-  private var payment = initial
+  var payment = initial
+    private set
+
   private var shared = rebuild()
 
   private fun rebuild(): PaymentRepository =
@@ -44,18 +48,19 @@ internal class FakeCheckoutPayments(
       method: PaymentMethod,
   ): PaymentResult<Payment> {
     calls += method
-    gate?.await()
     payment
-        ?.takeIf { it.status == PaymentStatus.CONFIRMED }
+        ?.takeIf { it.status != PaymentStatus.FAILED }
         ?.let {
           return PaymentResult.Success(it)
         }
-    return outcome(method).also {
-      if (it is PaymentResult.Success) {
-        payment = it.data
-        shared = rebuild()
-      }
+    val result = outcome(method)
+    if (result is PaymentResult.Success) {
+      payment = result.data
+      shared = rebuild()
+      check(!loseReply) { "reply lost after the payment was stored" }
     }
+    gate?.await()
+    return result
   }
 
   override suspend fun getPayment(orderId: String): PaymentResult<Payment?> {

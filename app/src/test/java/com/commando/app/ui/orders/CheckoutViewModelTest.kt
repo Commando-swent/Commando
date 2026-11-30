@@ -78,7 +78,7 @@ class CheckoutViewModelTest {
   }
 
   @Test
-  fun selectedCardIsSubmittedOnceAndConfirmedPaymentIsReadOnly() = runTest {
+  fun duplicateSubmissionWhileProcessingIsIgnored() = runTest {
     val payments = payments()
     val gate = CompletableDeferred<Unit>()
     payments.gate = gate
@@ -89,19 +89,51 @@ class CheckoutViewModelTest {
     runCurrent()
     assertTrue(vm.content().processing)
     vm.pay()
-    vm.selectMethod(PaymentMethod.TWINT)
-    vm.refresh()
+    gate.complete(Unit)
+    advanceUntilIdle()
+    assertEquals(listOf(PaymentMethod.CARD), payments.calls)
+  }
+
+  @Test
+  fun selectedMethodCannotChangeWhileProcessing() = runTest {
+    val payments = payments()
+    val gate = CompletableDeferred<Unit>()
+    payments.gate = gate
+    val vm = viewModel(payments)
+    advanceUntilIdle()
+    vm.selectMethod(PaymentMethod.CARD)
+    vm.pay()
     runCurrent()
+    vm.selectMethod(PaymentMethod.TWINT)
     assertEquals(PaymentMethod.CARD, vm.content().method)
     gate.complete(Unit)
     advanceUntilIdle()
-    val confirmed = vm.content()
-    assertEquals(PaymentStatus.CONFIRMED, confirmed.status)
-    assertEquals(PaymentMethod.CARD, confirmed.payment?.method)
-    assertFalse(confirmed.canPay)
+  }
+
+  @Test
+  fun refreshWhileProcessingIsIgnored() = runTest {
+    val payments = payments()
+    val gate = CompletableDeferred<Unit>()
+    payments.gate = gate
+    val vm = viewModel(payments)
+    advanceUntilIdle()
+    vm.pay()
+    runCurrent()
+    vm.refresh()
+    assertTrue(vm.content().processing)
+    gate.complete(Unit)
+    advanceUntilIdle()
+  }
+
+  @Test
+  fun confirmedPaymentCannotBeSubmittedAgain() = runTest {
+    val payments = payments(payment(PaymentStatus.CONFIRMED, PaymentMethod.CARD))
+    val vm = viewModel(payments)
+    advanceUntilIdle()
+    assertFalse(vm.content().canPay)
     vm.pay()
     advanceUntilIdle()
-    assertEquals(listOf(PaymentMethod.CARD), payments.calls)
+    assertTrue(payments.calls.isEmpty())
   }
 
   @Test
@@ -123,7 +155,7 @@ class CheckoutViewModelTest {
   }
 
   @Test
-  fun pendingAndUncertainRetriesKeepTheStoredMethod() = runTest {
+  fun pendingAndUncertainPaymentsAreOnlyReconciled() = runTest {
     for (status in listOf(PaymentStatus.PENDING, PaymentStatus.UNCERTAIN)) {
       val payments = payments(payment(status, PaymentMethod.CARD))
       val vm = viewModel(payments)
@@ -133,8 +165,8 @@ class CheckoutViewModelTest {
       assertEquals(PaymentMethod.CARD, vm.content().method)
       vm.pay()
       advanceUntilIdle()
-      assertEquals(listOf(PaymentMethod.CARD), payments.calls)
-      assertEquals(PaymentStatus.CONFIRMED, vm.content().status)
+      assertTrue(payments.calls.isEmpty())
+      assertEquals(status, vm.content().status)
     }
   }
 
@@ -151,9 +183,9 @@ class CheckoutViewModelTest {
   }
 
   @Test
-  fun lostResponseRequiresStatusReconciliationBeforeAnotherAttempt() = runTest {
+  fun savedPaymentWithLostReplyIsRecoveredWithoutAnotherAttempt() = runTest {
     val payments = payments()
-    payments.outcome = { throw IllegalStateException("offline") }
+    payments.loseReply = true
     val vm = viewModel(payments)
     advanceUntilIdle()
     vm.pay()
@@ -166,8 +198,11 @@ class CheckoutViewModelTest {
     assertEquals(1, payments.calls.size)
     vm.refresh()
     advanceUntilIdle()
-    assertEquals(null, vm.content().error)
-    assertTrue(vm.content().canPay)
+    assertEquals(PaymentStatus.CONFIRMED, vm.content().status)
+    assertFalse(vm.content().canPay)
+    vm.pay()
+    advanceUntilIdle()
+    assertEquals(1, payments.calls.size)
   }
 
   @Test
@@ -295,12 +330,12 @@ class CheckoutViewModelTest {
     store.clear()
     advanceUntilIdle()
     assertEquals(1, payments.calls.size)
-    // The server may still have committed the first attempt; reopening reconciles, never resubmits.
-    val reopened = viewModel(payments(payment(PaymentStatus.PENDING, PaymentMethod.CARD)))
+    // The server committed the first attempt before the cancelled caller received its reply.
+    val reopened = viewModel(payments)
     advanceUntilIdle()
-    assertEquals(PaymentStatus.PENDING, reopened.content().status)
-    assertTrue(reopened.content().methodLocked)
+    assertEquals(PaymentStatus.CONFIRMED, reopened.content().status)
     assertFalse(reopened.content().processing)
+    assertEquals(1, payments.calls.size)
   }
 
   @Test

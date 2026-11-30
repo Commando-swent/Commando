@@ -67,6 +67,10 @@ class CheckoutViewModel(
     load()
   }
 
+  /**
+   * Changes the method of the next payment attempt. Ignored unless checkout is payable and no
+   * stored PENDING or UNCERTAIN payment locks its method.
+   */
   fun selectMethod(method: PaymentMethod) {
     if (endIfChanged()) return
     val content = mutableState.value as? CheckoutUiState.Content ?: return
@@ -74,11 +78,15 @@ class CheckoutViewModel(
         mutableState.value = content.copy(selectedMethod = method, error = null)
   }
 
-  /** Submits or retries once; taps while processing or after confirmation are ignored. */
+  /**
+   * Submits or retries once; taps while processing or after confirmation are ignored. A stored
+   * PENDING or UNCERTAIN payment is only reconciled by re-reading it, never by a new attempt.
+   */
   fun pay() {
     if (endIfChanged()) return
     val content = mutableState.value as? CheckoutUiState.Content ?: return
     if (!content.canPay) return
+    if (content.methodLocked) return load()
     mutableState.value = content.copy(processing = true, error = null)
     viewModelScope.launch {
       val result =
@@ -153,7 +161,11 @@ class CheckoutViewModel(
     else CheckoutUiState.Ineligible
   }
 
-  /** Converts unexpected repository exceptions to null without swallowing cancellation. */
+  /**
+   * Converts unexpected repository exceptions to null without swallowing cancellation. Kept local:
+   * checkout wraps order, trip and payment results, while existing helpers (such as
+   * `NotificationsViewModel.request`) are each tied to one result type.
+   */
   private suspend fun <T> guarded(read: suspend () -> T): T? =
       try {
         read()

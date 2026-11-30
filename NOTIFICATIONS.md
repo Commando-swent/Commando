@@ -92,10 +92,26 @@ Saves are serialized per page: its UI must disable mutation controls while Conte
 Other pages remain usable. Further writes on the saving page are ignored, rather than queued.
 Preference saves send only changed toggles, then reload authoritative settings from all devices.
 Failed saves preserve confirmed data and their retry action. A refresh requested during a save is
-retained after failure and runs after a successful retry, or when an explicit refresh dismisses it.
+retained after failure and runs after a successful retry; inbox refreshes preserve failed read retries.
 The S5 screen increment renders these states with EN/FR resources and disables page mutation
 controls during saves. Profile opens the inbox and preferences; order links forward the full ID
 to the existing Order Details route. The authenticated graph owns the repository and page models.
 After a successful save, a background reload keeps confirmed content visible. A failed reload
 has its own retry feedback; retrying it reads again without repeating the successful write.
 The inbox renders all five supported event types; other proposed lifecycle events remain out of scope.
+
+## Inbox reading and refresh — #510
+
+Unread opens await persistent read success; already-read entries open directly. Retries never navigate.
+ProfileRoutes rejects callbacks after exit/session change. Entry-owned writes survive composition exit;
+entry removal/process death may cancel them. Reopening reconciles persistence.
+Manual/resume refresh retains content and resumes after interrupted saves/retries. Only refresh success
+clears refresh errors; stale responses cannot reverse confirmed reads. Visible counts include confirmed zero.
+Both [Source.SERVER](https://firebase.google.com/docs/reference/android/com/google/firebase/firestore/Source) queries reject cached/pending metadata as OrderError.Unknown, never partial/empty success.
+Materialization awaits transactional preference filtering/commit. Reads are not an atomic snapshot or live sync.
+Cards show dated history; Order Details supplies current status.
+
+User reports latest local checks passed; inspected XML confirms 70 tests: repository 23, ViewModel 27,
+screens 8, navigation 7, French 5; zero failures/errors/skips. Local JaCoCo: 104/104 added executable
+lines, 77/84 branches on added lines (against 52db724a). Firebase Security/Adapter passed before R1/R2
+(user-reported). CI, actual SonarCloud coverage and manual QA pending. AI assistance: OpenAI Codex.

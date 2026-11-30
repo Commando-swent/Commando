@@ -12,6 +12,7 @@ import com.commando.app.data.repository.PaymentResult
 import com.commando.app.data.repository.TripRepository
 import com.commando.app.data.repository.TripResult
 import com.commando.app.model.OrderStatus
+import com.commando.app.model.Payment
 import com.commando.app.model.PaymentMethod
 import com.commando.app.model.PaymentStatus
 import com.commando.app.ui.session.SessionGuard
@@ -137,7 +138,7 @@ class CheckoutViewModel(
         }
     // Same rule as Order Details' Pay entry: never charge against a mismatched trip.
     if (trip.id != order.tripId) return CheckoutUiState.Ineligible
-    val payment =
+    val payment: Payment? =
         when (val result = guarded { payments.getPayment(orderId) }) {
           is PaymentResult.Success -> result.data
           is PaymentResult.Error ->

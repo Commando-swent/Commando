@@ -71,11 +71,11 @@ class CheckoutNavigationTest {
       }
 
   private fun show(paymentFactory: ((() -> String?) -> PaymentRepository)?) = compose.setContent {
-    app(paymentFactory)
+    CheckoutTestApp(paymentFactory)
   }
 
   @Composable
-  private fun app(paymentFactory: ((() -> String?) -> PaymentRepository)?) {
+  private fun CheckoutTestApp(paymentFactory: ((() -> String?) -> PaymentRepository)?) {
     SampleAppTheme {
       CommandoApp(
           auth,
@@ -154,7 +154,7 @@ class CheckoutNavigationTest {
     val gate = CompletableDeferred<Unit>()
     payments.gate = gate
     val restoration = StateRestorationTester(compose)
-    restoration.setContent { app { payments } }
+    restoration.setContent { CheckoutTestApp { payments } }
     openOrderDetails()
     compose.onNodeWithTag(OrderDetailsTestTags.PAY).performScrollTo().performClick()
     waitForTag(CheckoutTestTags.PRIMARY)

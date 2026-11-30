@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
@@ -207,10 +208,10 @@ private fun NavGraphBuilder.checkoutRoute(
               orders.sessionChanges,
           )
         }
-    val leave = {
+    // A double tap must not pop Order Details as well.
+    val leave = dropUnlessResumed {
       navController.previousBackStackEntry?.savedStateHandle?.set(ORDER_REFRESH_AFTER_CHAT, true)
       navController.popBackStack()
-      Unit
     }
     BackHandler(onBack = leave)
     val state by model.uiState.collectAsState()

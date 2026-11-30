@@ -303,6 +303,28 @@ class CheckoutViewModelTest {
   }
 
   @Test
+  fun paymentAndTripReadFailuresNeverShowPayableContent() = runTest {
+    fun failingRead(error: PaymentError) =
+        object : PaymentRepository by payments() {
+          override suspend fun getPayment(orderId: String) = PaymentResult.Error(error)
+        }
+    val signedOut = viewModel(failingRead(PaymentError.NOT_AUTHENTICATED))
+    val denied = viewModel(failingRead(PaymentError.PERMISSION_DENIED))
+    val noTrip =
+        CheckoutViewModel(
+            order.id,
+            FakeOrderRepository({ user }, listOf(order)),
+            FakeTripRepository(trip.ownerId),
+            { payments() },
+            { user },
+        )
+    advanceUntilIdle()
+    assertEquals(CheckoutUiState.SessionEnded, signedOut.uiState.value)
+    assertEquals(CheckoutUiState.LoadFailed, denied.uiState.value)
+    assertEquals(CheckoutUiState.LoadFailed, noTrip.uiState.value)
+  }
+
+  @Test
   fun confirmedPaymentStaysViewableAfterTheOrderMovesOn() = runTest {
     val ready = order.copy(status = OrderStatus.READY_FOR_HANDOFF)
     val vm = viewModel(payments(payment(PaymentStatus.CONFIRMED), ready), ready)

@@ -119,7 +119,12 @@ class CheckoutNavigationTest {
     compose.onNodeWithTag(CheckoutTestTags.METHOD_CARD).assertIsSelected()
     compose.onNodeWithTag(CheckoutTestTags.PRIMARY).performClick()
     waitForTag(CheckoutTestTags.CONFIRMED)
-    compose.onNodeWithTag(CheckoutTestTags.PRIMARY).performClick()
+    // A double tap on Done must leave only checkout, not Order Details too.
+    compose.onNodeWithTag(CheckoutTestTags.PRIMARY).performTouchInput {
+      click()
+      advanceEventTime(100)
+      click()
+    }
     compose.waitUntil(5_000) {
       compose
           .onAllNodesWithText("Paid with Debit or credit card")

@@ -1,6 +1,6 @@
 package com.commando.app.data.repository
 
-// AI assistance: OpenAI Codex.
+// AI assistance: OpenAI Codex; Claude Code for the session-bound departure timer (#463).
 import com.commando.app.model.*
 import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository
@@ -82,6 +82,32 @@ class LiveRepositoryFeedTest {
     assertEquals(TripResult.Success(emptyList<Trip>()), seen.last())
     auth.signOut()
     updates.value = listOf(FirestoreDocument("late", emptyMap()))
+    runCurrent()
+    assertEquals(TripResult.Error(TripError.PermissionDenied), seen.last())
+  }
+
+  @Test
+  fun departureTimerAfterSessionSwitchEmitsPermissionDeniedNotThePreviousList() = runTest {
+    val source = mockk<TripFirestoreDataSource>()
+    every { source.observeUpcomingTrips(any(), any(), "viewer") } returns
+        MutableStateFlow(listOf(tripDocument("first", 1000), tripDocument("second", 2000)))
+    var session: String? = "viewer"
+    val repository =
+        TripRepositoryFirestore(
+            source,
+            FakeAuthRepository(AuthUser("viewer")),
+            { now.plusMillis(testScheduler.currentTime) },
+        ) {
+          session
+        }
+    val seen = mutableListOf<TripResult<List<Trip>>?>()
+    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+      repository.observeUpcomingTrips().collect { seen += it }
+    }
+    runCurrent()
+    assertTrue(seen.last() is TripResult.Success)
+    session = null
+    advanceTimeBy(1000)
     runCurrent()
     assertEquals(TripResult.Error(TripError.PermissionDenied), seen.last())
   }

@@ -1,6 +1,6 @@
 package com.commando.app.ui.map
 
-// AI assistance: OpenAI Codex.
+// AI assistance: OpenAI Codex; Claude Code for the network-loss retries (#463).
 import androidx.lifecycle.ViewModelStore
 import com.commando.app.MainDispatcherRule
 import com.commando.app.data.location.*
@@ -190,7 +190,7 @@ class PositionSharingViewModelTest {
     val model = model()
     model.start(true)
     runCurrent()
-    owned.value = TripResult.Error(TripError.NetworkError)
+    owned.value = TripResult.Error(TripError.PermissionDenied)
     advanceTimeBy(PositionSharingViewModel.PUBLICATION_INTERVAL_MILLIS)
     runCurrent()
     assertNull(positions.current)
@@ -198,6 +198,37 @@ class PositionSharingViewModelTest {
     owned.value = TripResult.Success(listOf(trip))
     model.start(true)
     runCurrent()
+    assertEquals(PositionSharingState.Live, model.uiState.value)
+  }
+
+  @Test
+  fun tripFetchNetworkErrorSkipsOneCycleAndSharingContinues() = modelTest {
+    val model = model()
+    model.start(true)
+    runCurrent()
+    owned.value = TripResult.Error(TripError.NetworkError)
+    advanceTimeBy(PositionSharingViewModel.PUBLICATION_INTERVAL_MILLIS)
+    runCurrent()
+    assertEquals(PositionSharingState.Live, model.uiState.value)
+    owned.value = TripResult.Success(listOf(trip))
+    advanceTimeBy(PositionSharingViewModel.PUBLICATION_INTERVAL_MILLIS)
+    runCurrent()
+    assertEquals(2, positions.writes.size)
+    assertEquals(0, positions.stops)
+    assertEquals(PositionSharingState.Live, model.uiState.value)
+  }
+
+  @Test
+  fun offlinePublishSkipsOneCycleAndTheNextCyclePublishes() = modelTest {
+    positions.offlineOnce = true
+    val model = model()
+    model.start(true)
+    runCurrent()
+    assertEquals(PositionSharingState.Starting, model.uiState.value)
+    advanceTimeBy(PositionSharingViewModel.PUBLICATION_INTERVAL_MILLIS)
+    runCurrent()
+    assertEquals(1, positions.writes.size)
+    assertEquals(0, positions.stops)
     assertEquals(PositionSharingState.Live, model.uiState.value)
   }
 
@@ -389,8 +420,11 @@ class PositionSharingViewModelTest {
     var tripId: String? = null
     var failDelete = false
     var failPublish = false
+    var offlineOnce = false
+    var stops = 0
 
     override suspend fun publish(tripId: String, position: CommandoPosition) {
+      if (offlineOnce) throw PositionUnavailableException().also { offlineOnce = false }
       this.tripId = tripId
       current = position
       writes += position
@@ -398,6 +432,7 @@ class PositionSharingViewModelTest {
     }
 
     override suspend fun stopSharing() {
+      stops++
       check(!failDelete)
       current = null
     }

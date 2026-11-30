@@ -1,10 +1,16 @@
 package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex.
+// AI assistance: Claude Code for the offline-safe position write test (#463).
 import com.commando.app.model.CommandoPosition
+import com.google.android.gms.tasks.Tasks
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.firestore.CollectionReference
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Transaction
 import io.mockk.*
 import java.time.Clock
 import java.time.Instant
@@ -63,6 +69,38 @@ class CommandoPositionSessionTest {
     expect<IllegalArgumentException> { repo.observe("a/b").first() }
     expect<IllegalArgumentException> { repo.observe("owner", "a/b").first() }
     verify(exactly = 0) { firestore.collection(any()) }
+  }
+
+  @Test
+  fun publishWritesInATransactionThatCannotBeQueuedOffline() = runTest {
+    val positions = mockk<CollectionReference>()
+    val position = mockk<DocumentReference>()
+    val consent = mockk<DocumentReference>()
+    val transaction = mockk<Transaction>(relaxed = true)
+    every { firestore.collection("commandoPositions") } returns positions
+    every { positions.document("owner") } returns position
+    every { position.collection("discovery").document("consent") } returns consent
+    every { firestore.runTransaction(any<Transaction.Function<Any>>()) } answers
+        {
+          Tasks.forResult(firstArg<Transaction.Function<Any>>().apply(transaction))
+        }
+
+    repo.publish("trip", fix)
+
+    verify { transaction.set(position, match<Map<String, Any?>> { it["latitude"] == 46.52 }) }
+    verify { transaction.set(consent, match<Map<String, Any?>> { it["enabled"] == false }) }
+    verify(exactly = 0) { firestore.batch() }
+
+    // Offline is a domain error the ViewModel can retry; other failures keep their Firebase type.
+    fun failWith(code: FirebaseFirestoreException.Code) =
+        every { firestore.runTransaction(any<Transaction.Function<Any>>()) } returns
+            Tasks.forException(FirebaseFirestoreException(code.name, code))
+    failWith(FirebaseFirestoreException.Code.UNAVAILABLE)
+    expect<PositionUnavailableException> { repo.publish("trip", fix) }
+    failWith(FirebaseFirestoreException.Code.DEADLINE_EXCEEDED)
+    expect<PositionUnavailableException> { repo.publish("trip", fix) }
+    failWith(FirebaseFirestoreException.Code.PERMISSION_DENIED)
+    expect<FirebaseFirestoreException> { repo.publish("trip", fix) }
   }
 
   private suspend inline fun <reified T : Throwable> expect(action: () -> Unit) {

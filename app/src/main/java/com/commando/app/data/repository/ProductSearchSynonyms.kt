@@ -26,18 +26,15 @@ internal val ENGLISH_CATALOGUE_WORDS: Map<String, List<String>> =
         "rice" to listOf("riz"),
         "flour" to listOf("farine"),
         "sugar" to listOf("sucre"),
-        "salt" to listOf("sel"),
         "oil" to listOf("huile"),
         "vinegar" to listOf("vinaigre"),
         "honey" to listOf("miel"),
         // "jam" alone prefixes "jambon" (ham).
         "jam" to listOf("confiture"),
         "coffee" to listOf("cafe"),
-        "tea" to listOf("the"),
         "water" to listOf("eau"),
         "juice" to listOf("jus"),
         "beer" to listOf("biere"),
-        "wine" to listOf("vin"),
         "chocolate" to listOf("chocolat"),
         "apple" to listOf("pomme"),
         "banana" to listOf("banane"),
@@ -54,12 +51,11 @@ internal val ENGLISH_CATALOGUE_WORDS: Map<String, List<String>> =
         "salmon" to listOf("saumon"),
         "tuna" to listOf("thon"),
         "cereals" to listOf("cereales"),
-        "cookie" to listOf("biscuits"),
+        "cookie" to listOf("biscuit"),
         "soap" to listOf("savon"),
         "toothpaste" to listOf("dentifrice"),
         "lettuce" to listOf("salade"),
         "mushroom" to listOf("champignon"),
-        "garlic" to listOf("ail"),
         "cucumber" to listOf("concombre"),
         "strawberry" to listOf("fraise"),
         "pear" to listOf("poire"),
@@ -67,11 +63,11 @@ internal val ENGLISH_CATALOGUE_WORDS: Map<String, List<String>> =
         "nut" to listOf("noix"),
         // "pois" alone prefixes "poisson" (fish).
         "peas" to listOf("petits", "pois"),
-        "bean" to listOf("haricots"),
+        "bean" to listOf("haricot"),
         "sausage" to listOf("saucisse"),
         "spinach" to listOf("epinard"),
         "oat" to listOf("avoine"),
-        "noodle" to listOf("nouilles"),
+        "noodle" to listOf("nouille"),
         "meat" to listOf("viande"),
         "minced" to listOf("hache"),
         "vegetable" to listOf("legume"),
@@ -80,7 +76,6 @@ internal val ENGLISH_CATALOGUE_WORDS: Map<String, List<String>> =
         "lamb" to listOf("agneau"),
         "shrimp" to listOf("crevette"),
         "prawn" to listOf("crevette"),
-        "cabbage" to listOf("chou"),
         "broccoli" to listOf("brocoli"),
         "zucchini" to listOf("courgette"),
         "eggplant" to listOf("aubergine"),
@@ -106,6 +101,8 @@ internal val ENGLISH_CATALOGUE_WORDS: Map<String, List<String>> =
         "green" to listOf("vert"),
         "frozen" to listOf("surgele"),
     )
+
+internal val ENGLISH_CATALOGUE_DESCRIPTORS = setOf("whole", "dark", "green", "frozen")
 
 /**
  * The catalogue words to search for one normalized query [word]: the French form of the word or of

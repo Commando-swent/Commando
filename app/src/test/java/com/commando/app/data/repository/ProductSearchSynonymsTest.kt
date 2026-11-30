@@ -34,10 +34,22 @@ class ProductSearchSynonymsTest {
     assertEquals(listOf("tomate"), productSearchTerms("tomatoes"))
     assertEquals(listOf("cerise"), productSearchTerms("cherries"))
     assertEquals(listOf("brosse", "dents"), productSearchTerms("toothbrushes"))
-    assertEquals(listOf("entier", "lait"), productSearchTerms("whole milk"))
-    assertEquals(listOf("noir", "chocolat"), productSearchTerms("dark chocolate"))
+    assertEquals(listOf("lait", "entier"), productSearchTerms("whole milk"))
+    assertEquals(listOf("chocolat", "noir"), productSearchTerms("dark chocolate"))
     // A plural only maps through a mapped singular.
     assertEquals(listOf("oranges"), productSearchTerms("oranges"))
+  }
+
+  @Test
+  fun productSearchTerms_avoidsAmbiguousFrenchPrefixesAndUsesSingularPrefixes() {
+    assertEquals(
+        listOf("salt", "garlic", "wine", "tea", "cabbage"),
+        productSearchTerms("salt garlic wine tea cabbage"),
+    )
+    assertEquals(
+        listOf("biscuit", "haricot", "nouille"),
+        productSearchTerms("cookies beans noodles"),
+    )
   }
 
   @Test

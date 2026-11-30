@@ -214,13 +214,15 @@ internal constructor(
  * The words of [query] as the Migros catalogue importer (#153) stores them in `search_prefixes`, or
  * null when a non-blank query has no searchable word or is too long. A blank query has no terms and
  * lists everything. English grocery words become the catalogue's French ones
- * ([ENGLISH_CATALOGUE_WORDS]).
+ * ([ENGLISH_CATALOGUE_WORDS]), with nouns first for relevance ranking. A translation that expands
+ * to several words can push later query words beyond the five-term limit.
  */
 internal fun productSearchTerms(query: String): List<String>? {
   if (query.length > MAX_SEARCH_QUERY_LENGTH) return null
   if (query.isBlank()) return emptyList()
   return normalizeProductSearchText(query)
       .split(NON_SEARCHABLE_CHARACTERS)
+      .sortedBy { it in ENGLISH_CATALOGUE_DESCRIPTORS }
       .flatMap(::catalogueSearchWords)
       .filter { it.length >= MIN_SEARCH_TERM_LENGTH }
       .map { it.take(MAX_SEARCH_TERM_LENGTH) }

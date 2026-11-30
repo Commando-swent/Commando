@@ -164,7 +164,7 @@ class CheckoutNavigationTest {
   }
 
   @Test
-  fun recreationKeepsTheSelectedMethodAndSubmitsOnce() {
+  fun recreationDuringProcessingKeepsTheSelectedMethodAndSubmitsOnce() {
     val gate = CompletableDeferred<Unit>()
     payments.gate = gate
     show { payments }
@@ -172,12 +172,12 @@ class CheckoutNavigationTest {
     compose.onNodeWithTag(OrderDetailsTestTags.PAY).performScrollTo().performClick()
     waitForTag(CheckoutTestTags.PRIMARY)
     compose.onNodeWithTag(CheckoutTestTags.METHOD_CARD).performScrollTo().performClick()
-    compose.activityRule.scenario.recreate()
-    compose.activityRule.scenario.onActivity { activity -> activity.setContent(content = content) }
-    waitForTag(CheckoutTestTags.METHOD_CARD)
-    compose.onNodeWithTag(CheckoutTestTags.METHOD_CARD).assertIsSelected()
     compose.onNodeWithTag(CheckoutTestTags.PRIMARY).performClick()
     waitForTag(CheckoutTestTags.PROCESSING)
+    compose.activityRule.scenario.recreate()
+    compose.activityRule.scenario.onActivity { activity -> activity.setContent(content = content) }
+    waitForTag(CheckoutTestTags.PROCESSING)
+    compose.onNodeWithTag(CheckoutTestTags.METHOD_CARD).assertIsSelected()
     gate.complete(Unit)
     waitForTag(CheckoutTestTags.CONFIRMED)
     assertEquals(listOf(PaymentMethod.CARD), payments.calls)

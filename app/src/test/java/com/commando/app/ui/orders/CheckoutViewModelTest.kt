@@ -7,6 +7,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.commando.app.data.repository.FakeOrderRepository
 import com.commando.app.data.repository.FakeTripRepository
+import com.commando.app.data.repository.OrderError
 import com.commando.app.data.repository.OrderRepository
 import com.commando.app.data.repository.OrderResult
 import com.commando.app.data.repository.PaymentError
@@ -322,6 +323,55 @@ class CheckoutViewModelTest {
     assertEquals(CheckoutUiState.SessionEnded, signedOut.uiState.value)
     assertEquals(CheckoutUiState.LoadFailed, denied.uiState.value)
     assertEquals(CheckoutUiState.LoadFailed, noTrip.uiState.value)
+  }
+
+  @Test
+  fun paymentIdentityIsWithdrawnForGoodOnceTheSessionEnds() = runTest {
+    var identity: () -> String? = { "unset" }
+    val payments = payments()
+    val vm =
+        CheckoutViewModel(
+            order.id,
+            FakeOrderRepository({ user }, listOf(order)),
+            FakeTripRepository(trip.ownerId, initialTrips = listOf(trip)),
+            {
+              identity = it
+              payments
+            },
+            { user },
+            sessions,
+        )
+    advanceUntilIdle()
+    assertEquals(order.requesterId, identity())
+    user = "someone-else"
+    assertEquals(null, identity())
+    user = order.requesterId
+    assertEquals(null, identity())
+    vm.selectMethod(PaymentMethod.CARD)
+    assertEquals(CheckoutUiState.SessionEnded, vm.uiState.value)
+  }
+
+  @Test
+  fun orderReadFailuresAndSelectionsWithoutContent() = runTest {
+    fun orders(read: suspend () -> OrderResult<Order>) =
+        object : OrderRepository by FakeOrderRepository({ user }, listOf(order)) {
+          override suspend fun getOrderById(orderId: String) = read()
+        }
+    fun viewModel(orders: OrderRepository) =
+        CheckoutViewModel(
+            order.id,
+            orders,
+            FakeTripRepository(trip.ownerId, initialTrips = listOf(trip)),
+            { payments() },
+            { user },
+        )
+    val thrown = viewModel(orders { throw IllegalStateException("offline") })
+    val signedOut = viewModel(orders { OrderResult.Error(OrderError.NotAuthenticated) })
+    thrown.selectMethod(PaymentMethod.CARD)
+    assertEquals(CheckoutUiState.Loading, thrown.uiState.value)
+    advanceUntilIdle()
+    assertEquals(CheckoutUiState.LoadFailed, thrown.uiState.value)
+    assertEquals(CheckoutUiState.SessionEnded, signedOut.uiState.value)
   }
 
   @Test

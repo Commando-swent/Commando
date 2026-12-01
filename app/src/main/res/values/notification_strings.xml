@@ -34,6 +34,8 @@
     <string name="notifications_save_error">The update could not be saved. The previous values are kept. Please retry.</string>
     <string name="notifications_refresh_error">Saved values are shown, but the latest updates could not be loaded. Please retry.</string>
     <string name="notifications_retry">Retry</string>
+    <string name="notifications_retry_save">Retry saving</string>
+    <string name="notifications_read_pending">A read update is in progress. Unread order links and mark-as-read actions are temporarily unavailable.</string>
     <string name="notifications_refresh">Refresh</string>
     <plurals name="notifications_unread">
         <item quantity="one">%1$d unread update</item>

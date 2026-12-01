@@ -50,21 +50,15 @@ class NotificationsViewModel(
     sessionChanges: Flow<String?>,
 ) : ViewModel() {
   private val session = SessionGuard(currentUserId)
-  private val inboxPage =
-      PageController<List<OrderNotification>>(
-          reconcile = { fresh, previous ->
-            val readIds = previous.filter { it.isRead }.map { it.event.id }.toSet()
-            fresh.map { if (it.event.id in readIds) it.copy(isRead = true) else it }
-          }
-      ) {
-        when (val result = repository.getNotifications()) {
-          is OrderResult.Success ->
-              if (result.data.any { it.event.recipientId != session.initialUserId })
-                  OrderResult.Error(OrderError.PermissionDenied)
-              else result
-          is OrderResult.Error -> result
-        }
-      }
+  private val inboxPage = PageController {
+    when (val result = repository.getNotifications()) {
+      is OrderResult.Success ->
+          if (result.data.any { it.event.recipientId != session.initialUserId })
+              OrderResult.Error(OrderError.PermissionDenied)
+          else result
+      is OrderResult.Error -> result
+    }
+  }
   private val preferencesPage = PageController(read = repository::getPreferences)
 
   /** Inbox entries in repository order; a failed read update never optimistically marks them. */
@@ -101,24 +95,24 @@ class NotificationsViewModel(
   fun markAsRead(notificationId: String) = readNotification(notificationId)
 
   /**
-   * Opens a visible entry after its read is confirmed; already-read entries need no write. The
-   * route owns [onOpen] and must reject callbacks after leaving its destination. Failed-write
-   * retries save only and never retain this navigation callback.
+   * Schedules reading and immediately opens a visible entry; only persistence confirms read state.
+   * Unread opens are unavailable during another save; already-read entries need no write. [onOpen]
+   * runs synchronously in the route, never from write completion or retry.
    */
   fun openNotification(notificationId: String, onOpen: (String) -> Unit) {
     if (!active()) return
     val content = inbox.value as? NotificationPageState.Content ?: return
-    if (content.isSaving) return
     val entry = content.value.find { it.event.id == notificationId } ?: return
-    if (entry.isRead) onOpen(entry.event.orderId)
-    else readNotification(notificationId) { onOpen(entry.event.orderId) }
+    if (!entry.isRead && content.isSaving) return
+    if (!entry.isRead) readNotification(notificationId)
+    if (active()) onOpen(entry.event.orderId)
   }
 
-  private fun readNotification(notificationId: String, onSuccess: () -> Unit = {}) {
+  private fun readNotification(notificationId: String) {
     if (!active()) return
     val content = inbox.value as? NotificationPageState.Content ?: return
     if (content.value.none { it.event.id == notificationId && !it.isRead }) return
-    inboxPage.save({ repository.markAsRead(notificationId) }, onSuccess = onSuccess) { entries ->
+    inboxPage.save({ repository.markAsRead(notificationId) }) { entries ->
       entries.map { if (it.event.id == notificationId) it.copy(isRead = true) else it }
     }
   }
@@ -156,10 +150,7 @@ class NotificationsViewModel(
   }
 
   /** Shared lifecycle for the two pages, without sharing their data, loading or failure state. */
-  private inner class PageController<T>(
-      private val reconcile: (T, T) -> T = { fresh, _ -> fresh },
-      private val read: suspend () -> OrderResult<T>,
-  ) {
+  private inner class PageController<T>(private val read: suspend () -> OrderResult<T>) {
     private val state = MutableStateFlow<NotificationPageState<T>>(NotificationPageState.Loading)
     val uiState: StateFlow<NotificationPageState<T>> = state.asStateFlow()
     private var job: Job? = null
@@ -191,7 +182,7 @@ class NotificationsViewModel(
                   when (result) {
                     is OrderResult.Success ->
                         confirmed?.copy(
-                            value = reconcile(result.data, confirmed.value),
+                            value = result.data,
                             refreshError = null,
                             isRefreshing = false,
                         ) ?: NotificationPageState.Content(result.data)
@@ -207,7 +198,6 @@ class NotificationsViewModel(
     fun save(
         write: suspend () -> OrderResult<Unit>,
         reloadAfterSuccess: Boolean = false,
-        onSuccess: () -> Unit = {},
         confirmed: (T) -> T,
     ) {
       if (!active()) return
@@ -215,7 +205,7 @@ class NotificationsViewModel(
       if (content.isSaving) return
       job?.cancel()
       retrySave = { save(write, reloadAfterSuccess, confirmed = confirmed) }
-      refreshAfterSave = refreshAfterSave || reloadAfterSuccess || content.isRefreshing
+      refreshAfterSave = refreshAfterSave || content.isRefreshing
       state.value = content.copy(isSaving = true, saveError = null, isRefreshing = false)
       job =
           viewModelScope.launch(start = CoroutineStart.LAZY) {
@@ -233,8 +223,8 @@ class NotificationsViewModel(
                   is OrderResult.Error ->
                       content.copy(saveError = result.error, isRefreshing = false)
                 }
-            if (result is OrderResult.Success) onSuccess()
-            if (result is OrderResult.Success && refreshAfterSave) refresh(keepContent = true)
+            if (refreshAfterSave || (result is OrderResult.Success && reloadAfterSuccess))
+                refresh(keepContent = true)
           }
       job?.start()
     }

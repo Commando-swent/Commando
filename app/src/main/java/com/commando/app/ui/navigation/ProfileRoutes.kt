@@ -9,7 +9,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -98,7 +97,7 @@ internal fun NavGraphBuilder.profileRoutes(
         model::refreshInbox,
         model::markAsRead,
         model::retryReadUpdate,
-        notificationOrderOpener(entry, navController, model),
+        rememberNotificationOrderOpener(entry, navController, model),
     )
   }
   composable(route = CommandoScreens.NotificationPreferences.name) {
@@ -172,33 +171,27 @@ internal fun NavGraphBuilder.profileRoutes(
   }
 }
 
-/** Owns visit invalidation and rejects stale or duplicate notification navigation. */
+/** Remembers an opener with live state reads; writes never retain its navigation callback. */
 @Composable
-private fun notificationOrderOpener(
+private fun rememberNotificationOrderOpener(
     entry: NavBackStackEntry,
     navController: NavHostController,
     model: NotificationsViewModel,
 ): (String) -> Unit {
-  var visit by remember(entry) { mutableIntStateOf(0) }
   var navigated by remember(entry) { mutableStateOf(false) }
   DisposableEffect(entry) {
     val observer = LifecycleEventObserver { _, event ->
-      if (event == Lifecycle.Event.ON_PAUSE) visit++
       if (event == Lifecycle.Event.ON_RESUME) navigated = false
     }
     entry.lifecycle.addObserver(observer)
-    onDispose {
-      visit++
-      entry.lifecycle.removeObserver(observer)
-    }
+    onDispose { entry.lifecycle.removeObserver(observer) }
   }
-  return { notificationId ->
-    val openingVisit = visit
-    if (!navigated && entry.lifecycle.currentState == Lifecycle.State.RESUMED) {
+  return remember(entry, navController, model) {
+    opener@{ notificationId ->
+      if (navigated || entry.lifecycle.currentState != Lifecycle.State.RESUMED) return@opener
       model.openNotification(notificationId) { orderId ->
         if (
-            openingVisit == visit &&
-                !navigated &&
+            !navigated &&
                 navController.currentBackStackEntry == entry &&
                 entry.lifecycle.currentState == Lifecycle.State.RESUMED
         ) {

@@ -1,6 +1,7 @@
 package com.commando.app.emulator.firestore.security
 
 // AI assistance: Claude Code (#464).
+import android.content.Context
 import com.commando.app.data.cache.FirestoreCachePurger
 import com.commando.app.data.repository.ProfilePhotoRepositoryFirestore
 import com.commando.app.data.repository.parseEmulatorHostAndPort
@@ -42,7 +43,11 @@ import org.robolectric.RuntimeEnvironment
 class FirestoreCachePurgeEmulatorTest {
   private lateinit var app: FirebaseApp
   private lateinit var auth: FirebaseAuth
-  private val purger = FirestoreCachePurger { firestore() }
+  private val purger =
+      FirestoreCachePurger(
+          { firestore() },
+          RuntimeEnvironment.getApplication().getSharedPreferences("purge", Context.MODE_PRIVATE),
+      )
 
   @Before
   fun setUp() {
@@ -108,7 +113,7 @@ class FirestoreCachePurgeEmulatorTest {
     val photos = ProfilePhotoRepositoryFirestore(resolver, identity, ::firestore)
 
     assertTrue(
-        purger.signOut {
+        purger.signOut("account") {
           auth.signOut()
           true
         }
@@ -130,7 +135,7 @@ class FirestoreCachePurgeEmulatorTest {
   }
 
   @Test
-  fun pendingWritesSkipThePurgeAndReachTheServerLater() = runTest {
+  fun pendingWritesSkipThePurgeEvenForTheNextAccountAndReachTheServerLater() = runTest {
     val email = "purge-${UUID.randomUUID()}@example.com"
     val alice =
         checkNotNull(auth.createUserWithEmailAndPassword(email, "password").await().user).uid
@@ -139,12 +144,22 @@ class FirestoreCachePurgeEmulatorTest {
     photo(alice).writePhoto() // Stays pending while offline.
 
     assertTrue(
-        purger.signOut {
+        purger.signOut("account") {
           auth.signOut()
           true
         }
     )
 
+    assertSame(previous, firestore())
+    // Bob's queue is empty, but Alice's write is still on disk: his sign-out must not purge.
+    previous.enableNetwork().await()
+    auth.signInAnonymously().await()
+    assertTrue(
+        purger.signOut("bob") {
+          auth.signOut()
+          true
+        }
+    )
     assertSame(previous, firestore())
     // The write survives on disk, even in a new instance, until its account comes back online.
     previous.terminate().await()

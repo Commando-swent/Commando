@@ -20,13 +20,15 @@ import kotlinx.coroutines.withContext
 /**
  * Private Firestore photos with image encoding delegated to the injected IO dispatcher. The
  * activity keeps this repository across accounts, so [firestore] is resolved on each call: the
- * sign-out cache purge replaces the instance (#464).
+ * sign-out cache purge replaces the instance (#464). It enqueues no write while [canWrite] is
+ * false, so a save cannot add a write the sign-out purge would erase.
  */
 class ProfilePhotoRepositoryFirestore(
     private val resolver: ContentResolver,
     private val auth: AuthRepository,
     private val firestore: () -> FirebaseFirestore = FirebaseFirestore::getInstance,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val canWrite: () -> Boolean = { true },
 ) : ProfilePhotoRepository {
   private fun document(userId: String) = firestore().collection("profilePhotos").document(userId)
 
@@ -43,6 +45,8 @@ class ProfilePhotoRepositoryFirestore(
     checkSession(userId)
     val bytes = source?.let { withContext(ioDispatcher) { encode(it) } }
     checkSession(userId)
+    // Checked right before enqueueing: the sign-out purge may have started during the encoding.
+    check(canWrite()) { "Profile photo writes are paused during sign-out" }
     val document = document(userId)
     if (bytes == null) document.delete().await()
     else {

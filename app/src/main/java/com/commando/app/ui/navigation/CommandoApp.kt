@@ -189,8 +189,18 @@ fun CommandoApp(
               savedSearches = session.savedSearches,
               userId = user.uid,
               onSignOut = {
-                // Runs in the ViewModel, so a rotation cannot drop the provider cleanup.
-                cachePurge.signOut({ signOutClosing(session.cache, sessionViewModel::signOut) }) {
+                // Ends the session identity first, so its repositories enqueue no write while the
+                // purge checks pending writes; a failed sign-out restores it (#464). Runs in the
+                // ViewModel, so a rotation cannot drop the provider cleanup.
+                session.orders.signingOut = true
+                cachePurge.signOut(
+                    user.uid,
+                    {
+                      signOutClosing(session.cache, sessionViewModel::signOut).also {
+                        session.orders.signingOut = it
+                      }
+                    },
+                ) {
                   try {
                     googleClient.clearSession()
                   } catch (_: ClearCredentialException) {
@@ -456,13 +466,13 @@ private class CachePurgeViewModel(private val purger: FirestoreCachePurger?) : V
   val signingOut: StateFlow<Boolean> = running.asStateFlow()
   val purging: StateFlow<Boolean> = purger?.purging ?: MutableStateFlow(false)
 
-  fun signOut(signOut: () -> Boolean, onSignedOut: suspend () -> Unit) {
+  fun signOut(uid: String, signOut: () -> Boolean, onSignedOut: suspend () -> Unit) {
     if (running.value) return
     running.value = true
     viewModelScope.launch {
       val signedOut =
           try {
-            purger?.signOut(signOut) ?: signOut()
+            purger?.signOut(uid, signOut) ?: signOut()
           } finally {
             running.value = false
           }

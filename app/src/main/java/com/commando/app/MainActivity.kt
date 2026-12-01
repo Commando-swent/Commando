@@ -37,13 +37,19 @@ class MainActivity : AppCompatActivity() {
             color = MaterialTheme.colorScheme.background,
         ) {
           val auth = remember { AuthRepositoryProvider.repository }
-          val photos = remember { ProfilePhotoRepositoryFirestore(contentResolver, auth) }
+          // Purges Firestore's disk cache on sign-out when no account has pending writes (#464).
+          val purger = remember {
+            val preferences = getSharedPreferences(FirestoreCachePurger.PREFERENCES, MODE_PRIVATE)
+            FirestoreCachePurger(FirebaseFirestore::getInstance, preferences)
+          }
+          val photos = remember {
+            ProfilePhotoRepositoryFirestore(contentResolver, auth) { !purger.writesFrozen }
+          }
           CommandoApp(
               repository = auth,
               photoRepository = photos,
               paymentRepositoryFactory = { identity -> PaymentRepositoryFirestore(identity) },
-              // Purges Firestore's disk cache on sign-out when no write is pending (#464).
-              cachePurger = remember { FirestoreCachePurger(FirebaseFirestore::getInstance) },
+              cachePurger = purger,
               onLanguageSelected = { language ->
                 AppCompatDelegate.setApplicationLocales(
                     LocaleListCompat.forLanguageTags(language.tag)

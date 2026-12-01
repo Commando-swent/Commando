@@ -1,6 +1,7 @@
 package com.commando.app.data.cache
 
 // AI assistance: Claude Code (#464).
+import android.content.SharedPreferences
 import android.util.Log
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CancellationException
@@ -13,58 +14,74 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Signs out, then deletes Firestore's disk cache, which every account on the device shares, so the
- * next account cannot find the previous one's documents there (#464).
- *
- * Clearing the cache also deletes the writes the server has not confirmed. Firestore keeps them per
- * user, so they are checked while the account is still signed in: the purge runs only when
- * [FirebaseFirestore.waitForPendingWrites] completes within [CHECK_TIMEOUT_MS]. Otherwise (usually
- * offline with queued writes) the cache is kept, the skip is logged, and the session binding (#463)
- * still hides it. Only this network-dependent check is bounded; the local terminate and clear keep
- * [purging] true until they end, so the next session never opens the files they still use.
- *
- * [firestore] is resolved on each sign-out: after [FirebaseFirestore.terminate],
- * `FirebaseFirestore.getInstance()` returns a new instance.
+ * Signs out, then deletes Firestore's disk cache, which every account on the device shares (#464).
+ * See docs/session-cache.md. Clearing also deletes unconfirmed writes, so the purge runs only when
+ * no account recorded in [preferences] may still have some: an account is recorded when its
+ * [FirebaseFirestore.waitForPendingWrites] check (run while it is signed in, bounded by
+ * [CHECK_TIMEOUT_MS]) does not pass, and removed when a later one does. [firestore] is resolved on
+ * each sign-out, since `getInstance()` returns a new instance after [FirebaseFirestore.terminate].
  */
-class FirestoreCachePurger(private val firestore: () -> FirebaseFirestore) {
+class FirestoreCachePurger(
+    private val firestore: () -> FirebaseFirestore,
+    private val preferences: SharedPreferences,
+) {
   private val running = MutableStateFlow(false)
+  @Volatile private var frozen = false
 
   /** True while the cache is purged: the next session must not obtain a Firestore instance yet. */
   val purging: StateFlow<Boolean> = running.asStateFlow()
 
+  /** True during a sign-out: repositories kept across accounts must not enqueue writes. */
+  val writesFrozen: Boolean
+    get() = frozen
+
   /**
-   * Returns [signOut]'s result; purge failures are logged and never fail the sign-out. A requested
-   * sign-out always runs: cancelled during the check, it signs out without purging.
+   * Signs [uid] out and returns [signOut]'s result; purge failures are logged and never fail the
+   * sign-out. A requested sign-out always runs: cancelled during the check, it signs out without
+   * purging.
    */
-  suspend fun signOut(signOut: () -> Boolean): Boolean {
-    val confirmed =
-        try {
-          noPendingWrites()
-        } catch (cancelled: CancellationException) {
-          signOut()
-          throw cancelled
-        }
-    if (!signOut()) return false
-    // ponytail: waitForPendingWrites() ignores writes issued after it started, so one issued while
-    // the check runs (at most CHECK_TIMEOUT_MS, the user tapped sign-out) would be lost. Re-check
-    // per user if a feature starts writing during sign-out.
-    if (confirmed == null) {
-      Log.i(TAG, "Firestore cache purge skipped: pending writes could not be confirmed")
-      return true
-    }
-    // Set before anything suspends, so the next session cannot start in between.
-    running.value = true
-    withContext(NonCancellable) {
-      try {
-        confirmed.terminate().await()
-        confirmed.clearPersistence().await()
-      } catch (failure: Exception) {
-        Log.w(TAG, "Firestore cache purge failed", failure)
-      } finally {
-        running.value = false
+  suspend fun signOut(uid: String, signOut: () -> Boolean): Boolean {
+    frozen = true
+    try {
+      val confirmed =
+          try {
+            noPendingWrites()
+          } catch (cancelled: CancellationException) {
+            signOut()
+            unconfirmed(uid, confirmed = false) // Unknown: kept even if the sign-out failed.
+            throw cancelled
+          }
+      if (!signOut()) return false
+      val waiting = unconfirmed(uid, confirmed != null)
+      val instance = confirmed?.takeIf { waiting.isEmpty() }
+      if (instance == null) {
+        Log.i(TAG, "Cache purge skipped: ${waiting.size} account(s) may have pending writes")
+        return true
       }
+      // Set before anything suspends, so the next session cannot start in between.
+      running.value = true
+      withContext(NonCancellable) {
+        try {
+          instance.terminate().await()
+          instance.clearPersistence().await()
+        } catch (failure: Exception) {
+          Log.w(TAG, "Firestore cache purge failed", failure)
+        } finally {
+          running.value = false
+        }
+      }
+      return true
+    } finally {
+      frozen = false
     }
-    return true
+  }
+
+  /** Records whether [uid]'s writes were confirmed and returns the accounts still unconfirmed. */
+  private fun unconfirmed(uid: String, confirmed: Boolean): Set<String> {
+    val stored = preferences.getStringSet(UNCONFIRMED_KEY, null).orEmpty()
+    val updated = if (confirmed) stored - uid else stored + uid
+    preferences.edit().putStringSet(UNCONFIRMED_KEY, updated).apply()
+    return updated
   }
 
   /** The instance to purge, or null when its pending writes could not be confirmed in time. */
@@ -82,6 +99,8 @@ class FirestoreCachePurger(private val firestore: () -> FirebaseFirestore) {
 
   companion object {
     const val CHECK_TIMEOUT_MS = 2_000L
+    const val PREFERENCES = "firestore_cache_purge"
+    private const val UNCONFIRMED_KEY = "unconfirmed_uids"
     private const val TAG = "FirestoreCachePurger"
   }
 }

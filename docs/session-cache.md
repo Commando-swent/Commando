@@ -112,19 +112,23 @@ In-app sign-out goes through the `FirestoreCachePurger` that `MainActivity` pass
 `CommandoApp` (tests without one never purge), in an activity-scoped ViewModel that ignores a second
 tap while one runs and disables the sign-out button:
 
-1. While the account is still signed in, `waitForPendingWrites()` runs for at most
+1. Writes stop first: the session identity ends (`SessionOrderViewModel.signingOut`), so every
+   session repository refuses to write, and `ProfilePhotoRepositoryFirestore`, kept across
+   accounts, refuses to enqueue while `writesFrozen` is true. A failed sign-out restores both.
+2. While the account is still signed in, `waitForPendingWrites()` runs for at most
    `CHECK_TIMEOUT_MS` (2 s). Firestore keeps pending writes per user, so this check cannot run after
    sign-out.
-2. Auth signs out (and the session cache is closed). If it fails, nothing else happens. A sign-out
+3. Auth signs out (and the session cache is closed). If it fails, nothing else happens. A sign-out
    cancelled during the check (the activity finishes) still signs out, without purging.
-3. If the check completed, the instance is terminated and its persistence cleared. These local
-   steps are not timed out: the next account waits, behind a progress indicator, until they end.
-   Otherwise (usually offline with queued writes) the purge is skipped and logged, so those pending
-   writes are kept; they are sent once their account signs in again online.
+4. An account whose check did not pass (usually offline with queued writes) is recorded in private
+   preferences; one whose check passed is removed. The cache is cleared only when no account is
+   left there: another account's queued writes are only sent once it signs in again, so its later
+   sign-out with an empty queue must not erase them. The skip is logged.
+5. Otherwise the instance is terminated and its persistence cleared. These local steps are not
+   timed out: the next account waits, behind a progress indicator, until they end.
 
-Limit: `waitForPendingWrites()` only covers writes issued before it started. A write issued during
-the check window (at most 2 s, after the user tapped sign-out) may still be cleared. This is rare
-but not excluded.
+Limit: a write that a session repository started before step 1 and enqueues during the check is not
+covered (repositories check the session before writing, so the window is one call long).
 
 A purge failure is logged and never fails the sign-out. After `terminate()`,
 `FirebaseFirestore.getInstance()` returns a new instance: session repositories are rebuilt for the

@@ -1149,7 +1149,7 @@ class CommandoAppTest {
     show(
         repository,
         FakeTripRepository(currentUserId = "alice"),
-        cachePurger = FirestoreCachePurger { firestore },
+        cachePurger = FirestoreCachePurger({ firestore }, preferences()),
     )
     click(AppTestTags.PROFILE_BUTTON)
     click(NavigationTestTags.SIGN_OUT_BUTTON)
@@ -1181,7 +1181,7 @@ class CommandoAppTest {
     show(
         repository,
         FakeTripRepository(currentUserId = "alice"),
-        cachePurger = FirestoreCachePurger { firestore },
+        cachePurger = FirestoreCachePurger({ firestore }, preferences()),
     )
     click(AppTestTags.PROFILE_BUTTON)
     val button = compose.onNodeWithTag(NavigationTestTags.SIGN_OUT_BUTTON)
@@ -1641,6 +1641,8 @@ class CommandoAppTest {
     compose.onNodeWithTag(SavedTripSearchTestTags.NAME_FIELD).performTextReplacement(name)
     click(SavedTripSearchTestTags.CONFIRM)
   }
+
+  private fun preferences() = compose.activity.getSharedPreferences("purge", Context.MODE_PRIVATE)
 
   private fun string(id: Int, vararg args: Any) = compose.activity.getString(id, *args)
 

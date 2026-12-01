@@ -313,9 +313,11 @@ private fun ColumnScope.ConfirmedPayment(state: CheckoutUiState.Content, onDone:
     PaymentCard {
       AmountRow(stringResource(R.string.payment_paid_with), methodName(state.method))
       AgreedHandoffTime(state.agreedTerms)
-      SecondaryText(
-          "${state.trip.store.name} · ${(state.agreedTerms?.location ?: state.trip.handoffLocation.name)}"
-      )
+      // Legacy checkout keeps the trip location; an unverifiable negotiated handoff shows none.
+      val location =
+          state.agreedTerms?.location
+              ?: state.trip.handoffLocation.name.takeUnless { state.handoffUnverified }
+      SecondaryText(listOfNotNull(state.trip.store.name, location).joinToString(" · "))
     }
   }
   PaymentBottomBar(

@@ -84,7 +84,10 @@ class NegotiatedCheckoutTest {
   fun confirmedReceiptStaysReadableAfterTheOrderMovesToHandoff() {
     val handoff = snapshot.order.copy(status = OrderStatus.READY_FOR_HANDOFF)
     val paid = paidCheckout.copy(order = handoff)
-    assertEquals(paid, paid.withNegotiation(offer.copy(snapshot = snapshot.copy(order = handoff))))
+    assertEquals(
+        paid.copy(handoffUnverified = true),
+        paid.withNegotiation(offer.copy(snapshot = snapshot.copy(order = handoff))),
+    )
   }
 
   @Test
@@ -92,13 +95,17 @@ class NegotiatedCheckoutTest {
     val paid = paidCheckout.copy(agreedTerms = snapshot.offer.terms)
     val handoff = snapshot.order.copy(status = OrderStatus.READY_FOR_HANDOFF)
     val moved = offer.copy(snapshot = snapshot.copy(order = handoff))
-    assertEquals(paid.copy(agreedTerms = null), paid.withNegotiation(moved))
+    assertEquals(
+        paid.copy(agreedTerms = null, handoffUnverified = true),
+        paid.withNegotiation(moved),
+    )
   }
 
   @Test
   fun confirmedReceiptStaysReadableWhileTheAgreementReloads() {
-    assertEquals(paidCheckout, paidCheckout.withNegotiation(OrderNegotiationState.Loading))
-    assertEquals(paidCheckout, paidCheckout.withNegotiation(OrderNegotiationState.Unavailable))
+    val unverified = paidCheckout.copy(handoffUnverified = true)
+    assertEquals(unverified, paidCheckout.withNegotiation(OrderNegotiationState.Loading))
+    assertEquals(unverified, paidCheckout.withNegotiation(OrderNegotiationState.Unavailable))
   }
 
   @Test

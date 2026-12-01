@@ -30,6 +30,11 @@ sealed interface CheckoutUiState {
       val error: PaymentError? = null,
       /** Server-confirmed handoff from negotiation; never used to replace the persisted price. */
       val agreedTerms: OrderTerms? = null,
+      /**
+       * Negotiation is active but its handoff can no longer be verified (e.g. a paid receipt after
+       * READY_FOR_HANDOFF). The trip's original location may be wrong, so it is not shown.
+       */
+      val handoffUnverified: Boolean = false,
   ) : CheckoutUiState {
     val status: PaymentStatus?
       get() = payment?.status

@@ -3,6 +3,10 @@ package com.commando.app.ui.orders
 // AI assistance: Claude Code (#420).
 import android.content.Context
 import androidx.annotation.StringRes
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -177,6 +181,8 @@ class OrderDetailsHandoffPaymentTest {
   }
 }
 
+private const val NEGOTIATION = "test_negotiation_panel"
+
 private val ownerAwaitingPayment =
     OrderDetailsUiState.Content(order, trip, trip.ownerId, payment = PaymentResult.Success(null))
 
@@ -189,7 +195,10 @@ class OrderDetailsHandoffPaymentScreenTest {
   private fun text(@StringRes id: Int) =
       ApplicationProvider.getApplicationContext<Context>().getString(id)
 
-  private fun render(content: OrderDetailsUiState.Content) = compose.setContent {
+  private fun render(
+      content: OrderDetailsUiState.Content,
+      negotiation: (@Composable () -> Unit)? = null,
+  ) = compose.setContent {
     SampleAppTheme {
       OrderDetailsScreen(
           content,
@@ -197,6 +206,7 @@ class OrderDetailsHandoffPaymentScreenTest {
           {},
           onMarkReadyForHandoff = { events += "ready" },
           onRefundRefresh = { events += "refresh" },
+          negotiation = negotiation,
       )
     }
   }
@@ -228,6 +238,26 @@ class OrderDetailsHandoffPaymentScreenTest {
         .assertTextEquals(text(R.string.order_handoff_payment_refresh))
         .performClick()
     assertEquals(listOf("refresh"), events)
+  }
+
+  @Test
+  fun unreadablePaymentOffersOnlyARefresh() {
+    render(ownerAwaitingPayment.copy(payment = PaymentResult.Error(PaymentError.UNKNOWN)))
+    ready().performScrollTo().assertIsNotEnabled()
+    compose.onNodeWithTag(OrderDetailsTestTags.HANDOFF_AWAITS_PAYMENT).assertDoesNotExist()
+    refresh().performScrollTo().assertIsEnabled()
+  }
+
+  @Test
+  fun negotiationPanelKeepsThePaymentGate() {
+    render(ownerAwaitingPayment) { Text("Negotiation", Modifier.testTag(NEGOTIATION)) }
+    compose.onNodeWithTag(NEGOTIATION).assertExists()
+    ready().performScrollTo().assertIsNotEnabled()
+    compose
+        .onNodeWithTag(OrderDetailsTestTags.HANDOFF_AWAITS_PAYMENT)
+        .performScrollTo()
+        .assertIsDisplayed()
+    refresh().performScrollTo().assertIsEnabled()
   }
 
   @Test

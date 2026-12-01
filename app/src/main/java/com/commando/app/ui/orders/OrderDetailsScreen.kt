@@ -311,11 +311,14 @@ private fun OrderStatusActions(
     }
   }
   if (state.awaitsHandoffPayment) {
-    Text(
-        stringResource(R.string.order_handoff_awaits_payment),
-        Modifier.testTag(OrderDetailsTestTags.HANDOFF_AWAITS_PAYMENT),
-        style = MaterialTheme.typography.bodyMedium,
-    )
+    // An unreadable payment may already be confirmed; its status card says so, so only offer
+    // refresh.
+    if (state.payment !is PaymentResult.Error)
+        Text(
+            stringResource(R.string.order_handoff_awaits_payment),
+            Modifier.testTag(OrderDetailsTestTags.HANDOFF_AWAITS_PAYMENT),
+            style = MaterialTheme.typography.bodyMedium,
+        )
     TextButton(
         onPaymentRefresh,
         enabled = !state.isSaving,

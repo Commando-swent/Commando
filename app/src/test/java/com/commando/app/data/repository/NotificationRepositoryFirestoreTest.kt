@@ -46,6 +46,86 @@ class NotificationRepositoryFirestoreTest {
     every { account.collection(Schema.INBOX).get(Source.SERVER) } returns Tasks.forResult(inbox)
     every { events.documents } returns listOf(snapshot(Schema.eventData(event)))
     every { inbox.documents } returns emptyList()
+    every { events.metadata } returns metadata()
+    every { inbox.metadata } returns metadata()
+  }
+
+  private fun metadata(cached: Boolean = false, pending: Boolean = false) =
+      mockk<SnapshotMetadata> {
+        every { isFromCache } returns cached
+        every { hasPendingWrites() } returns pending
+      }
+
+  @Test fun cachedEventsFailBeforeMaterialization() = rejectQuery(events, cached = true)
+
+  @Test fun pendingEventsFailBeforeMaterialization() = rejectQuery(events, pending = true)
+
+  @Test fun cachedInboxFailsBeforeMaterialization() = rejectQuery(inbox, cached = true)
+
+  @Test fun pendingInboxFailsBeforeMaterialization() = rejectQuery(inbox, pending = true)
+
+  private fun rejectQuery(query: QuerySnapshot, cached: Boolean = false, pending: Boolean = false) =
+      runTest {
+        every { query.metadata } returns metadata(cached, pending)
+        assertEquals(OrderResult.Error(OrderError.Unknown), repository.getNotifications())
+        verify(exactly = 0) { query.documents }
+        verify(exactly = 0) { firestore.runTransaction(any<Transaction.Function<Any?>>()) }
+      }
+
+  @Test
+  fun confirmedEmptyQueriesSucceed() = runTest {
+    every { events.documents } returns emptyList()
+    assertEquals(OrderResult.Success(emptyList<OrderNotification>()), repository.getNotifications())
+    verify(exactly = 0) { firestore.runTransaction(any<Transaction.Function<Any?>>()) }
+  }
+
+  @Test
+  fun confirmedQueryRecoversAfterPendingOverlayRejection() = runTest {
+    every { inbox.metadata } returns metadata(pending = true)
+    assertEquals(OrderResult.Error(OrderError.Unknown), repository.getNotifications())
+    every { inbox.metadata } returns metadata()
+    every { inbox.documents } returns
+        listOf(
+            snapshot(
+                Schema.eventData(event) + mapOf(Schema.IS_READ to true, Schema.VISIBLE to true)
+            )
+        )
+    assertEquals(
+        OrderResult.Success(listOf(OrderNotification(event, true))),
+        repository.getNotifications(),
+    )
+    verify(exactly = 0) { firestore.runTransaction(any<Transaction.Function<Any?>>()) }
+  }
+
+  @Test
+  fun accountChangeRejectsPendingInboxQueryBeforeReadingDocuments() = runTest {
+    val response = TaskCompletionSource<QuerySnapshot>()
+    every {
+      firestore.notificationUser("recipient").collection(Schema.INBOX).get(Source.SERVER)
+    } returns response.task
+    val pending = async(start = CoroutineStart.UNDISPATCHED) { repository.getNotifications() }
+    uid = "next-account"
+    response.setResult(inbox)
+    assertEquals(OrderResult.Error(OrderError.NotAuthenticated), pending.await())
+    verify(exactly = 0) { inbox.documents }
+    verify(exactly = 0) { firestore.runTransaction(any<Transaction.Function<Any?>>()) }
+  }
+
+  @Test
+  fun cancellationOfPendingEventQueryDoesNotBecomeAnErrorOrMaterialize() = runTest {
+    val response = TaskCompletionSource<QuerySnapshot>()
+    every {
+      firestore
+          .collection(Schema.EVENTS)
+          .whereEqualTo(Schema.RECIPIENT_ID, "recipient")
+          .get(Source.SERVER)
+    } returns response.task
+    val pending = async(start = CoroutineStart.UNDISPATCHED) { repository.getNotifications() }
+    pending.cancelAndJoin()
+    response.setResult(events)
+    assertTrue(pending.isCancelled)
+    verify(exactly = 0) { events.documents }
+    verify(exactly = 0) { firestore.runTransaction(any<Transaction.Function<Any?>>()) }
   }
 
   @After fun tearDown() = unmockkStatic(FirebaseAuth::class)

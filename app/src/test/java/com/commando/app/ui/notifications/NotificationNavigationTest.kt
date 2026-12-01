@@ -8,6 +8,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.lifecycle.Lifecycle
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
 import com.commando.app.data.repository.*
 import com.commando.app.data.repository.FakeOrderRepository
@@ -86,32 +87,40 @@ class NotificationNavigationTest {
   private fun openNotice() =
       node(NotificationTestTags.ORDER + notice.event.id).performScrollTo().performClick()
 
+  private fun orderAction() =
+      node(NotificationTestTags.ORDER + notice.event.id)
+          .performScrollTo()
+          .fetchSemanticsNode()
+          .config[SemanticsActions.OnClick]
+          .action!!
+
   private fun back() = compose.runOnIdle {
     compose.activity.onBackPressedDispatcher.onBackPressed()
   }
 
   @Test
-  fun delayedConfirmationAndRepeatedTapsProduceOneNavigation() {
+  fun unreadOpenNavigatesImmediatelyAndRepeatedClicksPushOnlyOneOrder() {
     val saved = CompletableDeferred<OrderResult<Unit>>()
     repository.mark = { saved.await() }
     openInbox()
-    openNotice()
-    openNotice()
-    compose.runOnIdle { assertTrue(requestedOrders.isEmpty()) }
-    compose.runOnIdle { saved.complete(OrderResult.Success(Unit)) }
+    val click = orderAction()
+    compose.runOnIdle {
+      click()
+      click()
+    }
     compose.runOnIdle {
       assertEquals(listOf(notice.event.orderId), requestedOrders)
-      assertEquals(listOf(notice.event.id), repository.markedIds)
+      assertFalse(saved.isCompleted)
     }
+    compose.runOnIdle { saved.complete(OrderResult.Success(Unit)) }
   }
 
   @Test
   fun repeatedAlreadyReadClicksCannotPushDuplicateOrderDestinations() {
     repository.entries = listOf(notice.copy(isRead = true))
     openInbox()
-    node(NotificationTestTags.ORDER + notice.event.id).performScrollTo().performSemanticsAction(
-        SemanticsActions.OnClick
-    ) { click ->
+    val click = orderAction()
+    compose.runOnIdle {
       click()
       click()
     }
@@ -139,41 +148,50 @@ class NotificationNavigationTest {
   }
 
   @Test
-  fun leavingAndReturningBeforeConfirmationDiscardsTheOldOpenIntent() {
+  fun returningDuringPendingReadDefersRefreshWithoutCancellingWrite() {
     val saved = CompletableDeferred<OrderResult<Unit>>()
     repository.mark = { saved.await() }
     openInbox()
     openNotice()
-    node(NotificationTestTags.SETTINGS).performScrollTo().performClick()
-    node(NotificationTestTags.BACK).performClick()
+    var reads = 0
+    compose.runOnIdle { reads = repository.inboxReads }
+    back()
+    node(NotificationTestTags.ORDER + notice.event.id).performScrollTo().assertIsNotEnabled()
+    compose.runOnIdle { assertEquals(reads, repository.inboxReads) }
     compose.runOnIdle { saved.complete(OrderResult.Success(Unit)) }
     node(NotificationTestTags.LIST).assertIsDisplayed()
-    compose.runOnIdle { assertTrue(requestedOrders.isEmpty()) }
-    openNotice()
-    compose.runOnIdle { assertEquals(listOf(notice.event.orderId), requestedOrders) }
+    node(NotificationTestTags.READ + notice.event.id).assertDoesNotExist()
+    compose.runOnIdle {
+      assertEquals(reads + 1, repository.inboxReads)
+      assertEquals(listOf(notice.event.id), repository.markedIds)
+      assertEquals(listOf(notice.event.orderId), requestedOrders)
+    }
   }
 
   @Test
-  fun confirmationWhileAwayCannotReplaceThePreferencesDestination() {
+  fun readCanCompleteWhileOrderDetailsIsAboveInbox() {
     val saved = CompletableDeferred<OrderResult<Unit>>()
     repository.mark = { saved.await() }
     openInbox()
     openNotice()
-    node(NotificationTestTags.SETTINGS).performScrollTo().performClick()
     compose.runOnIdle { saved.complete(OrderResult.Success(Unit)) }
-    node(NotificationTestTags.NEW_ORDERS).assertExists()
-    compose.runOnIdle { assertTrue(requestedOrders.isEmpty()) }
-    node(NotificationTestTags.BACK).performClick()
+    compose.runOnIdle {
+      assertTrue(repository.entries.single().isRead)
+      assertEquals(listOf(notice.event.orderId), requestedOrders)
+    }
+    node(NotificationTestTags.LIST).assertDoesNotExist()
+    back()
     node(NotificationTestTags.READ + notice.event.id).assertDoesNotExist()
     compose.runOnIdle { assertEquals(listOf(notice.event.id), repository.markedIds) }
   }
 
   @Test
-  fun accountSwitchDuringConfirmationCannotOpenThePreviousAccountsOrder() {
+  fun accountSwitchDuringPendingReadCannotRestorePreviousOrderDestination() {
     val saved = CompletableDeferred<OrderResult<Unit>>()
     repository.mark = { withContext(NonCancellable) { saved.await() } }
     openInbox()
     openNotice()
+    compose.runOnIdle { assertEquals(listOf(notice.event.orderId), requestedOrders) }
     compose.runOnIdle {
       val nextUser = AuthUser("bob", "Bob", "bob@example.com")
       auth.signInWithEmailResult = Result.success(nextUser)
@@ -183,9 +201,67 @@ class NotificationNavigationTest {
     compose.runOnIdle { saved.complete(OrderResult.Success(Unit)) }
     compose.runOnIdle {
       assertEquals("bob", auth.currentUser?.uid)
-      assertTrue(requestedOrders.isEmpty())
+      assertEquals(listOf(notice.event.orderId), requestedOrders)
     }
     node(NotificationTestTags.LIST).assertDoesNotExist()
+  }
+
+  @Test
+  fun failedReadRemainsRetryableOnReturnWithoutNavigatingAgain() {
+    repository.mark = { OrderResult.Error(OrderError.Unknown) }
+    openInbox()
+    openNotice()
+    compose.runOnIdle { assertEquals(listOf(notice.event.orderId), requestedOrders) }
+    back()
+    node(NotificationTestTags.READ + notice.event.id).performScrollTo().assertExists()
+    compose.runOnIdle { repository.mark = { OrderResult.Success(Unit) } }
+    node(NotificationTestTags.SAVE_RETRY).performScrollTo().performClick()
+    node(NotificationTestTags.READ + notice.event.id).assertDoesNotExist()
+    compose.runOnIdle {
+      assertEquals(listOf(notice.event.id, notice.event.id), repository.markedIds)
+      assertEquals(listOf(notice.event.orderId), requestedOrders)
+    }
+  }
+
+  @Test
+  fun readCompletionAwayPreservesPreferencesAndOpeningWorksAfterReturn() {
+    val saved = CompletableDeferred<OrderResult<Unit>>()
+    repository.mark = { saved.await() }
+    openInbox()
+    node(NotificationTestTags.LIST).assertIsDisplayed()
+    node(NotificationTestTags.READ + notice.event.id).performScrollTo().performClick()
+    node(NotificationTestTags.SETTINGS).performScrollTo().performClick()
+    node(NotificationTestTags.NEW_ORDERS).performScrollTo().assertIsDisplayed()
+    compose.runOnIdle {
+      assertFalse(saved.isCompleted)
+      assertTrue(requestedOrders.isEmpty())
+      saved.complete(OrderResult.Success(Unit))
+    }
+    compose.runOnIdle {
+      assertTrue(repository.entries.single().isRead)
+      assertEquals(listOf(notice.event.id), repository.markedIds)
+      assertTrue(requestedOrders.isEmpty())
+    }
+    node(NotificationTestTags.NEW_ORDERS).assertIsDisplayed()
+    back()
+    node(NotificationTestTags.LIST).assertIsDisplayed()
+    openNotice()
+    compose.runOnIdle {
+      assertEquals(listOf(notice.event.orderId), requestedOrders)
+      assertEquals(listOf(notice.event.id), repository.markedIds)
+    }
+  }
+
+  @Test
+  fun rememberedOpenerCannotNavigateWhileActivityIsStopped() {
+    repository.entries = listOf(notice.copy(isRead = true))
+    openInbox()
+    val click = orderAction()
+    compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+    compose.runOnUiThread { click() }
+    compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+    node(NotificationTestTags.LIST).assertIsDisplayed()
+    compose.runOnIdle { assertTrue(requestedOrders.isEmpty()) }
   }
 
   @Test

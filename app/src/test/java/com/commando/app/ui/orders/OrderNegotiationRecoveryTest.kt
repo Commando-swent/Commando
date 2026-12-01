@@ -3,10 +3,8 @@ package com.commando.app.ui.orders
 // AI assistance: OpenAI Codex. Scripted boundary, not an emulator E2E test.
 import com.commando.app.data.repository.OrderError
 import com.commando.app.data.repository.OrderResult
-import com.commando.app.model.Order
 import com.commando.app.model.OrderDecision
 import com.commando.app.model.OrderNegotiation
-import com.commando.app.model.OrderTerms
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -18,7 +16,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -113,11 +110,13 @@ internal class OrderNegotiationRecoveryTest : NegotiationViewModelTestBase() {
     user = initial.order.requesterId
     read = { OrderResult.Success(agreed) }
     val vm = loaded()
-    var checkout: Pair<Order, OrderTerms>? = null
-    vm.checkout { order, terms -> checkout = order to terms }
+    vm.checkout()
     advanceUntilIdle()
     assertEquals(2, reads)
-    assertEquals(agreed.order to terms, checkout)
+    assertTrue(content(vm).checkoutReady)
+    assertEquals(agreed.order, content(vm).snapshot.checkoutOrder)
+    vm.onCheckoutHandled()
+    assertFalse(content(vm).checkoutReady)
   }
 
   @Test
@@ -126,9 +125,11 @@ internal class OrderNegotiationRecoveryTest : NegotiationViewModelTestBase() {
     read = { OrderResult.Success(agreed) }
     val vm = loaded()
     read = { OrderResult.Success(counter) }
-    vm.checkout { _, _ -> fail("Stale checkout") }
+    vm.checkout()
     advanceUntilIdle()
     assertEquals(counter, content(vm).snapshot)
+    assertEquals(NegotiationNotice.SUPERSEDED, content(vm).notice)
+    assertFalse(content(vm).checkoutReady)
   }
 
   @Test
@@ -137,16 +138,23 @@ internal class OrderNegotiationRecoveryTest : NegotiationViewModelTestBase() {
     read = { OrderResult.Success(agreed) }
     val vm = loaded()
     read = { OrderResult.Error(OrderError.Unknown) }
-    vm.checkout { _, _ -> fail("Unverified checkout") }
+    vm.checkout()
     advanceUntilIdle()
+    assertEquals(2, reads)
+    assertEquals(agreed, content(vm).snapshot)
+    assertEquals(NegotiationNotice.FAILED, content(vm).notice)
+    assertFalse(content(vm).checkoutReady)
   }
 
   @Test
   fun ownerCannotOpenRequesterCheckout() = runTest {
     read = { OrderResult.Success(agreed) }
     val vm = loaded()
-    vm.checkout { _, _ -> fail("Owner checkout") }
+    vm.checkout()
     advanceUntilIdle()
+    assertEquals(1, reads)
+    assertNull(content(vm).notice)
+    assertFalse(content(vm).checkoutReady)
   }
 
   @Test
@@ -154,7 +162,8 @@ internal class OrderNegotiationRecoveryTest : NegotiationViewModelTestBase() {
     user = null
     val vm = loaded()
     vm.refresh()
-    vm.checkout { _, _ -> fail("Ended session") }
+    vm.checkout()
+    advanceUntilIdle()
     assertEquals(0, reads)
     assertEquals(OrderNegotiationState.SessionEnded, vm.uiState.value)
   }
@@ -166,13 +175,12 @@ internal class OrderNegotiationRecoveryTest : NegotiationViewModelTestBase() {
     val vm = loaded()
     val response = CompletableDeferred<OrderResult<OrderNegotiation>>()
     read = { response.await() }
-    var navigations = 0
-    vm.checkout { _, _ -> navigations++ }
+    vm.checkout()
     runCurrent()
-    vm.checkout { _, _ -> fail("Duplicate checkout") }
+    vm.checkout()
     response.complete(OrderResult.Success(agreed))
     advanceUntilIdle()
-    assertEquals(1, navigations)
+    assertTrue(content(vm).checkoutReady)
     assertEquals(2, reads)
   }
 
@@ -182,9 +190,10 @@ internal class OrderNegotiationRecoveryTest : NegotiationViewModelTestBase() {
     val vm = loaded()
     vm.propose(terms)
     advanceUntilIdle()
-    vm.checkout { _, _ -> fail("Uncertain checkout") }
+    vm.checkout()
     advanceUntilIdle()
     assertEquals(1, reads)
+    assertFalse(content(vm).checkoutReady)
     assertEquals(1, writes.size)
   }
 
@@ -195,8 +204,10 @@ internal class OrderNegotiationRecoveryTest : NegotiationViewModelTestBase() {
     advanceUntilIdle()
     vm.refresh()
     vm.propose(terms)
-    vm.checkout { _, _ -> fail("Offline checkout") }
+    vm.checkout()
+    advanceUntilIdle()
     assertEquals(initial, content(vm).snapshot)
+    assertFalse(content(vm).checkoutReady)
     assertEquals(1, reads)
     assertTrue(writes.isEmpty())
   }
@@ -207,7 +218,7 @@ internal class OrderNegotiationRecoveryTest : NegotiationViewModelTestBase() {
     read = { OrderResult.Success(agreed) }
     val vm = loaded()
     read = { OrderResult.Error(OrderError.NotFound) }
-    vm.checkout { _, _ -> fail("Deleted order checkout") }
+    vm.checkout()
     advanceUntilIdle()
     assertEquals(OrderNegotiationState.Unavailable, vm.uiState.value)
   }
@@ -235,9 +246,11 @@ internal class OrderNegotiationRecoveryTest : NegotiationViewModelTestBase() {
           agreed.copy(order = agreed.order.copy(commissionCents = terms.feeCents + 1))
       )
     }
-    vm.checkout { _, _ -> fail("Mismatched fee checkout") }
+    vm.checkout()
     advanceUntilIdle()
     assertNull(content(vm).snapshot.checkoutOrder)
+    assertEquals(NegotiationNotice.FAILED, content(vm).notice)
+    assertFalse(content(vm).checkoutReady)
   }
 
   @Test
@@ -271,7 +284,7 @@ internal class OrderNegotiationRecoveryTest : NegotiationViewModelTestBase() {
       user = null
       OrderResult.Success(agreed)
     }
-    vm.checkout { _, _ -> fail("Signed-out checkout") }
+    vm.checkout()
     advanceUntilIdle()
     assertEquals(OrderNegotiationState.SessionEnded, vm.uiState.value)
   }
@@ -285,9 +298,10 @@ internal class OrderNegotiationRecoveryTest : NegotiationViewModelTestBase() {
       online.value = false
       OrderResult.Success(agreed)
     }
-    vm.checkout { _, _ -> fail("Disconnected checkout") }
+    vm.checkout()
     advanceUntilIdle()
     assertFalse(content(vm).online)
+    assertFalse(content(vm).checkoutReady)
     assertFalse(content(vm).canAct)
   }
 }

@@ -7,7 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.commando.app.data.repository.OrderError
 import com.commando.app.data.repository.OrderNegotiationRepository
 import com.commando.app.data.repository.OrderResult
-import com.commando.app.model.Order
+import com.commando.app.model.OfferStatus
 import com.commando.app.model.OrderDecision
 import com.commando.app.model.OrderNegotiation
 import com.commando.app.model.OrderTerms
@@ -22,7 +22,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -58,13 +57,13 @@ class OrderNegotiationViewModel(
 
   init {
     viewModelScope.launch { sessionChanges.collect { if (session.hasEnded(it)) endSession() } }
+    // The first emission performs the initial load; refresh() already handles the offline case.
     viewModelScope.launch {
-      online.drop(1).collect { connected ->
+      online.collect { connected ->
         content()?.let { mutableState.value = it.copy(online = connected) }
-        if (connected) refresh()
+        refresh()
       }
     }
-    refresh()
   }
 
   /** Reads never replay pending writes, including on connectivity recovery or recreation. */
@@ -100,17 +99,37 @@ class OrderNegotiationViewModel(
     )
   }
 
-  /** Re-read before leaving; checkout receives only the latest persisted agreed price. */
-  fun checkout(onCheckout: (Order, OrderTerms) -> Unit) {
+  /**
+   * Pre-navigation check for the requester. Re-reads the order and sets
+   * [OrderNegotiationState.Content.checkoutReady] only if the persisted order still carries the
+   * agreed fee. This is not the price source: the checkout route only carries the order ID, and
+   * CheckoutViewModel re-reads the order and charges its persisted total. The UI observes the flag,
+   * navigates, then calls [onCheckoutHandled], so a recreated Activity never misses the result.
+   */
+  fun checkout() {
     if (!active() || offline() || pending != null || job?.isActive == true) return
+    if (content()?.snapshot?.order?.requesterId != viewerId) return
     job = viewModelScope.launch {
       load()
       if (!active()) return@launch
       val state = content() ?: return@launch
       if (state.notice != null || !state.online) return@launch
-      val order = state.snapshot.checkoutOrder ?: return@launch
-      if (viewerId == order.requesterId) onCheckout(order, state.snapshot.offer.terms)
+      mutableState.value =
+          when {
+            state.snapshot.checkoutOrder != null -> state.copy(checkoutReady = true)
+            // A competing response changed the terms: show them instead of a silent no-op.
+            state.snapshot.status != OfferStatus.AGREED ->
+                state.copy(notice = NegotiationNotice.SUPERSEDED)
+            else -> state.copy(notice = NegotiationNotice.FAILED)
+          }
     }
+  }
+
+  /** Consumes the one-shot checkout signal once the UI has navigated. */
+  fun onCheckoutHandled() {
+    content()
+        ?.takeIf { it.checkoutReady }
+        ?.let { mutableState.value = it.copy(checkoutReady = false) }
   }
 
   /** Explicit retry only; an uncertain write cannot be replaced by a new proposal. */

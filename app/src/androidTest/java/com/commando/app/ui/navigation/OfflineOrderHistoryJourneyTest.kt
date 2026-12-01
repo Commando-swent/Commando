@@ -63,8 +63,8 @@ internal suspend fun withOfflineOrderAccounts(block: suspend (OfflineOrderAccoun
   val requester = orderJourneyClient(host!!)
   val owner = orderJourneyClient(host)
   try {
-    requester.auth.signInAnonymously().await()
-    owner.auth.signInAnonymously().await()
+    requester.auth.signInCampusUser()
+    owner.auth.signInCampusUser()
     block(OfflineOrderAccounts(requester, owner))
   } finally {
     for (client in listOf(owner, requester)) {
@@ -147,7 +147,7 @@ class OfflineOrderHistoryJourneyTest {
         compose.onNode(card).assertExists()
         accounts.requester.auth.signOut()
         waitFor(hasTestTag(com.commando.app.ui.auth.WelcomeTestTags.SCREEN))
-        accounts.requester.auth.signInAnonymously().await()
+        accounts.requester.auth.signInCampusUser()
         assertNotEquals(order.requesterId, accounts.requester.auth.currentUser!!.uid)
         waitFor(ordersTab)
         compose.onNode(ordersTab).performClick()
@@ -214,9 +214,9 @@ class OfflineOrderHistoryJourneyTest {
     withOfflineOrderAccounts { accounts ->
       val auth = accounts.requester.auth
       auth.signOut()
-      val email = "offline-history-${UUID.randomUUID()}@example.test"
+      val email = "offline-history-${UUID.randomUUID()}@epfl.ch"
       val password = UUID.randomUUID().toString()
-      val uid = auth.createUserWithEmailAndPassword(email, password).await().user!!.uid
+      val uid = auth.signInCampusUser(email, password)
       val order = accounts.placeOrder()
       val card = hasTestTag(MyOrdersTestTags.ORDER_CARD_PREFIX + order.id)
       val network = FakeConnectivityMonitor()

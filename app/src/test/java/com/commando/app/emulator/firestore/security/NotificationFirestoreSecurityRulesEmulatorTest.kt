@@ -31,9 +31,9 @@ class NotificationFirestoreSecurityRulesEmulatorTest {
   @Test
   fun readStateAndPreferencesSurviveAFreshAuthenticatedClient() = runTest {
     withClients("first" to false, "fresh" to false) { (first, fresh) ->
-      val email = "notifications-${UUID.randomUUID()}@example.test"
+      val email = "notifications-${UUID.randomUUID()}@epfl.ch"
       val password = "emulator-password"
-      first.auth.createUserWithEmailAndPassword(email, password).await()
+      first.auth.signInNewUser(email)
       fresh.auth.signInWithEmailAndPassword(email, password).await()
       assertEquals(NotificationPreferences(), successful(repo(fresh).getPreferences()))
       val event = seed(first)
@@ -233,8 +233,8 @@ class NotificationFirestoreSecurityRulesEmulatorTest {
 
   private fun materializationRetry(type: NotificationEventType) = runTest {
     withClients("first" to false, "second" to false) { (first, second) ->
-      val email = "retry-${UUID.randomUUID()}@example.test"
-      first.auth.createUserWithEmailAndPassword(email, "emulator-password").await()
+      val email = "retry-${UUID.randomUUID()}@epfl.ch"
+      first.auth.signInNewUser(email)
       second.auth.signInWithEmailAndPassword(email, "emulator-password").await()
       val event = seed(first, type, additional = type == ORDER_CANCELLED)
       val staged = CompletableDeferred<Unit>()

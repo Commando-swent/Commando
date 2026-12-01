@@ -42,6 +42,25 @@ class SessionViewModelTest {
   }
 
   @Test
+  fun eligibleAccountsRefreshTheirTokenOncePerSession() = runTest {
+    val fake = FakeAuthRepository(alice)
+    var reloads = 0
+    val repository =
+        object : AuthRepository by fake {
+          override suspend fun reloadCurrentUser() = fake.reloadCurrentUser().also { reloads++ }
+        }
+    createViewModel(repository)
+    runCurrent()
+    assertEquals(0, reloads) // alice is not verified
+    fake.reloadCurrentUserResult = Result.success(FakeAuthRepository.campusUser("bob", "Bob"))
+    fake.signInWithEmailResult = Result.success(FakeAuthRepository.campusUser("bob"))
+    fake.signInWithEmail("", "")
+    runCurrent()
+    assertEquals(1, reloads)
+    assertEquals("Bob", fake.currentUser?.displayName)
+  }
+
+  @Test
   fun existingSessionIsAvailableBeforeCollectionStarts() = runTest {
     val viewModel = createViewModel(FakeAuthRepository(alice))
     assertEquals(alice, viewModel.uiState.value.user)

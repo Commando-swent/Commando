@@ -39,5 +39,10 @@ interface AuthRepository {
    */
   suspend fun updateProfile(fullName: String, email: String): Result<ProfileUpdateResult>
 
+  suspend fun sendEmailVerification(): Result<Unit>
+
+  /** Reloads the signed-in user (null if none), e.g. after verification, and republishes it. */
+  suspend fun reloadCurrentUser(): Result<AuthUser?>
+
   fun signOut(): Result<Unit>
 }

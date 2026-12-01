@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="auth_campus_email_required">Utilisez votre e-mail EPFL (@epfl.ch)</string>
+    <string name="verify_email_title">Vérifiez votre e-mail.</string>
+    <string name="verify_email_subtitle">Une dernière étape pour rejoindre votre campus.</string>
+    <string name="verify_email_body">Nous avons envoyé un lien de vérification dans votre boîte EPFL. Ouvrez-le, puis revenez pour continuer.</string>
+    <string name="verify_email_check">J’ai vérifié mon e-mail</string>
+    <string name="verify_email_resend">Renvoyer l’e-mail</string>
+    <string name="verify_email_checking">Vérification…</string>
+    <string name="verify_email_sending">Envoi…</string>
+    <string name="verify_email_sent">E-mail de vérification envoyé.</string>
+    <string name="verify_email_not_verified">Nous n’avons pas encore pu confirmer %1$s. Le lien a peut-être expiré : renvoyez-en un nouveau, puis touchez « J’ai vérifié mon e-mail ».</string>
+    <string name="verify_email_other">Utiliser un autre e-mail</string>
+    <string name="verify_email_not_campus">Command’o est réservé à la communauté EPFL. Utilisez votre e-mail EPFL (@epfl.ch).</string>
+</resources>

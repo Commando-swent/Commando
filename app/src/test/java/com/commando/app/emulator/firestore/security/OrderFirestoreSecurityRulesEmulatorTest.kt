@@ -470,7 +470,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
   @Test
   fun ownerDecisionsPersistAndRetriesDoNotWriteAgainEvenForPastOrClosedTrips() = runTest {
     withClients("requester" to true, "owner" to true) { (requester, owner) ->
-      assertTrue(owner.auth.currentUser!!.isAnonymous)
+      assertTrue(owner.auth.currentUser!!.isEmailVerified)
       for (decision in OrderDecision.entries) {
         val trip = publish(owner)
         val saved = createOrder(requester, trip)

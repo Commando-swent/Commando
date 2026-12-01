@@ -29,6 +29,16 @@ Once logged in, users can:
 
 Each account will have its own profile, ratings, reward point balance, active requests, and trip history.
 
+### Campus verification (#529)
+
+Only verified accounts ending exactly in `@epfl.ch` (any case) enter the app, email or Google.
+`CampusEligibility` holds the rule; `isCampusVerified` in `firestore.rules` mirrors it for client
+creates and updates, while reads and owners deleting their own data are unchanged. Sign-up and
+profile email changes refuse other addresses; other signed-in accounts see Verify your email, where
+non-EPFL accounts can only switch account. The rules read `email_verified` from the ID token, so
+checking again, and each session start of an eligible account, forces a new token; existing
+unverified accounts must verify before writing again.
+
 ## Sensor Use
 
 GPS will be used to show nearby stores and grocery trips based on the user's location.

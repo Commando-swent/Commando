@@ -16,7 +16,6 @@ import com.commando.app.data.repository.OrderError
 import com.commando.app.data.repository.OrderRepository
 import com.commando.app.data.repository.OrderResult
 import com.commando.app.model.*
-import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.auth.GoogleCredentialClient
 import com.commando.app.ui.auth.WelcomeTestTags
@@ -51,7 +50,7 @@ class NotificationNavigationTest {
 
   @Test
   fun profileInboxAndPreferencesUseTheRepositoryAndClearOnAccountChange() {
-    val auth = FakeAuthRepository(AuthUser("alice", "Alice", "alice@example.com"))
+    val auth = FakeAuthRepository(FakeAuthRepository.campusUser("alice", "Alice"))
     val trips = FakeTripRepository("alice")
     var settings = NotificationPreferences()
     val requestedOrders = mutableListOf<String>()

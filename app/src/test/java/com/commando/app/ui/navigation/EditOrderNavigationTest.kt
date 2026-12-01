@@ -58,7 +58,7 @@ class EditOrderNavigationTest {
           now,
           revision = 3,
       )
-  private val auth = FakeAuthRepository(AuthUser("requester"))
+  private val auth = FakeAuthRepository(FakeAuthRepository.campusUser("requester"))
   private val trips = FakeTripRepository("owner", initialTrips = listOf(trip))
   private val products =
       StubProductRepository(ProductResult.Success(listOf(Product("milk", "migros", "Milk", 220))))

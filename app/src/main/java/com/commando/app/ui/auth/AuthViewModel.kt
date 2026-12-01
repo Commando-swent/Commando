@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.commando.app.model.authentication.AuthException
 import com.commando.app.model.authentication.AuthRepository
 import com.commando.app.model.authentication.AuthUser
+import com.commando.app.model.authentication.CampusEligibility
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,6 +21,7 @@ enum class AuthMode {
 enum class FieldError {
   REQUIRED,
   INVALID_EMAIL,
+  NOT_CAMPUS_EMAIL,
   PASSWORD_MISMATCH,
 }
 
@@ -89,6 +91,8 @@ class AuthViewModel(
                 when {
                   email.isBlank() -> FieldError.REQUIRED
                   !Patterns.EMAIL_ADDRESS.matcher(email).matches() -> FieldError.INVALID_EMAIL
+                  state.mode == AuthMode.SIGN_UP && !CampusEligibility.isCampusEmail(email) ->
+                      FieldError.NOT_CAMPUS_EMAIL
                   else -> null
                 },
             passwordError = if (state.password.isBlank()) FieldError.REQUIRED else null,

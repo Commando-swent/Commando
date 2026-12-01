@@ -23,7 +23,6 @@ import com.commando.app.model.OrderStatus
 import com.commando.app.model.StoreFilter
 import com.commando.app.model.Trip
 import com.commando.app.model.TripSearchCriteria
-import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.auth.GoogleCredentialClient
 import com.commando.app.ui.home.HomeTestTags
@@ -112,7 +111,7 @@ class TripRoutesNavigationTest {
     compose.setContent {
       SampleAppTheme {
         CommandoApp(
-            FakeAuthRepository(AuthUser("alice")),
+            FakeAuthRepository(FakeAuthRepository.campusUser("alice")),
             trips,
             credentials,
             orderRepositoryFactory = { session ->

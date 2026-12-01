@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.commando.app.model.authentication.AuthException
 import com.commando.app.model.authentication.AuthRepository
+import com.commando.app.model.authentication.CampusEligibility
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,9 +22,17 @@ class SessionViewModel(private val repository: AuthRepository) : ViewModel() {
   private val mutableState = MutableStateFlow(SessionUiState(user = repository.currentUser))
   val uiState: StateFlow<SessionUiState> = mutableState.asStateFlow()
 
+  // Account whose ID token was refreshed in this process; see init.
+  private var refreshedUid: String? = null
+
   init {
     viewModelScope.launch {
       repository.observeAuthState().collect { user ->
+        // Once per account: a token minted before verification is denied writes until it expires.
+        if (user != null && user.uid != refreshedUid && CampusEligibility.isEligible(user)) {
+          refreshedUid = user.uid
+          launch { repository.reloadCurrentUser() }
+        }
         mutableState.update { state ->
           state.copy(
               user = user,

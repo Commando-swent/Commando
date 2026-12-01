@@ -13,6 +13,8 @@ enum class CommandoScreens(
 ) {
   Welcome(title = R.string.welcome_title),
   Auth(title = R.string.nav_login),
+  /** Signed in without a verified campus email (#529); the app stays closed until verified. */
+  VerifyEmail(title = R.string.verify_email_title),
   App(title = R.string.nav_home),
   Home(title = R.string.nav_home, showModeSelector = true, showBottomBar = true),
   CreateTrip(title = R.string.create_trip_title),

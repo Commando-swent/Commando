@@ -207,3 +207,48 @@ test("participants can recover provider status while provider-only documents sta
   assert.equal((await clientRead("stripePayments/" + f.orderId, token)).status, 403);
   assert.equal((await clientRead("stripeBeneficiaries/" + f.owner, token)).status, 403);
 });
+
+test("a Stripe cancellation releases the reservation without allowing simulated rewrites", async () => {
+  const f = await fixture();
+  await f.service.startOnboarding(f.owner, "commando@example.test");
+  await f.start();
+  assert.equal(await f.service.reconcilePayment({ ...f.getIntent(), status: "canceled" }), "FAILED");
+  assert.deepEqual(await f.start(), { status: "FAILED", clientSecret: null });
+  const response = await fetch(`http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${project}/databases/(default)/documents/payments/${f.orderId}`, {
+    method: "PATCH",
+    headers: { Authorization: "Bearer " + f.requester.idToken, "Content-Type": "application/json" },
+    body: JSON.stringify({ fields: {
+      orderId: { stringValue: f.orderId }, requesterId: { stringValue: f.requester.localId },
+      status: { stringValue: "CONFIRMED" }, method: { stringValue: "CARD" },
+      amountCents: { integerValue: String(f.amount) },
+    } }),
+  });
+  assert.equal(response.status, 403);
+});
+
+const functionsHost = process.env.FUNCTIONS_EMULATOR_HOST;
+test("the HTTP webhook rejects unsigned requests and confirms a signed test payment",
+  { skip: !functionsHost }, async () => {
+    assert.match(functionsHost, /^(127\.0\.0\.1|localhost):\d+$/);
+    const signingSecret = process.env.STRIPE_WEBHOOK_SECRET;
+    assert.ok(signingSecret, "Export the signing fixture used by the Functions emulator");
+    const f = await fixture();
+    await f.service.startOnboarding(f.owner, "commando@example.test");
+    await f.start();
+    const payload = JSON.stringify({
+      id: "evt_fixture", livemode: false, type: "payment_intent.succeeded",
+      data: { object: { ...f.getIntent(), status: "succeeded", amount_received: f.amount } },
+    });
+    const url = `http://${functionsHost}/${project}/europe-west6/stripePaymentWebhook`;
+    const post = (signature) => fetch(url, {
+      method: "POST", headers: { "Content-Type": "application/json", "Stripe-Signature": signature },
+      body: payload,
+    });
+    assert.equal((await post("invalid-fixture")).status, 400);
+    assert.equal((await f.payment.get()).data().status, "PENDING");
+    const Stripe = require("stripe");
+    const signature = Stripe.webhooks.generateTestHeaderString({ payload, secret: signingSecret });
+    assert.equal((await post(signature)).status, 204);
+    assert.equal((await post(signature)).status, 204);
+    assert.equal((await f.payment.get()).data().status, "CONFIRMED");
+  });

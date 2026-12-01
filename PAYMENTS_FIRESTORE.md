@@ -55,3 +55,42 @@ retry the same operation. Session changes discard private feedback; offline copi
 `supportsRefundRequests` defaults to false: the current client-simulated Firestore adapter
 cannot initiate refunds from this flow. A trusted backend from #505 must explicitly enable
 commands before paid cancellation is activated. Existing confirmed refunds remain readable.
+
+## Stripe Connect sandbox (#484)
+
+Stripe Connect is the provider for the S8 sandbox. The platform creates a CHF
+PaymentIntent and binds the accepted order to the verified Swiss connected
+account of its trip owner. The funds flow uses separate charges and transfers.
+The S8 charge is on the platform test account. The backend records the intended
+beneficiary and transfer group for the S9 transfer and bank payout.
+
+The backend calculates the amount from the persisted accepted order items and
+commission in integer cents. If the negotiation work changes how its accepted
+revision is materialized, #487 and #484 must keep this calculation and the
+Firestore handoff rule aligned before exposing checkout.
+
+The existing `payments/{orderId}` document provides participant-only status.
+A Stripe reservation sets that record to `PENDING` before calling the provider.
+Stripe-owned records carry `provider: "stripe"` and cannot be overwritten by
+the simulated client. They also reject simulated refund writes. The old
+payment/refund paths support existing simulated orders during development.
+Use trusted confirmation for provider checkout and remove the simulated write
+path before making provider payments mandatory.
+
+Private `stripePayments/{orderId}` and `stripeBeneficiaries/{uid}` documents
+hold stable operation IDs and Stripe references. Firebase clients cannot read or
+write them. Stripe calls run outside Firestore transactions and use the
+persisted operation ID as their idempotency key. After an unresolved create
+passes the replay window, the operation requires reconciliation rather than a
+new Stripe charge. The app resets private checkout or onboarding state on
+session changes.
+
+A signed event or authenticated server retrieval can reconcile an intent only
+when it matches the reserved currency, amount, method, beneficiary and operation.
+`CONFIRMED` requires the full CHF amount to have been received. A declined attempt
+keeps the same intent retryable and a canceled intent becomes `FAILED`.
+The stored payment reaches a terminal state once. While an intent can still be
+paid, keep the order payable and require the same intent on retry.
+
+See [the payment backend setup](functions/README.md) for the callable contract,
+local test commands and live activation requirements.

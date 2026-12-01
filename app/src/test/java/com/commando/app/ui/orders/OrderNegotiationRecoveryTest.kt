@@ -5,6 +5,7 @@ import com.commando.app.data.repository.OrderError
 import com.commando.app.data.repository.OrderResult
 import com.commando.app.model.OrderDecision
 import com.commando.app.model.OrderNegotiation
+import com.commando.app.model.OrderStatus
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -272,8 +273,37 @@ internal class OrderNegotiationRecoveryTest : NegotiationViewModelTestBase() {
     vm.checkout()
     advanceUntilIdle()
     assertNull(content(vm).snapshot.checkoutOrder)
-    assertEquals(NegotiationNotice.FAILED, content(vm).notice)
+    assertEquals(NegotiationNotice.SUPERSEDED, content(vm).notice)
     assertFalse(content(vm).checkoutReady)
+  }
+
+  @Test
+  fun agreedButCancelledOrderShowsSupersededInsteadOfLoadFailure() = runTest {
+    user = initial.order.requesterId
+    read = { OrderResult.Success(agreed) }
+    val vm = loaded()
+    read = {
+      OrderResult.Success(agreed.copy(order = agreed.order.copy(status = OrderStatus.CANCELLED)))
+    }
+    vm.checkout()
+    advanceUntilIdle()
+    assertEquals(NegotiationNotice.SUPERSEDED, content(vm).notice)
+    assertFalse(content(vm).checkoutReady)
+  }
+
+  @Test
+  fun losingConnectivityDuringTheFirstLoadKeepsLoadingUntilTheResult() = runTest {
+    val response = CompletableDeferred<OrderResult<OrderNegotiation>>()
+    read = { response.await() }
+    val vm = model()
+    runCurrent()
+    online.value = false
+    runCurrent()
+    assertEquals(OrderNegotiationState.Loading, vm.uiState.value)
+    response.complete(OrderResult.Success(initial))
+    advanceUntilIdle()
+    assertEquals(initial, content(vm).snapshot)
+    assertEquals(1, reads)
   }
 
   @Test

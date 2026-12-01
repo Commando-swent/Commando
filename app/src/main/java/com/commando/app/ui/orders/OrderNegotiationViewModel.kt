@@ -7,7 +7,6 @@ import androidx.lifecycle.viewModelScope
 import com.commando.app.data.repository.OrderError
 import com.commando.app.data.repository.OrderNegotiationRepository
 import com.commando.app.data.repository.OrderResult
-import com.commando.app.model.OfferStatus
 import com.commando.app.model.OrderDecision
 import com.commando.app.model.OrderNegotiation
 import com.commando.app.model.OrderTerms
@@ -70,7 +69,10 @@ class OrderNegotiationViewModel(
   fun refresh() {
     if (!active()) return
     if (offline()) {
-      if (content() == null) mutableState.value = OrderNegotiationState.Unavailable
+      // A read already in flight will publish its result; keep Loading instead of flickering.
+      if (content() == null && job?.isActive != true) {
+        mutableState.value = OrderNegotiationState.Unavailable
+      }
       return
     }
     if (job?.isActive == true) return
@@ -115,14 +117,10 @@ class OrderNegotiationViewModel(
       if (!active()) return@launch
       val state = content() ?: return@launch
       if (state.notice != null || !state.online) return@launch
+      // The read succeeded: a non-payable order means the terms or order changed, not a failure.
       mutableState.value =
-          when {
-            state.snapshot.checkoutOrder != null -> state.copy(checkoutReady = true)
-            // A competing response changed the terms: show them instead of a silent no-op.
-            state.snapshot.status != OfferStatus.AGREED ->
-                state.copy(notice = NegotiationNotice.SUPERSEDED)
-            else -> state.copy(notice = NegotiationNotice.FAILED)
-          }
+          if (state.snapshot.checkoutOrder != null) state.copy(checkoutReady = true)
+          else state.copy(notice = NegotiationNotice.SUPERSEDED)
     }
   }
 

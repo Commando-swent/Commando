@@ -33,6 +33,8 @@ enum class CommandoScreens(
   OrderDetails(title = R.string.order_details_title),
   OrderChat(title = R.string.chat_title),
   OrderTracking(title = R.string.order_tracking_title),
+  /** Simulated requester payment for one accepted order; reached from its details. */
+  Checkout(title = R.string.payment_title),
   /** Orders placed on one of the owner's trips; reached from that trip's details. */
   IncomingOrders(title = R.string.incoming_orders_title),
   /** Products to buy for one of the owner's trips; reached from its incoming orders. */
@@ -52,7 +54,8 @@ enum class CommandoScreens(
           ReviewOrder -> "$name/{$TRIP_ID_ARGUMENT}?$EDIT_ORDER_ARGUMENT={$EDIT_ORDER_ARGUMENT}"
           OrderDetails,
           OrderChat,
-          OrderTracking -> "$name/{$ORDER_ID_ARGUMENT}"
+          OrderTracking,
+          Checkout -> "$name/{$ORDER_ID_ARGUMENT}"
           else -> name
         }
 
@@ -93,5 +96,8 @@ enum class CommandoScreens(
 
     /** Encodes the opaque order ID once; consumers use Navigation's decoded string argument. */
     fun orderDetailsRoute(orderId: String): String = "${OrderDetails.name}/${Uri.encode(orderId)}"
+
+    /** Opens checkout for one order; amount and eligibility are re-read from storage. */
+    fun checkoutRoute(orderId: String): String = "${Checkout.name}/${Uri.encode(orderId)}"
   }
 }

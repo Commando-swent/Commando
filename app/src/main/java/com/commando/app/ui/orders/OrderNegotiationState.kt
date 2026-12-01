@@ -29,6 +29,8 @@ sealed interface OrderNegotiationState {
       val online: Boolean = true,
       val busy: Boolean = false,
       val notice: NegotiationNotice? = null,
+      /** One-shot signal: the re-read confirmed the agreed fee, so the UI may open checkout. */
+      val checkoutReady: Boolean = false,
   ) : OrderNegotiationState {
     val canAct: Boolean
       get() =

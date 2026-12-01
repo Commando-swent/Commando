@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -90,9 +91,10 @@ fun NotificationInboxScreen(
   val feedbackHeightPx by remember {
     derivedStateOf { listState.layoutInfo.viewportSize.height / 2 }
   }
+  val windowHeightPx = LocalWindowInfo.current.containerSize.height
   val feedbackHeight =
       with(LocalDensity.current) { feedbackHeightPx.toDp() }.takeIf { feedbackHeightPx > 0 }
-          ?: LocalConfiguration.current.screenHeightDp.dp / 2
+          ?: with(LocalDensity.current) { windowHeightPx.toDp() } / 2
   NotificationPage(
       R.string.notifications_title,
       onBack,

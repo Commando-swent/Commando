@@ -3,6 +3,7 @@ package com.commando.app.ui.navigation
 // AI assistance: OpenAI Codex (real-trip map integration). Claude Code: connectivity banner (#393).
 
 import android.content.Context
+import android.content.Intent
 import android.net.ConnectivityManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -88,9 +89,14 @@ import com.commando.app.ui.trips.TripSearchTestTags
 import com.commando.app.ui.trips.assertTripCard
 import com.commando.app.ui.trips.discoveryTrip
 import com.commando.app.ui.trips.onTripCard
+import com.google.android.gms.tasks.Tasks
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.functions.HttpsCallableResult
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
+import io.mockk.mockkStatic
 import io.mockk.unmockkAll
 import java.time.Instant
 import java.time.ZoneId
@@ -150,6 +156,41 @@ class CommandoAppTest {
           scroll.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
       assertEquals("Returning from $category must restore the profile position", before, after, 1f)
     }
+  }
+
+  @Test
+  @Config(qualifiers = "en-rUS-w412dp-h830dp-mdpi")
+  fun commandoCanOpenStripeAndReturnFromPayoutSetup() {
+    mockkStatic(FirebaseAuth::class)
+    mockkObject(FirebaseFunctions.Companion)
+    val auth = mockk<FirebaseAuth>()
+    val functions = mockk<FirebaseFunctions>()
+    val status = mockk<HttpsCallableResult>()
+    val link = mockk<HttpsCallableResult>()
+    val url = "https://connect.stripe.com/setup/test"
+    every { FirebaseAuth.getInstance() } returns auth
+    every { FirebaseFunctions.getInstance("europe-west6") } returns functions
+    every { auth.currentUser } returns mockk { every { uid } returns alice.uid }
+    every { status.getData() } returns emptyMap<String, Any>()
+    every { link.getData() } returns mapOf("started" to true, "onboardingUrl" to url)
+    every { functions.getHttpsCallable("getStripeOnboardingStatus").call() } returns
+        Tasks.forResult(status)
+    every { functions.getHttpsCallable("startStripeOnboarding").call() } returns
+        Tasks.forResult(link)
+
+    show(FakeAuthRepository(alice))
+    click(AppTestTags.PROFILE_BUTTON)
+    compose.onNodeWithText("Payouts").assertDoesNotExist()
+    click(AppTestTags.COMMANDO_MODE)
+    compose.onNodeWithText("Payouts").performScrollTo().performClick()
+    compose.onNodeWithText("Continue to Stripe").performScrollTo().performClick()
+    compose.runOnIdle {
+      val launched = shadowOf(compose.activity).nextStartedActivity
+      assertEquals(Intent.ACTION_VIEW, launched.action)
+      assertEquals(url, launched.dataString)
+    }
+    compose.onNodeWithText("Back to profile").performScrollTo().performClick()
+    assertScreen(NavigationTestTags.PROFILE_SCREEN)
   }
 
   @Test

@@ -218,6 +218,7 @@ class NotificationScreensTest {
     var recoveries = 0
     compose.setContent { Inbox(state, onRefresh = { refreshes++ }, onRetry = { recoveries++ }) }
     unreadCount(1).assertIsDisplayed()
+    compose.onAllNodes(hasScrollAction()).assertCountEquals(1)
     node(NotificationTestTags.REFRESH).performClick()
     compose.runOnIdle {
       assertEquals(1, refreshes)
@@ -237,6 +238,18 @@ class NotificationScreensTest {
     compose.runOnIdle {
       assertEquals(1, recoveries)
       assertEquals(1, refreshes)
+    }
+  }
+
+  @Test
+  fun initialSavingFeedbackIsVisibleOnTheFirstRenderedFrame() {
+    compose.mainClock.autoAdvance = false
+    try {
+      compose.setContent { Inbox(NotificationPageState.Content(listOf(notice), isSaving = true)) }
+      compose.mainClock.advanceTimeByFrame()
+      message(R.string.notifications_read_pending).assertIsDisplayed()
+    } finally {
+      compose.mainClock.autoAdvance = true
     }
   }
 

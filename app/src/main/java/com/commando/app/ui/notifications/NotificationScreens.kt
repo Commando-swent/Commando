@@ -86,11 +86,13 @@ fun NotificationInboxScreen(
     modifier: Modifier = Modifier,
 ) {
   val listState = rememberLazyListState()
-  // Bound sticky feedback so its text and retry remain scrollable without covering the whole list.
+  // Cap feedback at half the viewport; use the window until the list has been measured.
   val feedbackHeightPx by remember {
     derivedStateOf { listState.layoutInfo.viewportSize.height / 2 }
   }
-  val feedbackHeight = with(LocalDensity.current) { feedbackHeightPx.toDp() }
+  val feedbackHeight =
+      with(LocalDensity.current) { feedbackHeightPx.toDp() }.takeIf { feedbackHeightPx > 0 }
+          ?: LocalConfiguration.current.screenHeightDp.dp / 2
   NotificationPage(
       R.string.notifications_title,
       onBack,
@@ -128,20 +130,22 @@ fun NotificationInboxScreen(
           if (state.value.isEmpty() && state.refreshError == null)
               Text(stringResource(R.string.notifications_empty))
         }
-        stickyHeader {
-          Column(
-              Modifier.fillMaxWidth()
-                  .background(MaterialTheme.colorScheme.background)
-                  .heightIn(max = feedbackHeight)
-                  .verticalScroll(rememberScrollState())
-          ) {
-            SaveFeedback(
-                state.isSaving,
-                state.saveError != null,
-                onRetrySave,
-                state.refreshError != null,
-                savingLabel = R.string.notifications_read_pending,
-            )
+        if (state.isSaving || state.saveError != null || state.refreshError != null) {
+          stickyHeader {
+            Column(
+                Modifier.fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.background)
+                    .heightIn(max = feedbackHeight)
+                    .verticalScroll(rememberScrollState())
+            ) {
+              SaveFeedback(
+                  state.isSaving,
+                  state.saveError != null,
+                  onRetrySave,
+                  state.refreshError != null,
+                  savingLabel = R.string.notifications_read_pending,
+              )
+            }
           }
         }
         items(state.value, key = { it.event.id }) { notification ->

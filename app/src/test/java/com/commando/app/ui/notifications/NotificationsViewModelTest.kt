@@ -160,12 +160,54 @@ class NotificationsViewModelTest {
     runCurrent()
     vm.refreshInbox()
     runCurrent()
+    assertEquals(OrderError.Unknown, (vm.inbox.value as NotificationPageState.Content).saveError)
     repository.mark = { OrderResult.Success(Unit) }
     vm.retryReadUpdate()
     runCurrent()
     assertEquals(listOf(notice.event.orderId), opened)
     assertEquals(listOf(notice.event.id, notice.event.id), repository.markedIds)
     assertEquals(NotificationPageState.Content(listOf(notice.copy(isRead = true))), vm.inbox.value)
+  }
+
+  @Test
+  fun confirmedAffectedReadClearsObsoleteRecoveryWithoutWritingOrNavigating() = runTest {
+    val vm = loadedInbox()
+    val opened = mutableListOf<String>()
+    repository.mark = { OrderResult.Error(OrderError.Unknown) }
+    vm.openNotification(notice.event.id, opened::add)
+    runCurrent()
+    assertEquals(OrderError.Unknown, (vm.inbox.value as NotificationPageState.Content).saveError)
+    repository.entries = listOf(notice.copy(isRead = true))
+    vm.refreshInbox()
+    runCurrent()
+    assertEquals(NotificationPageState.Content(repository.entries), vm.inbox.value)
+    vm.retryReadUpdate()
+    runCurrent()
+    assertEquals(listOf(notice.event.id), repository.markedIds)
+    assertEquals(listOf(notice.event.orderId), opened)
+  }
+
+  @Test
+  fun refreshWithoutAffectedReadKeepsRecoveryForTheOriginalId() = runTest {
+    val otherRead = notice.copy(event = notice.event.copy(orderId = "other"), isRead = true)
+    for (fresh in listOf(emptyList(), listOf(notice, otherRead))) {
+      repository.entries = listOf(notice)
+      repository.markedIds.clear()
+      val vm = loadedInbox()
+      repository.mark = { OrderResult.Error(OrderError.Unknown) }
+      vm.markAsRead(notice.event.id)
+      runCurrent()
+      repository.entries = fresh
+      vm.refreshInbox()
+      runCurrent()
+      assertEquals(
+          NotificationPageState.Content(fresh, saveError = OrderError.Unknown),
+          vm.inbox.value,
+      )
+      vm.retryReadUpdate()
+      runCurrent()
+      assertEquals(listOf(notice.event.id, notice.event.id), repository.markedIds)
+    }
   }
 
   @Test

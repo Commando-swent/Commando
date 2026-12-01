@@ -112,7 +112,10 @@ class NotificationsViewModel(
     if (!active()) return
     val content = inbox.value as? NotificationPageState.Content ?: return
     if (content.value.none { it.event.id == notificationId && !it.isRead }) return
-    inboxPage.save({ repository.markAsRead(notificationId) }) { entries ->
+    inboxPage.save(
+        { repository.markAsRead(notificationId) },
+        isConfirmed = { entries -> entries.any { it.event.id == notificationId && it.isRead } },
+    ) { entries ->
       entries.map { if (it.event.id == notificationId) it.copy(isRead = true) else it }
     }
   }
@@ -156,6 +159,8 @@ class NotificationsViewModel(
     private var job: Job? = null
     private var refreshAfterSave = false
     private var retrySave: (() -> Unit)? = null
+    // Captures the accepted read's ID; preference saves never resolve through this predicate.
+    private var retryConfirmed: (T) -> Boolean = { false }
 
     fun retry() {
       val content = state.value as? NotificationPageState.Content ?: return
@@ -180,12 +185,16 @@ class NotificationsViewModel(
             if (active()) {
               state.value =
                   when (result) {
-                    is OrderResult.Success ->
-                        confirmed?.copy(
-                            value = result.data,
-                            refreshError = null,
-                            isRefreshing = false,
-                        ) ?: NotificationPageState.Content(result.data)
+                    is OrderResult.Success -> {
+                      val recovered = retrySave != null && retryConfirmed(result.data)
+                      if (recovered) retrySave = null
+                      confirmed?.copy(
+                          value = result.data,
+                          saveError = confirmed.saveError.takeUnless { recovered },
+                          refreshError = null,
+                          isRefreshing = false,
+                      ) ?: NotificationPageState.Content(result.data)
+                    }
                     is OrderResult.Error ->
                         confirmed?.copy(refreshError = result.error, isRefreshing = false)
                             ?: NotificationPageState.Error(result.error)
@@ -198,13 +207,15 @@ class NotificationsViewModel(
     fun save(
         write: suspend () -> OrderResult<Unit>,
         reloadAfterSuccess: Boolean = false,
+        isConfirmed: (T) -> Boolean = { false },
         confirmed: (T) -> T,
     ) {
       if (!active()) return
       val content = state.value as? NotificationPageState.Content ?: return
       if (content.isSaving) return
       job?.cancel()
-      retrySave = { save(write, reloadAfterSuccess, confirmed = confirmed) }
+      retrySave = { save(write, reloadAfterSuccess, isConfirmed, confirmed) }
+      retryConfirmed = isConfirmed
       refreshAfterSave = refreshAfterSave || content.isRefreshing
       state.value = content.copy(isSaving = true, saveError = null, isRefreshing = false)
       job =
@@ -232,6 +243,7 @@ class NotificationsViewModel(
     fun end() {
       job?.cancel()
       retrySave = null
+      retryConfirmed = { false }
       state.value = NotificationPageState.SessionEnded
     }
   }

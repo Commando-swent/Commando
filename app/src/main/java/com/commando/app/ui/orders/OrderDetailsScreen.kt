@@ -491,7 +491,7 @@ private fun OrderRefundStatus(
       when {
         busy -> R.string.refund_processing
         error != null && error != PaymentError.UNKNOWN -> R.string.refund_ineligible
-        content == null || content.error != null -> R.string.refund_unavailable
+        content == null || error != null -> R.string.refund_unavailable
         content.payment.status != com.commando.app.model.PaymentStatus.CONFIRMED ->
             R.string.refund_payment_unconfirmed
         content.refund == null -> R.string.refund_required

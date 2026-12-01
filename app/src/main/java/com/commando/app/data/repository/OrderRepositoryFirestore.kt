@@ -8,6 +8,7 @@ import com.commando.app.model.Order
 import com.commando.app.model.OrderDecision
 import com.commando.app.model.OrderDraft
 import com.commando.app.model.OrderStatus
+import com.commando.app.model.authorizesHandoff
 import com.commando.app.model.blocksTripCompletion
 import com.google.firebase.FirebaseApp
 import com.google.firebase.Timestamp
@@ -238,6 +239,7 @@ internal constructor(
     } catch (exception: Exception) {
       currentCoroutineContext().ensureActive()
       if (!sameSession(uid)) return failure(OrderError.NotAuthenticated)
+      if (exception is HandoffPaymentNotConfirmed) return failure(OrderError.PaymentNotConfirmed)
       val error = exception.toFirestoreFailure()
       failure(
           if (distinguishNetworkFailure && error == FirestoreFailure.NETWORK_UNAVAILABLE)
@@ -520,6 +522,9 @@ internal class FirebaseOrderFirestoreDataSource(
       val ref = database.collection("orders").document(id)
       val document = transaction.readOrder(ref, uid, requester)
       val changesOrder = write && document.canTransition(from, expectedRevision)
+      if (changesOrder && ownerTransition == OwnerOrderTransition.MARK_READY) {
+        transaction.requireHandoffPayment(ref, document)
+      }
       val ownerId =
           if (
               changesOrder && (target == OrderStatus.DELIVERED || target == OrderStatus.CANCELLED)
@@ -582,6 +587,27 @@ internal class FirebaseOrderFirestoreDataSource(
       set(counterWitness(tripId), mapOf(FIELD_LAST_ORDER_ID to ref.id))
     }
     return document.copy(data = document.data + ("status" to status))
+  }
+
+  /**
+   * Reads payment and refund in the handoff transaction, so a concurrent payment, refund or stale
+   * UI state retries or rejects it instead of committing (#420). Malformed payments never
+   * authorize.
+   */
+  private fun Transaction.requireHandoffPayment(
+      ref: DocumentReference,
+      document: OrderFirestoreDocument,
+  ) {
+    fun read(collection: String) = get(ref.firestore.collection(collection).document(ref.id))
+    val stored = read("payments")
+    val payment =
+        try {
+          if (stored.exists()) stored.toFirestoreDocument().toPayment() else null
+        } catch (_: PaymentFailure) {
+          null
+        }
+    val authorized = document.toOrder()?.let { payment.authorizesHandoff(it) } == true
+    if (read("refunds").exists() || !authorized) throw HandoffPaymentNotConfirmed()
   }
 
   /**
@@ -745,6 +771,12 @@ internal class FirebaseOrderFirestoreDataSource(
           NotificationFirestoreData.OCCURRED_AT to FieldValue.serverTimestamp(),
       )
 }
+
+/**
+ * Domain rejection surviving the SDK transaction callback; mapped to
+ * [OrderError.PaymentNotConfirmed].
+ */
+internal class HandoffPaymentNotConfirmed : RuntimeException()
 
 private fun failure(error: OrderError) = OrderResult.Error(error)
 

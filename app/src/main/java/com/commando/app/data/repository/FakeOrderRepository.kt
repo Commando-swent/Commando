@@ -10,6 +10,7 @@ import com.commando.app.model.OrderDraft
 import com.commando.app.model.OrderStatus
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
+import com.commando.app.model.authorizesHandoff
 import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -25,7 +26,9 @@ import kotlinx.coroutines.sync.withLock
 /**
  * Shares orders within one instance only; never persists data or enforces Firebase security. Inject
  * the shared [tripRepository] to enable owner reads and reject self-orders during creation. Without
- * that lookup, creation retains standalone fixture behavior and owner reads are denied.
+ * that lookup, creation retains standalone fixture behavior and owner reads are denied. Handoff
+ * reads [paymentRepository] as the current user, like production; without it, every order is
+ * unpaid.
  */
 class FakeOrderRepository(
     private val currentUserId: () -> String?,
@@ -33,6 +36,7 @@ class FakeOrderRepository(
     private val now: () -> Instant = Instant::now,
     private val newId: () -> String = { UUID.randomUUID().toString() },
     private val tripRepository: TripRepository? = null,
+    private val paymentRepository: PaymentRepository? = null,
 ) : OrderRepository {
   private val changes = MutableStateFlow(0L)
 
@@ -223,6 +227,13 @@ class FakeOrderRepository(
     }
     val revisionError = order.decisionRevisionError(transition.source, expectedRevision)
     if (revisionError != null) return@withSession OrderResult.Error(revisionError)
+    if (
+        transition == OwnerOrderTransition.MARK_READY &&
+            order.status == transition.source &&
+            !confirmsHandoff(order)
+    ) {
+      return@withSession OrderResult.Error(OrderError.PaymentNotConfirmed)
+    }
     val persisted =
         if (order.status == transition.source) {
           order.copy(status = transition.target).also {
@@ -233,6 +244,14 @@ class FakeOrderRepository(
     val snapshot = persisted.snapshot()
     if (snapshot.status == transition.target) OrderResult.Success(snapshot)
     else OrderResult.Error(OrderError.AlreadyDecided(snapshot))
+  }
+
+  /** Mirrors the Firestore handoff check: a matching confirmed payment and no refund (#420). */
+  private suspend fun confirmsHandoff(order: Order): Boolean {
+    val payments = paymentRepository ?: return false
+    val payment = (payments.getPayment(order.id) as? PaymentResult.Success)?.data
+    return payments.getRefund(order.id) == PaymentResult.Success(null) &&
+        payment.authorizesHandoff(order)
   }
 
   /** Checks displayed content only before a new decision, preserving authorized final retries. */

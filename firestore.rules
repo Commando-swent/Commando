@@ -281,6 +281,12 @@ service cloud.firestore {
           + checkedTotal(order.items, 3) + checkedTotal(order.items, 4);
     }
 
+    // Handoff (#420) needs a confirmed matching payment from any provider; mirrors Payment.kt.
+    function handoffPaymentConfirmed(orderId, order) {
+      let path = /databases/$(database)/documents/payments/$(orderId);
+      return existsAfter(path) && paymentMatchesOrder(orderId, getAfter(path).data, order);
+    }
+
     function hasNoPayment(orderId) {
       let path = /databases/$(database)/documents/payments/$(orderId);
       return !existsAfter(path) || getAfter(path).data.status == "FAILED";
@@ -453,9 +459,7 @@ service cloud.firestore {
       allow update: if isAuthenticated()
         && (request.resource.data.status != "REJECTED" || hasNoPayment(orderId))
         && (request.resource.data.status != "READY_FOR_HANDOFF"
-          || !existsAfter(/databases/$(database)/documents/payments/$(orderId))
-          || paymentMatchesOrder(orderId,
-            getAfter(/databases/$(database)/documents/payments/$(orderId)).data, resource.data))
+          || handoffPaymentConfirmed(orderId, resource.data))
         && (request.resource.data.status == "CANCELLED"
           ? paidCancellationAllowed(orderId, resource.data)
             && hasCancellationEvents(orderId, resource.data)

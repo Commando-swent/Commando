@@ -24,6 +24,21 @@ data class Payment(
     val status: PaymentStatus,
 )
 
+/** Same order, requester and stored total, including commission; status is checked separately. */
+fun Payment.matchesOrder(order: Order): Boolean =
+    id == order.id &&
+        orderId == order.id &&
+        requesterId == order.requesterId &&
+        amountCents > 0 &&
+        amountCents == order.totalCents
+
+/**
+ * Payment policy for ACCEPTED → READY_FOR_HANDOFF (#420), mirrored by `handoffPaymentConfirmed` in
+ * firestore.rules. Any provider counts; #486 may restrict it to provider-confirmed payments.
+ */
+fun Payment?.authorizesHandoff(order: Order): Boolean =
+    this != null && status == PaymentStatus.CONFIRMED && matchesOrder(order)
+
 /** Only CONFIRMED authorizes final cancellation of a paid order. */
 enum class RefundStatus {
   PENDING,

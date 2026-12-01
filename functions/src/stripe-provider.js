@@ -1,0 +1,93 @@
+// AI assistance: OpenAI Codex. Stripe test-mode adapter for issue #484.
+const Stripe = require("stripe");
+const { HttpsError } = require("firebase-functions/v2/https");
+const { currency } = require("./payment-service");
+
+/** Keeps all Stripe credentials and account/intent operations in the trusted backend. */
+function createStripeProvider(secretKey, onboardingUrls, paymentConfiguration = () => null) {
+  if (!/^(sk|rk)_test_/.test(secretKey ?? "")) {
+    throw new HttpsError("failed-precondition", "A Stripe sandbox key is required.");
+  }
+  const stripe = new Stripe(secretKey, { maxNetworkRetries: 2 });
+
+  async function createBeneficiary(operationId, contactEmail) {
+    const account = await stripe.v2.core.accounts.create({
+      identity: { country: "ch" },
+      contact_email: contactEmail,
+      dashboard: "express",
+      defaults: {
+        responsibilities: { fees_collector: "application", losses_collector: "application" },
+      },
+      configuration: {
+        recipient: { capabilities: { stripe_balance: { stripe_transfers: { requested: true } } } },
+      },
+      metadata: { commandoOperationId: operationId },
+    }, { idempotencyKey: "commando-beneficiary-v2-" + operationId });
+    return account.id;
+  }
+
+  async function getBeneficiary(accountId) {
+    // Stripe projects Accounts v2 into its v1 shape, which exposes the payout and submission flags.
+    const account = await stripe.accounts.retrieve(accountId);
+    return {
+      detailsSubmitted: account.details_submitted === true,
+      informationRequired: (account.requirements?.currently_due?.length ?? 0) > 0 ||
+        (account.requirements?.past_due?.length ?? 0) > 0,
+      transfersEnabled: account.capabilities?.transfers === "active",
+      payoutsEnabled: account.payouts_enabled === true,
+    };
+  }
+
+  async function createOnboardingLink(accountId) {
+    const returnUrl = onboardingUrls.returnUrl();
+    const refreshUrl = onboardingUrls.refreshUrl();
+    for (const url of [returnUrl, refreshUrl]) {
+      if (!URL.canParse(url) || new URL(url).protocol !== "https:") {
+        throw new HttpsError("failed-precondition", "Stripe onboarding requires configured HTTPS URLs.");
+      }
+    }
+    const link = await stripe.v2.core.accountLinks.create({
+      account: accountId,
+      use_case: {
+        type: "account_onboarding",
+        account_onboarding: { return_url: returnUrl, refresh_url: refreshUrl },
+      },
+    });
+    return link.url;
+  }
+
+  function getPaymentConfiguration(stripeType) {
+    const configurationId = paymentConfiguration(stripeType);
+    if (typeof configurationId !== "string" || !/^pmc_[A-Za-z0-9]+$/.test(configurationId)) {
+      throw new HttpsError("failed-precondition", "This payment method is not configured in Stripe.");
+    }
+    return configurationId;
+  }
+
+  function createPayment(orderId, reservation, stripeType) {
+    return stripe.paymentIntents.create({
+      amount: reservation.amountCents,
+      currency,
+      automatic_payment_methods: { enabled: true },
+      payment_method_configuration: reservation.paymentConfiguration ?? getPaymentConfiguration(stripeType),
+      transfer_group: "commando-" + reservation.operationId,
+      metadata: {
+        commandoOrderId: orderId,
+        commandoOperationId: reservation.operationId,
+        commandoAccountId: reservation.accountId,
+      },
+    }, { idempotencyKey: "commando-payment-" + reservation.operationId });
+  }
+
+  return {
+    createBeneficiary, getBeneficiary, createOnboardingLink, getPaymentConfiguration, createPayment,
+    getPayment: (id) => stripe.paymentIntents.retrieve(id),
+  };
+}
+
+/** Uses the raw Firebase request body because Stripe signs the exact transmitted bytes. */
+function verifyStripeEvent(rawBody, signature, webhookSecret) {
+  return Stripe.webhooks.constructEvent(rawBody, signature, webhookSecret);
+}
+
+module.exports = { createStripeProvider, verifyStripeEvent };

@@ -9,6 +9,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -18,6 +19,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
@@ -87,19 +89,6 @@ internal fun NavGraphBuilder.profileRoutes(
   }
   composable(route = CommandoScreens.Notifications.name) { entry ->
     val model = notificationsViewModel(session.notifications, session.orders)
-    var visit by remember(entry) { mutableStateOf(0) }
-    var navigated by remember(entry) { mutableStateOf(false) }
-    DisposableEffect(entry) {
-      val observer = LifecycleEventObserver { _, event ->
-        if (event == Lifecycle.Event.ON_PAUSE) visit++
-        if (event == Lifecycle.Event.ON_RESUME) navigated = false
-      }
-      entry.lifecycle.addObserver(observer)
-      onDispose {
-        visit++
-        entry.lifecycle.removeObserver(observer)
-      }
-    }
     RefreshOnResume(model, model::refreshInbox)
     val state by model.inbox.collectAsState()
     NotificationInboxScreen(
@@ -109,24 +98,7 @@ internal fun NavGraphBuilder.profileRoutes(
         model::refreshInbox,
         model::markAsRead,
         model::retryReadUpdate,
-        { notificationId ->
-          val openingVisit = visit
-          if (!navigated && entry.lifecycle.currentState == Lifecycle.State.RESUMED) {
-            model.openNotification(notificationId) { orderId ->
-              if (
-                  openingVisit == visit &&
-                      !navigated &&
-                      navController.currentBackStackEntry == entry &&
-                      entry.lifecycle.currentState == Lifecycle.State.RESUMED
-              ) {
-                navigated = true
-                navController.navigate(CommandoScreens.orderDetailsRoute(orderId)) {
-                  launchSingleTop = true
-                }
-              }
-            }
-          }
-        },
+        notificationOrderOpener(entry, navController, model),
     )
   }
   composable(route = CommandoScreens.NotificationPreferences.name) {
@@ -197,6 +169,46 @@ internal fun NavGraphBuilder.profileRoutes(
           },
       )
     } ?: CircularProgressIndicator()
+  }
+}
+
+/** Owns visit invalidation and rejects stale or duplicate notification navigation. */
+@Composable
+private fun notificationOrderOpener(
+    entry: NavBackStackEntry,
+    navController: NavHostController,
+    model: NotificationsViewModel,
+): (String) -> Unit {
+  var visit by remember(entry) { mutableIntStateOf(0) }
+  var navigated by remember(entry) { mutableStateOf(false) }
+  DisposableEffect(entry) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_PAUSE) visit++
+      if (event == Lifecycle.Event.ON_RESUME) navigated = false
+    }
+    entry.lifecycle.addObserver(observer)
+    onDispose {
+      visit++
+      entry.lifecycle.removeObserver(observer)
+    }
+  }
+  return { notificationId ->
+    val openingVisit = visit
+    if (!navigated && entry.lifecycle.currentState == Lifecycle.State.RESUMED) {
+      model.openNotification(notificationId) { orderId ->
+        if (
+            openingVisit == visit &&
+                !navigated &&
+                navController.currentBackStackEntry == entry &&
+                entry.lifecycle.currentState == Lifecycle.State.RESUMED
+        ) {
+          navigated = true
+          navController.navigate(CommandoScreens.orderDetailsRoute(orderId)) {
+            launchSingleTop = true
+          }
+        }
+      }
+    }
   }
 }
 

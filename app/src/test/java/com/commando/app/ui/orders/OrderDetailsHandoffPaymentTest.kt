@@ -1,0 +1,291 @@
+package com.commando.app.ui.orders
+
+// AI assistance: Claude Code (#420).
+import android.content.Context
+import androidx.annotation.StringRes
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.core.app.ApplicationProvider
+import com.commando.app.R
+import com.commando.app.data.repository.FakeOrderRepository
+import com.commando.app.data.repository.FakePaymentRepository
+import com.commando.app.data.repository.FakeTripRepository
+import com.commando.app.data.repository.OrderError
+import com.commando.app.data.repository.OrderResult
+import com.commando.app.data.repository.PaymentError
+import com.commando.app.data.repository.PaymentRepository
+import com.commando.app.data.repository.PaymentResult
+import com.commando.app.model.OrderStatus
+import com.commando.app.model.Payment
+import com.commando.app.model.PaymentStatus
+import com.commando.app.ui.orders.OrderPaymentFixture.order
+import com.commando.app.ui.orders.OrderPaymentFixture.payment
+import com.commando.app.ui.orders.OrderPaymentFixture.trip
+import com.commando.app.ui.theme.SampleAppTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** The Commando's handoff action follows the persisted payment; the repository re-checks it. */
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class OrderDetailsHandoffPaymentTest {
+  /** Persisted payment, shared by Order Details and the order repository; tests change it. */
+  private var stored: Payment? = null
+  private val payments =
+      object :
+          PaymentRepository by FakePaymentRepository(
+              { trip.ownerId },
+              listOf(order),
+              mapOf(trip.id to trip.ownerId),
+          ) {
+        override suspend fun getPayment(orderId: String) = PaymentResult.Success(stored)
+      }
+  private val orders =
+      FakeOrderRepository(
+          { trip.ownerId },
+          listOf(order),
+          tripRepository = FakeTripRepository(trip.ownerId, initialTrips = listOf(trip)),
+          paymentRepository = payments,
+      )
+
+  @Before fun setUp() = Dispatchers.setMain(StandardTestDispatcher())
+
+  @After fun tearDown() = Dispatchers.resetMain()
+
+  private fun TestScope.viewModel(repository: PaymentRepository? = payments) =
+      OrderDetailsViewModel(
+              order.id,
+              orders,
+              FakeTripRepository(trip.ownerId, initialTrips = listOf(trip)),
+              { trip.ownerId },
+              paymentRepositoryFactory = repository?.let { { _ -> it } },
+          )
+          .also { advanceUntilIdle() }
+
+  private fun OrderDetailsViewModel.content() = uiState.value as OrderDetailsUiState.Content
+
+  private fun TestScope.assertAwaitsPayment(vm: OrderDetailsViewModel) {
+    assertFalse(vm.content().canMarkReadyForHandoff)
+    assertTrue(vm.content().awaitsHandoffPayment)
+    vm.markReadyForHandoff()
+    advanceUntilIdle()
+    assertEquals(OrderMutationState.Idle, vm.content().mutation)
+    assertEquals(OrderStatus.ACCEPTED, vm.content().order.status)
+  }
+
+  @Test fun unpaidOrderAwaitsPayment() = runTest { assertAwaitsPayment(viewModel()) }
+
+  @Test
+  fun unconfirmedPaymentsAwaitConfirmation() = runTest {
+    for (status in PaymentStatus.entries - PaymentStatus.CONFIRMED) {
+      stored = payment(status)
+      assertAwaitsPayment(viewModel())
+    }
+  }
+
+  @Test
+  fun unreadablePaymentAwaitsPayment() = runTest {
+    val unreadable =
+        object : PaymentRepository by payments {
+          override suspend fun getPayment(orderId: String) =
+              PaymentResult.Error(PaymentError.UNKNOWN)
+        }
+    assertAwaitsPayment(viewModel(unreadable))
+  }
+
+  @Test fun unconfiguredPaymentsAwaitPayment() = runTest { assertAwaitsPayment(viewModel(null)) }
+
+  @Test
+  fun confirmedPaymentCompletesHandoff() = runTest {
+    stored = payment(PaymentStatus.CONFIRMED)
+    val vm = viewModel()
+    assertTrue(vm.content().canMarkReadyForHandoff)
+    assertFalse(vm.content().awaitsHandoffPayment)
+    vm.markReadyForHandoff()
+    advanceUntilIdle()
+    assertEquals(OrderMutationState.Saved, vm.content().mutation)
+    assertEquals(OrderStatus.READY_FOR_HANDOFF, vm.content().order.status)
+  }
+
+  @Test
+  fun staleConfirmedStatusIsRejectedAndReloaded() = runTest {
+    stored = payment(PaymentStatus.CONFIRMED)
+    val vm = viewModel()
+    stored = payment(PaymentStatus.UNCERTAIN)
+    vm.markReadyForHandoff()
+    advanceUntilIdle()
+    val content = vm.content()
+    assertEquals(OrderMutationState.Failed(OrderError.PaymentNotConfirmed), content.mutation)
+    assertEquals(OrderStatus.ACCEPTED, content.order.status)
+    assertEquals(PaymentResult.Success(stored), content.payment)
+    assertTrue(content.awaitsHandoffPayment)
+    assertEquals(OrderResult.Success(order), orders.getOrderById(order.id))
+  }
+
+  @Test
+  fun refreshingAfterThePaymentEnablesHandoff() = runTest {
+    val vm = viewModel()
+    stored = payment(PaymentStatus.CONFIRMED)
+    vm.refreshRefund()
+    advanceUntilIdle()
+    assertTrue(vm.content().canMarkReadyForHandoff)
+  }
+
+  @Test
+  fun requesterAndStrangersNeverAwaitPayment() {
+    for (viewer in listOf(order.requesterId, "stranger")) {
+      assertFalse(ownerAwaitingPayment.copy(viewerId = viewer).awaitsHandoffPayment)
+    }
+  }
+
+  @Test
+  fun onlyAcceptedOrdersAwaitPayment() {
+    for (status in OrderStatus.entries - OrderStatus.ACCEPTED) {
+      assertFalse(
+          ownerAwaitingPayment.copy(order = order.copy(status = status)).awaitsHandoffPayment
+      )
+    }
+  }
+
+  @Test
+  fun loadingRefundHidesTheHandoffAction() {
+    assertFalse(ownerAwaitingPayment.copy(refund = RefundUiState.Loading).awaitsHandoffPayment)
+  }
+}
+
+private val ownerAwaitingPayment =
+    OrderDetailsUiState.Content(order, trip, trip.ownerId, payment = PaymentResult.Success(null))
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "en-rUS-w412dp-h917dp")
+class OrderDetailsHandoffPaymentScreenTest {
+  @get:Rule val compose = createComposeRule()
+  private val events = mutableListOf<String>()
+
+  private fun text(@StringRes id: Int) =
+      ApplicationProvider.getApplicationContext<Context>().getString(id)
+
+  private fun render(content: OrderDetailsUiState.Content) = compose.setContent {
+    SampleAppTheme {
+      OrderDetailsScreen(
+          content,
+          {},
+          {},
+          onMarkReadyForHandoff = { events += "ready" },
+          onRefundRefresh = { events += "refresh" },
+      )
+    }
+  }
+
+  private fun ready() = compose.onNodeWithTag(OrderDetailsTestTags.MARK_READY_FOR_HANDOFF)
+
+  private fun refresh() = compose.onNodeWithTag(OrderDetailsTestTags.HANDOFF_PAYMENT_REFRESH)
+
+  @Test
+  fun unpaidOrderShowsADisabledAction() {
+    render(ownerAwaitingPayment)
+    ready().performScrollTo().assertIsDisplayed().assertIsNotEnabled().performClick()
+    assertTrue(events.isEmpty())
+  }
+
+  @Test
+  fun unpaidOrderExplainsWhyHandoffWaits() {
+    render(ownerAwaitingPayment)
+    compose
+        .onNodeWithTag(OrderDetailsTestTags.HANDOFF_AWAITS_PAYMENT)
+        .assertTextEquals(text(R.string.order_handoff_awaits_payment))
+  }
+
+  @Test
+  fun refreshRereadsThePaymentStatus() {
+    render(ownerAwaitingPayment)
+    refresh()
+        .performScrollTo()
+        .assertTextEquals(text(R.string.order_handoff_payment_refresh))
+        .performClick()
+    assertEquals(listOf("refresh"), events)
+  }
+
+  @Test
+  fun refreshIsDisabledWhileSaving() {
+    render(ownerAwaitingPayment.copy(mutation = OrderMutationState.Saving))
+    refresh().performScrollTo().assertIsNotEnabled()
+  }
+
+  @Test
+  fun confirmedOrderEnablesTheActionWithoutExplanation() {
+    render(
+        ownerAwaitingPayment.copy(payment = PaymentResult.Success(payment(PaymentStatus.CONFIRMED)))
+    )
+    ready().performScrollTo().assertIsEnabled().performClick()
+    compose.onNodeWithTag(OrderDetailsTestTags.HANDOFF_AWAITS_PAYMENT).assertDoesNotExist()
+    refresh().assertDoesNotExist()
+    assertEquals(listOf("ready"), events)
+  }
+
+  @Test
+  fun rejectedHandoffExplainsThePayment() {
+    render(
+        ownerAwaitingPayment.copy(
+            mutation = OrderMutationState.Failed(OrderError.PaymentNotConfirmed)
+        )
+    )
+    compose.onNodeWithText(text(R.string.order_handoff_payment_rejected)).assertExists()
+  }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "fr-rFR-w412dp-h917dp")
+class OrderDetailsHandoffPaymentFrenchTest {
+  @get:Rule val compose = createComposeRule()
+
+  @Test
+  fun handoffPaymentFeedbackIsLocalizedInFrench() {
+    compose.setContent {
+      SampleAppTheme {
+        OrderDetailsScreen(
+            ownerAwaitingPayment.copy(
+                mutation = OrderMutationState.Failed(OrderError.PaymentNotConfirmed)
+            ),
+            {},
+            {},
+        )
+      }
+    }
+    compose
+        .onNodeWithText(
+            "Vous pourrez marquer cette commande comme prête une fois le paiement du demandeur confirmé."
+        )
+        .assertExists()
+    compose.onNodeWithText("Actualiser le statut du paiement").assertExists()
+    compose
+        .onNodeWithText(
+            "Le paiement du demandeur n'est pas encore confirmé : la commande n'a pas été marquée comme prête."
+        )
+        .assertExists()
+  }
+}

@@ -240,6 +240,9 @@
     <string name="order_details_rejected">REFUSÉE</string>
     <string name="order_details_ready_for_handoff">PRÊTE À ÊTRE REMISE</string>
     <string name="order_mark_ready_for_handoff">Marquer comme prête à être remise</string>
+    <string name="order_handoff_awaits_payment">Vous pourrez marquer cette commande comme prête une fois le paiement du demandeur confirmé.</string>
+    <string name="order_handoff_payment_rejected">Le paiement du demandeur n\'est pas encore confirmé : la commande n\'a pas été marquée comme prête.</string>
+    <string name="order_handoff_payment_refresh">Actualiser le statut du paiement</string>
     <string name="order_status_saving">Enregistrement du statut de la commande…</string>
     <string name="order_status_error">Impossible de mettre à jour le statut de la commande. Vérifiez votre connexion et réessayez.</string>
     <string name="order_status_conflict">Cette commande a changé. Vérifiez ses dernières informations avant de réessayer.</string>

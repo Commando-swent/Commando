@@ -58,6 +58,8 @@ object OrderDetailsTestTags {
   const val CONFIRM_CANCEL = "order_details_confirm_cancel"
   const val KEEP_ORDER = "order_details_keep_order"
   const val MARK_READY_FOR_HANDOFF = "order_details_mark_ready_for_handoff"
+  const val HANDOFF_AWAITS_PAYMENT = "order_details_handoff_awaits_payment"
+  const val HANDOFF_PAYMENT_REFRESH = "order_details_handoff_payment_refresh"
   const val CONFIRM_RECEIPT = "order_details_confirm_receipt"
   const val SUBMITTED_RATING = "order_details_submitted_rating"
   const val RATING_SCORE = "order_details_rating_score"
@@ -199,7 +201,14 @@ fun OrderDetailsScreen(
               Text(stringResource(R.string.order_edit))
             }
           }
-          OrderStatusActions(state, onDecision, onMarkReadyForHandoff, onCancel, onConfirmReceipt)
+          OrderStatusActions(
+              state,
+              onDecision,
+              onMarkReadyForHandoff,
+              onCancel,
+              onConfirmReceipt,
+              onRefundRefresh,
+          )
         }
         OrderDetailsUiState.OfflineUnavailable ->
             OrderDetailsMessage(true, onRetry, R.string.offline_no_copy)
@@ -241,6 +250,7 @@ private fun OrderStatusActions(
     onMarkReadyForHandoff: () -> Unit,
     onCancel: () -> Unit,
     onConfirmReceipt: () -> Unit,
+    onPaymentRefresh: () -> Unit,
 ) {
   val canCancel = state.canCancel || state.canCancelAccepted
   var confirmCancellation by
@@ -249,8 +259,11 @@ private fun OrderStatusActions(
       when (val mutation = state.mutation) {
         OrderMutationState.Saved -> R.string.order_decision_saved
         is OrderMutationState.Failed ->
-            if (mutation.error is OrderError.AlreadyDecided) R.string.order_status_conflict
-            else R.string.order_status_error
+            when (mutation.error) {
+              is OrderError.AlreadyDecided -> R.string.order_status_conflict
+              OrderError.PaymentNotConfirmed -> R.string.order_handoff_payment_rejected
+              else -> R.string.order_status_error
+            }
         else -> null
       }
   if (message != null)
@@ -284,13 +297,27 @@ private fun OrderStatusActions(
       Text(stringResource(R.string.order_cancel_action))
     }
   }
-  if (state.canMarkReadyForHandoff) {
+  if (state.canMarkReadyForHandoff || state.awaitsHandoffPayment) {
     Button(
         onClick = onMarkReadyForHandoff,
-        enabled = !state.isSaving,
+        enabled = state.canMarkReadyForHandoff && !state.isSaving,
         modifier = Modifier.fillMaxWidth().testTag(OrderDetailsTestTags.MARK_READY_FOR_HANDOFF),
     ) {
       Text(stringResource(R.string.order_mark_ready_for_handoff))
+    }
+  }
+  if (state.awaitsHandoffPayment) {
+    Text(
+        stringResource(R.string.order_handoff_awaits_payment),
+        Modifier.testTag(OrderDetailsTestTags.HANDOFF_AWAITS_PAYMENT),
+        style = MaterialTheme.typography.bodyMedium,
+    )
+    TextButton(
+        onPaymentRefresh,
+        enabled = !state.isSaving,
+        modifier = Modifier.testTag(OrderDetailsTestTags.HANDOFF_PAYMENT_REFRESH),
+    ) {
+      Text(stringResource(R.string.order_handoff_payment_refresh))
     }
   }
   if (state.canConfirmReceipt) {

@@ -106,6 +106,7 @@ class OrderLifecycleJourneyTest {
                 )
               },
               orderRepositoryFactory = { OrderRepositoryFirestore(it, client.firestore) },
+              paymentRepositoryFactory = { PaymentRepositoryFirestore(it, client.firestore) },
               checklistRepositoryFactory = {
                 ShoppingChecklistRepositoryFirestore(it, client.firestore)
               },
@@ -217,8 +218,17 @@ class OrderLifecycleJourneyTest {
           pending.copy(status = OrderStatus.ACCEPTED),
           (orders.getOrderById(pending.id) as OrderResult.Success).data,
       )
-      // The trip owner may now also cancel the accepted order (#402).
-      assertActions(OrderDetailsTestTags.MARK_READY_FOR_HANDOFF, OrderDetailsTestTags.CANCEL)
+      // The trip owner may now also cancel the accepted order (#402), but handoff waits for the
+      // requester's payment (#420).
+      awaitTag(OrderDetailsTestTags.HANDOFF_AWAITS_PAYMENT)
+      compose.onNodeWithTag(OrderDetailsTestTags.MARK_READY_FOR_HANDOFF).assertIsNotEnabled()
+      compose.onNodeWithTag(OrderDetailsTestTags.CANCEL).assertIsEnabled()
+      assertEquals(
+          OrderResult.Error(OrderError.PaymentNotConfirmed),
+          orders.markReadyForHandoff(pending.id),
+      )
+      assertDeniedStatusWrite(client, pending.id, OrderStatus.READY_FOR_HANDOFF)
+      payAsRequester(host, requesterEmail, password, pending.id).also(clients::add)
       back() // Incoming Orders owns the shopping-checklist entry point.
       click(IncomingOrdersTestTags.OPEN_CHECKLIST)
       val purchasedTag = ShoppingChecklistTestTags.ITEM_PREFIX + product.id
@@ -323,6 +333,22 @@ class OrderLifecycleJourneyTest {
         node.assertIsEnabled()
       } else node.assertDoesNotExist()
     }
+  }
+
+  /** The requester pays from a second signed-in client while the owner stays signed in here. */
+  private suspend fun payAsRequester(
+      host: String,
+      email: String,
+      password: String,
+      orderId: String,
+  ): OrderJourneyFirebaseClient {
+    val payer = orderJourneyClient(host)
+    payer.auth.signInWithEmailAndPassword(email, password).await()
+    val payment =
+        PaymentRepositoryFirestore({ payer.auth.currentUser?.uid }, payer.firestore)
+            .processPayment(orderId, PaymentMethod.TWINT)
+    assertEquals(PaymentStatus.CONFIRMED, (payment as PaymentResult.Success).data.status)
+    return payer
   }
 
   /** A forged SDK write must also be rejected by the checked-in Firestore rules. */

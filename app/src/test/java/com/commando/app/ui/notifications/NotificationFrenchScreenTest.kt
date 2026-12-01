@@ -4,10 +4,12 @@ package com.commando.app.ui.notifications
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import com.commando.app.R
+import com.commando.app.data.repository.OrderError
 import com.commando.app.model.*
 import com.commando.app.ui.theme.SampleAppTheme
 import java.io.File
@@ -84,6 +86,82 @@ class NotificationFrenchScreenTest {
           R.string.notifications_ready,
           R.string.notifications_ready_body,
       )
+
+  @Test
+  fun historicalWordingAndNamedControlsRemainReachableWithLargeFonts() {
+    val ready = notifications.single {
+      it.event.type == NotificationEventType.ORDER_READY_FOR_HANDOFF
+    }
+    showLargeInbox({ NotificationPageState.Content(listOf(ready)) })
+    val messages =
+        listOf(
+            R.string.notifications_history,
+            R.string.notifications_ready_body,
+        )
+    for (resource in messages) {
+      compose
+          .onNodeWithText(compose.activity.getString(resource))
+          .performScrollTo()
+          .assertIsDisplayed()
+    }
+    val controls =
+        listOf(
+            NotificationTestTags.ORDER + ready.event.id to R.string.notifications_view_order,
+            NotificationTestTags.READ + ready.event.id to R.string.notifications_mark_read,
+            NotificationTestTags.REFRESH to R.string.notifications_refresh,
+        )
+    for ((tag, label) in controls) {
+      compose
+          .onNodeWithTag(tag)
+          .performScrollTo()
+          .assertIsDisplayed()
+          .assertTextEquals(compose.activity.getString(label))
+          .assertHasClickAction()
+          .assertIsEnabled()
+    }
+  }
+
+  @Test
+  fun scrolledFrenchSaveRecoveryUsesRetrySavingAtLargeFont() {
+    recoveryAtLargeFont(OrderError.NotFound, R.string.notifications_retry_save)
+  }
+
+  @Test
+  fun scrolledFrenchRefreshRecoveryUsesRefreshAtLargeFont() {
+    recoveryAtLargeFont(null, R.string.notifications_refresh)
+  }
+
+  private fun recoveryAtLargeFont(saveError: OrderError?, label: Int) {
+    var state by mutableStateOf(NotificationPageState.Content(notifications))
+    var retries = 0
+    showLargeInbox({ state }, { retries++ })
+    compose
+        .onNodeWithTag(NotificationTestTags.LIST)
+        .performScrollToKey(notifications.last().event.id)
+    compose.runOnIdle {
+      state = state.copy(saveError = saveError, refreshError = OrderError.Unknown)
+    }
+    val message =
+        if (saveError != null) R.string.notifications_save_error
+        else R.string.notifications_refresh_error
+    compose.onNodeWithText(compose.activity.getString(message)).assertIsDisplayed()
+    compose
+        .onNodeWithTag(NotificationTestTags.SAVE_RETRY)
+        .performScrollTo()
+        .assertTextEquals(compose.activity.getString(label))
+        .assertIsDisplayed()
+        .assertHasClickAction()
+        .assertIsEnabled()
+        .performClick()
+    org.junit.Assert.assertEquals(1, retries)
+  }
+
+  private fun showLargeInbox(
+      state: () -> NotificationPageState<List<OrderNotification>>,
+      onRetry: () -> Unit = {},
+  ) {
+    compose.setContent { Inbox(state(), onRetry = onRetry, fontScale = 2f) }
+  }
 
   @Test
   fun cancellationShowsNeutralFrenchWording() {

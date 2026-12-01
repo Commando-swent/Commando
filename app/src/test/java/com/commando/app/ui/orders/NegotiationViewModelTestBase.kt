@@ -91,6 +91,7 @@ internal abstract class NegotiationViewModelTestBase {
           { user },
           saved,
           online,
+          sessions,
           Clock.fixed(NegotiationFixture.now, ZoneOffset.UTC),
           confirmed::add,
       )

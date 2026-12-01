@@ -127,6 +127,42 @@ class CheckoutScreenTest {
   }
 
   @Test
+  fun legacyReceiptShowsTheTripHandoffLocation() {
+    show(CheckoutUiState.Content(order, trip, payment(PaymentStatus.CONFIRMED)))
+    compose.onNodeWithText("Migros EPFL · Rolex Learning Center").assertExists()
+  }
+
+  @Test
+  fun receiptShowsTheAgreedLocationInsteadOfTheTripOne() {
+    val terms = NegotiationFixture.terms.copy(location = "Esplanade")
+    show(
+        CheckoutUiState.Content(
+            order,
+            trip,
+            payment(PaymentStatus.CONFIRMED),
+            agreedTerms = terms,
+        )
+    )
+    compose.onNodeWithText("Migros EPFL · Esplanade").assertExists()
+    compose.onNodeWithText("Rolex Learning Center", substring = true).assertDoesNotExist()
+  }
+
+  @Test
+  fun unverifiedNegotiatedReceiptOmitsTheOriginalLocation() {
+    show(
+        CheckoutUiState.Content(
+            order,
+            trip,
+            payment(PaymentStatus.CONFIRMED),
+            handoffUnverified = true,
+        )
+    )
+    compose.onNodeWithTag(CheckoutTestTags.CONFIRMED).assertExists()
+    compose.onNodeWithText("Migros EPFL").assertExists()
+    compose.onNodeWithText("Rolex Learning Center", substring = true).assertDoesNotExist()
+  }
+
+  @Test
   fun failedPaymentOffersRetryAndAnotherMethod() {
     show(CheckoutUiState.Content(order, trip, payment(PaymentStatus.FAILED)))
     compose

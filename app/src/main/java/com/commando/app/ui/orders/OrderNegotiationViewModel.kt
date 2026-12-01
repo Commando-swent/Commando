@@ -16,9 +16,11 @@ import java.time.Clock
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -28,9 +30,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  * A cold offline open has no confirmed terms and exposes retryable
  * [OrderNegotiationState.Unavailable], the same generic loading failure used for missing or
  * inaccessible data. This does not assert that the order was deleted. With confirmed terms,
- * explicit refresh/action/retry updates the offline flag while retaining the snapshot and
- * submission outcome. Reactive connectivity and session observation are introduced by the recovery
- * layer (#503).
+ * connectivity updates the offline flag while retaining the snapshot and submission outcome.
+ * Reconnection reloads confirmed terms without replaying writes. Session changes permanently end
+ * this instance, even if the original account returns.
  */
 class OrderNegotiationViewModel(
     private val orderId: String,
@@ -38,6 +40,7 @@ class OrderNegotiationViewModel(
     currentUserId: () -> String?,
     private val savedState: SavedStateHandle,
     private val online: StateFlow<Boolean>,
+    sessionChanges: Flow<String?>,
     private val clock: Clock = Clock.systemDefaultZone(),
     private val onConfirmed: (OrderNegotiation) -> Unit = {},
 ) : ViewModel() {
@@ -52,14 +55,24 @@ class OrderNegotiationViewModel(
   private var pending = PendingNegotiation.restore(savedState, viewerId, orderId)
 
   init {
-    refresh()
+    viewModelScope.launch { sessionChanges.collect { if (session.hasEnded(it)) endSession() } }
+    // The first emission performs the initial load; refresh() already handles the offline case.
+    viewModelScope.launch {
+      online.collect { connected ->
+        content()?.let { mutableState.value = it.copy(online = connected) }
+        refresh()
+      }
+    }
   }
 
   /** Reads never replay pending writes, including on connectivity recovery or recreation. */
   fun refresh() {
     if (!active()) return
     if (offline()) {
-      if (content() == null) mutableState.value = OrderNegotiationState.Unavailable
+      // A read already in flight will publish its result; keep Loading instead of flickering.
+      if (content() == null && job?.isActive != true) {
+        mutableState.value = OrderNegotiationState.Unavailable
+      }
       return
     }
     if (job?.isActive == true) return
@@ -86,6 +99,35 @@ class OrderNegotiationViewModel(
             decision = decision,
         )
     )
+  }
+
+  /**
+   * Pre-navigation check for the requester. Re-reads the order and sets
+   * [OrderNegotiationState.Content.checkoutReady] only if the persisted order still carries the
+   * agreed fee. This is not the price source: the checkout route only carries the order ID, and
+   * CheckoutViewModel re-reads the order and charges its persisted total. The UI observes the flag,
+   * navigates, then calls [onCheckoutHandled], so a recreated Activity never misses the result.
+   */
+  fun checkout() {
+    if (!active() || offline() || pending != null || job?.isActive == true) return
+    val current = content() ?: return
+    if (current.snapshot.order.requesterId != viewerId) return
+    job = viewModelScope.launch {
+      load()
+      if (!active()) return@launch
+      val state = content() ?: return@launch
+      if (state.notice != null || !state.online) return@launch
+      // The read succeeded: a non-payable order means the terms or order changed, not a failure.
+      mutableState.value =
+          if (state.snapshot.checkoutOrder != null) state.copy(checkoutReady = true)
+          else state.copy(notice = NegotiationNotice.SUPERSEDED)
+    }
+  }
+
+  /** Consumes the one-shot checkout signal once the UI has navigated. */
+  fun onCheckoutHandled() {
+    val state = content() ?: return
+    if (state.checkoutReady) mutableState.value = state.copy(checkoutReady = false)
   }
 
   /** Explicit retry only; an uncertain write cannot be replaced by a new proposal. */

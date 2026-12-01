@@ -225,15 +225,10 @@ class FakeOrderRepository(
     if (error != null || order.requesterId == userId) {
       return@withSession OrderResult.Error(error ?: OrderError.PermissionDenied)
     }
-    val revisionError = order.decisionRevisionError(transition.source, expectedRevision)
-    if (revisionError != null) return@withSession OrderResult.Error(revisionError)
-    if (
-        transition == OwnerOrderTransition.MARK_READY &&
-            order.status == transition.source &&
-            !confirmsHandoff(order)
-    ) {
-      return@withSession OrderResult.Error(OrderError.PaymentNotConfirmed)
-    }
+    val rejection =
+        order.decisionRevisionError(transition.source, expectedRevision)
+            ?: handoffPaymentError(order, transition)
+    if (rejection != null) return@withSession OrderResult.Error(rejection)
     val persisted =
         if (order.status == transition.source) {
           order.copy(status = transition.target).also {
@@ -245,6 +240,16 @@ class FakeOrderRepository(
     if (snapshot.status == transition.target) OrderResult.Success(snapshot)
     else OrderResult.Error(OrderError.AlreadyDecided(snapshot))
   }
+
+  /** Only a new handoff needs the payment; repeats and other transitions keep their outcomes. */
+  private suspend fun handoffPaymentError(order: Order, transition: OwnerOrderTransition) =
+      if (
+          transition == OwnerOrderTransition.MARK_READY &&
+              order.status == transition.source &&
+              !confirmsHandoff(order)
+      )
+          OrderError.PaymentNotConfirmed
+      else null
 
   /** Mirrors the Firestore handoff check: a matching confirmed payment and no refund (#420). */
   private suspend fun confirmsHandoff(order: Order): Boolean {

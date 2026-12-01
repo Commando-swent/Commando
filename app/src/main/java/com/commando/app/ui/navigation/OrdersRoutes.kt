@@ -2,10 +2,12 @@ package com.commando.app.ui.navigation
 
 // AI assistance: Claude Code moved the order destinations out of CommandoApp (#378).
 import android.os.Bundle
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
@@ -15,6 +17,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.commando.app.data.repository.PaymentRepository
 import com.commando.app.data.repository.RatingRepository
+import com.commando.app.ui.orders.CheckoutScreen
+import com.commando.app.ui.orders.CheckoutViewModel
 import com.commando.app.ui.orders.IncomingOrdersScreen
 import com.commando.app.ui.orders.IncomingOrdersViewModel
 import com.commando.app.ui.orders.MyOrdersScreen
@@ -26,16 +30,16 @@ import com.commando.app.ui.orders.ShoppingChecklistScreen
 import com.commando.app.ui.orders.ShoppingChecklistViewModel
 import kotlinx.coroutines.flow.StateFlow
 
-internal const val ORDER_REFRESH_AFTER_CHAT = "refreshOrderAfterChat"
+/** Set by chat and checkout on return so Order Details reloads the persisted order. */
+internal const val ORDER_DETAILS_REFRESH_REQUESTED = "refreshOrderAfterChat"
 
 /**
  * Registers My Orders, Order Details, Incoming Orders and the Shopping Checklist. Every order
  * ViewModel reads the [session]'s repositories, so signing out discards them with the session.
  * [userId] is the signed-in requester, [ratingRepositoryFactory] builds the receipt rating
  * repository for the session, and [onBrowseTrips] leaves an empty My Orders for the trips list. A
- * null [paymentRepositoryFactory] hides the payment status, and refunds (#407) reuse the same
- * payment repository. No `onPay` is passed, so the Pay entry point stays hidden until the checkout
- * route exists (#419 Part 2).
+ * null [paymentRepositoryFactory] hides the payment status and checkout, and refunds (#407) reuse
+ * the same payment repository.
  */
 internal fun NavGraphBuilder.ordersRoutes(
     navController: NavHostController,
@@ -116,8 +120,18 @@ internal fun NavGraphBuilder.ordersRoutes(
           }
         },
         onEdit = { navController.openOrderEdit(model.uiState.value, orderId) },
+        onPay =
+            paymentRepositoryFactory?.let {
+              {
+                navController.navigate(CommandoScreens.checkoutRoute(orderId)) {
+                  launchSingleTop = true
+                }
+              }
+            },
     )
   }
+  if (paymentRepositoryFactory != null)
+      checkoutRoute(navController, session, paymentRepositoryFactory)
   composable(
       route = CommandoScreens.IncomingOrders.route,
       arguments =
@@ -169,6 +183,53 @@ internal fun NavGraphBuilder.ordersRoutes(
   }
 }
 
+/** Checkout always reloads its order details on return, whichever way the user leaves. */
+private fun NavGraphBuilder.checkoutRoute(
+    navController: NavHostController,
+    session: SessionDependencies,
+    paymentRepositoryFactory: (() -> String?) -> PaymentRepository,
+) {
+  composable(
+      route = CommandoScreens.Checkout.route,
+      arguments =
+          listOf(navArgument(CommandoScreens.ORDER_ID_ARGUMENT) { type = NavType.StringType }),
+  ) { entry ->
+    val orderId =
+        requireRouteArgument(entry.arguments, CommandoScreens.ORDER_ID_ARGUMENT, "Checkout")
+    val orders = session.orders
+    val model: CheckoutViewModel =
+        viewModel(viewModelStoreOwner = entry) {
+          CheckoutViewModel(
+              orderId,
+              orders.repository,
+              session.trips,
+              paymentRepositoryFactory,
+              orders::currentUserId,
+              orders.sessionChanges,
+          )
+        }
+    // A double tap must not pop Order Details as well.
+    val leave = dropUnlessResumed {
+      navController.previousBackStackEntry
+          ?.savedStateHandle
+          ?.set(
+              ORDER_DETAILS_REFRESH_REQUESTED,
+              true,
+          )
+      navController.popBackStack()
+    }
+    BackHandler(onBack = leave)
+    val state by model.uiState.collectAsState()
+    CheckoutScreen(
+        state = state,
+        onBack = leave,
+        onSelectMethod = model::selectMethod,
+        onPay = model::pay,
+        onRefresh = model::refresh,
+    )
+  }
+}
+
 /** My Orders and Incoming Orders open the same details page without stacking copies of it. */
 private fun NavHostController.openOrderDetails(orderId: String) {
   navigate(CommandoScreens.orderDetailsRoute(orderId)) { launchSingleTop = true }
@@ -192,10 +253,10 @@ internal fun requireRouteArgument(arguments: Bundle?, name: String, screen: Stri
 @Composable
 private fun RefreshOrderAfterChat(entry: NavBackStackEntry, model: OrderDetailsViewModel) {
   val refreshAfterChat by
-      entry.savedStateHandle.getStateFlow(ORDER_REFRESH_AFTER_CHAT, false).collectAsState()
+      entry.savedStateHandle.getStateFlow(ORDER_DETAILS_REFRESH_REQUESTED, false).collectAsState()
   LaunchedEffect(refreshAfterChat) {
     if (refreshAfterChat) {
-      entry.savedStateHandle[ORDER_REFRESH_AFTER_CHAT] = false
+      entry.savedStateHandle[ORDER_DETAILS_REFRESH_REQUESTED] = false
       model.retry()
     }
   }

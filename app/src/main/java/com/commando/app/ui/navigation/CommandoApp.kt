@@ -392,7 +392,7 @@ private fun AuthenticatedApp(
               if (connectivity.isOnline.value) {
                 navController.previousBackStackEntry
                     ?.savedStateHandle
-                    ?.set(ORDER_REFRESH_AFTER_CHAT, true)
+                    ?.set(ORDER_DETAILS_REFRESH_REQUESTED, true)
               }
               navController.popBackStack()
             },

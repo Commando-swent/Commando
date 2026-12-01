@@ -39,6 +39,36 @@ class SessionViewModelTest {
   }
 
   @Test
+  fun retryDoesNotReloadASignedOutSession() = runTest {
+    val fake = FakeAuthRepository()
+    var calls = 0
+    val repository =
+        object : AuthRepository by fake {
+          override suspend fun reloadCurrentUser() = fake.reloadCurrentUser().also { calls++ }
+        }
+    val vm = createViewModel(repository)
+    runCurrent()
+    vm.retryTokenRefresh()
+    runCurrent()
+    assertEquals(0, calls)
+  }
+
+  @Test
+  fun retryDoesNotReloadAnIneligibleAccount() = runTest {
+    val fake = FakeAuthRepository(alice)
+    var calls = 0
+    val repository =
+        object : AuthRepository by fake {
+          override suspend fun reloadCurrentUser() = fake.reloadCurrentUser().also { calls++ }
+        }
+    val vm = createViewModel(repository)
+    runCurrent()
+    vm.retryTokenRefresh()
+    runCurrent()
+    assertEquals(0, calls)
+  }
+
+  @Test
   fun failedRefreshRetriesSuccessfullyWithoutAnotherAuthEmission() = runTest {
     val fake = FakeAuthRepository(FakeAuthRepository.campusUser("alice"))
     var calls = 0

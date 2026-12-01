@@ -23,6 +23,43 @@ class VerifyEmailScreenTest {
   @get:Rule val compose = createComposeRule()
 
   @Test
+  fun unverifiedCheckDisplaysAccessibleFeedbackWithoutLeavingTheScreen() {
+    val repository = FakeAuthRepository(AuthUser("alex", email = "alex@epfl.ch"))
+    val viewModel = VerifyEmailViewModel(repository)
+    compose.setContent { VerifyEmailScreen(viewModel) {} }
+    compose.onNodeWithTag(VerifyEmailTestTags.CHECK).performScrollTo().performClick()
+    compose
+        .onNodeWithText("We couldn’t confirm alex@epfl.ch yet.", substring = true)
+        .assertExists()
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+    compose.onNodeWithTag(VerifyEmailTestTags.SCREEN).assertExists()
+    compose.onNodeWithText("Verification email sent.").assertDoesNotExist()
+  }
+
+  @Test
+  fun pendingResendIsLabelledAndDoesNotConfirmSendingBeforeSuccess() {
+    val fake = FakeAuthRepository(AuthUser("alex", email = "alex@epfl.ch"))
+    val gate = CompletableDeferred<Unit>()
+    val repository =
+        object : AuthRepository by fake {
+          override suspend fun sendEmailVerification(): Result<Unit> {
+            gate.await()
+            return fake.sendEmailVerification()
+          }
+        }
+    val viewModel = VerifyEmailViewModel(repository)
+    compose.setContent { VerifyEmailScreen(viewModel) {} }
+    compose.onNodeWithTag(VerifyEmailTestTags.RESEND).performScrollTo().performClick()
+    compose.onNodeWithText("Sending…").assertExists()
+    compose.onNodeWithTag(VerifyEmailTestTags.RESEND).assertIsNotEnabled()
+    compose.onNodeWithTag(VerifyEmailTestTags.CHECK).assertIsNotEnabled()
+    compose.onNodeWithText("Verification email sent.").assertDoesNotExist()
+    gate.complete(Unit)
+    compose.onNodeWithText("Verification email sent.").assertExists()
+    compose.onNodeWithTag(VerifyEmailTestTags.RESEND).assertIsEnabled()
+  }
+
+  @Test
   fun resendOutcomesAreAnnouncedPolitely() {
     val repository = FakeAuthRepository(AuthUser("alex", email = "alex@epfl.ch"))
     val viewModel = VerifyEmailViewModel(repository)

@@ -1,6 +1,7 @@
 package com.commando.app.ui.navigation
 
 // AI assistance: Claude Code (characterization tests for trip routes, #322; owner earnings, #301).
+// AI assistance: OpenAI Codex for same-store opaque trip navigation regression coverage (#466).
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.*
@@ -37,6 +38,11 @@ import com.commando.app.ui.trips.TripOwnerTestTags
 import com.commando.app.ui.trips.TripSearchTestTags
 import com.commando.app.ui.trips.discoveryTrip
 import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.Locale
+import java.util.TimeZone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -174,6 +180,41 @@ class TripRoutesNavigationTest {
     viewOrders().assertDoesNotExist()
     compose.onNodeWithTag(TripOwnerTestTags.TRANSITION).assertDoesNotExist()
     compose.onNodeWithTag(TripEarningsTestTags.CARD).assertDoesNotExist()
+  }
+
+  @Test
+  fun selectingSecondSameStoreTripOpensItsDetails() {
+    val selected =
+        migros.copy(
+            id = "second/trip ?#%+",
+            scheduledAt = time.plusSeconds(3600),
+            handoffLocation = Location("Second handoff", 46.52, 6.57),
+        )
+    val originalTimeZone = TimeZone.getDefault()
+    TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+    try {
+      val formatter =
+          DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+              .withLocale(Locale.US)
+              .withZone(ZoneId.of("UTC"))
+      show(trips(migros, selected))
+      click(AppTestTags.TRIPS_BUTTON)
+
+      scrollAndClick(AvailableTripsScreenTestTags.tripCard(selected.id))
+
+      compose.onNodeWithText(string(R.string.trip_details_back)).assertIsDisplayed()
+      compose.onNodeWithTag(AvailableTripsScreenTestTags.tripCard(selected.id)).assertDoesNotExist()
+      compose.onNodeWithText(selected.store.name).performScrollTo().assertIsDisplayed()
+      compose
+          .onNodeWithText(formatter.format(selected.scheduledAt))
+          .performScrollTo()
+          .assertIsDisplayed()
+      compose.onNodeWithText(selected.handoffLocation.name).performScrollTo().assertIsDisplayed()
+      compose.onNodeWithText(formatter.format(migros.scheduledAt)).assertDoesNotExist()
+      compose.onNodeWithText(migros.handoffLocation.name).assertDoesNotExist()
+    } finally {
+      TimeZone.setDefault(originalTimeZone)
+    }
   }
 
   @Test

@@ -2,3 +2,5 @@
 /.env*
 /.secret.local
 /firebase-debug*.log
+/.runtimeconfig.json
+/*service-account*.json

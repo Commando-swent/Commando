@@ -36,6 +36,10 @@ class ProductSearchSynonymsTest {
     assertEquals(listOf("brosse", "dents"), productSearchTerms("toothbrushes"))
     assertEquals(listOf("lait", "entier"), productSearchTerms("whole milk"))
     assertEquals(listOf("chocolat", "noir"), productSearchTerms("dark chocolate"))
+    // Next to an untranslated word, a descriptor keeps its English form.
+    assertEquals(listOf("tea", "green"), productSearchTerms("green tea"))
+    assertEquals(listOf("wheat", "whole"), productSearchTerms("whole wheat"))
+    assertEquals(listOf("frozen"), productSearchTerms("frozen"))
     // A plural only maps through a mapped singular.
     assertEquals(listOf("oranges"), productSearchTerms("oranges"))
   }
@@ -59,6 +63,11 @@ class ProductSearchSynonymsTest {
     assertEquals(listOf("mil"), productSearchTerms("mil"))
     assertEquals(listOf("milky"), productSearchTerms("milky"))
     assertEquals(listOf("cereal"), productSearchTerms("cereal"))
+  }
+
+  @Test
+  fun englishCatalogueDescriptors_areCatalogueWords() {
+    assertTrue(ENGLISH_CATALOGUE_WORDS.keys.containsAll(ENGLISH_CATALOGUE_DESCRIPTORS))
   }
 
   @Test

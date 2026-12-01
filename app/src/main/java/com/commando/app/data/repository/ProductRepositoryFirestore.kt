@@ -220,10 +220,19 @@ internal constructor(
 internal fun productSearchTerms(query: String): List<String>? {
   if (query.length > MAX_SEARCH_QUERY_LENGTH) return null
   if (query.isBlank()) return emptyList()
-  return normalizeProductSearchText(query)
-      .split(NON_SEARCHABLE_CHARACTERS)
-      .sortedBy { it in ENGLISH_CATALOGUE_DESCRIPTORS }
-      .flatMap(::catalogueSearchWords)
+  val words =
+      normalizeProductSearchText(query).split(NON_SEARCHABLE_CHARACTERS).sortedBy {
+        it in ENGLISH_CATALOGUE_DESCRIPTORS
+      }
+  // A descriptor next to an untranslated word stays English: "green tea" still finds "Green Tea".
+  val translatesNoun = words.any {
+    it !in ENGLISH_CATALOGUE_DESCRIPTORS && catalogueSearchWords(it) != listOf(it)
+  }
+  return words
+      .flatMap {
+        if (translatesNoun || it !in ENGLISH_CATALOGUE_DESCRIPTORS) catalogueSearchWords(it)
+        else listOf(it)
+      }
       .filter { it.length >= MIN_SEARCH_TERM_LENGTH }
       .map { it.take(MAX_SEARCH_TERM_LENGTH) }
       .distinct()

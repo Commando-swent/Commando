@@ -102,6 +102,10 @@ internal val ENGLISH_CATALOGUE_WORDS: Map<String, List<String>> =
         "frozen" to listOf("surgele"),
     )
 
+/**
+ * Keys of [ENGLISH_CATALOGUE_WORDS] that only describe a staple. They follow the noun in the search
+ * terms, so ranking uses the noun, and are translated only when a noun in the query is too.
+ */
 internal val ENGLISH_CATALOGUE_DESCRIPTORS = setOf("whole", "dark", "green", "frozen")
 
 /**

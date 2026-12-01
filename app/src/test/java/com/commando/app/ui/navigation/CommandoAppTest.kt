@@ -1,6 +1,7 @@
 package com.commando.app.ui.navigation
 
-// AI assistance: OpenAI Codex (real-trip map integration). Claude Code: connectivity banner (#393).
+// AI assistance: OpenAI Codex (real-trip map integration). Claude Code: connectivity banner (#393),
+// password reset (#397).
 
 import android.content.Context
 import android.net.ConnectivityManager
@@ -63,8 +64,10 @@ import com.commando.app.model.authentication.AuthRepositoryProvider
 import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.model.authentication.ProfileUpdateResult
+import com.commando.app.ui.auth.AuthTestTags
 import com.commando.app.ui.auth.GoogleCredentialClient
 import com.commando.app.ui.auth.GoogleSignInNotConfiguredException
+import com.commando.app.ui.auth.PasswordResetTestTags
 import com.commando.app.ui.auth.WelcomeTestTags
 import com.commando.app.ui.catalogue.CatalogueTestTags
 import com.commando.app.ui.catalogue.StubProductRepository
@@ -1053,6 +1056,26 @@ class CommandoAppTest {
     click("auth_tab_login")
     assertScreen(NavigationTestTags.LOGIN_SCREEN)
     compose.onNodeWithTag(NavigationTestTags.HOME_SCREEN).assertDoesNotExist()
+  }
+
+  @Test
+  fun forgotPasswordRequestsResetAndReturnsToLoginWithoutSigningIn() {
+    val repository = FakeAuthRepository()
+    show(repository)
+    compose.onNodeWithTag("auth_email").performTextInput("alex@")
+    click(AuthTestTags.FORGOT_PASSWORD)
+    assertScreen(PasswordResetTestTags.SCREEN)
+    compose.onNodeWithTag(PasswordResetTestTags.EMAIL).assertTextEquals("alex@")
+    click(PasswordResetTestTags.SUBMIT)
+    compose.onNodeWithText("Enter a valid email address.").assertIsDisplayed()
+    compose.onNodeWithTag(PasswordResetTestTags.EMAIL).performTextReplacement(" alex@epfl.ch ")
+    click(PasswordResetTestTags.SUBMIT)
+    compose.onNodeWithText("Check your inbox.").assertIsDisplayed()
+    compose.onNodeWithTag(PasswordResetTestTags.CONFIRMATION).assertIsDisplayed()
+    click(PasswordResetTestTags.BACK_TO_LOGIN)
+    assertScreen(NavigationTestTags.LOGIN_SCREEN)
+    compose.onNodeWithTag("auth_email").assertTextEquals("alex@")
+    assertNull(repository.currentUser)
   }
 
   @Test

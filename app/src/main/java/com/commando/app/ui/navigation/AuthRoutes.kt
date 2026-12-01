@@ -1,12 +1,14 @@
 package com.commando.app.ui.navigation
 
-// AI assistance: Claude Code moved the signed-out destinations out of CommandoApp (#322).
+// AI assistance: Claude Code moved the signed-out destinations out of CommandoApp (#322) and
+// added password reset (#397).
 import android.widget.Toast
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -22,6 +24,8 @@ import com.commando.app.ui.auth.AuthRoute
 import com.commando.app.ui.auth.AuthViewModel
 import com.commando.app.ui.auth.GoogleCredentialClient
 import com.commando.app.ui.auth.GoogleSignInNotConfiguredException
+import com.commando.app.ui.auth.PasswordResetScreen
+import com.commando.app.ui.auth.PasswordResetViewModel
 import com.commando.app.ui.auth.WelcomeScreen
 
 /**
@@ -73,7 +77,21 @@ internal fun NavGraphBuilder.authRoutes(
           // Session observation changes the graph after authentication succeeds.
           onAuthenticated = {},
           onBack = { navController.popBackStack() },
+          onForgotPassword = {
+            navController.navigate(CommandoScreens.PasswordReset.name) { launchSingleTop = true }
+          },
       )
     }
+  }
+  composable(route = CommandoScreens.PasswordReset.name) { entry ->
+    // Prefill with the login form's email; that form stays below this destination.
+    val loginEntry = remember(entry) { navController.getBackStackEntry(CommandoScreens.Auth.name) }
+    // The Auth entry always owns this AuthViewModel; the initializer only runs after process death.
+    val loginViewModel: AuthViewModel =
+        viewModel(loginEntry) { AuthViewModel(repository, initialAuthMode()) }
+    val resetViewModel = viewModel {
+      PasswordResetViewModel(repository, loginViewModel.uiState.value.email)
+    }
+    PasswordResetScreen(resetViewModel, onBack = { navController.popBackStack() })
   }
 }

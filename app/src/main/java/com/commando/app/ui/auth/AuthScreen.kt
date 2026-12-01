@@ -1,5 +1,6 @@
 package com.commando.app.ui.auth
 
+// AI assistance: Claude Code for the forgot-password entry (#397).
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -39,6 +40,7 @@ object AuthTestTags {
   const val SUBMIT = "auth_submit"
   const val GOOGLE = "auth_google"
   const val SWITCH = "auth_switch"
+  const val FORGOT_PASSWORD = "auth_forgot_password"
 }
 
 /** The navigation owner supplies the ViewModel, Google account picker and destination callbacks. */
@@ -48,6 +50,7 @@ fun AuthRoute(
     requestGoogleCredential: suspend () -> Credential?,
     onAuthenticated: (AuthUser) -> Unit,
     onBack: () -> Unit,
+    onForgotPassword: () -> Unit,
 ) {
   val state by viewModel.uiState.collectAsState()
   val currentOnAuthenticated by rememberUpdatedState(onAuthenticated)
@@ -64,6 +67,7 @@ fun AuthRoute(
           viewModel::submitEmail,
           { viewModel.signInWithGoogle(requestGoogleCredential) },
           onBack,
+          onForgotPassword,
       ),
   )
 }
@@ -77,6 +81,7 @@ internal data class AuthScreenActions(
     val onSubmit: () -> Unit,
     val onGoogle: () -> Unit,
     val onBack: () -> Unit,
+    val onForgotPassword: () -> Unit,
 )
 
 @Composable
@@ -100,7 +105,14 @@ internal fun AuthScreen(state: AuthUiState, actions: AuthScreenActions) {
             .padding(horizontal = 24.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      AuthHeader(signup, enabled, actions.onBack)
+      AuthHeader(
+          stringResource(if (signup) R.string.auth_signup_title else R.string.auth_login_title),
+          stringResource(
+              if (signup) R.string.auth_signup_subtitle else R.string.auth_login_subtitle
+          ),
+          enabled,
+          actions.onBack,
+      )
       AuthModeTabs(state.mode, enabled, actions.onModeChange)
       AuthForm(state, actions, enabled, submit)
       AuthAlternativeActions(signup, enabled, actions)
@@ -109,7 +121,7 @@ internal fun AuthScreen(state: AuthUiState, actions: AuthScreenActions) {
 }
 
 @Composable
-private fun AuthHeader(signup: Boolean, enabled: Boolean, onBack: () -> Unit) {
+internal fun AuthHeader(title: String, subtitle: String, enabled: Boolean, onBack: () -> Unit) {
   val colors = MaterialTheme.colorScheme
   Row(
       verticalAlignment = Alignment.CenterVertically,
@@ -130,14 +142,8 @@ private fun AuthHeader(signup: Boolean, enabled: Boolean, onBack: () -> Unit) {
         style = MaterialTheme.typography.labelMedium,
     )
   }
-  Text(
-      stringResource(if (signup) R.string.auth_signup_title else R.string.auth_login_title),
-      style = MaterialTheme.typography.headlineLarge,
-  )
-  Text(
-      stringResource(if (signup) R.string.auth_signup_subtitle else R.string.auth_login_subtitle),
-      color = colors.onSurfaceVariant,
-  )
+  Text(title, style = MaterialTheme.typography.headlineLarge)
+  Text(subtitle, color = colors.onSurfaceVariant)
 }
 
 @Composable
@@ -232,6 +238,19 @@ private fun AuthForm(
         done = !signup,
         onSubmit = submit,
     )
+    if (!signup)
+        TextButton(
+            onClick = actions.onForgotPassword,
+            enabled = enabled,
+            contentPadding = PaddingValues(0.dp),
+            modifier = Modifier.testTag(AuthTestTags.FORGOT_PASSWORD),
+        ) {
+          Text(
+              stringResource(R.string.auth_forgot_password),
+              color = MaterialTheme.colorScheme.primary,
+              style = MaterialTheme.typography.bodySmall,
+          )
+        }
     if (signup)
         AuthField(
             state.confirmation,
@@ -329,6 +348,7 @@ private fun AuthPreview(mode: AuthMode) {
             { state = state.copy(password = it) },
             { state = state.copy(confirmation = it) },
             { state = AuthUiState(mode = it) },
+            {},
             {},
             {},
             {},

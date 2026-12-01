@@ -1,5 +1,6 @@
 package com.commando.app.ui.auth
 
+// AI assistance: Claude Code (#397).
 import android.util.Patterns
 import androidx.credentials.Credential
 import androidx.lifecycle.ViewModel
@@ -22,6 +23,14 @@ enum class FieldError {
   INVALID_EMAIL,
   PASSWORD_MISMATCH,
 }
+
+/** Shared check for the trimmed email of every authentication form. */
+internal fun validateEmail(email: String): FieldError? =
+    when {
+      email.isBlank() -> FieldError.REQUIRED
+      !Patterns.EMAIL_ADDRESS.matcher(email).matches() -> FieldError.INVALID_EMAIL
+      else -> null
+    }
 
 data class AuthUiState(
     val mode: AuthMode = AuthMode.LOGIN,
@@ -85,12 +94,7 @@ class AuthViewModel(
             fullNameError =
                 if (state.mode == AuthMode.SIGN_UP && state.fullName.isBlank()) FieldError.REQUIRED
                 else null,
-            emailError =
-                when {
-                  email.isBlank() -> FieldError.REQUIRED
-                  !Patterns.EMAIL_ADDRESS.matcher(email).matches() -> FieldError.INVALID_EMAIL
-                  else -> null
-                },
+            emailError = validateEmail(email),
             passwordError = if (state.password.isBlank()) FieldError.REQUIRED else null,
             confirmationError =
                 when {

@@ -10,11 +10,13 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
+import com.commando.app.data.repository.FirebasePayoutOnboardingRepository
 import com.commando.app.data.repository.NotificationRepository
 import com.commando.app.model.authentication.AuthException
 import com.commando.app.ui.notifications.NotificationInboxScreen
@@ -23,6 +25,8 @@ import com.commando.app.ui.notifications.NotificationsViewModel
 import com.commando.app.ui.orders.SessionOrderViewModel
 import com.commando.app.ui.profile.AppLanguage
 import com.commando.app.ui.profile.EditProfileScreen
+import com.commando.app.ui.profile.PayoutOnboardingScreen
+import com.commando.app.ui.profile.PayoutOnboardingViewModel
 import com.commando.app.ui.profile.ProfileEditTestTags
 import com.commando.app.ui.profile.ProfileHelpScreen
 import com.commando.app.ui.profile.ProfileLanguageScreen
@@ -50,6 +54,8 @@ internal fun NavGraphBuilder.profileRoutes(
     profileViewModel: ProfileViewModel,
     publicNameWrites: PublicNameWritesViewModel,
     session: SessionDependencies,
+    userId: String,
+    isCommandoMode: () -> Boolean,
     photoSnackbarHost: SnackbarHostState,
     actions: ProfileRouteActions,
 ) {
@@ -73,10 +79,35 @@ internal fun NavGraphBuilder.profileRoutes(
         onNotificationPreferences = {
           navController.openScreen(CommandoScreens.NotificationPreferences)
         },
+        onPayouts =
+            if (isCommandoMode()) {
+              { navController.openScreen(CommandoScreens.PayoutOnboarding) }
+            } else null,
         onEdit = {
           profileViewModel.beginEditing()
           navController.navigate(CommandoScreens.EditProfile.name) { launchSingleTop = true }
         },
+    )
+  }
+  composable(route = CommandoScreens.PayoutOnboarding.name) { entry ->
+    val model: PayoutOnboardingViewModel =
+        viewModel(viewModelStoreOwner = entry) {
+          PayoutOnboardingViewModel(FirebasePayoutOnboardingRepository(userId))
+        }
+    val state by model.uiState.collectAsState()
+    val uriHandler = LocalUriHandler.current
+    RefreshOnResume(model, model::refresh)
+    LaunchedEffect(state.onboardingUrl) {
+      state.onboardingUrl?.let { url ->
+        val opened = runCatching { uriHandler.openUri(url) }.isSuccess
+        model.linkHandled(opened)
+      }
+    }
+    PayoutOnboardingScreen(
+        state,
+        { navController.popBackStack() },
+        model::startOrResume,
+        model::refresh,
     )
   }
   composable(route = CommandoScreens.Notifications.name) {

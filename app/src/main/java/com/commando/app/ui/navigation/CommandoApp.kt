@@ -404,6 +404,8 @@ private fun AuthenticatedApp(
           profileViewModel = profileViewModel,
           publicNameWrites = publicNameWrites,
           session = session,
+          userId = userId,
+          isCommandoMode = { appUiState.mode == AppMode.Commando },
           photoSnackbarHost = photoSnackbarHost,
           actions =
               ProfileRouteActions(

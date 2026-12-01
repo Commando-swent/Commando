@@ -62,6 +62,7 @@ fun ProfileScreen(
     onLanguage: (() -> Unit)? = null,
     onNotifications: (() -> Unit)? = null,
     onNotificationPreferences: (() -> Unit)? = null,
+    onPayouts: (() -> Unit)? = null,
 ) {
   Column(
       modifier
@@ -119,6 +120,10 @@ fun ProfileScreen(
                 Modifier.testTag(ProfileTestTags.ORDER_HISTORY),
                 R.drawable.profile_order_history,
             )
+            if (onPayouts != null) {
+              HorizontalDivider()
+              ProfileMenuRow(R.string.payouts_title, onPayouts)
+            }
           }
           ProfileMenuSection(R.string.profile_preferences) {
             ProfileMenuRow(

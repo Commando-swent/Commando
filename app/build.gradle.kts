@@ -48,6 +48,15 @@ android {
       enableUnitTestCoverage = true
       enableAndroidTestCoverage = true
     }
+
+    // The local APK installs alongside the regular app and uses only Firebase emulators.
+    create("local") {
+      initWith(getByName("debug"))
+      applicationIdSuffix = ".local"
+      matchingFallbacks += "debug"
+      enableUnitTestCoverage = false
+      enableAndroidTestCoverage = false
+    }
   }
 
   testCoverage { jacocoVersion = "0.8.11" }
@@ -94,6 +103,12 @@ android {
     resources.directories.clear()
   }
 }
+
+// Firebase Functions can use a legacy push token when Firebase Instance ID is installed.
+// The emulator APK needs only Firebase Auth tokens and must avoid remote push registration.
+configurations
+    .matching { it.name == "localRuntimeClasspath" }
+    .configureEach { exclude(group = "com.google.firebase", module = "firebase-iid") }
 
 // With AGP 9+ the JVM target is set outside the Android block.
 kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
@@ -151,6 +166,7 @@ dependencies {
   // Firebase
   implementation(platform(libs.firebase.bom))
   implementation(libs.firebase.auth)
+  implementation(libs.firebase.functions)
   implementation(libs.firebase.firestore)
 
   // Authentication and coroutines

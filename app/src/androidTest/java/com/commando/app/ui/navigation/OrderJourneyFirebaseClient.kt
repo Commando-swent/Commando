@@ -61,6 +61,9 @@ internal suspend fun FirebaseAuth.signInCampusUser(
 ): String {
   val uid = checkNotNull(createUserWithEmailAndPassword(email, password).await().user).uid
   markEmailVerified(uid)
+  // Signing in again as the same uid does not notify auth state listeners, so a running app
+  // would keep the unverified user: sign out first.
+  signOut()
   signInWithEmailAndPassword(email, password).await()
   return uid
 }

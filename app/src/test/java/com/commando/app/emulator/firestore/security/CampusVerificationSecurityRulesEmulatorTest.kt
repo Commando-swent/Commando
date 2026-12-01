@@ -33,6 +33,8 @@ class CampusVerificationSecurityRulesEmulatorTest {
       unverified.auth.signInNewUser(verified = false)
       outsider.auth.signInNewUser("outsider-${UUID.randomUUID()}@gmail.com")
       val trip = (trips(campus).publishTrip(newTrip) as TripResult.Success).data
+      // Firestore stores microseconds, so compare with the stored trip, not the local one.
+      val stored = trips(campus).getTripById(trip.id).also { assertTrue(it is TripResult.Success) }
       val draft = OrderDraft(trip.id, listOf(OrderItem("milk", "Milk", 220, 1)), 100)
       for (client in listOf(unverified, outsider)) {
         assertEquals(
@@ -43,7 +45,7 @@ class CampusVerificationSecurityRulesEmulatorTest {
             OrderResult.Error(OrderError.PermissionDenied),
             orders(client).createOrder(draft),
         )
-        assertEquals(TripResult.Success(trip), trips(client).getTripById(trip.id))
+        assertEquals(stored, trips(client).getTripById(trip.id))
         val uid = checkNotNull(client.auth.currentUser).uid
         // Owners may always erase their own data, verified or not.
         for (path in

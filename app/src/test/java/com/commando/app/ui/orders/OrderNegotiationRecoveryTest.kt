@@ -120,6 +120,29 @@ internal class OrderNegotiationRecoveryTest : NegotiationViewModelTestBase() {
   }
 
   @Test
+  fun checkoutWithoutConfirmedTermsDoesNotRead() = runTest {
+    user = initial.order.requesterId
+    read = { OrderResult.Error(OrderError.Unknown) }
+    val vm = loaded()
+    vm.checkout()
+    vm.onCheckoutHandled()
+    advanceUntilIdle()
+    assertEquals(1, reads)
+    assertEquals(OrderNegotiationState.Unavailable, vm.uiState.value)
+  }
+
+  @Test
+  fun handlingCheckoutBeforeItIsReadyKeepsTheState() = runTest {
+    user = initial.order.requesterId
+    read = { OrderResult.Success(agreed) }
+    val vm = loaded()
+    val before = vm.uiState.value
+    vm.onCheckoutHandled()
+    assertEquals(before, vm.uiState.value)
+    assertFalse(content(vm).checkoutReady)
+  }
+
+  @Test
   fun competingChangePreventsCheckoutWithPreviouslyAgreedTerms() = runTest {
     user = initial.order.requesterId
     read = { OrderResult.Success(agreed) }

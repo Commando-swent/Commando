@@ -108,7 +108,8 @@ class OrderNegotiationViewModel(
    */
   fun checkout() {
     if (!active() || offline() || pending != null || job?.isActive == true) return
-    if (content()?.snapshot?.order?.requesterId != viewerId) return
+    val current = content() ?: return
+    if (current.snapshot.order.requesterId != viewerId) return
     job = viewModelScope.launch {
       load()
       if (!active()) return@launch
@@ -127,9 +128,8 @@ class OrderNegotiationViewModel(
 
   /** Consumes the one-shot checkout signal once the UI has navigated. */
   fun onCheckoutHandled() {
-    content()
-        ?.takeIf { it.checkoutReady }
-        ?.let { mutableState.value = it.copy(checkoutReady = false) }
+    val state = content() ?: return
+    if (state.checkoutReady) mutableState.value = state.copy(checkoutReady = false)
   }
 
   /** Explicit retry only; an uncertain write cannot be replaced by a new proposal. */

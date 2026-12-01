@@ -3,6 +3,10 @@ package com.commando.app.ui.orders
 // AI assistance: OpenAI Codex. Prevent displaying an agreement against a different payment order.
 import com.commando.app.model.OfferStatus
 import com.commando.app.model.OrderStatus
+import com.commando.app.model.Payment
+import com.commando.app.model.PaymentMethod
+import com.commando.app.model.PaymentStatus
+import com.commando.app.model.totalCents
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -13,6 +17,18 @@ class NegotiatedCheckoutTest {
       }
   private val checkout = CheckoutUiState.Content(snapshot.order, snapshot.trip, null)
   private val offer = OrderNegotiationState.Content(snapshot, snapshot.order.requesterId)
+  private val paidCheckout =
+      checkout.copy(
+          payment =
+              Payment(
+                  snapshot.order.id,
+                  snapshot.order.id,
+                  snapshot.order.requesterId,
+                  snapshot.order.totalCents,
+                  PaymentMethod.TWINT,
+                  PaymentStatus.CONFIRMED,
+              )
+      )
 
   @Test
   fun confirmedHandoffPreservesThePersistedOrder() {
@@ -62,6 +78,33 @@ class NegotiatedCheckoutTest {
         CheckoutUiState.SessionEnded,
         checkout.withNegotiation(OrderNegotiationState.SessionEnded),
     )
+  }
+
+  @Test
+  fun confirmedReceiptStaysReadableAfterTheOrderMovesToHandoff() {
+    val handoff = snapshot.order.copy(status = OrderStatus.READY_FOR_HANDOFF)
+    val paid = paidCheckout.copy(order = handoff)
+    assertEquals(paid, paid.withNegotiation(offer.copy(snapshot = snapshot.copy(order = handoff))))
+  }
+
+  @Test
+  fun confirmedReceiptDropsTheAgreedHandoffWhenItCannotBeVerified() {
+    val paid = paidCheckout.copy(agreedTerms = snapshot.offer.terms)
+    val handoff = snapshot.order.copy(status = OrderStatus.READY_FOR_HANDOFF)
+    val moved = offer.copy(snapshot = snapshot.copy(order = handoff))
+    assertEquals(paid.copy(agreedTerms = null), paid.withNegotiation(moved))
+  }
+
+  @Test
+  fun confirmedReceiptStaysReadableWhileTheAgreementReloads() {
+    assertEquals(paidCheckout, paidCheckout.withNegotiation(OrderNegotiationState.Loading))
+    assertEquals(paidCheckout, paidCheckout.withNegotiation(OrderNegotiationState.Unavailable))
+  }
+
+  @Test
+  fun confirmedReceiptForAnotherOrderIsIneligible() {
+    val other = offer.copy(snapshot = snapshot.copy(order = snapshot.order.copy(id = "other")))
+    assertEquals(CheckoutUiState.Ineligible, paidCheckout.withNegotiation(other))
   }
 
   @Test

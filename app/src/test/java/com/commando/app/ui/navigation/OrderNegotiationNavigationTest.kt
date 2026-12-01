@@ -26,6 +26,7 @@ import com.commando.app.data.repository.OrderError
 import com.commando.app.data.repository.OrderNegotiationRepository
 import com.commando.app.data.repository.OrderRepository
 import com.commando.app.data.repository.OrderResult
+import com.commando.app.data.repository.PaymentRepository
 import com.commando.app.model.OfferStatus
 import com.commando.app.model.OrderDecision
 import com.commando.app.model.OrderNegotiation
@@ -79,6 +80,7 @@ class OrderNegotiationNavigationTest {
       FakeOrderRepository({ requester }, listOf(original.order), tripRepository = trips)
   private var reads = 0
   private var failReadsAfter: Int? = null
+  private var latestPayments: FakePaymentRepository? = null
   private val negotiation =
       object : OrderNegotiationRepository {
         override suspend fun get(orderId: String): OrderResult<OrderNegotiation> {
@@ -142,11 +144,19 @@ class OrderNegotiationNavigationTest {
               if (!payments) null
               else
                   { identity ->
-                    FakePaymentRepository(
-                        identity,
-                        listOf(stored.order),
-                        mapOf(original.trip.id to original.trip.ownerId),
-                    )
+                    val fake =
+                        FakePaymentRepository(
+                            identity,
+                            listOf(stored.order),
+                            mapOf(original.trip.id to original.trip.ownerId),
+                        )
+                    latestPayments = fake
+                    // Each screen captures the current order; reads see the latest payment, so
+                    // Order Details reads the payment confirmed in checkout.
+                    object : PaymentRepository by fake {
+                      override suspend fun getPayment(orderId: String) =
+                          (latestPayments ?: fake).getPayment(orderId)
+                    }
                   },
       )
     }
@@ -189,6 +199,12 @@ class OrderNegotiationNavigationTest {
     tag(CheckoutTestTags.PRIMARY).performClick()
     tag(CheckoutTestTags.CONFIRMED).assertExists()
     compose.onNodeWithText("Esplanade", substring = true).assertExists()
+    tag(CheckoutTestTags.BACK).performClick()
+    tag(NegotiationTestTags.CARD).assertExists()
+    tag(OrderDetailsTestTags.PAYMENT_STATUS)
+        .performScrollTo()
+        .assertTextContains("Paid with", substring = true)
+    tag(NegotiationTestTags.CHECKOUT).assertDoesNotExist()
   }
 
   @Test

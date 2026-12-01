@@ -159,13 +159,16 @@ internal fun NavGraphBuilder.ordersRoutes(
               {
                 NegotiationEntry(
                     controller,
-                    paymentRepositoryFactory?.let {
-                      {
-                        navController.navigate(CommandoScreens.checkoutRoute(orderId)) {
-                          launchSingleTop = true
-                        }
-                      }
-                    },
+                    // Same persisted-payment guard as the Pay button: hidden once confirmed.
+                    canPay = (state as? OrderDetailsUiState.Content)?.canPay == true,
+                    onCheckout =
+                        paymentRepositoryFactory?.let {
+                          {
+                            navController.navigate(CommandoScreens.checkoutRoute(orderId)) {
+                              launchSingleTop = true
+                            }
+                          }
+                        },
                 )
               }
             },
@@ -322,9 +325,17 @@ private fun RefreshOrderAfterChat(entry: NavBackStackEntry, model: OrderDetailsV
   }
 }
 
-/** Consume readiness only in the active screen, using its current navigation callback. */
+/**
+ * Consume readiness only in the active screen, using its current navigation callback. [canPay]
+ * comes from the persisted payment read, so a confirmed payment no longer offers checkout here; the
+ * payment card's "View payment" opens the receipt instead.
+ */
 @Composable
-private fun NegotiationEntry(model: OrderNegotiationViewModel, onCheckout: (() -> Unit)?) {
+private fun NegotiationEntry(
+    model: OrderNegotiationViewModel,
+    canPay: Boolean,
+    onCheckout: (() -> Unit)?,
+) {
   val state by model.uiState.collectAsStateWithLifecycle()
   val navigate by rememberUpdatedState(onCheckout)
   val owner = LocalLifecycleOwner.current
@@ -346,6 +357,7 @@ private fun NegotiationEntry(model: OrderNegotiationViewModel, onCheckout: (() -
       onCheckout =
           if (
               onCheckout != null &&
+                  canPay &&
                   (state as? OrderNegotiationState.Content)?.snapshot?.checkoutOrder != null
           )
               { _, _ -> model.checkout() }

@@ -51,7 +51,7 @@ class NotificationNavigationTest {
 
   private fun node(tag: String) = compose.onNodeWithTag(tag)
 
-  private val auth = FakeAuthRepository(AuthUser("alice", "Alice", "alice@example.com"))
+  private val auth = FakeAuthRepository(FakeAuthRepository.campusUser("alice", "Alice"))
   private val repository = RecordingNotifications(listOf(notice))
   private val requestedOrders = mutableListOf<String>()
 
@@ -192,7 +192,7 @@ class NotificationNavigationTest {
     openNotice()
     compose.runOnIdle { assertEquals(listOf(notice.event.orderId), requestedOrders) }
     compose.runOnIdle {
-      val nextUser = AuthUser("bob", "Bob", "bob@example.com")
+      val nextUser = FakeAuthRepository.campusUser("bob", "Bob")
       auth.signInWithEmailResult = Result.success(nextUser)
       runBlocking { auth.signInWithEmail(nextUser.email!!, "unused") }
     }

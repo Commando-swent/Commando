@@ -27,6 +27,7 @@ class VerifyEmailScreenTest {
     val repository = FakeAuthRepository(AuthUser("alex", email = "alex@epfl.ch"))
     val viewModel = VerifyEmailViewModel(repository)
     compose.setContent { VerifyEmailScreen(viewModel) {} }
+    compose.onNodeWithText("Verification email sent.").assertDoesNotExist()
     val polite = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
     compose.onNodeWithTag(VerifyEmailTestTags.RESEND).performScrollTo().performClick()
     compose.onNodeWithText("Verification email sent.").assert(polite)
@@ -34,6 +35,20 @@ class VerifyEmailScreenTest {
     compose.onNodeWithTag(VerifyEmailTestTags.RESEND).performScrollTo().performClick()
     compose.onNodeWithText("Too many attempts. Please try again later.").assert(polite)
     compose.onNodeWithText("Verification email sent.").assertDoesNotExist()
+  }
+
+  @Test
+  fun nonCampusSignOutFailureShowsErrorAndDoesNotNavigate() {
+    val repository =
+        FakeAuthRepository(AuthUser("alex", email = "alex@gmail.com", isEmailVerified = true))
+    repository.signOutResult = Result.failure(AuthException.Network())
+    var navigated = false
+    val viewModel = VerifyEmailViewModel(repository)
+    compose.setContent { VerifyEmailScreen(viewModel) { navigated = true } }
+    compose.onNodeWithTag(VerifyEmailTestTags.OTHER_EMAIL).performScrollTo().performClick()
+    compose.onNodeWithText("Check your connection and try again.").assertExists()
+    compose.onNodeWithTag(VerifyEmailTestTags.SCREEN).assertExists()
+    compose.runOnIdle { assertFalse(navigated) }
   }
 
   @Test

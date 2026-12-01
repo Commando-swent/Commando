@@ -40,12 +40,16 @@ class VerifyEmailViewModel(private val repository: AuthRepository) : ViewModel()
       MutableStateFlow(VerifyEmailUiState(email, CampusEligibility.isCampusEmail(email)))
   val uiState: StateFlow<VerifyEmailUiState> = mutableState.asStateFlow()
 
+  /** Sends a verification link, showing SENT only on success. Ignores calls while busy. */
   fun resend() =
       perform(VerifyEmailAction.RESEND) {
         repository.sendEmailVerification().map { VerifyEmailNotice.SENT }
       }
 
-  /** Session observation leaves this screen once the reloaded user is eligible. */
+  /**
+   * Reloads verification and the token. Session observation leaves this screen only for an eligible
+   * campus account; otherwise shows NOT_VERIFIED. Ignores calls while busy.
+   */
   fun checkVerified() =
       perform(VerifyEmailAction.CHECK) {
         repository.reloadCurrentUser().map { user ->
@@ -54,7 +58,10 @@ class VerifyEmailViewModel(private val repository: AuthRepository) : ViewModel()
         }
       }
 
-  /** Returns true once signed out, so the caller can also clear the Google account picker. */
+  /**
+   * Signs out unless busy. Returns true only on success so the caller can clear the Google account
+   * picker; on failure, retains this screen and exposes the repository error.
+   */
   fun useDifferentEmail(): Boolean {
     if (uiState.value.isLoading) return false
     val result = repository.signOut()

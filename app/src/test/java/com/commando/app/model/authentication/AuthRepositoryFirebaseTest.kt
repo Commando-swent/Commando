@@ -482,30 +482,55 @@ class AuthRepositoryFirebaseTest {
     verify(exactly = 1) { user.sendEmailVerification() }
   }
 
+  private fun currentFirebaseUser(): FirebaseUser =
+      firebaseUser(alice).also { every { auth.currentUser } returns it }
+
   @Test
-  fun verificationEmailAndReloadMapErrorsAndRefreshTheTokenOnceVerified() = runTest {
-    val user = firebaseUser(alice)
-    every { auth.currentUser } returns user
+  fun verificationEmailMapsNetworkFailure() = runTest {
+    val user = currentFirebaseUser()
     every { user.sendEmailVerification() } returns Tasks.forException(FirebaseNetworkException("x"))
     assertTrue(repository.sendEmailVerification().exceptionOrNull() is AuthException.Network)
+  }
+
+  @Test
+  fun reloadMapsRateLimiting() = runTest {
+    val user = currentFirebaseUser()
     every { user.reload() } returns Tasks.forException(FirebaseTooManyRequestsException("x"))
     assertTrue(repository.reloadCurrentUser().exceptionOrNull() is AuthException.TooManyRequests)
-    // A task cancelled by Firebase, not by the caller, is a failure.
+  }
+
+  @Test
+  fun firebaseCancelledVerificationTaskMapsToUnknown() = runTest {
+    val user = currentFirebaseUser()
     every { user.sendEmailVerification() } returns Tasks.forCanceled()
     assertTrue(repository.sendEmailVerification().exceptionOrNull() is AuthException.Unknown)
+  }
+
+  @Test
+  fun reloadRejectsAnAccountSwitch() = runTest {
+    val user = currentFirebaseUser()
     every { user.reload() } answers
         {
           every { auth.currentUser } returns firebaseUser(bob)
           Tasks.forResult(null)
         }
     assertTrue(repository.reloadCurrentUser().exceptionOrNull() is AuthException.SessionChanged)
-    every { auth.currentUser } returns user
+  }
+
+  @Test
+  fun reloadRefreshesTokenOnlyWhenVerified() = runTest {
+    val user = currentFirebaseUser()
     every { user.reload() } returns Tasks.forResult(null)
     every { user.getIdToken(true) } returns Tasks.forResult(null)
     assertEquals(alice, repository.reloadCurrentUser().getOrThrow())
+    verify(exactly = 0) { user.getIdToken(true) }
     every { user.isEmailVerified } returns true
     assertEquals(alice.copy(isEmailVerified = true), repository.reloadCurrentUser().getOrThrow())
     verify(exactly = 1) { user.getIdToken(true) }
+  }
+
+  @Test
+  fun verificationWithoutSessionFailsAndReloadReturnsNull() = runTest {
     every { auth.currentUser } returns null
     assertTrue(repository.sendEmailVerification().exceptionOrNull() is AuthException.SessionChanged)
     assertEquals(Result.success(null), repository.reloadCurrentUser())

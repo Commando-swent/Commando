@@ -7,6 +7,10 @@ import com.commando.app.model.authentication.AuthException
 import com.commando.app.model.authentication.AuthRepository
 import com.commando.app.model.authentication.CampusEligibility
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,16 +26,20 @@ class SessionViewModel(private val repository: AuthRepository) : ViewModel() {
   private val mutableState = MutableStateFlow(SessionUiState(user = repository.currentUser))
   val uiState: StateFlow<SessionUiState> = mutableState.asStateFlow()
 
-  // Account whose ID token was refreshed in this process; see init.
-  private var refreshedUid: String? = null
+  private var sessionUid: String? = null
+  private var sessionGeneration = 0L
+  private var refreshed = false
+  private var refreshStarted = false
+  private var refreshJob: Job? = null
 
   init {
     viewModelScope.launch {
       repository.observeAuthState().collect { user ->
-        // Once per account: a token minted before verification is denied writes until it expires.
-        if (user != null && user.uid != refreshedUid && CampusEligibility.isEligible(user)) {
-          refreshedUid = user.uid
-          launch { repository.reloadCurrentUser() }
+        if (user?.uid != sessionUid) {
+          resetRefresh(user?.uid)
+        }
+        if (user != null && CampusEligibility.isEligible(user) && !refreshStarted) {
+          refreshToken()
         }
         mutableState.update { state ->
           state.copy(
@@ -43,12 +51,52 @@ class SessionViewModel(private val repository: AuthRepository) : ViewModel() {
     }
   }
 
+  private fun resetRefresh(uid: String?) {
+    sessionGeneration++
+    refreshJob?.cancel()
+    refreshJob = null
+    sessionUid = uid
+    refreshed = false
+    refreshStarted = false
+  }
+
+  /** Retries a failed token refresh; active and successful refreshes are never duplicated. */
+  fun retryTokenRefresh() {
+    if (
+        !refreshed &&
+            refreshJob?.isActive != true &&
+            repository.currentUser?.let(CampusEligibility::isEligible) == true
+    ) {
+      refreshToken()
+    }
+  }
+
+  private fun refreshToken() {
+    val generation = sessionGeneration
+    refreshStarted = true
+    refreshJob = viewModelScope.launch {
+      // Bound automatic retries: reload can re-emit auth state, including on failure.
+      repeat(3) { attempt ->
+        val result = repository.reloadCurrentUser()
+        currentCoroutineContext().ensureActive()
+        if (generation != sessionGeneration) return@launch
+        result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+        if (result.isSuccess) {
+          refreshed = true
+          return@launch
+        }
+        if (attempt < 2) delay(1_000L)
+      }
+    }
+  }
+
   /** Returns success so provider cleanup runs only after repository sign-out succeeds. */
   fun signOut(): Boolean {
     mutableState.update { it.copy(signOutError = null) }
     return try {
       repository
           .signOut()
+          .onSuccess { resetRefresh(null) }
           .onFailure { error ->
             mutableState.update {
               it.copy(signOutError = error as? AuthException ?: AuthException.Unknown(error))

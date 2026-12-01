@@ -35,6 +35,44 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class OrderFirestoreSecurityRulesEmulatorTest {
   @Test
+  fun deliverySummaryAndWitnessRequireCampusEligibility() =
+      withReliability { owner, requester, order ->
+        assertTrue(orders(owner).markReadyForHandoff(order.id) is OrderResult.Success)
+        assertCampusWriteRequiresEligibility(requester) { actor ->
+          actor.firestore
+              .runBatch {
+                it.recordDelivery(
+                    actor,
+                    order.id,
+                    owner.auth.currentUser!!.uid,
+                    tripId = order.tripId,
+                )
+              }
+              .await()
+        }
+      }
+
+  @Test
+  fun orderDecisionEventsRequireCampusEligibility() = withReliability { owner, requester, order ->
+    val pending = createOrder(requester, order.tripId)
+    assertCampusWriteRequiresEligibility(owner) { actor ->
+      actor.firestore
+          .runBatch {
+            it.update(
+                actor.firestore.collection("orders").document(pending.id),
+                "status",
+                "ACCEPTED",
+            )
+            it.set(
+                actor.firestore.collection("orderEvents").document("${pending.id}_ORDER_ACCEPTED"),
+                event(pending.id, pending.requesterId, "ORDER_ACCEPTED"),
+            )
+          }
+          .await()
+    }
+  }
+
+  @Test
   fun requesterEditsAreAtomicValidatedAndDoNotChangeIdentity() = runTest {
     withClients("owner" to true, "requester" to true, "outsider" to true, "anonymous" to false) {
         (owner, requester, outsider, anonymous) ->

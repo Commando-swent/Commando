@@ -3,7 +3,7 @@
     <string name="auth_campus_email_required">Utilisez votre e-mail EPFL (@epfl.ch)</string>
     <string name="verify_email_title">Vérifiez votre e-mail.</string>
     <string name="verify_email_subtitle">Une dernière étape pour rejoindre votre campus.</string>
-    <string name="verify_email_body">Nous avons envoyé un lien de vérification dans votre boîte EPFL. Ouvrez-le, puis revenez pour continuer.</string>
+    <string name="verify_email_body">Ouvrez le lien de vérification dans votre boîte EPFL, puis revenez pour continuer. Si vous avez besoin d’un lien, touchez « Renvoyer l’e-mail ».</string>
     <string name="verify_email_check">J’ai vérifié mon e-mail</string>
     <string name="verify_email_resend">Renvoyer l’e-mail</string>
     <string name="verify_email_checking">Vérification…</string>

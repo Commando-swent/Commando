@@ -56,7 +56,6 @@ fun VerifyEmailScreen(viewModel: VerifyEmailViewModel, onSignedOut: () -> Unit) 
             AuthError(stringResource(R.string.verify_email_not_verified, state.email.orEmpty()))
         null -> Unit
       }
-      state.error?.let { AuthError(stringResource(it.messageResource())) }
       Button(viewModel::checkVerified, wide.testTag(VerifyEmailTestTags.CHECK), enabled) {
         val checking = state.pending == VerifyEmailAction.CHECK
         Text(
@@ -76,6 +75,7 @@ fun VerifyEmailScreen(viewModel: VerifyEmailViewModel, onSignedOut: () -> Unit) 
     } else {
       AuthError(stringResource(R.string.verify_email_not_campus))
     }
+    state.error?.let { AuthError(stringResource(it.messageResource())) }
     TextButton(
         { if (viewModel.useDifferentEmail()) onSignedOut() },
         Modifier.testTag(VerifyEmailTestTags.OTHER_EMAIL),

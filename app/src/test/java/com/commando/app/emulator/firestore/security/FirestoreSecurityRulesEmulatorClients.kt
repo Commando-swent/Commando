@@ -204,6 +204,11 @@ internal suspend fun FirebaseAuth.signInNewUser(
           .parseEmulatorHostAndPort()
   val signUp = URL("http://$host:$port/identitytoolkit.googleapis.com/v1/accounts:signUp?key=fake")
   val uid = JSONObject(ownerRequest("POST", signUp, account)).getString("localId")
+  signInExistingUser(uid)
+  return uid
+}
+
+private suspend fun FirebaseAuth.signInExistingUser(uid: String) {
   val audience =
       "https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit"
   val claims = JSONObject().put("uid", uid).put("aud", audience)
@@ -212,7 +217,6 @@ internal suspend fun FirebaseAuth.signInNewUser(
         Base64.getUrlEncoder().withoutPadding().encodeToString(it.toString().toByteArray())
       }
   signInWithCustomToken(token).await()
-  return uid
 }
 
 private fun createFirebaseApp(name: String): FirebaseApp {
@@ -300,3 +304,42 @@ private const val DOCUMENTS_PATH = "projects/$PROJECT_ID/databases/(default)/doc
 private const val OWNER_REQUEST_TIMEOUT_MS = 10_000
 private const val FIRESTORE_EMULATOR_HOST_ENVIRONMENT_VARIABLE = "FIRESTORE_EMULATOR_HOST"
 private const val FIREBASE_AUTH_EMULATOR_HOST_ENVIRONMENT_VARIABLE = "FIREBASE_AUTH_EMULATOR_HOST"
+
+/**
+ * Uses fresh SDK connections for the same UID and valid fixture, avoiding an existing Firestore
+ * stream's cached token. Rejects unverified campus and verified non-campus tokens, then allows a
+ * verified campus token. Only the account's email and verification flag change.
+ */
+internal suspend fun assertCampusWriteRequiresEligibility(
+    client: EmulatorClient,
+    write: suspend (EmulatorClient) -> Unit,
+) {
+  val user = checkNotNull(client.auth.currentUser)
+  val email = checkNotNull(user.email)
+  val host = checkNotNull(System.getenv(FIREBASE_AUTH_EMULATOR_HOST_ENVIRONMENT_VARIABLE))
+  fun account(address: String, verified: Boolean) {
+    ownerRequest(
+        "POST",
+        URL("http://$host/identitytoolkit.googleapis.com/v1/accounts:update?key=fake"),
+        JSONObject().put("localId", user.uid).put("email", address).put("emailVerified", verified),
+    )
+  }
+  try {
+    withClients("unverified" to false, "non-campus" to false, "eligible" to false) { clients ->
+      val cases =
+          listOf(email to false, "outsider-${UUID.randomUUID()}@gmail.com" to true, email to true)
+      for ((index, actor) in clients.withIndex()) {
+        val (address, verified) = cases[index]
+        account(address, verified)
+        actor.auth.signInExistingUser(user.uid)
+        val claims = actor.auth.currentUser!!.getIdToken(false).await().claims
+        assertEquals(address, claims["email"])
+        assertEquals(verified, claims["email_verified"])
+        if (index == 2) write(actor)
+        else assertPermissionDenied("campus eligibility case $index") { write(actor) }
+      }
+    }
+  } finally {
+    account(email, true)
+  }
+}

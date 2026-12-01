@@ -7,8 +7,6 @@ import com.commando.app.model.authentication.AuthRepositoryFirebase
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.FirebaseFirestoreException
-import com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
 import com.google.firebase.firestore.Source
 import java.security.MessageDigest
 import java.time.Instant
@@ -60,9 +58,9 @@ class CampusVerificationSecurityRulesEmulatorTest {
     }
   }
 
-  /** One representative client write per match block whose creates or updates were gated. */
+  /** Covers trips, orders, chat, payments, positions, checklists and profile/preferences writes. */
   @Test
-  fun everyGatedWriteNeedsAVerifiedExactCampusEmail() = runTest {
+  fun coreWritesNeedAVerifiedExactCampusEmail() = runTest {
     val clients = listOf("campus", "unverified", "gmail", "sub", "suffix", "prefix")
     withClients(*clients.map { it to false }.toTypedArray()) { all ->
       val emails =
@@ -94,8 +92,9 @@ class CampusVerificationSecurityRulesEmulatorTest {
                 "order create" to
                     {
                       val draft = OrderDraft(other, listOf(OrderItem("milk", "Milk", 220, 1)), 100)
-                      if (orders(client).createOrder(draft) !is OrderResult.Success)
-                          throw FirebaseFirestoreException("order denied", PERMISSION_DENIED)
+                      val result = orders(client).createOrder(draft)
+                      if (index == 0) assertTrue("$result", result is OrderResult.Success)
+                      else assertEquals(OrderResult.Error(OrderError.PermissionDenied), result)
                     },
                 "chat message" to
                     {
@@ -175,7 +174,7 @@ class CampusVerificationSecurityRulesEmulatorTest {
                     },
             )
         for ((description, write) in writes) {
-          if (index == 0) write()
+          if (index == 0 || description == "order create") write()
           else assertPermissionDenied("${clients[index]} $description") { write() }
         }
       }

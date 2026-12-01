@@ -29,6 +29,20 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class NotificationFirestoreSecurityRulesEmulatorTest {
   @Test
+  fun inboxCreationAndReadUpdatesRequireCampusEligibility() = runTest {
+    withClients("recipient" to true) { (client) ->
+      val event = seed(client)
+      val data = Schema.eventData(event) + mapOf(Schema.VISIBLE to true, Schema.IS_READ to false)
+      assertCampusWriteRequiresEligibility(client) { actor ->
+        entries(actor).document(event.id).set(data).await()
+      }
+      assertCampusWriteRequiresEligibility(client) { actor ->
+        entries(actor).document(event.id).update(Schema.IS_READ, true).await()
+      }
+    }
+  }
+
+  @Test
   fun readStateAndPreferencesSurviveAFreshAuthenticatedClient() = runTest {
     withClients("first" to false, "fresh" to false) { (first, fresh) ->
       val email = "notifications-${UUID.randomUUID()}@epfl.ch"

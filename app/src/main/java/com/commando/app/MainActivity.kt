@@ -20,7 +20,6 @@ import com.commando.app.model.authentication.AuthRepositoryProvider
 import com.commando.app.resources.C
 import com.commando.app.ui.navigation.CommandoApp
 import com.commando.app.ui.theme.SampleAppTheme
-import com.google.firebase.firestore.FirebaseFirestore
 
 /** Hosts Compose and Android's persisted, installation-wide language preference. */
 class MainActivity : AppCompatActivity() {
@@ -38,10 +37,8 @@ class MainActivity : AppCompatActivity() {
         ) {
           val auth = remember { AuthRepositoryProvider.repository }
           // Purges Firestore's disk cache on sign-out when no account has pending writes (#464).
-          val purger = remember {
-            val preferences = getSharedPreferences(FirestoreCachePurger.PREFERENCES, MODE_PRIVATE)
-            FirestoreCachePurger(FirebaseFirestore::getInstance, preferences)
-          }
+          // Shared by the process, so a recreated activity's photo guard sees the same sign-out.
+          val purger = remember { FirestoreCachePurger.shared(applicationContext) }
           val photos = remember {
             ProfilePhotoRepositoryFirestore(contentResolver, auth) { !purger.writesFrozen }
           }

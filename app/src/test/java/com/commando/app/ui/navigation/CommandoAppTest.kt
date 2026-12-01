@@ -1642,7 +1642,10 @@ class CommandoAppTest {
     click(SavedTripSearchTestTags.CONFIRM)
   }
 
-  private fun preferences() = compose.activity.getSharedPreferences("purge", Context.MODE_PRIVATE)
+  private fun preferences() =
+      compose.activity.getSharedPreferences("purge", Context.MODE_PRIVATE).also {
+        FirestoreCachePurger.startTracking(it, freshInstall = true)
+      }
 
   private fun string(id: Int, vararg args: Any) = compose.activity.getString(id, *args)
 

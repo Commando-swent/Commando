@@ -108,8 +108,8 @@ app never reads them from there, but anyone with access to the app's storage cou
 
 <!-- AI assistance: Claude Code (#464). -->
 
-In-app sign-out goes through the `FirestoreCachePurger` that `MainActivity` passes to
-`CommandoApp` (tests without one never purge), in an activity-scoped ViewModel that ignores a second
+In-app sign-out goes through the process-wide `FirestoreCachePurger.shared` that `MainActivity`
+passes to `CommandoApp` and uses for its photo guard (tests without one never purge), in an activity-scoped ViewModel that ignores a second
 tap while one runs and disables the sign-out button:
 
 1. Writes stop first: the session identity ends (`SessionOrderViewModel.signingOut`), so every
@@ -120,20 +120,23 @@ tap while one runs and disables the sign-out button:
    sign-out.
 3. Auth signs out (and the session cache is closed). If it fails, nothing else happens. A sign-out
    cancelled during the check (the activity finishes) still signs out, without purging.
-4. An account whose check did not pass (usually offline with queued writes) is recorded in private
-   preferences; one whose check passed is removed. The cache is cleared only when no account is
-   left there: another account's queued writes are only sent once it signs in again, so its later
-   sign-out with an empty queue must not erase them. The skip is logged.
+4. Each account is recorded in private preferences (synchronous `commit()`) when its session
+   starts, before it writes, and removed only once its check passed and it signed out. The cache is
+   cleared only when that record exists and is then empty, so another account's queued writes
+   survive a later sign-out, a process death or an external sign-out. Only a fresh install starts
+   an empty record; an updated install (possibly with untracked writes) never purges. A failed
+   commit also skips the purge. Every skip is logged.
 5. Otherwise the instance is terminated and its persistence cleared. These local steps are not
    timed out: the next account waits, behind a progress indicator, until they end.
 
-Limit: a write that a session repository started before step 1 and enqueues during the check is not
-covered (repositories check the session before writing, so the window is one call long).
+Limit: one in-flight write that a session repository admitted before step 1 (it checked the
+session just before the freeze) can still be enqueued during the check and be cleared. Tracking
+each repository's writes is left to a follow-up issue.
 
 A purge failure is logged and never fails the sign-out. After `terminate()`,
 `FirebaseFirestore.getInstance()` returns a new instance: session repositories are rebuilt for the
 next account, and `CommandoApp` creates them only once `purging` is false, so they never get the
 terminated one. A repository kept across accounts must resolve the instance on each call, as
 `ProfilePhotoRepositoryFirestore` does. A sign-out from outside the app (token revoked, account
-deleted elsewhere) does not purge.
+deleted elsewhere) does not purge, and its account stays recorded.
 

@@ -2,6 +2,7 @@ package com.commando.app.data.cache
 
 // AI assistance: Claude Code (#464).
 import android.content.Context
+import android.content.SharedPreferences
 import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.FirebaseFirestore
@@ -36,7 +37,10 @@ class FirestoreCachePurgerTest {
       }
   private val preferences =
       RuntimeEnvironment.getApplication().getSharedPreferences("purge", Context.MODE_PRIVATE)
-  private val purger = FirestoreCachePurger({ firestore }, preferences)
+  private val purger =
+      FirestoreCachePurger({ firestore }, preferences).also {
+        FirestoreCachePurger.startTracking(preferences, freshInstall = true)
+      }
 
   private fun signOut(result: Boolean): () -> Boolean = {
     calls += "signOut"
@@ -67,13 +71,64 @@ class FirestoreCachePurgerTest {
   @Test
   fun aPreviousAccountsPendingWritesBlockThePurgeUntilItsOwnCheckPasses() = runTest {
     every { firestore.waitForPendingWrites() } returns TaskCompletionSource<Void>().task
+    purger.track("alice")
     assertTrue(purger.signOut("alice", signOut(true))) // Offline with a queued write.
     every { firestore.waitForPendingWrites() } returns Tasks.forResult(null)
+    purger.track("bob")
     assertTrue(purger.signOut("bob") { true }) // Bob's queue is empty, Alice's is not.
     verify(exactly = 0) { firestore.terminate() }
+    purger.track("alice")
     assertTrue(purger.signOut("alice") { true }) // Alice's write was sent: nothing is left.
     verify(exactly = 1) { firestore.terminate() }
     verify(exactly = 1) { firestore.clearPersistence() }
+  }
+
+  @Test
+  fun accountRecordedBeforeAProcessDeathBlocksTheNextPurge() = runTest {
+    purger.track("alice") // Alice queues a write; the process dies before she signs out.
+    FirestoreCachePurger.startTracking(preferences, freshInstall = true) // Next start keeps it.
+    val restarted = FirestoreCachePurger({ firestore }, preferences)
+    restarted.track("bob")
+    assertTrue(restarted.signOut("bob") { true })
+    verify(exactly = 0) { firestore.terminate() }
+  }
+
+  @Test
+  fun untrackedHistoryFromAnUpdatedInstallNeverPurges() = runTest {
+    val updated =
+        RuntimeEnvironment.getApplication().getSharedPreferences("updated", Context.MODE_PRIVATE)
+    FirestoreCachePurger.startTracking(updated, freshInstall = false)
+    val purger = FirestoreCachePurger({ firestore }, updated)
+    purger.track("bob") // Alice may have queued a write before this version recorded accounts.
+    assertTrue(purger.signOut("bob") { true })
+    verify(exactly = 0) { firestore.terminate() }
+  }
+
+  @Test
+  fun failedRecordSkipsThePurge() = runTest {
+    val preferences =
+        mockk<SharedPreferences> {
+          every { getStringSet(any(), null) } returns emptySet()
+          every { edit().putStringSet(any(), any()).commit() } returns false
+        }
+    val purger = FirestoreCachePurger({ firestore }, preferences)
+    purger.track("alice")
+    assertTrue(purger.signOut("alice") { true })
+    verify(exactly = 0) { firestore.terminate() }
+  }
+
+  @Test
+  fun recreatedActivitySeesTheSignOutOfTheSharedPurger() = runTest {
+    val context = RuntimeEnvironment.getApplication()
+    var frozen = false
+    // MainActivity's photo guard reads the shared purger the sign-out flow uses.
+    assertTrue(
+        FirestoreCachePurger.shared(context).signOut("alice") {
+          frozen = FirestoreCachePurger.shared(context).writesFrozen
+          true
+        }
+    )
+    assertTrue(frozen)
   }
 
   @Test

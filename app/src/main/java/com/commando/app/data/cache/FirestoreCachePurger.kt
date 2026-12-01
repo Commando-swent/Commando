@@ -1,6 +1,8 @@
 package com.commando.app.data.cache
 
 // AI assistance: Claude Code (#464).
+import android.annotation.SuppressLint
+import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
 import com.google.firebase.firestore.FirebaseFirestore
@@ -15,11 +17,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Signs out, then deletes Firestore's disk cache, which every account on the device shares (#464).
- * See docs/session-cache.md. Clearing also deletes unconfirmed writes, so the purge runs only when
- * no account recorded in [preferences] may still have some: an account is recorded when its
- * [FirebaseFirestore.waitForPendingWrites] check (run while it is signed in, bounded by
- * [CHECK_TIMEOUT_MS]) does not pass, and removed when a later one does. [firestore] is resolved on
- * each sign-out, since `getInstance()` returns a new instance after [FirebaseFirestore.terminate].
+ * See docs/session-cache.md. Clearing also deletes unconfirmed writes, so [preferences] durably
+ * records every account that may have some: [track] adds it when its session starts, before it
+ * writes, and a sign-out removes it once its [FirebaseFirestore.waitForPendingWrites] check (run
+ * while it is signed in, bounded by [CHECK_TIMEOUT_MS]) passed. The cache is purged only when that
+ * record exists and is empty. [firestore] is resolved on each sign-out, since `getInstance()`
+ * returns a new instance after [FirebaseFirestore.terminate].
  */
 class FirestoreCachePurger(
     private val firestore: () -> FirebaseFirestore,
@@ -27,6 +30,7 @@ class FirestoreCachePurger(
 ) {
   private val running = MutableStateFlow(false)
   @Volatile private var frozen = false
+  @Volatile private var trackingLost = false
 
   /** True while the cache is purged: the next session must not obtain a Firestore instance yet. */
   val purging: StateFlow<Boolean> = running.asStateFlow()
@@ -34,6 +38,14 @@ class FirestoreCachePurger(
   /** True during a sign-out: repositories kept across accounts must not enqueue writes. */
   val writesFrozen: Boolean
     get() = frozen
+
+  /**
+   * Records [uid] before its session writes; false if not. A failure stops purges in this process.
+   */
+  fun track(uid: String): Boolean {
+    val stored = preferences.getStringSet(UNCONFIRMED_KEY, null) ?: return false // Unknown history.
+    return preferences.saveSet(UNCONFIRMED_KEY, stored + uid).also { if (!it) trackingLost = true }
+  }
 
   /**
    * Signs [uid] out and returns [signOut]'s result; purge failures are logged and never fail the
@@ -48,14 +60,12 @@ class FirestoreCachePurger(
             noPendingWrites()
           } catch (cancelled: CancellationException) {
             signOut()
-            unconfirmed(uid, confirmed = false) // Unknown: kept even if the sign-out failed.
             throw cancelled
           }
       if (!signOut()) return false
-      val waiting = unconfirmed(uid, confirmed != null)
-      val instance = confirmed?.takeIf { waiting.isEmpty() }
+      val instance = confirmed?.takeIf { confirm(uid) }
       if (instance == null) {
-        Log.i(TAG, "Cache purge skipped: ${waiting.size} account(s) may have pending writes")
+        Log.i(TAG, "Cache purge skipped: an account may have pending writes")
         return true
       }
       // Set before anything suspends, so the next session cannot start in between.
@@ -76,12 +86,12 @@ class FirestoreCachePurger(
     }
   }
 
-  /** Records whether [uid]'s writes were confirmed and returns the accounts still unconfirmed. */
-  private fun unconfirmed(uid: String, confirmed: Boolean): Set<String> {
-    val stored = preferences.getStringSet(UNCONFIRMED_KEY, null).orEmpty()
-    val updated = if (confirmed) stored - uid else stored + uid
-    preferences.edit().putStringSet(UNCONFIRMED_KEY, updated).apply()
-    return updated
+  /** Removes [uid], whose writes were confirmed; true when the record is known and now empty. */
+  private fun confirm(uid: String): Boolean {
+    val stored = preferences.getStringSet(UNCONFIRMED_KEY, null) ?: return false
+    val remaining = stored - uid
+    val saved = preferences.saveSet(UNCONFIRMED_KEY, remaining)
+    return saved && remaining.isEmpty() && !trackingLost
   }
 
   /** The instance to purge, or null when its pending writes could not be confirmed in time. */
@@ -99,8 +109,43 @@ class FirestoreCachePurger(
 
   companion object {
     const val CHECK_TIMEOUT_MS = 2_000L
-    const val PREFERENCES = "firestore_cache_purge"
+    private const val PREFERENCES = "firestore_cache_purge"
     private const val UNCONFIRMED_KEY = "unconfirmed_uids"
     private const val TAG = "FirestoreCachePurger"
+    @Volatile private var shared: FirestoreCachePurger? = null
+
+    /**
+     * The process's purger, shared by the activity's repositories and the sign-out flow so a
+     * recreated activity sees a sign-out started before. Call it before anything uses Firestore.
+     */
+    fun shared(context: Context): FirestoreCachePurger =
+        synchronized(this) {
+          shared
+              ?: run {
+                val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+                val info = context.packageManager.getPackageInfo(context.packageName, 0)
+                startTracking(preferences, info.firstInstallTime == info.lastUpdateTime)
+                FirestoreCachePurger(FirebaseFirestore::getInstance, preferences).also {
+                  shared = it
+                }
+              }
+        }
+
+    /**
+     * Starts an empty record on a [freshInstall] only: an updated install may hold writes queued by
+     * a version that recorded no account, so its record stays unknown and it never purges.
+     */
+    fun startTracking(preferences: SharedPreferences, freshInstall: Boolean) {
+      if (freshInstall && !preferences.contains(UNCONFIRMED_KEY))
+          preferences.saveSet(UNCONFIRMED_KEY, emptySet())
+    }
   }
 }
+
+/**
+ * Writes the unconfirmed accounts synchronously and reports whether they reached the disk. The KTX
+ * `edit {}` drops that result, which the purge needs to stay conservative.
+ */
+@SuppressLint("UseKtx")
+private fun SharedPreferences.saveSet(key: String, values: Set<String>): Boolean =
+    edit().putStringSet(key, values).commit()

@@ -46,7 +46,9 @@ class FirestoreCachePurgeEmulatorTest {
   private val purger =
       FirestoreCachePurger(
           { firestore() },
-          RuntimeEnvironment.getApplication().getSharedPreferences("purge", Context.MODE_PRIVATE),
+          RuntimeEnvironment.getApplication()
+              .getSharedPreferences("purge", Context.MODE_PRIVATE)
+              .also { FirestoreCachePurger.startTracking(it, freshInstall = true) },
       )
 
   @Before
@@ -139,12 +141,13 @@ class FirestoreCachePurgeEmulatorTest {
     val email = "purge-${UUID.randomUUID()}@example.com"
     val alice =
         checkNotNull(auth.createUserWithEmailAndPassword(email, "password").await().user).uid
+    purger.track(alice)
     val previous = firestore()
     previous.disableNetwork().await()
     photo(alice).writePhoto() // Stays pending while offline.
 
     assertTrue(
-        purger.signOut("account") {
+        purger.signOut(alice) {
           auth.signOut()
           true
         }
@@ -153,7 +156,7 @@ class FirestoreCachePurgeEmulatorTest {
     assertSame(previous, firestore())
     // Bob's queue is empty, but Alice's write is still on disk: his sign-out must not purge.
     previous.enableNetwork().await()
-    auth.signInAnonymously().await()
+    purger.track(checkNotNull(auth.signInAnonymously().await().user).uid)
     assertTrue(
         purger.signOut("bob") {
           auth.signOut()

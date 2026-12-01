@@ -163,6 +163,8 @@ fun CommandoApp(
             }
             return@composable
           }
+          // Recorded before the session writes, so its queued writes are never purged (#464).
+          remember { cachePurge.track(user.uid) }
           val session =
               rememberSessionDependencies(
                   userId = user.uid,
@@ -465,6 +467,8 @@ private class CachePurgeViewModel(private val purger: FirestoreCachePurger?) : V
   private val running = MutableStateFlow(false)
   val signingOut: StateFlow<Boolean> = running.asStateFlow()
   val purging: StateFlow<Boolean> = purger?.purging ?: MutableStateFlow(false)
+
+  fun track(uid: String) = purger?.track(uid)
 
   fun signOut(uid: String, signOut: () -> Boolean, onSignedOut: suspend () -> Unit) {
     if (running.value) return

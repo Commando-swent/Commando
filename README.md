@@ -95,6 +95,10 @@ FAQ answers describe the implemented functionality and need team content review.
 
 The application's mockups and wireframes are available on [Figma](https://www.figma.com/design/WPmz3r0efh7jF2BQmUTfRt/Command-o-%E2%80%93-App-Mockups?node-id=0-1&t=NffdyAdRoARsGMDX-1).
 
+## Architecture
+
+The [Architecture Diagram](https://github.com/Commando-swent/Commando/wiki/Architecture-Diagram) wiki page describes the MVVM layers, session and offline boundaries, the order status lifecycle and the payment and refund statuses.
+
 ## App navigation journey test
 
 `AppJourneyTest` runs on an Android device or emulator and follows the connected #130 journey:

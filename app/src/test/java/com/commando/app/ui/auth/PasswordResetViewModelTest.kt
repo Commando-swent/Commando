@@ -8,9 +8,18 @@ import com.commando.app.model.authentication.FakeAuthRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.*
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import org.junit.After
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -44,9 +53,14 @@ class PasswordResetViewModelTest {
   }
 
   @Test
-  fun emptyAndMalformedEmailsAreRejectedWithoutARequest() = runTest {
+  fun emptyEmailIsRequiredAndSendsNothing() = runTest {
     viewModel.updateEmail(" ")
     assertEquals(FieldError.REQUIRED, submit().emailError)
+    assertTrue(requests.isEmpty())
+  }
+
+  @Test
+  fun malformedEmailIsRejectedAndSendsNothing() = runTest {
     viewModel.updateEmail("alex@")
     assertEquals(FieldError.INVALID_EMAIL, submit().emailError)
     assertTrue(requests.isEmpty())
@@ -62,19 +76,32 @@ class PasswordResetViewModelTest {
     assertEquals(user, fake.currentUser)
   }
 
-  @Test
-  fun failuresAreShownAndCanBeRetried() = runTest {
-    for (error in
-        listOf(AuthException.Network(), AuthException.TooManyRequests(), AuthException.Unknown())) {
-      fake.sendPasswordResetEmailResult = Result.failure(error)
-      with(submit()) {
-        assertSame(error, this.error)
-        assertNull(sentTo)
-        assertFalse(isLoading)
-      }
+  private fun TestScope.assertFailureShown(error: AuthException) {
+    fake.sendPasswordResetEmailResult = Result.failure(error)
+    with(submit()) {
+      assertSame(error, this.error)
+      assertNull(sentTo)
+      assertFalse(isLoading)
     }
+  }
+
+  @Test fun networkFailureIsShown() = runTest { assertFailureShown(AuthException.Network()) }
+
+  @Test
+  fun tooManyRequestsFailureIsShown() = runTest {
+    assertFailureShown(AuthException.TooManyRequests())
+  }
+
+  @Test fun unknownFailureIsShown() = runTest { assertFailureShown(AuthException.Unknown()) }
+
+  @Test
+  fun aFailedRequestCanBeRetried() = runTest {
+    assertFailureShown(AuthException.Network())
     fake.sendPasswordResetEmailResult = Result.success(Unit)
-    assertNull(submit().error)
+    with(submit()) {
+      assertNull(error)
+      assertEquals("alex@epfl.ch", sentTo)
+    }
   }
 
   @Test

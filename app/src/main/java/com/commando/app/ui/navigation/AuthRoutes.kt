@@ -86,7 +86,8 @@ internal fun NavGraphBuilder.authRoutes(
   composable(route = CommandoScreens.PasswordReset.name) { entry ->
     // Prefill with the login form's email; that form stays below this destination.
     val loginEntry = remember(entry) { navController.getBackStackEntry(CommandoScreens.Auth.name) }
-    // The Auth entry always owns this AuthViewModel; the initializer only runs after process death.
+    // The Auth entry owns this AuthViewModel. Nothing in ui/auth survives process death, so after
+    // one the initializer creates an empty form and the reset screen starts without the email.
     val loginViewModel: AuthViewModel =
         viewModel(loginEntry) { AuthViewModel(repository, initialAuthMode()) }
     val resetViewModel = viewModel {

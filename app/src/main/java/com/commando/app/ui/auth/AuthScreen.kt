@@ -120,6 +120,7 @@ internal fun AuthScreen(state: AuthUiState, actions: AuthScreenActions) {
   }
 }
 
+/** Brand row, back button and title, shared by the auth and password reset screens. */
 @Composable
 internal fun AuthHeader(title: String, subtitle: String, enabled: Boolean, onBack: () -> Unit) {
   val colors = MaterialTheme.colorScheme

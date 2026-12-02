@@ -25,8 +25,10 @@ data class PasswordResetUiState(
 class PasswordResetViewModel(private val repository: AuthRepository, initialEmail: String = "") :
     ViewModel() {
   private val mutableState = MutableStateFlow(PasswordResetUiState(email = initialEmail))
+  /** The form and the last request's outcome; only this ViewModel changes it. */
   val uiState = mutableState.asStateFlow()
 
+  /** Replaces the email and clears its errors; ignored while a request runs. */
   fun updateEmail(email: String) {
     val state = uiState.value
     if (!state.isLoading) {

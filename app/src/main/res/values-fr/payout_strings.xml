@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="payouts_title">Versements</string>
+    <string name="payouts_required">Configuration requise</string>
+    <string name="payouts_activate">Activer les versements</string>
+    <string name="payouts_required_body">Ouvrez Stripe dans votre navigateur pour vérifier vos informations et configurer vos versements en CHF.</string>
+    <string name="payouts_continue">Continuer sur Stripe</string>
+    <string name="payouts_incomplete">Configuration incomplète</string>
+    <string name="payouts_finish">Terminer la configuration</string>
+    <string name="payouts_incomplete_body">Reprenez la configuration sur Stripe. Revenez dans Command’o une fois la configuration terminée.</string>
+    <string name="payouts_resume">Reprendre la configuration</string>
+    <string name="payouts_pending">Vérification en attente</string>
+    <string name="payouts_verification">Vérification en cours</string>
+    <string name="payouts_pending_body">Stripe vérifie vos informations. Consultez à nouveau cette page pour suivre la vérification.</string>
+    <string name="payouts_check_status">Vérifier le statut</string>
+    <string name="payouts_ready">Prêt</string>
+    <string name="payouts_active">Configuration terminée</string>
+    <string name="payouts_ready_body">Stripe a vérifié vos informations de versement en mode test.</string>
+    <string name="payouts_unavailable">Impossible d’accéder à la configuration. Vérifiez votre connexion et réessayez.</string>
+    <string name="payouts_retry">Réessayer</string>
+    <string name="payouts_back_to_profile">Retour au profil</string>
+</resources>

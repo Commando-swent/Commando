@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="payouts_title">Payouts</string>
+    <string name="payouts_required">Setup required</string>
+    <string name="payouts_activate">Activate payouts</string>
+    <string name="payouts_required_body">Continue to Stripe in your browser to verify your details and set up where to receive your CHF earnings.</string>
+    <string name="payouts_continue">Continue to Stripe</string>
+    <string name="payouts_incomplete">Setup incomplete</string>
+    <string name="payouts_finish">Finish payout setup</string>
+    <string name="payouts_incomplete_body">Continue where you left off on Stripe’s website. Return to Command’o when you’re done.</string>
+    <string name="payouts_resume">Resume setup</string>
+    <string name="payouts_pending">Verification pending</string>
+    <string name="payouts_verification">Verification in progress</string>
+    <string name="payouts_pending_body">Stripe is reviewing your details. Check again later for your current status.</string>
+    <string name="payouts_check_status">Check status</string>
+    <string name="payouts_ready">Ready</string>
+    <string name="payouts_active">Payout setup is complete</string>
+    <string name="payouts_ready_body">Stripe verified your payout details in test mode.</string>
+    <string name="payouts_unavailable">Could not reach payout setup. Check your connection and try again.</string>
+    <string name="payouts_retry">Retry</string>
+    <string name="payouts_back_to_profile">Back to profile</string>
+</resources>

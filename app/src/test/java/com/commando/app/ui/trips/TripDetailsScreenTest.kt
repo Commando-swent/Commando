@@ -193,7 +193,9 @@ class TripDetailsScreenTest {
   @Test
   fun missingOfflineTripOffersRetryWithoutShowingPrivateFields() {
     show(TripDetailsUiState.Error(TripError.NetworkError, offlineUnavailable = true))
-    compose.onNodeWithText("No saved copy is available offline.").assertExists()
+    compose
+        .onNodeWithText(RuntimeEnvironment.getApplication().getString(R.string.offline_no_copy))
+        .assertExists()
     compose.onNodeWithText(trip.store.name).assertDoesNotExist()
   }
 

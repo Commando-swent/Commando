@@ -34,7 +34,7 @@ class ProfileScreenTest {
       CompositionLocalProvider(LocalInspectionMode provides true) { ProfilePreview() }
     }
     compose.onNodeWithTag(ProfileTestTags.FULL_NAME).assertTextEquals("Alex Morgan")
-    compose.onNodeWithTag(ProfileTestTags.EMAIL).assertTextEquals("alex@example.com")
+    compose.onNodeWithTag(ProfileTestTags.EMAIL).assertTextEquals("alex@epfl.ch")
     compose.onNodeWithTag(NavigationTestTags.PROFILE_SCREEN).assertIsDisplayed()
   }
 

@@ -16,7 +16,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.commando.app.data.repository.FakeOrderRepository
 import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.auth.GoogleCredentialClient
 import com.commando.app.ui.navigation.AppTestTags
@@ -51,7 +50,7 @@ class ProfileMenuNavigationTest {
 
   @Test
   fun menuReturnsPreservePositionAndSignOutClearsHelp() {
-    val user = AuthUser("profile-menu-test", "Alex Morgan", "alex@example.com")
+    val user = FakeAuthRepository.campusUser("profile-menu-test", "Alex Morgan")
     val auth = FakeAuthRepository(user)
     val trips = FakeTripRepository(user.uid)
     val credentials =

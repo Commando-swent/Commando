@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="auth_campus_email_required">Use your EPFL email (@epfl.ch)</string>
+    <string name="verify_email_title">Verify your email.</string>
+    <string name="verify_email_subtitle">One last step to join your campus.</string>
+    <string name="verify_email_body">Open the verification link in your EPFL inbox, then come back to continue. If you need a link, tap “Resend email”.</string>
+    <string name="verify_email_check">I’ve verified my email</string>
+    <string name="verify_email_resend">Resend email</string>
+    <string name="verify_email_checking">Checking…</string>
+    <string name="verify_email_sending">Sending…</string>
+    <string name="verify_email_sent">Verification email sent.</string>
+    <string name="verify_email_not_verified">We couldn’t confirm %1$s yet. The link may have expired: resend a new one, then tap “I’ve verified my email” again.</string>
+    <string name="verify_email_other">Use a different email</string>
+    <string name="verify_email_not_campus">Command’o is reserved for the EPFL community. Use your EPFL email (@epfl.ch).</string>
+    <string name="session_refresh_title">Reconnect your account</string>
+    <string name="session_refresh_body">We couldn’t reconnect your account. Please check your connection and try again to continue.</string>
+    <string name="session_refresh_retry">Try again</string>
+    <string name="session_refresh_retrying">Retrying…</string>
+</resources>

@@ -1,17 +1,24 @@
 package com.commando.app.ui.navigation
 
-// AI assistance: OpenAI Codex (#323).
+// AI assistance: OpenAI Codex (#323). Claude Code: sign-out in progress (#464).
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
@@ -36,11 +43,13 @@ import com.commando.app.ui.profile.rememberProfilePhotoActions
 
 /**
  * The app-level account actions Profile triggers: [signOut] reports a failure through
- * [signOutError], and [selectLanguage] applies the chosen app language.
+ * [signOutError] and is disabled while [signingOut], and [selectLanguage] applies the chosen app
+ * language.
  */
 internal class ProfileRouteActions(
     val signOut: () -> Unit,
     val signOutError: AuthException?,
+    val signingOut: Boolean,
     val selectLanguage: (AppLanguage) -> Unit,
 )
 
@@ -61,6 +70,7 @@ internal fun NavGraphBuilder.profileRoutes(
         onBack = { navController.popBackStack() },
         onSignOut = actions.signOut,
         signOutError = actions.signOutError,
+        signingOut = actions.signingOut,
         photo = photo,
         onPhotoClick = onPhotoClick,
         onOrderHistory = {
@@ -79,7 +89,7 @@ internal fun NavGraphBuilder.profileRoutes(
         },
     )
   }
-  composable(route = CommandoScreens.Notifications.name) {
+  composable(route = CommandoScreens.Notifications.name) { entry ->
     val model = notificationsViewModel(session.notifications, session.orders)
     RefreshOnResume(model, model::refreshInbox)
     val state by model.inbox.collectAsState()
@@ -90,9 +100,7 @@ internal fun NavGraphBuilder.profileRoutes(
         model::refreshInbox,
         model::markAsRead,
         model::retryReadUpdate,
-        {
-          navController.navigate(CommandoScreens.orderDetailsRoute(it)) { launchSingleTop = true }
-        },
+        rememberNotificationOrderOpener(entry, navController, model),
     )
   }
   composable(route = CommandoScreens.NotificationPreferences.name) {
@@ -163,6 +171,40 @@ internal fun NavGraphBuilder.profileRoutes(
           },
       )
     } ?: CircularProgressIndicator()
+  }
+}
+
+/** Remembers an opener with live state reads; writes never retain its navigation callback. */
+@Composable
+private fun rememberNotificationOrderOpener(
+    entry: NavBackStackEntry,
+    navController: NavHostController,
+    model: NotificationsViewModel,
+): (String) -> Unit {
+  var navigated by remember(entry) { mutableStateOf(false) }
+  DisposableEffect(entry) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) navigated = false
+    }
+    entry.lifecycle.addObserver(observer)
+    onDispose { entry.lifecycle.removeObserver(observer) }
+  }
+  return remember(entry, navController, model) {
+    opener@{ notificationId ->
+      if (navigated || entry.lifecycle.currentState != Lifecycle.State.RESUMED) return@opener
+      model.openNotification(notificationId) { orderId ->
+        if (
+            !navigated &&
+                navController.currentBackStackEntry == entry &&
+                entry.lifecycle.currentState == Lifecycle.State.RESUMED
+        ) {
+          navigated = true
+          navController.navigate(CommandoScreens.orderDetailsRoute(orderId)) {
+            launchSingleTop = true
+          }
+        }
+      }
+    }
   }
 }
 

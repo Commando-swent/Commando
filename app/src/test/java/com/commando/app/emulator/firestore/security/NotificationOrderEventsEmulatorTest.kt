@@ -61,6 +61,7 @@ class NotificationOrderEventsEmulatorTest {
       )
       val before = inbox(requester).single()
       assertEquals(NotificationEventType.ORDER_ACCEPTED, before.event.type)
+      payAsRequester(requester, order.id)
       repeat(2) {
         val ready = orders(owner).markReadyForHandoff(order.id)
         assertTrue(ready is OrderResult.Success)
@@ -87,6 +88,7 @@ class NotificationOrderEventsEmulatorTest {
     withClients("owner" to true, "requester" to true) { (owner, requester) ->
       val order = place(owner, requester)
       orders(owner).decideOrder(order.id, OrderDecision.ACCEPT, order.revision)
+      payAsRequester(requester, order.id)
       assertTrue(orders(owner).markReadyForHandoff(order.id) is OrderResult.Success)
       val placedInbox = inbox(owner)
       val placedEvents = rawEvents(owner)

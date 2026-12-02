@@ -17,7 +17,6 @@ import com.commando.app.data.repository.FakeCommandoPositionRepository
 import com.commando.app.data.repository.FakeOrderRepository
 import com.commando.app.data.repository.FakeTripRepository
 import com.commando.app.model.*
-import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.catalogue.StubProductRepository
 import com.commando.app.ui.home.HomeTestTags
@@ -81,7 +80,7 @@ class NearbyTripNavigationTest {
     compose.setContent {
       SampleAppTheme {
         CommandoApp(
-            FakeAuthRepository(AuthUser("requester")),
+            FakeAuthRepository(FakeAuthRepository.campusUser("requester")),
             trips,
             productRepository = StubProductRepository(),
             positionRepositoryFactory = {

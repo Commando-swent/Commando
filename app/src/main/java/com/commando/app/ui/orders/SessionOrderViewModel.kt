@@ -1,6 +1,6 @@
 package com.commando.app.ui.orders
 
-// AI assistance: OpenAI Codex.
+// AI assistance: OpenAI Codex. Claude Code: session ended before sign-out (#464).
 import androidx.lifecycle.ViewModel
 import com.commando.app.data.repository.FakeOrderRepository
 import com.commando.app.data.repository.OrderRepository
@@ -16,9 +16,13 @@ class SessionOrderViewModel(
     createRepository: (() -> String?) -> OrderRepository,
 ) : ViewModel() {
   private var active = true
+
+  /** Ends the session identity while sign-out checks pending writes, so no repository writes. */
+  var signingOut = false
   val repository = createRepository(::currentUserId)
 
-  fun currentUserId(): String? = auth.currentUser?.uid?.takeIf { active && it == userId }
+  fun currentUserId(): String? =
+      auth.currentUser?.uid?.takeIf { active && !signingOut && it == userId }
 
   val sessionChanges =
       auth.observeAuthState().map { it?.uid?.takeIf { id -> active && id == userId } }

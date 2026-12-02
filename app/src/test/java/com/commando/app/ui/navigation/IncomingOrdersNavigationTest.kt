@@ -18,7 +18,6 @@ import com.commando.app.model.OrderItem
 import com.commando.app.model.OrderStatus
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
-import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.auth.GoogleCredentialClient
 import com.commando.app.ui.orders.IncomingOrdersTestTags
@@ -38,7 +37,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34], qualifiers = "en-rUS-w412dp-h917dp-mdpi")
 class IncomingOrdersNavigationTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-  private val auth = FakeAuthRepository(AuthUser("alice"))
+  private val auth = FakeAuthRepository(FakeAuthRepository.campusUser("alice"))
   private val time = Instant.parse("2030-01-01T12:00:00Z")
   private val trip =
       Trip(
@@ -168,7 +167,9 @@ class IncomingOrdersNavigationTest {
   fun accountChangeClearsThePreviousAccountsIncomingOrders() {
     openIncomingOrders()
     card().assertIsDisplayed()
-    compose.runOnIdle { auth.signInWithEmailResult = Result.success(AuthUser("bob")) }
+    compose.runOnIdle {
+      auth.signInWithEmailResult = Result.success(FakeAuthRepository.campusUser("bob"))
+    }
     // The fake only swaps its session, so this call does not suspend.
     runBlocking { auth.signInWithEmail("", "") }
     compose.onNodeWithTag(NavigationTestTags.HOME_SCREEN).assertIsDisplayed()

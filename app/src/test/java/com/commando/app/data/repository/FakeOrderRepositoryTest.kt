@@ -748,7 +748,13 @@ class FakeOrderRepositoryTest {
       val stored =
           order()
               .copy(status = status, requesterId = if (selfOrder) "commando" else "requester-demo")
-      val orders = FakeOrderRepository({ userId }, listOf(stored), tripRepository = trips())
+      val orders =
+          FakeOrderRepository(
+              { userId },
+              listOf(stored),
+              tripRepository = trips(),
+              paymentRepository = confirmedPayments({ userId }, stored),
+          )
       for (caller in listOf("requester-demo", "outsider", null, "commando")) {
         userId = caller
         val result = orders.markReadyForHandoff(stored.id)

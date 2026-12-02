@@ -1,0 +1,264 @@
+// AI assistance: OpenAI Codex. Exercise the real Firestore transaction boundary with a fake Stripe.
+const assert = require("node:assert/strict");
+const { randomUUID } = require("node:crypto");
+const { after, before, test } = require("node:test");
+const { initializeApp, deleteApp } = require("firebase-admin/app");
+const { getFirestore } = require("firebase-admin/firestore");
+const { createPaymentService } = require("../src/payment-service");
+
+const project = "demo-commando";
+let app;
+let db;
+
+before(() => {
+  assert.match(process.env.FIRESTORE_EMULATOR_HOST ?? "", /^(127\.0\.0\.1|localhost):\d+$/);
+  assert.match(process.env.FIREBASE_AUTH_EMULATOR_HOST ?? "", /^(127\.0\.0\.1|localhost):\d+$/);
+  app = initializeApp({ projectId: project });
+  db = getFirestore(app);
+});
+
+after(async () => { if (app) await deleteApp(app); });
+
+async function fixture() {
+  const orderId = randomUUID();
+  const requester = await signIn();
+  const owner = randomUUID();
+  const outsider = randomUUID();
+  const tripId = randomUUID();
+  const amount = 1275;
+  const order = db.collection("orders").doc(orderId);
+  const payment = db.collection("payments").doc(orderId);
+  const operation = db.collection("stripePayments").doc(orderId);
+  await Promise.all([
+    order.set({
+      requesterId: requester.localId, tripId, status: "ACCEPTED", commissionCents: 275,
+      items: [{ productId: "apple", name: "Apple", unitPriceCents: 500, quantity: 2 }],
+    }),
+    db.collection("trips").doc(tripId).set({ ownerId: owner }),
+  ]);
+  const intents = new Map();
+  const accounts = new Map();
+  const attempts = [];
+  let loseCreateResponse = false;
+  let time = Date.now();
+  const provider = {
+    async createBeneficiary(key) {
+      if (!accounts.has(key)) accounts.set(key, "acct_" + key);
+      return accounts.get(key);
+    },
+    async getBeneficiary(accountId) {
+      assert.ok([...accounts.values()].includes(accountId));
+      return {
+        detailsSubmitted: this.ready,
+        transfersEnabled: this.ready,
+        payoutsEnabled: this.ready,
+      };
+    },
+    ready: true,
+    async createOnboardingLink(accountId) { return "https://connect.stripe.com/" + accountId; },
+    async createPayment(id, reservation, type) {
+      attempts.push(reservation.operationId);
+      if (!intents.has(reservation.operationId)) {
+        intents.set(reservation.operationId, {
+          id: "pi_" + reservation.operationId, livemode: false, currency: "chf",
+          amount: reservation.amountCents, amount_received: 0, payment_method_types: [type],
+          client_secret: "fixture", status: "requires_payment_method",
+          metadata: { commandoOrderId: id, commandoOperationId: reservation.operationId, commandoAccountId: reservation.accountId },
+        });
+      }
+      if (loseCreateResponse) {
+        loseCreateResponse = false;
+        throw new Error("Connection closed after provider creation");
+      }
+      return structuredClone(intents.get(reservation.operationId));
+    },
+    async getPayment(id) {
+      return structuredClone([...intents.values()].find((intent) => intent.id === id));
+    },
+  };
+  const service = createPaymentService({ db, provider, now: () => time });
+  return {
+    orderId, owner, requester, outsider, payment, operation, order, provider, service, amount, intents, accounts, attempts,
+    async start(method = "CARD") { return service.startPayment(requester.localId, orderId, method); },
+    getIntent() { return [...intents.values()][0]; },
+    dropNextResponse() { loseCreateResponse = true; },
+    advance(hours) { time += hours * 3_600_000; },
+  };
+}
+
+async function signIn() {
+  const response = await fetch(`http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=local`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ returnSecureToken: true }),
+  });
+  assert.equal(response.status, 200);
+  return response.json();
+}
+
+function clientRead(path, token) {
+  return fetch(`http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${project}/databases/(default)/documents/${path}`, {
+    headers: { Authorization: "Bearer " + token },
+  });
+}
+
+test("repeated onboarding calls reuse the beneficiary and expose resumable status", async () => {
+  const f = await fixture();
+  assert.equal((await f.service.getOnboardingStatus(f.owner)).started, false);
+  f.provider.ready = false;
+  const [first, retry] = await Promise.all([f.service.startOnboarding(f.owner, "commando@example.test"), f.service.startOnboarding(f.owner, "commando@example.test")]);
+  assert.equal(first.onboardingUrl, retry.onboardingUrl);
+  assert.equal((await f.service.getOnboardingStatus(f.owner)).started, true);
+  assert.equal(f.accounts.size, 1);
+  f.provider.ready = true;
+  assert.equal((await f.service.startOnboarding(f.owner, "commando@example.test")).onboardingUrl, null);
+});
+
+test("a requester cannot be charged until the trip owner is ready for payouts", async () => {
+  const f = await fixture();
+  await assert.rejects(f.start(), { code: "failed-precondition" });
+  await f.service.startOnboarding(f.owner, "commando@example.test");
+  f.provider.ready = false;
+  await assert.rejects(f.start(), { code: "failed-precondition" });
+  assert.equal((await f.payment.get()).exists, false);
+  assert.equal(f.intents.size, 0);
+});
+
+test("outsiders and the trip owner cannot create the requester charge", async () => {
+  const f = await fixture();
+  for (const uid of [f.owner, f.outsider]) {
+    await assert.rejects(f.service.startPayment(uid, f.orderId, "CARD"), { code: "permission-denied" });
+  }
+  assert.equal(f.intents.size, 0);
+});
+
+test("a concurrent retry uses the accepted total and the trip owner's connected account", async () => {
+  const f = await fixture();
+  await f.service.startOnboarding(f.owner, "commando@example.test");
+  const [first, second] = await Promise.all([f.start("TWINT"), f.start("TWINT")]);
+  assert.deepEqual(first, second);
+  assert.equal(f.intents.size, 1);
+  const intent = f.getIntent();
+  assert.equal(intent.amount, f.amount);
+  assert.equal(intent.metadata.commandoAccountId, [...f.accounts.values()][0]);
+  assert.deepEqual(intent.payment_method_types, ["twint"]);
+  await assert.rejects(f.start("CARD"), { code: "failed-precondition" });
+});
+
+test("a lost provider response reuses the existing intent with the original idempotency key", async () => {
+  const f = await fixture();
+  await f.service.startOnboarding(f.owner, "commando@example.test");
+  f.dropNextResponse();
+  await assert.rejects(f.start(), /Connection closed/);
+  assert.equal((await f.payment.get()).data().status, "PENDING");
+  await f.start();
+  assert.equal(f.intents.size, 1);
+  assert.equal(f.attempts.length, 2);
+  assert.equal(f.attempts[0], f.attempts[1]);
+  assert.equal((await f.operation.get()).data().intentId, f.getIntent().id);
+});
+
+test("an unresolved creation stops retrying before Stripe can evict its idempotency key", async () => {
+  const f = await fixture();
+  await f.service.startOnboarding(f.owner, "commando@example.test");
+  f.dropNextResponse();
+  await assert.rejects(f.start());
+  f.advance(24);
+  await assert.rejects(f.start(), { code: "failed-precondition" });
+  assert.equal(f.attempts.length, 1);
+});
+
+test("signed-event payloads with a different amount or beneficiary cannot confirm an order", async () => {
+  const f = await fixture();
+  await f.service.startOnboarding(f.owner, "commando@example.test");
+  await f.start();
+  const intent = { ...f.getIntent(), status: "succeeded", amount_received: f.amount };
+  for (const unrelated of [
+    { ...intent, amount: f.amount + 1 },
+    { ...intent, currency: "usd" },
+    { ...intent, livemode: true },
+    { ...intent, metadata: { ...intent.metadata, commandoAccountId: "acct_wrong" } },
+    { ...intent, id: "pi_wrong" },
+  ]) {
+    assert.equal(await f.service.reconcilePayment(unrelated), null);
+  }
+  assert.equal((await f.payment.get()).data().status, "PENDING");
+});
+
+test("duplicates and delayed failure events cannot regress a confirmed payment", async () => {
+  const f = await fixture();
+  await f.service.startOnboarding(f.owner, "commando@example.test");
+  await f.start();
+  const stale = structuredClone(f.getIntent());
+  const success = { ...stale, status: "succeeded", amount_received: f.amount };
+  for (const event of [success, success, stale]) {
+    assert.equal(await f.service.reconcilePayment(event), "CONFIRMED");
+  }
+  assert.deepEqual(await f.start(), { status: "CONFIRMED", clientSecret: null });
+});
+
+test("participants can recover provider status while provider-only documents stay private", async () => {
+  const f = await fixture();
+  await f.service.startOnboarding(f.owner, "commando@example.test");
+  await f.start();
+  Object.assign(f.getIntent(), { status: "succeeded", amount_received: f.amount });
+  assert.deepEqual(await f.service.getPaymentStatus(f.owner, f.orderId), { status: "CONFIRMED" });
+  await assert.rejects(f.service.getPaymentStatus(f.outsider, f.orderId), { code: "permission-denied" });
+  const token = f.requester.idToken;
+  assert.equal((await clientRead("payments/" + f.orderId, token)).status, 200);
+  assert.equal((await clientRead("stripePayments/" + f.orderId, token)).status, 403);
+  assert.equal((await clientRead("stripeBeneficiaries/" + f.owner, token)).status, 403);
+});
+
+test("a canceled Stripe attempt permits one new intent and still blocks simulated rewrites", async () => {
+  const f = await fixture();
+  await f.service.startOnboarding(f.owner, "commando@example.test");
+  await f.start();
+  assert.equal(await f.service.reconcilePayment({ ...f.getIntent(), status: "canceled" }), "FAILED");
+  const canceled = { ...f.getIntent(), status: "canceled" };
+  const response = await fetch(`http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${project}/databases/(default)/documents/payments/${f.orderId}`, {
+    method: "PATCH",
+    headers: { Authorization: "Bearer " + f.requester.idToken, "Content-Type": "application/json" },
+    body: JSON.stringify({ fields: {
+      orderId: { stringValue: f.orderId }, requesterId: { stringValue: f.requester.localId },
+      status: { stringValue: "CONFIRMED" }, method: { stringValue: "CARD" },
+      amountCents: { integerValue: String(f.amount) },
+    } }),
+  });
+  assert.equal(response.status, 403);
+  const [first, duplicate] = await Promise.all([f.start(), f.start()]);
+  assert.equal(first.status, "PENDING");
+  assert.ok(first.clientSecret);
+  assert.deepEqual(first, duplicate);
+  assert.equal(f.intents.size, 2);
+  const replacement = (await f.operation.get()).data();
+  assert.notEqual(replacement.intentId, canceled.id);
+  assert.equal(await f.service.reconcilePayment(canceled), null);
+  const paid = { ...f.intents.get(replacement.operationId), status: "succeeded", amount_received: f.amount };
+  assert.equal(await f.service.reconcilePayment(paid), "CONFIRMED");
+});
+
+const functionsHost = process.env.FUNCTIONS_EMULATOR_HOST;
+test("the HTTP webhook rejects unsigned requests and confirms a signed test payment",
+  async () => {
+    assert.match(functionsHost, /^(127\.0\.0\.1|localhost):\d+$/);
+    const signingSecret = process.env.STRIPE_WEBHOOK_SECRET;
+    assert.ok(signingSecret, "Export the signing fixture used by the Functions emulator");
+    const f = await fixture();
+    await f.service.startOnboarding(f.owner, "commando@example.test");
+    await f.start();
+    const payload = JSON.stringify({
+      id: "evt_fixture", livemode: false, type: "payment_intent.succeeded",
+      data: { object: { ...f.getIntent(), status: "succeeded", amount_received: f.amount } },
+    });
+    const url = `http://${functionsHost}/${project}/europe-west6/stripePaymentWebhook`;
+    const post = (signature) => fetch(url, {
+      method: "POST", headers: { "Content-Type": "application/json", "Stripe-Signature": signature },
+      body: payload,
+    });
+    assert.equal((await post("invalid-fixture")).status, 400);
+    assert.equal((await f.payment.get()).data().status, "PENDING");
+    const Stripe = require("stripe");
+    const signature = Stripe.webhooks.generateTestHeaderString({ payload, secret: signingSecret });
+    assert.equal((await post(signature)).status, 204);
+    assert.equal((await post(signature)).status, 204);
+    assert.equal((await f.payment.get()).data().status, "CONFIRMED");
+  });

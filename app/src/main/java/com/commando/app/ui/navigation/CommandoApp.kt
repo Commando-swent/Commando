@@ -488,6 +488,8 @@ private fun AuthenticatedApp(
           usualLocation = usualLocation,
           publicNameWrites = publicNameWrites,
           session = session,
+          userId = userId,
+          isCommandoMode = { appUiState.mode == AppMode.Commando },
           photoSnackbarHost = photoSnackbarHost,
           actions =
               ProfileRouteActions(

@@ -408,9 +408,18 @@ service cloud.firestore {
       allow get: if paymentParticipant(orderId);
       allow create: if isCampusVerified() && validPayment(request.resource.data);
       allow update: if isCampusVerified() && validPayment(request.resource.data)
-        && resource.data.status == "FAILED"
+        && resource.data.status == "FAILED" && resource.data.get("provider", "") == ""
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["method", "status"]);
       allow list, delete: if false;
+    }
+
+    // Stripe operations and connected-account IDs are only accessible via the trusted backend.
+    match /stripePayments/{orderId} {
+      allow read, write: if false;
+    }
+
+    match /stripeBeneficiaries/{uid} {
+      allow read, write: if false;
     }
 
     match /refunds/{orderId} {
@@ -421,6 +430,7 @@ service cloud.firestore {
             "requestedBy", "amountCents", "status", "updatedAt"])
           && data.keys().hasOnly(["operationId", "orderId", "paymentId", "requesterId",
             "requestedBy", "amountCents", "status", "updatedAt"])
+          && payment.get("provider", "") == ""
           && refundMatchesPayment(orderId, data, payment, order)
           && data.requestedBy == request.auth.uid && data.updatedAt == request.time
           && data.status in ["PENDING", "CONFIRMED", "FAILED", "UNCERTAIN"]

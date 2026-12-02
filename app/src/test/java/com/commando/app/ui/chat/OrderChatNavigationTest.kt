@@ -16,7 +16,6 @@ import com.commando.app.data.repository.OrderChatRepository
 import com.commando.app.data.repository.OrderResult
 import com.commando.app.data.repository.context
 import com.commando.app.model.*
-import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.auth.GoogleCredentialClient
 import com.commando.app.ui.navigation.*
@@ -53,7 +52,7 @@ class OrderChatNavigationTest {
   private val network = FakeConnectivityMonitor()
 
   private fun show(viewer: String) {
-    auth = FakeAuthRepository(AuthUser(viewer))
+    auth = FakeAuthRepository(FakeAuthRepository.campusUser(viewer))
     compose.setContent {
       SampleAppTheme {
         CommandoApp(

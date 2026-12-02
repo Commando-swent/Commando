@@ -13,7 +13,6 @@ import com.commando.app.data.repository.OrderError
 import com.commando.app.data.repository.OrderRepository
 import com.commando.app.data.repository.OrderResult
 import com.commando.app.model.*
-import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.catalogue.StubProductRepository
 import com.commando.app.ui.home.HomeTestTags
@@ -36,7 +35,7 @@ import org.robolectric.annotation.Config
 class LiveMapNavigationTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
   private val now = Instant.now()
-  private val auth = FakeAuthRepository(AuthUser("viewer"))
+  private val auth = FakeAuthRepository(FakeAuthRepository.campusUser("viewer"))
   private val trip =
       discoveryTrip(
           "trip % 雪",

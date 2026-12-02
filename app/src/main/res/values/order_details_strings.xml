@@ -32,6 +32,9 @@
     <string name="order_details_rejected">REJECTED</string>
     <string name="order_details_ready_for_handoff">READY FOR HANDOFF</string>
     <string name="order_mark_ready_for_handoff">Mark ready for handoff</string>
+    <string name="order_handoff_awaits_payment">You can mark this order ready once the requester\'s payment is confirmed.</string>
+    <string name="order_handoff_payment_rejected">The requester\'s payment is not confirmed yet, so the order was not marked ready.</string>
+    <string name="order_handoff_payment_refresh">Refresh payment status</string>
     <string name="order_status_saving">Saving order status…</string>
     <string name="order_status_error">Could not update the order status. Check your connection and try again.</string>
     <string name="order_status_conflict">This order changed. Review its latest details before trying again.</string>

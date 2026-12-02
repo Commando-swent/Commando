@@ -330,6 +330,26 @@ class ProductRepositoryFirestoreTest {
   }
 
   @Test
+  fun searchProducts_findsFrenchStaplesFromEnglishWords() = runTest {
+    val dataSource = InMemoryProductFirestoreDataSource()
+    dataSource.documentsByStore["migros"] =
+        listOf(
+            productDocument("migros:1", name = "Lait entier UHT"),
+            productDocument("migros:2", name = "Lindt Milk Caramel"),
+            productDocument("migros:3", name = "Pommes de terre fermes"),
+            productDocument("migros:4", name = "Pommes Gala"),
+        )
+    val repository = ProductRepositoryFirestore(dataSource)
+    suspend fun idsFor(query: String) =
+        repository.searchProducts("migros", query).successData().products.map(Product::id)
+
+    assertEquals(listOf("migros:1"), idsFor("milk"))
+    assertEquals(listOf("lait"), dataSource.lastTerms)
+    assertEquals(listOf("migros:3"), idsFor("potatoes"))
+    assertEquals(listOf("migros:3", "migros:4"), idsFor("pommes"))
+  }
+
+  @Test
   fun searchProducts_matchesTheLastCategorySegmentButNotParentCategories() = runTest {
     val dataSource = InMemoryProductFirestoreDataSource()
     dataSource.documentsByStore["migros"] =
@@ -432,22 +452,22 @@ class ProductRepositoryFirestoreTest {
   fun searchProducts_pagesWithCursorsAndKeepsStoresIsolated() = runTest {
     val dataSource = InMemoryProductFirestoreDataSource()
     dataSource.documentsByStore["migros"] =
-        (1..5).map { productDocument("migros:$it", name = "Milk $it") }
+        (1..5).map { productDocument("migros:$it", name = "Lait $it") }
     dataSource.documentsByStore["coop"] = listOf(productDocument("coop:9"))
     val repository = ProductRepositoryFirestore(dataSource)
 
-    val first = repository.searchProducts("migros", "milk", limit = 2).successData()
-    val second = repository.searchProducts("migros", "milk", first.nextCursor, 2).successData()
-    val third = repository.searchProducts("migros", "milk", second.nextCursor, 2).successData()
+    val first = repository.searchProducts("migros", "lait", limit = 2).successData()
+    val second = repository.searchProducts("migros", "lait", first.nextCursor, 2).successData()
+    val third = repository.searchProducts("migros", "lait", second.nextCursor, 2).successData()
 
     assertEquals(listOf("migros:1", "migros:2"), first.products.map(Product::id))
     assertEquals("2", first.nextCursor)
     assertEquals(listOf("migros:3", "migros:4"), second.products.map(Product::id))
-    assertEquals(ProductPage(listOf(productOf("migros:5", "Milk 5")), null), third)
+    assertEquals(ProductPage(listOf(productOf("migros:5", "Lait 5")), null), third)
     assertEquals("4", dataSource.lastCursor)
     assertEquals(
         ProductPage(emptyList(), null),
-        repository.searchProducts("aldi", "milk").successData(),
+        repository.searchProducts("aldi", "lait").successData(),
     )
   }
 
@@ -455,13 +475,13 @@ class ProductRepositoryFirestoreTest {
   fun searchProducts_cursorOfADeletedProductStillPagesForward() = runTest {
     val dataSource = InMemoryProductFirestoreDataSource()
     dataSource.documentsByStore["migros"] =
-        (1..4).map { productDocument("migros:$it", name = "Milk $it") }
+        (1..4).map { productDocument("migros:$it", name = "Lait $it") }
     val repository = ProductRepositoryFirestore(dataSource)
 
-    val first = repository.searchProducts("migros", "milk", limit = 2).successData()
+    val first = repository.searchProducts("migros", "lait", limit = 2).successData()
     dataSource.documentsByStore["migros"] =
         dataSource.documentsByStore.getValue("migros").filterNot { it.id == "2" }
-    val second = repository.searchProducts("migros", "milk", first.nextCursor, 2).successData()
+    val second = repository.searchProducts("migros", "lait", first.nextCursor, 2).successData()
 
     assertEquals("2", first.nextCursor)
     assertEquals(listOf("migros:3", "migros:4"), second.products.map(Product::id))
@@ -473,19 +493,19 @@ class ProductRepositoryFirestoreTest {
     val dataSource = InMemoryProductFirestoreDataSource()
     dataSource.documentsByStore["migros"] =
         (1..8).map { id ->
-          productDocument("migros:$id", "Milk $id", removedAt = REMOVED_AT.takeIf { id in removed })
+          productDocument("migros:$id", "Lait $id", removedAt = REMOVED_AT.takeIf { id in removed })
         }
     val repository = ProductRepositoryFirestore(dataSource)
 
-    val first = repository.searchProducts("migros", "milk", limit = 3).successData()
-    val second = repository.searchProducts("migros", "milk", first.nextCursor, 3).successData()
+    val first = repository.searchProducts("migros", "lait", limit = 3).successData()
+    val second = repository.searchProducts("migros", "lait", first.nextCursor, 3).successData()
 
     assertEquals(
-        ProductPage(listOf(1, 3, 6).map { productOf("migros:$it", "Milk $it") }, "6"),
+        ProductPage(listOf(1, 3, 6).map { productOf("migros:$it", "Lait $it") }, "6"),
         first,
     )
     // The trailing removed product "8" leaves a short page, so paging ends without a duplicate.
-    assertEquals(ProductPage(listOf(productOf("migros:7", "Milk 7")), null), second)
+    assertEquals(ProductPage(listOf(productOf("migros:7", "Lait 7")), null), second)
   }
 
   @Test

@@ -1,6 +1,8 @@
 package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex and Claude Code.
+// AI assistance: Claude Code, sign-out write gate (#542).
+import com.commando.app.data.cache.FirestoreWriteGate
 import com.commando.app.model.FavouriteProducts
 import com.commando.app.model.Product
 import com.commando.app.model.ProductPage
@@ -213,13 +215,26 @@ internal constructor(
 /**
  * The words of [query] as the Migros catalogue importer (#153) stores them in `search_prefixes`, or
  * null when a non-blank query has no searchable word or is too long. A blank query has no terms and
- * lists everything.
+ * lists everything. English grocery words become the catalogue's French ones
+ * ([ENGLISH_CATALOGUE_WORDS]), with nouns first for relevance ranking. A translation that expands
+ * to several words can push later query words beyond the five-term limit.
  */
 internal fun productSearchTerms(query: String): List<String>? {
   if (query.length > MAX_SEARCH_QUERY_LENGTH) return null
   if (query.isBlank()) return emptyList()
-  return normalizeProductSearchText(query)
-      .split(NON_SEARCHABLE_CHARACTERS)
+  val words =
+      normalizeProductSearchText(query).split(NON_SEARCHABLE_CHARACTERS).sortedBy {
+        it in ENGLISH_CATALOGUE_DESCRIPTORS
+      }
+  // A descriptor next to an untranslated word stays English: "green tea" still finds "Green Tea".
+  val translatesNoun = words.any {
+    it !in ENGLISH_CATALOGUE_DESCRIPTORS && catalogueSearchWords(it) != listOf(it)
+  }
+  return words
+      .flatMap {
+        if (translatesNoun || it !in ENGLISH_CATALOGUE_DESCRIPTORS) catalogueSearchWords(it)
+        else listOf(it)
+      }
       .filter { it.length >= MIN_SEARCH_TERM_LENGTH }
       .map { it.take(MAX_SEARCH_TERM_LENGTH) }
       .distinct()
@@ -283,8 +298,10 @@ internal interface ProductFirestoreDataSource {
 /**
  * Server-only active-product queries; cached pages must not masquerade as the end of the catalogue.
  */
-internal class FirebaseProductFirestoreDataSource(private val firestore: FirebaseFirestore) :
-    ProductFirestoreDataSource {
+internal class FirebaseProductFirestoreDataSource(
+    private val firestore: FirebaseFirestore,
+    private val writes: FirestoreWriteGate = FirestoreWriteGate.process,
+) : ProductFirestoreDataSource {
   override suspend fun queryProducts(
       storeId: String,
       terms: List<String>,
@@ -367,9 +384,13 @@ internal class FirebaseProductFirestoreDataSource(private val firestore: Firebas
             .collection(FAVOURITES_COLLECTION)
             .document(productId)
     if (favourite) {
-      reference.set(mapOf(FIELD_PRODUCT_ID to productId, FIELD_STORE_ID to storeId)).await()
+      writes
+          .enqueue {
+            reference.set(mapOf(FIELD_PRODUCT_ID to productId, FIELD_STORE_ID to storeId))
+          }
+          .await()
     } else {
-      reference.delete().await()
+      writes.enqueue { reference.delete() }.await()
     }
   }
 }

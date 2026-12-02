@@ -18,7 +18,6 @@ import com.commando.app.data.repository.FakeOrderRepository
 import com.commando.app.data.repository.FakeTripRepository
 import com.commando.app.data.repository.context
 import com.commando.app.model.*
-import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.home.*
 import com.commando.app.ui.navigation.*
@@ -125,7 +124,7 @@ class PositionSharingIntegrationTest {
     compose.setContent {
       SampleAppTheme {
         CommandoApp(
-            repository = FakeAuthRepository(AuthUser("viewer")),
+            repository = FakeAuthRepository(FakeAuthRepository.campusUser("viewer")),
             tripRepository = FakeTripRepository("viewer", initialTrips = listOf(trip)),
             orderRepositoryFactory = { identity ->
               FakeOrderRepository(identity, initialOrders = listOf(order))

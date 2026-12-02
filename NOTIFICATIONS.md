@@ -92,10 +92,32 @@ Saves are serialized per page: its UI must disable mutation controls while Conte
 Other pages remain usable. Further writes on the saving page are ignored, rather than queued.
 Preference saves send only changed toggles, then reload authoritative settings from all devices.
 Failed saves preserve confirmed data and their retry action. A refresh requested during a save is
-retained after failure and runs after a successful retry, or when an explicit refresh dismisses it.
+resumed after either save outcome; inbox refreshes preserve failed read retries and save errors.
 The S5 screen increment renders these states with EN/FR resources and disables page mutation
 controls during saves. Profile opens the inbox and preferences; order links forward the full ID
 to the existing Order Details route. The authenticated graph owns the repository and page models.
 After a successful save, a background reload keeps confirmed content visible. A failed reload
 has its own retry feedback; retrying it reads again without repeating the successful write.
 The inbox renders all five supported event types; other proposed lifecycle events remain out of scope.
+
+## Inbox reading and refresh — #510
+
+Opening schedules an unread entry's persistent read and navigates immediately, even if that write fails.
+Only server-confirmed success marks it read; failed writes retain their read retry, which never navigates.
+Writes stay serialized: other unread opens and explicit read actions are unavailable while saving;
+already-read orders remain openable. Sticky feedback explains saving and keeps errors/retry reachable.
+ProfileRoutes remembers its opener with current state and checks lifecycle, session and back-stack identity.
+The inbox entry's VM survives pushing Details (and checkout); composition exit does not cancel its write.
+Popping the inbox entry, session end or process death can cancel work. Reopening reloads persisted state;
+this is not a durable background-write queue. Cached Details requires a prior confirmation in this session.
+Cancellation cannot roll back a transaction already committed; later reads resolve uncertain outcomes.
+RefreshOnResume/manual requests during saving coalesce into one refresh after either outcome.
+Preference-only reloadAfterSuccess still requires persistence success. Refresh retains saveError and retry;
+only refresh success clears refreshError. Retry saving recovers the write; Refresh retries a read.
+Counts derive from confirmed visible entries, including zero. Cancelled reads cannot publish stale results;
+confirmed server snapshots replace the inbox without client-side read-state merging.
+Both [Source.SERVER](https://firebase.google.com/docs/reference/android/com/google/firebase/firestore/Source) queries reject cached/pending metadata as OrderError.Unknown, never partial/empty success.
+Materialization awaits transactional preference filtering/commit. Reads are not an atomic snapshot or live sync.
+Cards show dated history; Order Details supplies current status.
+
+AI assistance: OpenAI Codex.

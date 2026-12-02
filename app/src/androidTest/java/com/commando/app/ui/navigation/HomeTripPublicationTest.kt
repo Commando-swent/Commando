@@ -10,7 +10,6 @@ import com.commando.app.data.connectivity.FakeConnectivityMonitor
 import com.commando.app.data.repository.FakeTripRepository
 import com.commando.app.data.repository.TripResult
 import com.commando.app.model.TripLocations
-import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.auth.GoogleCredentialClient
 import com.commando.app.ui.home.HomeTestTags
@@ -31,7 +30,7 @@ class HomeTripPublicationTest {
 
   @Test
   fun publishingFromHomeShowsTheStoredTripAndReopeningStartsAFreshForm() {
-    val auth = FakeAuthRepository(AuthUser("alice"))
+    val auth = FakeAuthRepository(FakeAuthRepository.campusUser("alice"))
     val trips = FakeTripRepository("alice")
     val google =
         object : GoogleCredentialClient {

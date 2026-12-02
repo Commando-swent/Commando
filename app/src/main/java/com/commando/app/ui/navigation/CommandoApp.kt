@@ -83,6 +83,7 @@ import com.commando.app.ui.profile.AppLanguage
 import com.commando.app.ui.profile.ProfilePhotoSnackbarHost
 import com.commando.app.ui.profile.ProfileViewModel
 import com.commando.app.ui.profile.PublicNameWritesViewModel
+import com.commando.app.ui.profile.UsualDeliveryLocationViewModel
 import com.commando.app.ui.session.SessionRefreshDialog
 import com.commando.app.ui.session.SessionViewModel
 import com.commando.app.ui.trips.SavedTripSearchViewModel
@@ -296,6 +297,10 @@ private fun AuthenticatedApp(
   val profileViewModel: ProfileViewModel = viewModel {
     ProfileViewModel(repository, photoRepository)
   }
+  // Shared by Profile and the trip list; this entry is keyed by account (#546).
+  val usualLocation: UsualDeliveryLocationViewModel = viewModel {
+    UsualDeliveryLocationViewModel(session.usualLocation)
+  }
   val appUiState by appViewModel.uiState.collectAsState()
   val photoSnackbarHost = remember { SnackbarHostState() }
   val navController = rememberNavController()
@@ -411,6 +416,7 @@ private fun AuthenticatedApp(
           locationFilter = locationFilter,
           savedSearchViewModel = savedSearchViewModel,
           isOnline = connectivity.isOnline,
+          usualLocation = usualLocation,
       )
       ordersRoutes(
           online = connectivity.isOnline,
@@ -479,6 +485,7 @@ private fun AuthenticatedApp(
       profileRoutes(
           navController = navController,
           profileViewModel = profileViewModel,
+          usualLocation = usualLocation,
           publicNameWrites = publicNameWrites,
           session = session,
           photoSnackbarHost = photoSnackbarHost,

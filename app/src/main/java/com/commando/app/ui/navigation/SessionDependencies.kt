@@ -24,6 +24,8 @@ import com.commando.app.data.repository.ShoppingChecklistRepository
 import com.commando.app.data.repository.ShoppingChecklistRepositoryFirestore
 import com.commando.app.data.repository.TripRepository
 import com.commando.app.data.repository.TripRepositoryFirestore
+import com.commando.app.data.repository.UsualDeliveryLocationRepository
+import com.commando.app.data.repository.UsualDeliveryLocationRepositoryLocal
 import com.commando.app.model.authentication.AuthRepository
 import com.commando.app.ui.orders.SessionOrderViewModel
 import kotlinx.coroutines.flow.Flow
@@ -40,6 +42,7 @@ internal class SessionDependencies(
     val positions: Lazy<CommandoPositionRepository>,
     val publicProfiles: Lazy<PublicProfileRepository>,
     val cache: SessionCache,
+    val usualLocation: UsualDeliveryLocationRepository,
 )
 
 /**
@@ -90,6 +93,9 @@ internal fun rememberSessionDependencies(
         savedSearchRepositoryFactory?.invoke(orders::currentUserId)
             ?: SavedTripSearchRepositoryLocal(context, orders::currentUserId)
       }
+  // Kept on this phone, one value per account, like the presets (#546).
+  val usualLocation =
+      remember(orders) { UsualDeliveryLocationRepositoryLocal(context, orders::currentUserId) }
   // Lazily constructed so isolated previews and unrelated routes need no Firebase instance.
   val notifications =
       remember(orders) {
@@ -122,6 +128,7 @@ internal fun rememberSessionDependencies(
         }
       },
       cache.cache,
+      usualLocation,
   )
 }
 

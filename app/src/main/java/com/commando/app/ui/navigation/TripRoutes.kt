@@ -3,9 +3,13 @@ package com.commando.app.ui.navigation
 // AI assistance: Claude Code moved the trip destinations out of CommandoApp (#322) and added the
 // owner's earnings (#301), and wired the trip form's saved, offline-aware publication (#429).
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
@@ -20,6 +24,7 @@ import com.commando.app.data.repository.PublicProfileRepository
 import com.commando.app.data.repository.RatingRepository
 import com.commando.app.data.repository.TripRepository
 import com.commando.app.model.TripLocations
+import com.commando.app.ui.profile.UsualDeliveryLocationViewModel
 import com.commando.app.ui.trips.AvailableTripsScreen
 import com.commando.app.ui.trips.AvailableTripsViewModel
 import com.commando.app.ui.trips.CreateTripScreen
@@ -63,6 +68,7 @@ internal fun NavGraphBuilder.tripRoutes(
     locationFilter: TripLocationFilterViewModel,
     savedSearchViewModel: SavedTripSearchViewModel,
     isOnline: StateFlow<Boolean>,
+    usualLocation: UsualDeliveryLocationViewModel,
 ) {
   composable(route = CommandoScreens.CreateTrip.name) { entry ->
     val createTripViewModel: CreateTripViewModel =
@@ -90,6 +96,17 @@ internal fun NavGraphBuilder.tripRoutes(
           )
         }
     RefreshOnResume(availableTripsViewModel, availableTripsViewModel::retry)
+    val usual by usualLocation.uiState.collectAsState()
+    // Each visit starts on the usual location when no point is selected; the user can change or
+    // clear it for this visit (#546).
+    var startedOnUsual by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(usual.location) {
+      val point = usual.location ?: return@LaunchedEffect
+      if (!startedOnUsual) {
+        startedOnUsual = true
+        if (locationFilter.selected.value == null) locationFilter.select(point)
+      }
+    }
     val selectedPoint by locationFilter.selected.collectAsState()
     val criteria by locationFilter.criteria.collectAsState()
     AvailableTripsScreen(

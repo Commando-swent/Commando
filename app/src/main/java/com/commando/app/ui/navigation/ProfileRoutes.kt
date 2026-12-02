@@ -39,6 +39,8 @@ import com.commando.app.ui.profile.ProfileViewModel
 import com.commando.app.ui.profile.PublicNameEditor
 import com.commando.app.ui.profile.PublicNameViewModel
 import com.commando.app.ui.profile.PublicNameWritesViewModel
+import com.commando.app.ui.profile.UsualDeliveryLocationScreen
+import com.commando.app.ui.profile.UsualDeliveryLocationViewModel
 import com.commando.app.ui.profile.rememberProfilePhotoActions
 
 /**
@@ -57,6 +59,7 @@ internal class ProfileRouteActions(
 internal fun NavGraphBuilder.profileRoutes(
     navController: NavHostController,
     profileViewModel: ProfileViewModel,
+    usualLocation: UsualDeliveryLocationViewModel,
     publicNameWrites: PublicNameWritesViewModel,
     session: SessionDependencies,
     photoSnackbarHost: SnackbarHostState,
@@ -65,6 +68,7 @@ internal fun NavGraphBuilder.profileRoutes(
   composable(route = CommandoScreens.Profile.name) {
     val profileUiState by profileViewModel.uiState.collectAsState()
     val (photo, onPhotoClick) = rememberProfilePhotoActions(profileViewModel, photoSnackbarHost)
+    val usual by usualLocation.uiState.collectAsState()
     ProfileScreen(
         uiState = profileUiState,
         onBack = { navController.popBackStack() },
@@ -87,7 +91,13 @@ internal fun NavGraphBuilder.profileRoutes(
           profileViewModel.beginEditing()
           navController.navigate(CommandoScreens.EditProfile.name) { launchSingleTop = true }
         },
+        usualLocation = usual.location?.name,
+        onUsualLocation = { navController.openScreen(CommandoScreens.UsualDeliveryLocation) },
     )
+  }
+  composable(route = CommandoScreens.UsualDeliveryLocation.name) {
+    val state by usualLocation.uiState.collectAsState()
+    UsualDeliveryLocationScreen(state, usualLocation::select) { navController.popBackStack() }
   }
   composable(route = CommandoScreens.Notifications.name) { entry ->
     val model = notificationsViewModel(session.notifications, session.orders)

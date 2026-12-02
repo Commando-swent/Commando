@@ -4,6 +4,7 @@ package com.commando.app.ui.orders
 import com.commando.app.data.repository.PaymentError
 import com.commando.app.model.Order
 import com.commando.app.model.OrderStatus
+import com.commando.app.model.OrderTerms
 import com.commando.app.model.Payment
 import com.commando.app.model.PaymentMethod
 import com.commando.app.model.PaymentStatus
@@ -27,6 +28,13 @@ sealed interface CheckoutUiState {
       val selectedMethod: PaymentMethod = payment?.method ?: PaymentMethod.TWINT,
       val processing: Boolean = false,
       val error: PaymentError? = null,
+      /** Server-confirmed handoff from negotiation; never used to replace the persisted price. */
+      val agreedTerms: OrderTerms? = null,
+      /**
+       * Negotiation is active but its handoff can no longer be verified (e.g. a paid receipt after
+       * READY_FOR_HANDOFF). The trip's original location may be wrong, so it is not shown.
+       */
+      val handoffUnverified: Boolean = false,
   ) : CheckoutUiState {
     val status: PaymentStatus?
       get() = payment?.status

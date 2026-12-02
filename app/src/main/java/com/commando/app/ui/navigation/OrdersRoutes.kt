@@ -2,10 +2,18 @@ package com.commando.app.ui.navigation
 
 // AI assistance: Claude Code moved the order destinations out of CommandoApp (#378).
 import android.os.Bundle
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.dropUnlessResumed
+import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
@@ -15,6 +23,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.commando.app.data.repository.PaymentRepository
 import com.commando.app.data.repository.RatingRepository
+import com.commando.app.ui.orders.CheckoutScreen
+import com.commando.app.ui.orders.CheckoutViewModel
 import com.commando.app.ui.orders.IncomingOrdersScreen
 import com.commando.app.ui.orders.IncomingOrdersViewModel
 import com.commando.app.ui.orders.MyOrdersScreen
@@ -22,20 +32,25 @@ import com.commando.app.ui.orders.MyOrdersViewModel
 import com.commando.app.ui.orders.OrderDetailsScreen
 import com.commando.app.ui.orders.OrderDetailsUiState
 import com.commando.app.ui.orders.OrderDetailsViewModel
+import com.commando.app.ui.orders.OrderNegotiationIntegration
+import com.commando.app.ui.orders.OrderNegotiationPanel
+import com.commando.app.ui.orders.OrderNegotiationState
+import com.commando.app.ui.orders.OrderNegotiationViewModel
 import com.commando.app.ui.orders.ShoppingChecklistScreen
 import com.commando.app.ui.orders.ShoppingChecklistViewModel
+import com.commando.app.ui.orders.withNegotiation
 import kotlinx.coroutines.flow.StateFlow
 
-internal const val ORDER_REFRESH_AFTER_CHAT = "refreshOrderAfterChat"
+/** Set by chat and checkout on return so Order Details reloads the persisted order. */
+internal const val ORDER_DETAILS_REFRESH_REQUESTED = "refreshOrderAfterChat"
 
 /**
  * Registers My Orders, Order Details, Incoming Orders and the Shopping Checklist. Every order
  * ViewModel reads the [session]'s repositories, so signing out discards them with the session.
  * [userId] is the signed-in requester, [ratingRepositoryFactory] builds the receipt rating
  * repository for the session, and [onBrowseTrips] leaves an empty My Orders for the trips list. A
- * null [paymentRepositoryFactory] hides the payment status, and refunds (#407) reuse the same
- * payment repository. No `onPay` is passed, so the Pay entry point stays hidden until the checkout
- * route exists (#419 Part 2).
+ * null [paymentRepositoryFactory] hides the payment status and checkout, and refunds (#407) reuse
+ * the same payment repository.
  */
 internal fun NavGraphBuilder.ordersRoutes(
     navController: NavHostController,
@@ -45,6 +60,7 @@ internal fun NavGraphBuilder.ordersRoutes(
     paymentRepositoryFactory: ((() -> String?) -> PaymentRepository)?,
     online: StateFlow<Boolean>,
     onBrowseTrips: () -> Unit,
+    negotiation: OrderNegotiationIntegration? = null,
 ) {
   val orders = session.orders
   val tripRepository = session.trips
@@ -91,6 +107,20 @@ internal fun NavGraphBuilder.ordersRoutes(
           )
         }
     RefreshOrderAfterChat(entry, model)
+    val negotiationModel: OrderNegotiationViewModel? = negotiation?.let { integration ->
+      viewModel(viewModelStoreOwner = entry) {
+        OrderNegotiationViewModel(
+            orderId,
+            integration.repositoryFactory,
+            orders::currentUserId,
+            createSavedStateHandle(),
+            online,
+            orders.sessionChanges,
+            onConfirmed = { model.retry() },
+        )
+      }
+    }
+    negotiationModel?.let { RefreshOnResume(it, it::refresh) }
     val state by model.uiState.collectAsState()
     val ratingState by model.ratingState.collectAsState()
     OrderDetailsScreen(
@@ -105,6 +135,7 @@ internal fun NavGraphBuilder.ordersRoutes(
         onDecision = model::decide,
         onMarkReadyForHandoff = model::markReadyForHandoff,
         onCancel = model::cancel,
+        onRefundRefresh = model::refreshRefund,
         onConfirmReceipt = model::confirmReceipt,
         onChat = {
           navController.navigate(CommandoScreens.orderChatRoute(orderId)) { launchSingleTop = true }
@@ -115,8 +146,36 @@ internal fun NavGraphBuilder.ordersRoutes(
           }
         },
         onEdit = { navController.openOrderEdit(model.uiState.value, orderId) },
+        onPay =
+            paymentRepositoryFactory?.let {
+              {
+                navController.navigate(CommandoScreens.checkoutRoute(orderId)) {
+                  launchSingleTop = true
+                }
+              }
+            },
+        negotiation =
+            negotiationModel?.let { controller ->
+              {
+                NegotiationEntry(
+                    controller,
+                    // Same persisted-payment guard as the Pay button: hidden once confirmed.
+                    canPay = (state as? OrderDetailsUiState.Content)?.canPay == true,
+                    onCheckout =
+                        paymentRepositoryFactory?.let {
+                          {
+                            navController.navigate(CommandoScreens.checkoutRoute(orderId)) {
+                              launchSingleTop = true
+                            }
+                          }
+                        },
+                )
+              }
+            },
     )
   }
+  if (paymentRepositoryFactory != null)
+      checkoutRoute(navController, session, paymentRepositoryFactory, negotiation, online)
   composable(
       route = CommandoScreens.IncomingOrders.route,
       arguments =
@@ -168,6 +227,72 @@ internal fun NavGraphBuilder.ordersRoutes(
   }
 }
 
+/** Checkout always reloads its order details on return, whichever way the user leaves. */
+private fun NavGraphBuilder.checkoutRoute(
+    navController: NavHostController,
+    session: SessionDependencies,
+    paymentRepositoryFactory: (() -> String?) -> PaymentRepository,
+    negotiation: OrderNegotiationIntegration?,
+    online: StateFlow<Boolean>,
+) {
+  composable(
+      route = CommandoScreens.Checkout.route,
+      arguments =
+          listOf(navArgument(CommandoScreens.ORDER_ID_ARGUMENT) { type = NavType.StringType }),
+  ) { entry ->
+    val orderId =
+        requireRouteArgument(entry.arguments, CommandoScreens.ORDER_ID_ARGUMENT, "Checkout")
+    val orders = session.orders
+    val model: CheckoutViewModel =
+        viewModel(viewModelStoreOwner = entry) {
+          CheckoutViewModel(
+              orderId,
+              orders.repository,
+              session.trips,
+              paymentRepositoryFactory,
+              orders::currentUserId,
+              orders.sessionChanges,
+          )
+        }
+    val negotiationModel: OrderNegotiationViewModel? = negotiation?.let { integration ->
+      viewModel(viewModelStoreOwner = entry) {
+        OrderNegotiationViewModel(
+            orderId,
+            integration.repositoryFactory,
+            orders::currentUserId,
+            createSavedStateHandle(),
+            online,
+            orders.sessionChanges,
+        )
+      }
+    }
+    negotiationModel?.let { RefreshOnResume(it, it::refresh) }
+    // A double tap must not pop Order Details as well.
+    val leave = dropUnlessResumed {
+      navController.previousBackStackEntry
+          ?.savedStateHandle
+          ?.set(
+              ORDER_DETAILS_REFRESH_REQUESTED,
+              true,
+          )
+      navController.popBackStack()
+    }
+    BackHandler(onBack = leave)
+    val state by model.uiState.collectAsState()
+    val offerState = negotiationModel?.uiState?.collectAsStateWithLifecycle()?.value
+    CheckoutScreen(
+        state = offerState?.let { state.withNegotiation(it) } ?: state,
+        onBack = leave,
+        onSelectMethod = model::selectMethod,
+        onPay = model::pay,
+        onRefresh = {
+          model.refresh()
+          negotiationModel?.refresh()
+        },
+    )
+  }
+}
+
 /** My Orders and Incoming Orders open the same details page without stacking copies of it. */
 private fun NavHostController.openOrderDetails(orderId: String) {
   navigate(CommandoScreens.orderDetailsRoute(orderId)) { launchSingleTop = true }
@@ -191,11 +316,51 @@ internal fun requireRouteArgument(arguments: Bundle?, name: String, screen: Stri
 @Composable
 private fun RefreshOrderAfterChat(entry: NavBackStackEntry, model: OrderDetailsViewModel) {
   val refreshAfterChat by
-      entry.savedStateHandle.getStateFlow(ORDER_REFRESH_AFTER_CHAT, false).collectAsState()
+      entry.savedStateHandle.getStateFlow(ORDER_DETAILS_REFRESH_REQUESTED, false).collectAsState()
   LaunchedEffect(refreshAfterChat) {
     if (refreshAfterChat) {
-      entry.savedStateHandle[ORDER_REFRESH_AFTER_CHAT] = false
+      entry.savedStateHandle[ORDER_DETAILS_REFRESH_REQUESTED] = false
       model.retry()
     }
   }
+}
+
+/**
+ * Consume readiness only in the active screen, using its current navigation callback. [canPay]
+ * comes from the persisted payment read, so a confirmed payment no longer offers checkout here; the
+ * payment card's "View payment" opens the receipt instead.
+ */
+@Composable
+private fun NegotiationEntry(
+    model: OrderNegotiationViewModel,
+    canPay: Boolean,
+    onCheckout: (() -> Unit)?,
+) {
+  val state by model.uiState.collectAsStateWithLifecycle()
+  val navigate by rememberUpdatedState(onCheckout)
+  val owner = LocalLifecycleOwner.current
+  LaunchedEffect(model, owner) {
+    owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+      model.uiState.collect { current ->
+        if (current is OrderNegotiationState.Content && current.checkoutReady && navigate != null) {
+          navigate?.invoke()
+          model.onCheckoutHandled()
+        }
+      }
+    }
+  }
+  OrderNegotiationPanel(
+      state,
+      model::propose,
+      model::respond,
+      model::retry,
+      onCheckout =
+          if (
+              onCheckout != null &&
+                  canPay &&
+                  (state as? OrderNegotiationState.Content)?.snapshot?.checkoutOrder != null
+          )
+              { _, _ -> model.checkout() }
+          else null,
+  )
 }

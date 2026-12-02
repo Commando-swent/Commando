@@ -2,6 +2,7 @@
 <!-- AI assistance: OpenAI Codex; order cancellation strings (#401): Claude Code. -->
 <resources>
     <string name="notifications_title">Notifications</string>
+    <string name="notifications_history">Historique des événements. Ouvrez les détails de la commande pour voir son état actuel.</string>
     <string name="notifications_preferences">Préférences de notifications</string>
     <string name="notifications_empty">Aucune notification pour le moment. Les mises à jour de vos commandes apparaîtront ici.</string>
     <string name="notifications_choose">Choisissez vos notifications</string>
@@ -9,7 +10,7 @@
     <string name="notifications_new_orders">Nouvelles commandes</string>
     <string name="notifications_new_orders_help">Quand une personne passe commande sur un de vos trajets.</string>
     <string name="notifications_decisions">Réponses aux commandes</string>
-    <string name="notifications_decisions_help">Quand votre commande est acceptée ou refusée.</string>
+    <string name="notifications_decisions_help">Quand votre commande est acceptée, refusée ou prête à être remise, ou qu’une commande à laquelle vous participez est annulée.</string>
     <string name="notifications_preferences_scope">Les changements s’appliquent aux nouvelles notifications. Les notifications déjà affichées restent disponibles.</string>
     <string name="notifications_in_app">Dans Command’o\nCes réglages concernent les notifications affichées dans l’application.</string>
     <string name="notifications_loading">Chargement des notifications…</string>
@@ -21,7 +22,9 @@
     <string name="notifications_accepted_body">Le commando a accepté votre commande.</string>
     <string name="notifications_rejected_body">Le commando a refusé votre commande.</string>
     <string name="notifications_cancelled">Commande annulée</string>
-    <string name="notifications_cancelled_body">Le commando a annulé votre commande acceptée.</string>
+    <string name="notifications_cancelled_body">Cette commande a été annulée.</string>
+    <string name="notifications_ready">Commande prête à être remise</string>
+    <string name="notifications_ready_body">Votre commande a été signalée prête à être remise.</string>
     <string name="notifications_read">Lue</string>
     <string name="notifications_unread">Non lue</string>
     <string name="notifications_order_reference">Commande · %1$s</string>
@@ -31,6 +34,8 @@
     <string name="notifications_save_error">La modification n’a pas pu être enregistrée. Les valeurs précédentes sont conservées. Veuillez réessayer.</string>
     <string name="notifications_refresh_error">Les valeurs enregistrées sont affichées, mais les dernières mises à jour n’ont pas pu être chargées. Veuillez réessayer.</string>
     <string name="notifications_retry">Réessayer</string>
+    <string name="notifications_retry_save">Réessayer l’enregistrement</string>
+    <string name="notifications_read_pending">Une mise à jour de lecture est en cours. Les liens des notifications non lues et les actions de lecture sont temporairement indisponibles.</string>
     <string name="notifications_refresh">Actualiser</string>
     <plurals name="notifications_unread">
         <item quantity="one">%1$d notification non lue</item>

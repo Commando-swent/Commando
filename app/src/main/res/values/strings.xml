@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Commando</string>
+    <string name="app_name">Command’o</string>
     <string name="title_activity_main">MainActivity</string>
     <string name="nav_login">Login</string>
     <string name="nav_home">Home</string>
@@ -46,4 +46,16 @@
     <string name="order_tracking_retry">Retry tracking</string>
     <string name="offline_confirmed_time">Saved copy · Last confirmed %1$s</string>
     <string name="offline_no_copy">No saved copy is available offline.</string>
+    <string name="refund_title">Refund</string>
+    <string name="refund_processing">Checking the refund…</string>
+    <string name="refund_unavailable">Refund information or requests are unavailable. Refresh before cancelling.</string>
+    <string name="refund_ineligible">Refund requests are not available for this order.</string>
+    <string name="refund_payment_unconfirmed">Payment is not confirmed. Cancellation cannot be finalized.</string>
+    <string name="refund_required">A confirmed refund is required before this paid order can be cancelled.</string>
+    <string name="refund_confirmed">Refund confirmed</string>
+    <string name="refund_pending">Refund pending. The order is not cancelled yet.</string>
+    <string name="refund_failed">Refund failed. Retry cancellation when available.</string>
+    <string name="refund_uncertain">Refund not confirmed. Refresh its status before retrying.</string>
+    <string name="refund_refresh">Refresh refund status</string>
+    <string name="sign_out_cache_purge">Clearing the previous account\'s data</string>
 </resources>

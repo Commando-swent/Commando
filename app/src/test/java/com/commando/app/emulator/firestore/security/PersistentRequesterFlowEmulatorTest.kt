@@ -34,9 +34,9 @@ class PersistentRequesterFlowEmulatorTest {
     try {
       withClients("requester" to false, "fresh" to false, "owner" to true) { (first, fresh, owner)
         ->
-        val email = "orders-${UUID.randomUUID()}@example.test"
+        val email = "orders-${UUID.randomUUID()}@epfl.ch"
         val password = "emulator-password"
-        first.auth.createUserWithEmailAndPassword(email, password).await()
+        first.auth.signInNewUser(email)
         val auth = AuthRepositoryFirebase(first.auth)
         val uid = auth.currentUser!!.uid
         val ownerTrips =

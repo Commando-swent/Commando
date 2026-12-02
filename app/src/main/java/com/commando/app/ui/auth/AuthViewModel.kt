@@ -1,5 +1,6 @@
 package com.commando.app.ui.auth
 
+// AI assistance: Claude Code (#397).
 import android.util.Patterns
 import androidx.credentials.Credential
 import androidx.lifecycle.ViewModel
@@ -7,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.commando.app.model.authentication.AuthException
 import com.commando.app.model.authentication.AuthRepository
 import com.commando.app.model.authentication.AuthUser
+import com.commando.app.model.authentication.CampusEligibility
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,8 +22,17 @@ enum class AuthMode {
 enum class FieldError {
   REQUIRED,
   INVALID_EMAIL,
+  NOT_CAMPUS_EMAIL,
   PASSWORD_MISMATCH,
 }
+
+/** Shared check for the trimmed email of every authentication form. */
+internal fun validateEmail(email: String): FieldError? =
+    when {
+      email.isBlank() -> FieldError.REQUIRED
+      !Patterns.EMAIL_ADDRESS.matcher(email).matches() -> FieldError.INVALID_EMAIL
+      else -> null
+    }
 
 data class AuthUiState(
     val mode: AuthMode = AuthMode.LOGIN,
@@ -86,11 +97,10 @@ class AuthViewModel(
                 if (state.mode == AuthMode.SIGN_UP && state.fullName.isBlank()) FieldError.REQUIRED
                 else null,
             emailError =
-                when {
-                  email.isBlank() -> FieldError.REQUIRED
-                  !Patterns.EMAIL_ADDRESS.matcher(email).matches() -> FieldError.INVALID_EMAIL
-                  else -> null
-                },
+                validateEmail(email)
+                    ?: FieldError.NOT_CAMPUS_EMAIL.takeIf {
+                      state.mode == AuthMode.SIGN_UP && !CampusEligibility.isCampusEmail(email)
+                    },
             passwordError = if (state.password.isBlank()) FieldError.REQUIRED else null,
             confirmationError =
                 when {

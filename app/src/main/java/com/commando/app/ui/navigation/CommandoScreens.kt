@@ -1,6 +1,7 @@
 package com.commando.app.ui.navigation
 
-// AI assistance: Claude Code for the incoming-orders (#147) and checklist (#193) destinations.
+// AI assistance: Claude Code for the incoming-orders (#147), checklist (#193) and password-reset
+// (#397) destinations.
 import android.net.Uri
 import androidx.annotation.StringRes
 import com.commando.app.R
@@ -13,6 +14,10 @@ enum class CommandoScreens(
 ) {
   Welcome(title = R.string.welcome_title),
   Auth(title = R.string.nav_login),
+  /** Reached from the login form; returns to it with the form state kept. */
+  PasswordReset(title = R.string.auth_reset_title),
+  /** Signed in without a verified campus email (#529); the app stays closed until verified. */
+  VerifyEmail(title = R.string.verify_email_title),
   App(title = R.string.nav_home),
   Home(title = R.string.nav_home, showModeSelector = true, showBottomBar = true),
   CreateTrip(title = R.string.create_trip_title),
@@ -30,6 +35,8 @@ enum class CommandoScreens(
   OrderDetails(title = R.string.order_details_title),
   OrderChat(title = R.string.chat_title),
   OrderTracking(title = R.string.order_tracking_title),
+  /** Simulated requester payment for one accepted order; reached from its details. */
+  Checkout(title = R.string.payment_title),
   /** Orders placed on one of the owner's trips; reached from that trip's details. */
   IncomingOrders(title = R.string.incoming_orders_title),
   /** Products to buy for one of the owner's trips; reached from its incoming orders. */
@@ -49,7 +56,8 @@ enum class CommandoScreens(
           ReviewOrder -> "$name/{$TRIP_ID_ARGUMENT}?$EDIT_ORDER_ARGUMENT={$EDIT_ORDER_ARGUMENT}"
           OrderDetails,
           OrderChat,
-          OrderTracking -> "$name/{$ORDER_ID_ARGUMENT}"
+          OrderTracking,
+          Checkout -> "$name/{$ORDER_ID_ARGUMENT}"
           else -> name
         }
 
@@ -90,5 +98,8 @@ enum class CommandoScreens(
 
     /** Encodes the opaque order ID once; consumers use Navigation's decoded string argument. */
     fun orderDetailsRoute(orderId: String): String = "${OrderDetails.name}/${Uri.encode(orderId)}"
+
+    /** Opens checkout for one order; amount and eligibility are re-read from storage. */
+    fun checkoutRoute(orderId: String): String = "${Checkout.name}/${Uri.encode(orderId)}"
   }
 }

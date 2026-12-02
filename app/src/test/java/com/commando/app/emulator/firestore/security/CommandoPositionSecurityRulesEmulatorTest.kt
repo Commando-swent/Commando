@@ -1,8 +1,10 @@
 package com.commando.app.emulator.firestore.security
 
-// AI assistance: OpenAI Codex; open-order counter fixture (#449): Claude Code.
+// AI assistance: OpenAI Codex; open-order counter fixture (#449) and offline publish (#463):
+// Claude Code.
 import com.commando.app.data.repository.CommandoPositionRepositoryFirestore
 import com.commando.app.model.CommandoPosition
+import com.commando.app.model.NotificationEventType
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -55,6 +57,35 @@ class CommandoPositionSecurityRulesEmulatorTest {
       }
       repo.stopSharing()
       assertFalse(ref.get(Source.SERVER).await().exists())
+    }
+  }
+
+  @Test
+  fun offlinePublishIsNeverSentLaterWithAStalePosition() = runTest {
+    withClients("owner" to true) { (owner) ->
+      val trip = trip(owner)
+      val repo = repo(owner)
+      val first = fix()
+      repo.publish(trip, first)
+      owner.firestore.disableNetwork().await()
+      val started = System.nanoTime()
+      val published =
+          withContext(Dispatchers.Default) {
+            runCatching { withTimeout(20_000) { repo.publish(trip, first.copy(latitude = 46.53)) } }
+          }
+      println(
+          "Offline publish ${published.isSuccess} after ${(System.nanoTime() - started) / 1_000_000} ms"
+      )
+      // disableNetwork does not gate transaction RPCs, so the write may land at once or fail, but
+      // nothing may stay queued: a queued batch would keep this pending until the network returns.
+      withContext(Dispatchers.Default) {
+        withTimeout(5_000) { owner.firestore.waitForPendingWrites().await() }
+      }
+      owner.firestore.enableNetwork().await()
+      val ref =
+          owner.firestore.collection("commandoPositions").document(owner.auth.currentUser!!.uid)
+      val expected = if (published.isSuccess) 46.53 else first.latitude
+      assertEquals(expected, ref.get(Source.SERVER).await().getDouble("latitude"))
     }
   }
 
@@ -243,6 +274,21 @@ class CommandoPositionSecurityRulesEmulatorTest {
                     "CANCELLED",
                 )
                 it.moveOpenOrderCount(requester, trip, orderId, -1)
+                val type = NotificationEventType.ORDER_CANCELLED
+                for ((recipient, additional) in
+                    listOf(requester.auth.currentUser!!.uid to false, uid to true)) {
+                  it.set(
+                      requester.firestore
+                          .collection("orderEvents")
+                          .document(type.eventId(orderId, recipient.takeIf { additional })),
+                      mapOf(
+                          "orderId" to orderId,
+                          "recipientId" to recipient,
+                          "type" to type.name,
+                          "occurredAt" to FieldValue.serverTimestamp(),
+                      ),
+                  )
+                }
               }
               .await()
           val error = withTimeout(10_000) { revoked.await() }

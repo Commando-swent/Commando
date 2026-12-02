@@ -1,6 +1,7 @@
 package com.commando.app.ui.navigation
 
-// AI assistance: OpenAI Codex (real-trip map integration). Claude Code: connectivity banner (#393).
+// AI assistance: OpenAI Codex (real-trip map integration). Claude Code: connectivity banner (#393),
+// cache purge on sign-out (#464); password reset (#397).
 
 import android.content.Context
 import android.net.ConnectivityManager
@@ -23,6 +24,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -37,6 +39,7 @@ import androidx.credentials.exceptions.ClearCredentialUnknownException
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
 import com.commando.app.R
+import com.commando.app.data.cache.FirestoreCachePurger
 import com.commando.app.data.connectivity.ConnectivityMonitor
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
 import com.commando.app.data.repository.FakeCommandoPositionRepository
@@ -63,8 +66,11 @@ import com.commando.app.model.authentication.AuthRepositoryProvider
 import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.model.authentication.ProfileUpdateResult
+import com.commando.app.ui.auth.AuthTestTags
 import com.commando.app.ui.auth.GoogleCredentialClient
 import com.commando.app.ui.auth.GoogleSignInNotConfiguredException
+import com.commando.app.ui.auth.PasswordResetTestTags
+import com.commando.app.ui.auth.VerifyEmailTestTags
 import com.commando.app.ui.auth.WelcomeTestTags
 import com.commando.app.ui.catalogue.CatalogueTestTags
 import com.commando.app.ui.catalogue.StubProductRepository
@@ -75,6 +81,7 @@ import com.commando.app.ui.map.MapTestTags
 import com.commando.app.ui.map.TripMapTestTags
 import com.commando.app.ui.profile.ProfileEditTestTags
 import com.commando.app.ui.profile.ProfileTestTags
+import com.commando.app.ui.session.SessionRefreshTestTags
 import com.commando.app.ui.theme.SampleAppTheme
 import com.commando.app.ui.trips.AvailableTripsScreenTestTags
 import com.commando.app.ui.trips.CreateTripScreenTestTags
@@ -88,6 +95,9 @@ import com.commando.app.ui.trips.TripSearchTestTags
 import com.commando.app.ui.trips.assertTripCard
 import com.commando.app.ui.trips.discoveryTrip
 import com.commando.app.ui.trips.onTripCard
+import com.google.android.gms.tasks.TaskCompletionSource
+import com.google.android.gms.tasks.Tasks
+import com.google.firebase.firestore.FirebaseFirestore
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -121,8 +131,56 @@ private const val SEEDED_TRIP_ID = "known-trip"
 class CommandoAppTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
   private val ratingIds = mutableListOf<String>()
-  private val alice = AuthUser("alice", displayName = "Alice Smith", email = "alice@example.com")
-  private val bob = AuthUser("bob", displayName = "Bob Jones", email = "bob@example.com")
+  private val alice = FakeAuthRepository.campusUser("alice", "Alice Smith")
+  private val bob = FakeAuthRepository.campusUser("bob", "Bob Jones")
+
+  @Test
+  fun exhaustedSessionRefreshCanRecoverFromTheAppWithoutSigningOut() {
+    val fake = FakeAuthRepository(alice)
+    val retry = CompletableDeferred<Unit>()
+    var calls = 0
+    val repository =
+        object : AuthRepository by fake {
+          override suspend fun reloadCurrentUser(): Result<AuthUser?> {
+            calls++
+            if (calls <= 3) return Result.failure(AuthException.Network())
+            retry.await()
+            return Result.success(alice)
+          }
+        }
+    show(repository)
+    compose.onNodeWithTag(AppTestTags.PROFILE_BUTTON).performClick()
+    ShadowLooper.idleMainLooper(3_000)
+    compose.onNodeWithTag(SessionRefreshTestTags.DIALOG).assertIsDisplayed()
+    assertEquals(3, calls)
+    compose.onNodeWithTag(SessionRefreshTestTags.RETRY).performClick()
+    compose.onNodeWithText("Retrying…").assertIsDisplayed()
+    compose.onNodeWithTag(SessionRefreshTestTags.RETRY).assertIsNotEnabled()
+    compose.onNodeWithTag(SessionRefreshTestTags.DIALOG).assertIsDisplayed()
+    compose.runOnIdle { retry.complete(Unit) }
+    compose.onNodeWithTag(SessionRefreshTestTags.DIALOG).assertDoesNotExist()
+    assertScreen(NavigationTestTags.PROFILE_SCREEN)
+    compose.runOnIdle {
+      assertEquals(4, calls)
+      assertEquals(alice, fake.currentUser)
+    }
+  }
+
+  @Test
+  fun failedRecoveryStaysVisibleAndCanBeRetriedAgain() {
+    val repository = FakeAuthRepository(alice)
+    repository.reloadCurrentUserResult = Result.failure(AuthException.Network())
+    show(repository)
+    ShadowLooper.idleMainLooper(3_000)
+    compose.onNodeWithTag(SessionRefreshTestTags.RETRY).performClick()
+    ShadowLooper.idleMainLooper(3_000)
+    compose.onNodeWithTag(SessionRefreshTestTags.DIALOG).assertIsDisplayed()
+    compose.onNodeWithTag(SessionRefreshTestTags.RETRY).assertIsEnabled()
+    compose.runOnIdle { repository.reloadCurrentUserResult = Result.success(alice) }
+    compose.onNodeWithTag(SessionRefreshTestTags.RETRY).performClick()
+    compose.onNodeWithTag(SessionRefreshTestTags.DIALOG).assertDoesNotExist()
+    assertScreen(NavigationTestTags.HOME_SCREEN)
+  }
 
   @Test
   @Config(qualifiers = "en-rUS-w412dp-h830dp-mdpi")
@@ -244,6 +302,35 @@ class CommandoAppTest {
     compose.onNodeWithTag(ConnectivityBannerTestTags.OFFLINE).assertDoesNotExist()
   }
 
+  @Test
+  fun unverifiedCampusUserVerifiesBeforeEnteringAndStateIsPerAccount() = runTest {
+    val auth = FakeAuthRepository(alice.copy(isEmailVerified = false))
+    show(auth)
+    assertScreen(VerifyEmailTestTags.SCREEN)
+    click(VerifyEmailTestTags.CHECK)
+    compose.onNodeWithText("We couldn’t confirm alice@epfl.ch", substring = true).assertExists()
+    auth.signInWithEmailResult = Result.success(bob.copy(isEmailVerified = false))
+    auth.signInWithEmail("bob@epfl.ch", "password")
+    compose.onNodeWithText("bob@epfl.ch").assertIsDisplayed()
+    compose.onNodeWithText("We couldn’t confirm", substring = true).assertDoesNotExist()
+    auth.reloadCurrentUserResult = Result.success(bob)
+    click(VerifyEmailTestTags.CHECK)
+    assertScreen(NavigationTestTags.HOME_SCREEN)
+  }
+
+  @Test
+  fun nonCampusAccountIsRefusedAndCanSwitchAccount() {
+    val picker = Picker().apply { clearError = ClearCredentialUnknownException() }
+    val auth = FakeAuthRepository(AuthUser("g", email = "g@gmail.com", isEmailVerified = true))
+    show(auth, picker)
+    assertScreen(VerifyEmailTestTags.SCREEN)
+    compose.onNodeWithTag(VerifyEmailTestTags.CHECK).assertDoesNotExist()
+    compose.onNodeWithTag(NavigationTestTags.HOME_SCREEN).assertDoesNotExist()
+    click(VerifyEmailTestTags.OTHER_EMAIL)
+    assertScreen(WelcomeTestTags.SCREEN)
+    compose.runOnIdle { assertEquals(1, picker.clearCalls) }
+  }
+
   private class Picker : GoogleCredentialClient {
     var credential: Credential? = null
     var error: Exception? = null
@@ -290,6 +377,7 @@ class CommandoAppTest {
       openForm: Boolean = true,
       ratings: ((() -> String?) -> RatingRepository)? = null,
       connectivity: ConnectivityMonitor? = FakeConnectivityMonitor(),
+      cachePurger: FirestoreCachePurger? = null,
   ) {
     compose.setContent {
       SampleAppTheme {
@@ -305,6 +393,7 @@ class CommandoAppTest {
               FakeCommandoPositionRepository(MutableStateFlow(repository.currentUser?.uid))
             },
             connectivityMonitor = connectivity,
+            cachePurger = cachePurger,
         )
       }
     }
@@ -969,7 +1058,7 @@ class CommandoAppTest {
     assertScreen(NavigationTestTags.HOME_SCREEN)
     click(AppTestTags.COMMANDO_MODE)
     click(AppTestTags.PROFILE_BUTTON)
-    assertProfile("Alice Smith", "alice@example.com", "AS")
+    assertProfile("Alice Smith", "alice@epfl.ch", "AS")
     compose.onNodeWithTag(AppTestTags.PROFILE_BUTTON).assertIsSelected()
     compose.onNodeWithTag(AppTestTags.TOP_BAR).assertIsDisplayed()
     click(AppTestTags.PROFILE_BUTTON)
@@ -1011,7 +1100,7 @@ class CommandoAppTest {
     click(AppTestTags.TRIPS_BUTTON)
     click(AppTestTags.PROFILE_BUTTON)
     click(AppTestTags.REQUESTER_MODE)
-    assertProfile("Alice Smith", "alice@example.com", "AS")
+    assertProfile("Alice Smith", "alice@epfl.ch", "AS")
     pressBack()
     assertScreen(NavigationTestTags.HOME_SCREEN)
     compose.onNodeWithTag(AppTestTags.REQUESTER_MODE).assertIsSelected()
@@ -1056,11 +1145,31 @@ class CommandoAppTest {
   }
 
   @Test
+  fun forgotPasswordRequestsResetAndReturnsToLoginWithoutSigningIn() {
+    val repository = FakeAuthRepository()
+    show(repository)
+    compose.onNodeWithTag("auth_email").performTextInput("alex@")
+    click(AuthTestTags.FORGOT_PASSWORD)
+    assertScreen(PasswordResetTestTags.SCREEN)
+    compose.onNodeWithTag(PasswordResetTestTags.EMAIL).assertTextEquals("alex@")
+    click(PasswordResetTestTags.SUBMIT)
+    compose.onNodeWithText(string(R.string.auth_invalid_email)).assertIsDisplayed()
+    compose.onNodeWithTag(PasswordResetTestTags.EMAIL).performTextReplacement(" alex@epfl.ch ")
+    click(PasswordResetTestTags.SUBMIT)
+    compose.onNodeWithText(string(R.string.auth_reset_sent_title)).assertIsDisplayed()
+    compose.onNodeWithTag(PasswordResetTestTags.CONFIRMATION).assertIsDisplayed()
+    click(PasswordResetTestTags.BACK_TO_LOGIN)
+    assertScreen(NavigationTestTags.LOGIN_SCREEN)
+    compose.onNodeWithTag("auth_email").assertTextEquals("alex@")
+    assertNull(repository.currentUser)
+  }
+
+  @Test
   fun existingSessionStartsOnHomeAndProfileHeaderReturnsHome() {
     show(FakeAuthRepository(alice))
     assertScreen(NavigationTestTags.HOME_SCREEN)
     click(AppTestTags.PROFILE_BUTTON)
-    assertProfile("Alice Smith", "alice@example.com", "AS")
+    assertProfile("Alice Smith", "alice@epfl.ch", "AS")
     click(NavigationTestTags.BACK_BUTTON)
     assertScreen(NavigationTestTags.HOME_SCREEN)
     compose.onNodeWithTag(AppTestTags.HOME_BUTTON).assertIsSelected()
@@ -1086,7 +1195,7 @@ class CommandoAppTest {
     val repository = FakeAuthRepository(alice)
     show(repository)
     click(AppTestTags.PROFILE_BUTTON)
-    assertProfile("Alice Smith", "alice@example.com", "AS")
+    assertProfile("Alice Smith", "alice@epfl.ch", "AS")
     click(NavigationTestTags.SIGN_OUT_BUTTON)
     assertScreen(com.commando.app.ui.auth.WelcomeTestTags.SCREEN)
     compose.onNodeWithTag(NavigationTestTags.SIGN_UP_SCREEN).assertDoesNotExist()
@@ -1096,7 +1205,7 @@ class CommandoAppTest {
     compose.onNodeWithTag(NavigationTestTags.HOME_SCREEN).assertDoesNotExist()
     compose.onNodeWithTag(NavigationTestTags.PROFILE_SCREEN).assertDoesNotExist()
     compose.onNodeWithText("Alice Smith").assertDoesNotExist()
-    compose.onNodeWithText("alice@example.com").assertDoesNotExist()
+    compose.onNodeWithText("alice@epfl.ch").assertDoesNotExist()
     compose.onNodeWithText("AS").assertDoesNotExist()
   }
 
@@ -1129,21 +1238,100 @@ class CommandoAppTest {
   }
 
   @Test
+  fun productionSignOutAndNextSessionDoNotNeedADestructivePurge() = runTest {
+    val repository = FakeAuthRepository(alice)
+    show(
+        repository,
+        FakeTripRepository(currentUserId = "alice"),
+        cachePurger = FirestoreCachePurger({ error("Production must not purge") }, preferences()),
+    )
+    click(AppTestTags.PROFILE_BUTTON)
+    click(NavigationTestTags.SIGN_OUT_BUTTON)
+    assertScreen(WelcomeTestTags.SCREEN)
+    repository.signInWithEmailResult = Result.success(bob)
+    repository.signInWithEmail("", "")
+    assertScreen(NavigationTestTags.HOME_SCREEN)
+    compose.onNodeWithContentDescription(string(R.string.sign_out_cache_purge)).assertDoesNotExist()
+  }
+
+  @Test
+  fun nextAccountStartsOnlyOnceThePreviousCacheIsPurged() = runTest {
+    val cleared = TaskCompletionSource<Void>()
+    val firestore =
+        mockk<FirebaseFirestore> {
+          every { waitForPendingWrites() } returns Tasks.forResult(null)
+          every { terminate() } returns Tasks.forResult(null)
+          every { clearPersistence() } returns cleared.task
+        }
+    val repository = FakeAuthRepository(alice)
+    show(
+        repository,
+        FakeTripRepository(currentUserId = "alice"),
+        cachePurger =
+            FirestoreCachePurger({ firestore }, preferences(), destructivePurgeEnabled = true),
+    )
+    click(AppTestTags.PROFILE_BUTTON)
+    click(NavigationTestTags.SIGN_OUT_BUTTON)
+    assertScreen(WelcomeTestTags.SCREEN)
+    repository.signInWithEmailResult = Result.success(bob)
+    repository.signInWithEmail("", "")
+    compose.waitForIdle()
+    compose.onNodeWithTag(NavigationTestTags.HOME_SCREEN).assertDoesNotExist()
+    compose.onNodeWithContentDescription(string(R.string.sign_out_cache_purge)).assertIsDisplayed()
+    compose.runOnIdle { cleared.setResult(null) }
+    assertScreen(NavigationTestTags.HOME_SCREEN)
+  }
+
+  @Test
+  fun secondSignOutTapIsIgnoredWhileTheFirstRuns() {
+    val checked = TaskCompletionSource<Void>()
+    val firestore =
+        mockk<FirebaseFirestore> {
+          every { waitForPendingWrites() } returns checked.task
+          every { terminate() } returns Tasks.forResult(null)
+          every { clearPersistence() } returns Tasks.forResult(null)
+        }
+    val fake = FakeAuthRepository(alice)
+    var signOuts = 0
+    val repository =
+        object : AuthRepository by fake {
+          override fun signOut() = fake.signOut().also { signOuts++ }
+        }
+    show(
+        repository,
+        FakeTripRepository(currentUserId = "alice"),
+        cachePurger =
+            FirestoreCachePurger({ firestore }, preferences(), destructivePurgeEnabled = true),
+    )
+    click(AppTestTags.PROFILE_BUTTON)
+    val button = compose.onNodeWithTag(NavigationTestTags.SIGN_OUT_BUTTON)
+    val tap = button.fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+    compose.runOnUiThread {
+      tap()
+      tap() // Before the button can be disabled.
+    }
+    button.assertIsNotEnabled()
+    compose.runOnIdle { checked.setResult(null) }
+    assertScreen(WelcomeTestTags.SCREEN)
+    assertEquals(1, signOuts)
+  }
+
+  @Test
   fun changingAccountClearsPreviousProfileAndStartsAtHome() = runTest {
     val repository = FakeAuthRepository(alice)
     show(repository)
     click(AppTestTags.PROFILE_BUTTON)
-    assertProfile("Alice Smith", "alice@example.com", "AS")
+    assertProfile("Alice Smith", "alice@epfl.ch", "AS")
     repository.signInWithEmailResult = Result.success(bob)
     repository.signInWithEmail("", "")
     assertScreen(NavigationTestTags.HOME_SCREEN)
     compose.onNodeWithTag(NavigationTestTags.PROFILE_SCREEN).assertDoesNotExist()
     compose.onNodeWithText("Alice Smith").assertDoesNotExist()
-    compose.onNodeWithText("alice@example.com").assertDoesNotExist()
+    compose.onNodeWithText("alice@epfl.ch").assertDoesNotExist()
     click(AppTestTags.PROFILE_BUTTON)
-    assertProfile("Bob Jones", "bob@example.com", "BJ")
+    assertProfile("Bob Jones", "bob@epfl.ch", "BJ")
     compose.onNodeWithText("Alice Smith").assertDoesNotExist()
-    compose.onNodeWithText("alice@example.com").assertDoesNotExist()
+    compose.onNodeWithText("alice@epfl.ch").assertDoesNotExist()
   }
 
   @Test
@@ -1152,14 +1340,14 @@ class CommandoAppTest {
     show(repository)
     click(AppTestTags.COMMANDO_MODE)
     click(AppTestTags.PROFILE_BUTTON)
-    assertProfile("Alice Smith", "alice@example.com", "AS")
+    assertProfile("Alice Smith", "alice@epfl.ch", "AS")
     repository.signInWithEmailResult =
-        Result.success(alice.copy(displayName = "Alice Brown", email = "alice.brown@example.com"))
+        Result.success(alice.copy(displayName = "Alice Brown", email = "alice.brown@epfl.ch"))
     repository.signInWithEmail("", "")
-    assertProfile("Alice Brown", "alice.brown@example.com", "AB")
+    assertProfile("Alice Brown", "alice.brown@epfl.ch", "AB")
     compose.onNodeWithTag(AppTestTags.PROFILE_BUTTON).assertIsSelected()
     compose.onNodeWithText("Alice Smith").assertDoesNotExist()
-    compose.onNodeWithText("alice@example.com").assertDoesNotExist()
+    compose.onNodeWithText("alice@epfl.ch").assertDoesNotExist()
     click(NavigationTestTags.BACK_BUTTON)
     assertScreen(NavigationTestTags.HOME_SCREEN)
     compose.onNodeWithTag(AppTestTags.COMMANDO_MODE).assertIsSelected()
@@ -1174,13 +1362,13 @@ class CommandoAppTest {
     repository.signInWithEmail("", "")
     assertScreen(NavigationTestTags.HOME_SCREEN)
     click(AppTestTags.PROFILE_BUTTON)
-    assertProfile("Alice Smith", "alice@example.com", "AS")
+    assertProfile("Alice Smith", "alice@epfl.ch", "AS")
     click(NavigationTestTags.SIGN_OUT_BUTTON)
     assertScreen(com.commando.app.ui.auth.WelcomeTestTags.SCREEN)
     compose.onNodeWithTag(NavigationTestTags.SIGN_UP_SCREEN).assertDoesNotExist()
     compose.onNodeWithTag(NavigationTestTags.PROFILE_SCREEN).assertDoesNotExist()
     compose.onNodeWithText("Alice Smith").assertDoesNotExist()
-    compose.onNodeWithText("alice@example.com").assertDoesNotExist()
+    compose.onNodeWithText("alice@epfl.ch").assertDoesNotExist()
     compose.onNodeWithText("AS").assertDoesNotExist()
     assertNull(repository.currentUser)
 
@@ -1190,9 +1378,9 @@ class CommandoAppTest {
     compose.onNodeWithTag(NavigationTestTags.LOGIN_SCREEN).assertDoesNotExist()
     compose.onNodeWithTag(NavigationTestTags.PROFILE_SCREEN).assertDoesNotExist()
     click(AppTestTags.PROFILE_BUTTON)
-    assertProfile("Bob Jones", "bob@example.com", "BJ")
+    assertProfile("Bob Jones", "bob@epfl.ch", "BJ")
     compose.onNodeWithText("Alice Smith").assertDoesNotExist()
-    compose.onNodeWithText("alice@example.com").assertDoesNotExist()
+    compose.onNodeWithText("alice@epfl.ch").assertDoesNotExist()
     compose.onNodeWithText("AS").assertDoesNotExist()
   }
 
@@ -1210,13 +1398,13 @@ class CommandoAppTest {
     compose.onNodeWithText("Please enter a valid email address.").assertIsDisplayed()
     compose.onNodeWithTag(ProfileEditTestTags.SAVE).assertIsNotEnabled()
     click(ProfileEditTestTags.CANCEL)
-    assertProfile("Alice Smith", "alice@example.com", "AS")
+    assertProfile("Alice Smith", "alice@epfl.ch", "AS")
     click(ProfileTestTags.EDIT)
     compose.onNodeWithTag(ProfileEditTestTags.FULL_NAME).performTextReplacement("Alice Brown")
     click(ProfileEditTestTags.SAVE)
     compose.onNodeWithText("Your profile has been updated.").assertIsDisplayed()
     click(ProfileEditTestTags.SAVE)
-    assertProfile("Alice Brown", "alice@example.com", "AB")
+    assertProfile("Alice Brown", "alice@epfl.ch", "AB")
   }
 
   @Test
@@ -1261,6 +1449,9 @@ class CommandoAppTest {
     click(AppTestTags.PROFILE_BUTTON)
     click(ProfileTestTags.EDIT)
     compose.onNodeWithTag(ProfileEditTestTags.EMAIL).performTextReplacement("new@example.com")
+    compose.onNodeWithText("Use your EPFL email (@epfl.ch)").assertIsDisplayed()
+    compose.onNodeWithTag(ProfileEditTestTags.SAVE).assertIsNotEnabled()
+    compose.onNodeWithTag(ProfileEditTestTags.EMAIL).performTextReplacement("new@epfl.ch")
     click(ProfileEditTestTags.SAVE)
     compose
         .onNodeWithText("Please sign out and sign in again before saving your profile.")
@@ -1270,10 +1461,10 @@ class CommandoAppTest {
     compose
         .onNodeWithTag(ProfileEditTestTags.FEEDBACK)
         .assertTextEquals(
-            "A verification link was sent to new@example.com. Your current email stays unchanged until you verify the new address."
+            "A verification link was sent to new@epfl.ch. Your current email stays unchanged until you verify the new address."
         )
     pressBack()
-    assertProfile("Alice Smith", "alice@example.com", "AS")
+    assertProfile("Alice Smith", "alice@epfl.ch", "AS")
   }
 
   @Test
@@ -1573,6 +1764,11 @@ class CommandoAppTest {
     compose.onNodeWithTag(SavedTripSearchTestTags.NAME_FIELD).performTextReplacement(name)
     click(SavedTripSearchTestTags.CONFIRM)
   }
+
+  private fun preferences() =
+      compose.activity.getSharedPreferences("purge", Context.MODE_PRIVATE).also {
+        FirestoreCachePurger.startTracking(it, freshInstall = true)
+      }
 
   private fun string(id: Int, vararg args: Any) = compose.activity.getString(id, *args)
 

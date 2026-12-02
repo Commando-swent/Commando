@@ -1,6 +1,7 @@
 package com.commando.app.ui.home
 
-// AI assistance: OpenAI Codex; open-order counter signature (#449): Claude Code.
+// AI assistance: OpenAI Codex; open-order counter signature (#449) and server reads (#463):
+// Claude Code.
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.*
@@ -9,7 +10,6 @@ import com.commando.app.data.repository.TripFirestoreDataSource
 import com.commando.app.data.repository.TripFirestoreDocument
 import com.commando.app.data.repository.TripRepositoryFirestore
 import com.commando.app.data.repository.TripTransitionWrite
-import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.auth.GoogleCredentialClient
 import com.commando.app.ui.navigation.AppTestTags
@@ -22,6 +22,8 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
+import com.google.firebase.firestore.SnapshotMetadata
+import com.google.firebase.firestore.Source
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -50,7 +52,7 @@ class HomeFirestoreIntegrationTest {
         override suspend fun clearSession() {}
       }
   private val now = Instant.now()
-  private val auth = FakeAuthRepository(AuthUser("alice"))
+  private val auth = FakeAuthRepository(FakeAuthRepository.campusUser("alice"))
   private val source = HomeDataSource()
 
   private fun document(owner: String, status: String = "PUBLISHED") =
@@ -86,7 +88,12 @@ class HomeFirestoreIntegrationTest {
     val data = document("alice")
     every { firestore.collection("trips") } returns collection
     every { collection.whereEqualTo("ownerId", "alice") } returns query
-    every { query.get() } returns Tasks.forResult(snapshot)
+    every { query.get(Source.SERVER) } returns Tasks.forResult(snapshot)
+    every { snapshot.metadata } returns
+        mockk<SnapshotMetadata> {
+          every { isFromCache } returns false
+          every { hasPendingWrites() } returns false
+        }
     every { snapshot.documents } returns listOf(storedTrip)
     every { storedTrip.id } returns data.id
     every { storedTrip.data } returns data.data
@@ -134,7 +141,7 @@ class HomeFirestoreIntegrationTest {
     source.pendingAlice = aliceResponse
     show()
     compose.onNodeWithTag(HomeTestTags.LOADING).assertIsDisplayed()
-    auth.signInWithEmailResult = Result.success(AuthUser("bob"))
+    auth.signInWithEmailResult = Result.success(FakeAuthRepository.campusUser("bob"))
     auth.signInWithEmail("", "")
     compose.onNodeWithTag(AppTestTags.COMMANDO_MODE).performClick()
     compose.onNodeWithTag(HomeTestTags.EMPTY_STATE_TITLE).assertIsDisplayed()

@@ -2,7 +2,7 @@ package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex.
 // AI assistance: Claude Code for the trip transitions (#233, #449) and idempotent publication
-// (#394).
+// (#394), and the session-bound reads (#463).
 import com.commando.app.model.Location
 import com.commando.app.model.NewTrip
 import com.commando.app.model.OrderStatus
@@ -30,17 +30,37 @@ internal constructor(
     private val dataSource: TripFirestoreDataSource,
     private val authRepository: AuthRepository,
     private val now: () -> Instant,
+    private val currentUserId: () -> String? = { authRepository.currentUser?.uid },
 ) : TripRepository {
 
+  /** [currentUserId] is the session identity; it must match the live auth user on every call. */
   constructor(
       authRepository: AuthRepository,
       firestore: FirebaseFirestore = FirebaseFirestore.getInstance(),
+      currentUserId: () -> String? = { authRepository.currentUser?.uid },
       now: () -> Instant = Instant::now,
   ) : this(
       dataSource = FirebaseTripFirestoreDataSource(firestore),
       authRepository = authRepository,
       now = now,
+      currentUserId = currentUserId,
   )
+
+  // Both identities already follow the live auth user: the default reads it, and
+  // SessionOrderViewModel.currentUserId returns null once auth no longer matches its account.
+  private fun sameSession(uid: String) = currentUserId() == uid
+
+  /**
+   * Runs [operation] for the session's account, then drops its result if the session ended
+   * meanwhile: a late response must never reach the next account.
+   */
+  private suspend fun <T> inSession(operation: suspend (String) -> TripResult<T>): TripResult<T> {
+    val uid =
+        currentUserId()?.takeIf(String::isNotBlank)
+            ?: return TripResult.Error(TripError.PermissionDenied)
+    val result = operation(uid)
+    return if (sameSession(uid)) result else TripResult.Error(TripError.PermissionDenied)
+  }
 
   override suspend fun publishTrip(tripId: String, newTrip: NewTrip): TripResult<Trip> {
     val creationTime = now()
@@ -48,24 +68,27 @@ internal constructor(
       return TripResult.Error(TripError.InvalidData)
     }
 
-    val ownerId =
-        authRepository.currentUser?.uid?.takeIf(String::isNotBlank)
-            ?: return TripResult.Error(TripError.PermissionDenied)
+    return inSession { ownerId -> publish(tripId, newTrip, ownerId, creationTime) }
+  }
 
-    return runRepositoryOperation {
-      // A passed departure can still confirm an earlier attempt, but never creates a trip.
-      val stored =
-          if (newTrip.scheduledAt > creationTime) {
-            dataSource.createTripIfAbsent(tripId, newTrip.toFirestoreData(ownerId, creationTime))
-          } else {
-            dataSource.getTrip(tripId) ?: return@runRepositoryOperation invalidData()
-          }
-      val trip = stored.toTrip() ?: return@runRepositoryOperation invalidData()
-      when {
-        trip.ownerId != ownerId -> TripResult.Error(TripError.PermissionDenied)
-        !trip.isPublicationOf(newTrip) -> invalidData()
-        else -> TripResult.Success(trip)
-      }
+  private suspend fun publish(
+      tripId: String,
+      newTrip: NewTrip,
+      ownerId: String,
+      creationTime: Instant,
+  ): TripResult<Trip> = runRepositoryOperation {
+    // A passed departure can still confirm an earlier attempt, but never creates a trip.
+    val stored =
+        if (newTrip.scheduledAt > creationTime) {
+          dataSource.createTripIfAbsent(tripId, newTrip.toFirestoreData(ownerId, creationTime))
+        } else {
+          dataSource.getTrip(tripId) ?: return@runRepositoryOperation invalidData()
+        }
+    val trip = stored.toTrip() ?: return@runRepositoryOperation invalidData()
+    when {
+      trip.ownerId != ownerId -> TripResult.Error(TripError.PermissionDenied)
+      !trip.isPublicationOf(newTrip) -> invalidData()
+      else -> TripResult.Success(trip)
     }
   }
 
@@ -74,30 +97,36 @@ internal constructor(
       return TripResult.Error(TripError.NotFound)
     }
 
-    return runRepositoryOperation(notFoundError = TripError.NotFound) {
-      val document = dataSource.getTrip(tripId)
-      if (document == null) {
-        TripResult.Error(TripError.NotFound)
-      } else {
-        document.toTrip()?.let { TripResult.Success(it) } ?: TripResult.Error(TripError.InvalidData)
+    // Every trip status is readable through get (see firestore.rules), so no owner check here.
+    return inSession {
+      runRepositoryOperation(notFoundError = TripError.NotFound) {
+        val document = dataSource.getTrip(tripId)
+        if (document == null) {
+          TripResult.Error(TripError.NotFound)
+        } else {
+          document.toTrip()?.let { TripResult.Success(it) }
+              ?: TripResult.Error(TripError.InvalidData)
+        }
       }
     }
   }
 
   override suspend fun getUpcomingTrips(): TripResult<List<Trip>> {
     val currentTime = now()
-    return runRepositoryOperation {
-      dataSource
-          .getUpcomingTrips(
-              status = TripStatus.PUBLISHED.name,
-              scheduledAfter = currentTime,
-          )
-          .toTripsResult()
+    return inSession {
+      runRepositoryOperation {
+        dataSource
+            .getUpcomingTrips(
+                status = TripStatus.PUBLISHED.name,
+                scheduledAfter = currentTime,
+            )
+            .toTripsResult()
+      }
     }
   }
 
   override fun observeUpcomingTrips(): Flow<TripResult<List<Trip>>?> = flow {
-    val uid = authRepository.currentUser?.uid
+    val uid = currentUserId()
     if (uid.isNullOrBlank()) {
       emit(TripResult.Error(TripError.PermissionDenied))
       return@flow
@@ -105,62 +134,73 @@ internal constructor(
     emitAll(
         dataSource
             .observeUpcomingTrips(TripStatus.PUBLISHED.name, now(), uid)
-            .map { documents ->
-              if (authRepository.currentUser?.uid != uid)
-                  TripResult.Error(TripError.PermissionDenied)
-              else documents?.toTripsResult()
-            }
+            .map { it?.toTripsResult() }
             .catch { error ->
               if (error is CancellationException || error !is Exception) throw error
               emit(TripResult.Error(error.toFirestoreFailure().toTripError(TripError.Unknown)))
             }
             .expireUpcomingTrips(now)
+            // Also covers the departure timer, which re-emits without a new snapshot.
+            .map { if (sameSession(uid)) it else TripResult.Error(TripError.PermissionDenied) }
     )
   }
 
   override suspend fun getMyTrips(): TripResult<List<Trip>> {
-    val ownerId =
-        authRepository.currentUser?.uid?.takeIf(String::isNotBlank)
-            ?: return TripResult.Error(TripError.PermissionDenied)
-
-    return runRepositoryOperation { dataSource.getTripsByOwner(ownerId).toTripsResult() }
+    // Another account's trip can only come from a stale cache or a bug: drop it, never show it.
+    return inSession { ownerId ->
+      when (
+          val result = runRepositoryOperation {
+            dataSource.getTripsByOwner(ownerId).toTripsResult()
+          }
+      ) {
+        is TripResult.Success -> TripResult.Success(result.data.filter { it.ownerId == ownerId })
+        is TripResult.Error -> result
+      }
+    }
   }
 
   override suspend fun transitionTrip(
       tripId: String,
       transition: TripTransition,
   ): TripResult<Trip> {
-    val uid =
-        authRepository.currentUser?.uid?.takeIf(String::isNotBlank)
-            ?: return TripResult.Error(TripError.PermissionDenied)
     if (!tripId.isDocumentId()) return TripResult.Error(TripError.InvalidData)
+    return inSession { uid -> transition(tripId, transition, uid) }
+  }
 
-    return runRepositoryOperation(notFoundError = TripError.NotFound) {
-      val document = dataSource.getTrip(tripId) ?: return@runRepositoryOperation notFound()
-      val trip = document.toTrip() ?: return@runRepositoryOperation invalidData()
-      trip.transitionPrecheck(uid, transition)?.let {
-        return@runRepositoryOperation it
-      }
-      if (transition.requiresSettledOrders) {
-        openOrdersError(tripId)?.let {
+  private suspend fun transition(
+      tripId: String,
+      transition: TripTransition,
+      uid: String,
+  ): TripResult<Trip> =
+      runRepositoryOperation(notFoundError = TripError.NotFound) {
+        val document = dataSource.getTrip(tripId) ?: return@runRepositoryOperation notFound()
+        val trip = document.toTrip() ?: return@runRepositoryOperation invalidData()
+        trip.transitionPrecheck(uid, transition)?.let {
           return@runRepositoryOperation it
         }
+        if (transition.requiresSettledOrders) {
+          openOrdersError(tripId)?.let {
+            return@runRepositoryOperation it
+          }
+        }
+        // The reads above may outlive the session; never write for an account that signed out.
+        if (!sameSession(uid))
+            return@runRepositoryOperation TripResult.Error(TripError.PermissionDenied)
+        val stored =
+            dataSource.transitionTrip(
+                tripId,
+                transition.source.name,
+                transition.target.name,
+                transition.requiresSettledOrders,
+            ) ?: return@runRepositoryOperation notFound()
+        if (stored.ordersOpen)
+            return@runRepositoryOperation TripResult.Error(TripError.OrdersStillOpen)
+        val updated = stored.document.toTrip() ?: return@runRepositoryOperation invalidData()
+        // A change this call wrote is a success even if another device changed the trip right
+        // after.
+        if (stored.written || updated.status == transition.target) TripResult.Success(updated)
+        else TripResult.Error(TripError.InvalidTransition)
       }
-      val stored =
-          dataSource.transitionTrip(
-              tripId,
-              transition.source.name,
-              transition.target.name,
-              transition.requiresSettledOrders,
-          ) ?: return@runRepositoryOperation notFound()
-      if (stored.ordersOpen)
-          return@runRepositoryOperation TripResult.Error(TripError.OrdersStillOpen)
-      val updated = stored.document.toTrip() ?: return@runRepositoryOperation invalidData()
-      // A change this call wrote is a success even if another device changed the trip right after.
-      if (stored.written || updated.status == transition.target) TripResult.Success(updated)
-      else TripResult.Error(TripError.InvalidTransition)
-    }
-  }
 
   /**
    * InvalidData for an unreadable order status, OrdersStillOpen while an order of [tripId]
@@ -249,7 +289,10 @@ internal interface TripFirestoreDataSource {
   ): TripTransitionWrite?
 }
 
-/** Trip SDK adapter; by-ID reads require server confirmation; list query policies are unchanged. */
+/**
+ * Trip SDK adapter; every read requires server confirmation, because Firestore's disk cache is
+ * shared by all accounts on the device (#463).
+ */
 internal class FirebaseTripFirestoreDataSource(private val firestore: FirebaseFirestore) :
     TripFirestoreDataSource {
 
@@ -289,10 +332,7 @@ internal class FirebaseTripFirestoreDataSource(private val firestore: FirebaseFi
           .whereEqualTo(FIELD_STATUS, status)
           .whereGreaterThan(FIELD_SCHEDULED_AT, scheduledAfter.toTimestamp())
           .orderBy(FIELD_SCHEDULED_AT, Query.Direction.ASCENDING)
-          .get()
-          .await()
-          .documents
-          .map { it.toFirestoreDocument() }
+          .serverDocuments()
 
   override fun observeUpcomingTrips(status: String, scheduledAfter: Instant, uid: String) =
       trips
@@ -302,9 +342,13 @@ internal class FirebaseTripFirestoreDataSource(private val firestore: FirebaseFi
           .observeServerDocuments(firestore, uid)
 
   override suspend fun getTripsByOwner(ownerId: String): List<TripFirestoreDocument> =
-      trips.whereEqualTo(FIELD_OWNER_ID, ownerId).get().await().documents.map {
-        it.toFirestoreDocument()
-      }
+      trips.whereEqualTo(FIELD_OWNER_ID, ownerId).serverDocuments()
+
+  private suspend fun Query.serverDocuments(): List<TripFirestoreDocument> {
+    val snapshot = get(Source.SERVER).await()
+    snapshot.metadata.requireServerConfirmation()
+    return snapshot.documents.map { it.toFirestoreDocument() }
+  }
 
   override suspend fun getOrderStatuses(tripId: String): List<String?> =
       firestore

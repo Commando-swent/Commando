@@ -6,9 +6,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.commando.app.R
 import com.commando.app.data.repository.*
 import com.commando.app.data.repository.OrderError
 import com.commando.app.model.*
@@ -39,8 +42,18 @@ class NotificationScreensTest {
 
   private fun node(tag: String) = compose.onNodeWithTag(tag)
 
+  private fun unreadCount(count: Int) =
+      compose.onNodeWithText(
+          compose.activity.resources.getQuantityString(R.plurals.notifications_unread, count, count)
+      )
+
+  private val scrollEntries =
+      NotificationEventType.entries.map { type ->
+        notice.copy(event = notice.event.copy(orderId = type.name, type = type))
+      }
+
   @Test
-  fun rowsOpenTheExactOrderAndOnlyUnreadRowsOfferTheReadAction() {
+  fun rowsPassNotificationIdsAndDisableActionsWhileSaving() {
     val read =
         notice.copy(
             event =
@@ -70,22 +83,27 @@ class NotificationScreensTest {
     node(NotificationTestTags.ORDER + notice.event.id).performScrollTo().performClick()
     node(NotificationTestTags.READ + notice.event.id).performClick()
     node(NotificationTestTags.LIST).performScrollToKey(read.event.id)
-    compose.onNodeWithText("The commando rejected your order.").assertIsDisplayed()
+    message(R.string.notifications_rejected_body).assertIsDisplayed()
     node(NotificationTestTags.READ + read.event.id).assertDoesNotExist()
     node(NotificationTestTags.LIST).performScrollToKey(placed.event.id)
     node(NotificationTestTags.ROW + placed.event.id).assertIsDisplayed()
     compose.runOnIdle { state = state.copy(isSaving = true) }
     node(NotificationTestTags.LIST).performScrollToKey(notice.event.id)
     node(NotificationTestTags.READ + notice.event.id).assertIsNotEnabled()
-    node(NotificationTestTags.ORDER + notice.event.id).assertIsEnabled()
+    node(NotificationTestTags.ORDER + notice.event.id).assertIsNotEnabled()
     compose.runOnIdle {
-      assertEquals(notice.event.orderId, opened)
+      assertEquals(notice.event.id, opened)
       assertEquals(notice.event.id, marked)
     }
+    node(NotificationTestTags.ORDER + read.event.id)
+        .performScrollTo()
+        .assertIsEnabled()
+        .performClick()
+    compose.runOnIdle { assertEquals(read.event.id, opened) }
   }
 
   @Test
-  fun aCommandoCancellationIsShownAsACancelledOrderDecision() {
+  fun cancellationUsesNeutralWordingForEitherParticipant() {
     val cancelled =
         notice.copy(event = notice.event.copy(type = NotificationEventType.ORDER_CANCELLED))
     compose.setContent {
@@ -101,10 +119,46 @@ class NotificationScreensTest {
         )
       }
     }
-    compose.onNodeWithText("Order cancelled").assertIsDisplayed()
-    compose.onNodeWithText("The commando cancelled your accepted order.").assertIsDisplayed()
+    compose
+        .onNodeWithText(compose.activity.getString(R.string.notifications_cancelled))
+        .assertIsDisplayed()
+    compose
+        .onNodeWithText(compose.activity.getString(R.string.notifications_cancelled_body))
+        .assertIsDisplayed()
+    assertEquals(
+        "This order has been cancelled.",
+        compose.activity.getString(R.string.notifications_cancelled_body),
+    )
     assertTrue(NotificationPreferences(orderDecisions = true).allows(cancelled.event.type))
     assertFalse(NotificationPreferences(orderDecisions = false).allows(cancelled.event.type))
+  }
+
+  @Test
+  fun handoffShowsReadyLabelAndOpensTheOrder() {
+    val ready =
+        notice.copy(event = notice.event.copy(type = NotificationEventType.ORDER_READY_FOR_HANDOFF))
+    var opened = ""
+    compose.setContent {
+      SampleAppTheme {
+        NotificationInboxScreen(
+            NotificationPageState.Content(listOf(ready)),
+            {},
+            {},
+            {},
+            {},
+            {},
+            { opened = it },
+        )
+      }
+    }
+    compose
+        .onNodeWithText(compose.activity.getString(R.string.notifications_ready))
+        .assertIsDisplayed()
+    compose
+        .onNodeWithText(compose.activity.getString(R.string.notifications_ready_body))
+        .assertIsDisplayed()
+    node(NotificationTestTags.ORDER + ready.event.id).performClick()
+    compose.runOnIdle { assertEquals(ready.event.id, opened) }
   }
 
   @Test
@@ -114,31 +168,135 @@ class NotificationScreensTest {
             NotificationPageState.Loading
         )
     var retries = 0
+    var saveRetries = 0
     compose.setContent {
       SampleAppTheme {
         Box(Modifier.height(320.dp)) {
-          NotificationInboxScreen(state, {}, {}, { retries++ }, {}, {}, {})
+          NotificationInboxScreen(state, {}, {}, { retries++ }, {}, { saveRetries++ }, {})
         }
       }
     }
     node(NotificationTestTags.LOADING).assertIsDisplayed()
+    unreadCount(0).assertDoesNotExist()
     compose.runOnIdle { state = NotificationPageState.Content(emptyList()) }
-    node(NotificationTestTags.REFRESH).assertTextEquals("Refresh").performClick()
+    unreadCount(0).performScrollTo().assertIsDisplayed()
+    node(NotificationTestTags.REFRESH)
+        .performScrollTo()
+        .assertTextEquals(compose.activity.getString(R.string.notifications_refresh))
+        .performClick()
     node(NotificationTestTags.RETRY).assertDoesNotExist()
     compose.runOnIdle { state = NotificationPageState.Error(OrderError.Unknown) }
-    node(NotificationTestTags.RETRY).assertTextEquals("Retry").performClick()
+    unreadCount(0).assertDoesNotExist()
+    node(NotificationTestTags.RETRY)
+        .assertTextEquals(compose.activity.getString(R.string.notifications_retry))
+        .performClick()
     node(NotificationTestTags.REFRESH).assertDoesNotExist()
     compose.runOnIdle {
       state = NotificationPageState.Content(listOf(notice), saveError = OrderError.Unknown)
     }
-    node(NotificationTestTags.SAVE_RETRY).performScrollTo().assertIsDisplayed()
+    node(NotificationTestTags.LIST).performScrollToKey(notice.event.id)
+    node(NotificationTestTags.SAVE_RETRY)
+        .performScrollTo()
+        .assertTextEquals(compose.activity.getString(R.string.notifications_retry_save))
+        .assertIsDisplayed()
+        .assertIsEnabled()
+        .performClick()
     compose.runOnIdle {
+      assertEquals(1, saveRetries)
       state = NotificationPageState.SessionEnded
       assertEquals(2, retries)
     }
     node(NotificationTestTags.ROW + notice.event.id).assertDoesNotExist()
     node(NotificationTestTags.REFRESH).assertDoesNotExist()
     node(NotificationTestTags.RETRY).assertDoesNotExist()
+  }
+
+  @Test
+  fun populatedInboxKeepsConfirmedCountAndContentAfterRefreshFailure() {
+    var state by mutableStateOf(NotificationPageState.Content(listOf(notice)))
+    var refreshes = 0
+    var recoveries = 0
+    compose.setContent { Inbox(state, onRefresh = { refreshes++ }, onRetry = { recoveries++ }) }
+    unreadCount(1).assertIsDisplayed()
+    compose.onAllNodes(hasScrollAction()).assertCountEquals(1)
+    node(NotificationTestTags.REFRESH).performClick()
+    compose.runOnIdle {
+      assertEquals(1, refreshes)
+      state = state.copy(isRefreshing = true)
+    }
+    node(NotificationTestTags.LOADING).assertIsDisplayed()
+    compose.runOnIdle {
+      state = state.copy(isRefreshing = false, refreshError = OrderError.Unknown)
+    }
+    unreadCount(1).assertIsDisplayed()
+    node(NotificationTestTags.ROW + notice.event.id).performScrollTo().assertIsDisplayed()
+    message(R.string.notifications_refresh_error).performScrollTo().assertIsDisplayed()
+    node(NotificationTestTags.SAVE_RETRY)
+        .performScrollTo()
+        .assertTextEquals(compose.activity.getString(R.string.notifications_refresh))
+        .performClick()
+    compose.runOnIdle {
+      assertEquals(1, recoveries)
+      assertEquals(1, refreshes)
+    }
+  }
+
+  @Test
+  fun initialSavingFeedbackIsVisibleOnTheFirstRenderedFrame() {
+    compose.mainClock.autoAdvance = false
+    try {
+      compose.setContent { Inbox(NotificationPageState.Content(listOf(notice), isSaving = true)) }
+      compose.mainClock.advanceTimeByFrame()
+      message(R.string.notifications_read_pending).assertIsDisplayed()
+    } finally {
+      compose.mainClock.autoAdvance = true
+    }
+  }
+
+  @Test
+  fun rejectedOrderHistoryDoesNotPresentItsPlacedEventAsPending() {
+    val placed = notice.copy(event = notice.event.copy(type = NotificationEventType.ORDER_PLACED))
+    val rejected =
+        notice.copy(event = notice.event.copy(type = NotificationEventType.ORDER_REJECTED))
+    compose.setContent { Inbox(NotificationPageState.Content(listOf(rejected, placed))) }
+    message(R.string.notifications_history).assertIsDisplayed()
+    node(NotificationTestTags.LIST).performScrollToKey(placed.event.id)
+    message(R.string.notifications_placed_body).assertIsDisplayed()
+    message(R.string.order_details_pending).assertDoesNotExist()
+  }
+
+  private fun message(resource: Int) = compose.onNodeWithText(compose.activity.getString(resource))
+
+  @Test
+  fun scrolledSimultaneousErrorsKeepSaveRetryReachableAtLargeFont() {
+    var state by mutableStateOf(NotificationPageState.Content(scrollEntries))
+    var retries = 0
+    compose.setContent { Inbox(state, onRetry = { retries++ }, fontScale = 2f) }
+    node(NotificationTestTags.LIST).performScrollToKey(scrollEntries.last().event.id)
+    compose.runOnIdle {
+      state = state.copy(saveError = OrderError.NotFound, refreshError = OrderError.Unknown)
+    }
+    message(R.string.notifications_save_error).assertIsDisplayed()
+    message(R.string.notifications_refresh_error).performScrollTo().assertIsDisplayed()
+    node(NotificationTestTags.SAVE_RETRY)
+        .performScrollTo()
+        .assertTextEquals(compose.activity.getString(R.string.notifications_retry_save))
+        .assertIsEnabled()
+        .performClick()
+    node(NotificationTestTags.ROW + scrollEntries.last().event.id).assertIsDisplayed()
+    compose.runOnIdle { assertEquals(1, retries) }
+  }
+
+  @Test
+  fun scrolledSavingFeedbackRemainsReachableAtLargeFont() {
+    var state by mutableStateOf(NotificationPageState.Content(scrollEntries))
+    compose.setContent { Inbox(state, fontScale = 2f) }
+    node(NotificationTestTags.LIST).performScrollToKey(scrollEntries.last().event.id)
+    compose.runOnIdle { state = state.copy(isSaving = true) }
+    message(R.string.notifications_read_pending).assertIsDisplayed()
+    node(NotificationTestTags.READ + scrollEntries.last().event.id)
+        .performScrollTo()
+        .assertIsNotEnabled()
   }
 
   @Test
@@ -185,5 +343,19 @@ class NotificationScreensTest {
         .assertIsDisplayed()
     node(NotificationTestTags.SAVE_RETRY).performScrollTo().performClick()
     compose.runOnIdle { assertEquals(2, retries) }
+  }
+}
+
+/** Shared renderer for notification screen tests, including French and enlarged-font scenarios. */
+@Composable
+internal fun Inbox(
+    state: NotificationPageState<List<OrderNotification>>,
+    onRefresh: () -> Unit = {},
+    onRetry: () -> Unit = {},
+    fontScale: Float = LocalDensity.current.fontScale,
+) {
+  val density = LocalDensity.current
+  CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
+    SampleAppTheme { NotificationInboxScreen(state, {}, {}, onRefresh, {}, onRetry, {}) }
   }
 }

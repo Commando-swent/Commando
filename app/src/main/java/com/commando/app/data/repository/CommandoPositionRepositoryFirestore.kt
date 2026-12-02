@@ -1,6 +1,9 @@
 package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex.
+// AI assistance: Claude Code for the offline-safe position write (#463).
+// AI assistance: Claude Code, sign-out write gate (#542).
+import com.commando.app.data.cache.FirestoreWriteGate
 import com.commando.app.model.CommandoPosition
 import com.commando.app.model.OrderStatus
 import com.commando.app.model.isActiveForTracking
@@ -33,6 +36,7 @@ class CommandoPositionRepositoryFirestore(
     private val currentUserId: () -> String?,
     private val firestore: FirebaseFirestore = FirebaseFirestore.getInstance(),
     private val clock: Clock = Clock.systemUTC(),
+    private val writes: FirestoreWriteGate = FirestoreWriteGate.process,
 ) : CommandoPositionRepository {
   private val positions
     get() = firestore.collection("commandoPositions")
@@ -49,29 +53,34 @@ class CommandoPositionRepositoryFirestore(
   private suspend fun write(tripId: String, position: CommandoPosition, discoverable: Boolean) {
     val uid = user()
     require(tripId.isDocumentId() && position.isFresh(clock.instant()))
-    firestore
-        .batch()
-        .set(
-            positions.document(uid),
-            mapOf(
-                "tripId" to tripId,
-                "latitude" to position.latitude,
-                "longitude" to position.longitude,
-                "accuracyMeters" to position.accuracyMeters,
-                "capturedAt" to Timestamp(position.capturedAt),
-                "updatedAt" to FieldValue.serverTimestamp(),
-            ),
+    val positionData =
+        mapOf(
+            "tripId" to tripId,
+            "latitude" to position.latitude,
+            "longitude" to position.longitude,
+            "accuracyMeters" to position.accuracyMeters,
+            "capturedAt" to Timestamp(position.capturedAt),
+            "updatedAt" to FieldValue.serverTimestamp(),
         )
-        .set(
-            consent(uid),
-            mapOf(
-                "enabled" to discoverable,
-                "tripId" to tripId,
-                "updatedAt" to FieldValue.serverTimestamp(),
-            ),
+    val consentData =
+        mapOf(
+            "enabled" to discoverable,
+            "tripId" to tripId,
+            "updatedAt" to FieldValue.serverTimestamp(),
         )
-        .commit()
-        .await()
+    // A transaction fails offline instead of being queued, so a stale fix is never sent later.
+    try {
+      firestore
+          .runTransaction { transaction ->
+            transaction.set(positions.document(uid), positionData)
+            transaction.set(consent(uid), consentData)
+          }
+          .await()
+    } catch (error: FirebaseFirestoreException) {
+      throw if (error.toFirestoreFailure() == FirestoreFailure.NETWORK_UNAVAILABLE)
+          PositionUnavailableException()
+      else error
+    }
     checkSession(uid)
   }
 
@@ -104,7 +113,10 @@ class CommandoPositionRepositoryFirestore(
 
   override suspend fun stopSharing() {
     val uid = user()
-    firestore.batch().delete(consent(uid)).delete(positions.document(uid)).commit().await()
+    // Stays a queued batch: deleting later is the privacy-safe direction, the next publish repairs.
+    writes
+        .enqueue { firestore.batch().delete(consent(uid)).delete(positions.document(uid)).commit() }
+        .await()
     checkSession(uid)
   }
 
@@ -114,12 +126,8 @@ class CommandoPositionRepositoryFirestore(
     if (orderId != null) {
       // Rules cannot search orders. A private pointer supplies a witness, not a trusted ACL:
       // each position read rechecks that order's current requester, status and trip owner.
-      positions
-          .document(ownerId)
-          .collection("viewers")
-          .document(uid)
-          .set(mapOf("orderId" to orderId))
-          .await()
+      val viewer = positions.document(ownerId).collection("viewers").document(uid)
+      writes.enqueue { viewer.set(mapOf("orderId" to orderId)) }.await()
       checkSession(uid)
     }
     val positionUpdates =

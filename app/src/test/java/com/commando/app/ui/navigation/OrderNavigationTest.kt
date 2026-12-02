@@ -30,7 +30,6 @@ import com.commando.app.data.repository.RatingRepository
 import com.commando.app.data.repository.TripRepository
 import com.commando.app.data.repository.TripResult
 import com.commando.app.model.*
-import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.auth.GoogleCredentialClient
 import com.commando.app.ui.home.HomeTestTags
@@ -60,7 +59,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34], qualifiers = "w412dp-h917dp-mdpi")
 class OrderNavigationTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-  private val alice = AuthUser("alice", displayName = "Alice", email = "alice@example.com")
+  private val alice = FakeAuthRepository.campusUser("alice", "Alice")
   private val auth = FakeAuthRepository(alice)
   private val time = Instant.parse("2030-01-01T12:00:00Z")
   private val trip =
@@ -309,7 +308,9 @@ class OrderNavigationTest {
     click(AppTestTags.ORDERS_BUTTON)
     card().performClick()
     compose.onNodeWithText("Order details").assertIsDisplayed()
-    compose.runOnIdle { auth.signInWithEmailResult = Result.success(AuthUser("bob")) }
+    compose.runOnIdle {
+      auth.signInWithEmailResult = Result.success(FakeAuthRepository.campusUser("bob"))
+    }
     auth.signInWithEmail("", "")
     compose.onNodeWithTag(NavigationTestTags.HOME_SCREEN).assertIsDisplayed()
     late.complete(OrderResult.Success(order))

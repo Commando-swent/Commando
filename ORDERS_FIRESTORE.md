@@ -62,14 +62,13 @@ Order Details shares one saving/outcome state for decisions and readiness, displ
 uses authoritative conflicts, and keeps confirmed content on recoverable failures for retry.
 
 Integration with #206: order creation and Accept/Reject publish their canonical notification event
-atomically with the order write. Cancellation uses requester authorization and changes only status;
-it does not publish a notification or remove earlier placement events. Readiness also publishes no
-additional event. Checklist eligibility remains ACCEPTED only, so ready orders leave its aggregation while
+atomically with the order write. Cancellation and readiness also publish their required events (#509)
+without removing earlier placement events. Checklist eligibility remains ACCEPTED only, so ready orders leave its aggregation while
 saved purchased quantities remain. Ghali/team must agree quantity accounting across lifecycle changes.
 No shopping-completion prerequisite or trip-status/time restriction is added.
 `cancelOrder(id)` atomically verifies requester ownership and changes only PENDING to CANCELLED.
-Repeating cancellation returns the persisted CANCELLED order without another write. Accepted or rejected
-orders cannot be cancelled. A trip owner, outsider or signed-out caller cannot cancel the requester's
+Repeating cancellation returns the persisted CANCELLED order without another write. This requester operation
+cannot cancel accepted or rejected orders. A trip owner, outsider or signed-out caller cannot use it on the requester's
 order. Cancelled orders remain queryable history; no document or immutable order field is deleted.
 
 #194 receipt confirmation: `confirmReceipt(id)` authorizes the persisted requester before any outcome
@@ -78,16 +77,16 @@ Success without writing; other statuses return AlreadyDecided with the persisted
 are not the requester and unrelated callers are denied, including repeats and conflicts. Rules enforce
 the exact transition and status-only changes independently, rejecting repeated direct writes and
 reversals. No delivery timestamp, payment, reward, or trip completion is introduced.
-The requester transaction needs no trip lookup; Order Details still requires a readable associated
-trip to render. The existing route exposes confirmation only to the ready order's requester, disables
-it while saving, and displays repository-confirmed results through the shared mutation state. Session
+The receipt transaction reads the trip owner before writing the delivery reliability counts.
+Order Details also requires a readable trip; it exposes confirmation only to the ready order's requester,
+disables it while saving, and displays repository-confirmed results through the shared mutation state. Session
 changes suppress late results but cannot undo committed delivery. Older clients that do not recognize
 DELIVERED cannot decode delivered orders; coordinate application and production rules rollout.
 
-Integration boundaries: cancellation remains Adam's separate requester operation; it must not reuse
-owner-only authorization. ORDER_PLACED is published atomically with creation; ORDER_ACCEPTED and
-ORDER_REJECTED are published atomically with their corresponding decisions. Rules require matching
-events for those writes. READY_FOR_HANDOFF and DELIVERED publish no event and preserve existing events.
+Integration boundaries: requester and owner cancellation retain distinct authorization policies.
+Creation publishes ORDER_PLACED to the owner; Accept/Reject and readiness publish their matching events
+to the requester. Both cancellations require requester and owner events in the same transaction (#509).
+DELIVERED publishes no event; existing events remain immutable across all transitions.
 Checklist eligibility remains ACCEPTED only, so ready orders leave its aggregation while
 saved purchased quantities remain. Ghali/team must agree quantity accounting across lifecycle changes.
 No shopping-completion prerequisite or trip-status/time restriction is added.
@@ -139,6 +138,15 @@ Only the persisted trip owner can create a notice for an `ACCEPTED` or `READY_FO
 
 Unknown send outcomes retain the original ID and duration for reconciliation. Definitive failures discard both; a subsequent text send uses the typed draft, while the delay-specific retry explicitly submits the failed duration with a new ID.
 
+### Notification reader compatibility prerequisite
+
+The compatibility APK accepts legacy and recipient-suffixed cancellation IDs, preserving stored read
+state and visibility. It does not publish additional events or change Firestore rules. Unknown canonical
+future event types are skipped. Neutral cancellation wording supports either recipient.
+Release this reader before #509 activation. Installation is not enforced: obsolete APKs may reject
+suffixed IDs, and strict activation rules reject their incomplete writes. Mixed-version compatibility
+is not guaranteed; the agreed #509 cutover below coordinates rules deployment and APK updates.
+
 ## Commando cancellation of accepted orders — #388 / #401
 
 AI assistance: Claude Code.
@@ -147,14 +155,38 @@ AI assistance: Claude Code.
 only the associated trip owner, excluding self-orders, changes ACCEPTED to CANCELLED. Authorized repeats
 at CANCELLED return Success without writing; every other status returns AlreadyDecided(persistedOrder).
 The transition commits atomically with an `orderEvents/{id}_ORDER_CANCELLED` event addressed to the
-requester, and the rules require that event (`hasOrderEvent`) exactly like Accept/Reject.
+requester and an `orderEvents/{id}_ORDER_CANCELLED_{ownerUid}` event addressed to the persisted trip owner.
+Rules require both events alongside the status/counter changes; denied writes roll back the whole transaction.
 
 Trusted times come from the server, never from the device: the acceptance time is the `occurredAt` of the
 existing `ORDER_ACCEPTED` event and the cancellation time is the `occurredAt` of `ORDER_CANCELLED`.
 `isPenaltyFreeCancellation(acceptedAt, cancelledAt)` classifies a cancellation strictly within
 `COMMANDO_CANCELLATION_GRACE` (10 minutes) as penalty-free; the reliability score (#387) consumes it.
-The inbox shows the event to the requester as an order decision. READY_FOR_HANDOFF and later cannot be
-cancelled. Refunds (#385) are out of scope while no payment exists on main.
+Both recipients use the existing order-decisions preference. READY_FOR_HANDOFF and later cannot be cancelled.
+With no payment or a FAILED payment, cancellation requires no refund document; otherwise rules require
+a matching CONFIRMED refund and payment. #407/#506 own orchestration. Pending, failed or uncertain
+refunds cannot commit cancellation or its events.
+
+### Notification publication and rollout — #509
+
+Requester PENDING cancellation publishes the same two cancellation events. Owner UIDs come from the
+trip read inside the order transaction, never caller input. ACCEPTED → READY_FOR_HANDOFF atomically
+publishes `{id}_ORDER_READY_FOR_HANDOFF` for the requester. All event times are server timestamps.
+Read-back and idempotent repeats publish nothing; refund confirmation alone publishes nothing.
+Acceptance/rejection IDs and semantics stay unchanged for negotiation integration (#487).
+Historical events remain readable without migration or backfill; the additional owner cancellation ID
+is validated against its recipient during decoding and against trip ownership by rules.
+Both new events use `orderDecisions`; visibility is fixed at first materialization, including permanent
+muted records. Reprocessing preserves stored visibility and read state. No inbox storage changes are needed.
+Publisher: Marwa Saidi; the team agreed to deploy immediately after #515 approval and merge.
+Deployment access, tester APK distribution and owner approval of obsolete-client limitations are confirmed.
+Follow the [#509 cutover](NOTIFICATIONS.md#shared-firebase-cutover-for-509), including retained-event handling on rollback.
+Publication has no runtime switch: every #509 build publishes these events and requires matching rules.
+Distribute the compatibility reader first; no minimum-version enforcement exists and installation cannot
+be forced. Old readers may reject suffixed IDs, old incomplete writes are denied by new rules, and new
+publishers fail against old rules. The owner-approved cutover accounts for these obsolete-client limitations.
+No historical cancellation replay is attempted. #420 owns mandatory-payment handoff policy; #506 owns paid
+finalization/recovery. Trusted provider refund confirmation remains a dependency beyond simulated rules.
 
 A race between `cancelAcceptedOrder` and `markReadyForHandoff` on two devices leaves exactly one winner:
 the loser returns AlreadyDecided(persistedOrder), and `ORDER_CANCELLED` exists only if the cancellation won.

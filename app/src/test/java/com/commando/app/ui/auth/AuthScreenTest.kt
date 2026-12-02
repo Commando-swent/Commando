@@ -34,7 +34,9 @@ class AuthScreenTest {
       google: suspend () -> androidx.credentials.Credential? = { null },
   ) {
     val viewModel = AuthViewModel(repository)
-    compose.setContent { SampleAppTheme { AuthRoute(viewModel, google, authenticated::add, {}) } }
+    compose.setContent {
+      SampleAppTheme { AuthRoute(viewModel, google, authenticated::add, {}, {}) }
+    }
   }
 
   private fun node(tag: String) = compose.onNodeWithTag(tag)
@@ -82,7 +84,7 @@ class AuthScreenTest {
     val viewModel = AuthViewModel(fake)
     compose.setContent {
       view = LocalView.current
-      SampleAppTheme { AuthRoute(viewModel, { null }, {}, {}) }
+      SampleAppTheme { AuthRoute(viewModel, { null }, {}, {}, {}) }
     }
     node("auth_tab_signup").performClick()
     val variation = InputType.TYPE_MASK_CLASS or InputType.TYPE_MASK_VARIATION
@@ -122,6 +124,10 @@ class AuthScreenTest {
     compose.onAllNodesWithText("This field is required.").assertCountEquals(2)
     node("auth_full_name").performTextInput("Alex Martin")
     node("auth_confirmation").performTextInput("different")
+    node("auth_email").performTextReplacement("alex@gmail.com")
+    node("auth_submit").performClick()
+    compose.onNodeWithText("Use your EPFL email (@epfl.ch)").assertIsDisplayed()
+    node("auth_email").performTextReplacement("alex@epfl.ch")
     node("auth_submit").performClick()
     compose.onNodeWithText("Passwords do not match.").assertIsDisplayed()
     assertTrue(authenticated.isEmpty())
@@ -205,7 +211,7 @@ class AuthScreenTest {
     val viewModel = AuthViewModel(fake)
     var backs = 0
     compose.setContent {
-      SampleAppTheme { AuthRoute(viewModel, { null }, authenticated::add, { backs++ }) }
+      SampleAppTheme { AuthRoute(viewModel, { null }, authenticated::add, { backs++ }, {}) }
     }
     node("auth_google").performClick()
     node("auth_submit").assertIsEnabled()

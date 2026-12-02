@@ -20,6 +20,9 @@ sealed class OrderError {
    */
   data class AlreadyDecided(val persistedOrder: Order) : OrderError()
 
+  /** Handoff needs a confirmed, unrefunded payment matching the stored order and total (#420). */
+  data object PaymentNotConfirmed : OrderError()
+
   /** The requester history could not be confirmed by the server. */
   data object NetworkError : OrderError()
 

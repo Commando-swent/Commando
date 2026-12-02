@@ -4,24 +4,28 @@ AI assistance: OpenAI Codex (implementation, tests and documentation, including 
 
 NotificationRepository uses authenticated session identity, SERVER reads and account-change guards.
 Screens cannot supply recipients or publish events directly. #204 publishes events through order
-writes; #202 adds state management. Screens/navigation are planned for S5. No push/background delivery.
+writes; #202 adds state management. The inbox supports EN/FR and Order Details navigation. No push/background delivery.
 
 orderEvents/{orderId}_{eventType} stores immutable orderId, recipientId, type and occurredAt.
-Types: ORDER_PLACED/ORDER_ACCEPTED/ORDER_REJECTED. Valid future types are skipped; extra fields ignored.
+Types: ORDER_PLACED, ORDER_ACCEPTED, ORDER_REJECTED, ORDER_READY_FOR_HANDOFF and ORDER_CANCELLED.
+Additional owner cancellation IDs are `{orderId}_ORDER_CANCELLED_{ownerUid}`; legacy IDs remain readable.
+Valid future types are skipped; extra fields ignored.
 Malformed required fields still fail. Order creation publishes ORDER_PLACED in the same batch;
 Accept/Reject publishes its event in the same transaction. Rules require both writes together,
 validate the persisted transition and recipient, and deny event updates/deletes. Repeated decisions
 read the final state without publishing again. Recipient storage tests use admin-seeded events;
 integration tests exercise real authenticated order writes.
-The existing ACCEPTED -> READY_FOR_HANDOFF transition remains available without publishing another
-notification event; its retries preserve the already-published decision event. Requester confirmation
-from READY_FOR_HANDOFF to DELIVERED also publishes no event, including authorized repeated confirmations.
+ORDER_PLACED targets the trip owner; Accept/Reject and ACCEPTED -> READY_FOR_HANDOFF target the requester.
+Readiness atomically publishes ORDER_READY_FOR_HANDOFF. Requester PENDING cancellation and owner ACCEPTED
+cancellation atomically publish ORDER_CANCELLED to both participants: canonical requester ID and suffixed owner ID.
+Required refunds must be CONFIRMED before cancellation commits; denied/uncommitted transitions publish nothing.
+Authorized retries preserve events and publish nothing. READY_FOR_HANDOFF -> DELIVERED publishes no event.
 
 users/{uid}/notificationPreferences/settings stores newOrders/orderDecisions (both default true).
 Saves specify only changed toggles; transactions preserve other-device updates and initialize defaults.
 users/{uid}/notifications/{eventId} copies its event with visible/isRead. First processing reads current
 preferences transactionally; muted records prevent replay, while existing entries retain visibility/read.
-Applying preferences at processing time remains a contract proposal for teammate review.
+ORDER_PLACED uses newOrders; all other supported events use orderDecisions, including handoff/cancellation.
 
 Rules enforce recipient privacy, typed settings, canonical identity, immutable content and read-to-true.
 Refresh reloads full recipient history and processes unseen events sequentially; reads/latency grow.
@@ -56,6 +60,31 @@ emulator runs do not publish rules to the shared backend.
 No shared-backend deployment is performed by this PR's local preparation.
 [Firebase deployment reference](https://firebase.google.com/docs/rules/manage-deploy).
 
+## Shared Firebase cutover for #509
+
+Publisher: Marwa Saidi. The team agreed to deploy immediately after #515 approval and merge.
+Deployment access, tester APK distribution and owner approval of obsolete-client limitations are confirmed.
+The #206 publisher assignment above is historical. #509 has no runtime publication switch.
+
+#449 prerequisite completed: Ghali deployed its rules and initialized 46 legacy trip counters on
+November 26. Independent read-only verification on `command-o` found 48 trips, 49 orders and 0 counters
+to set. No additional trip-counter backfill is required for this cutover.
+
+1. Before cutover, distribute the #511 compatibility reader to supported testers, pause shared order
+   operations, and retain the previous release SHA, APK and deployed rules. Installation is not enforced.
+2. Immediately after #515 approval and merge, Marwa Saidi checks out clean merged `main`, verifies target
+   `command-o`, and deploys its checked-in rules: `firebase deploy --only firestore:rules --project command-o`.
+3. Allow propagation and update testers to the matching #509 APK before resuming. New publishers fail
+   against old rules; old incomplete writes fail against new rules. Mixed builds are not guaranteed.
+4. Smoke-test placement, Accept/Reject, readiness, both cancellation actors/recipients, retry deduplication
+   and refund-blocked cancellation. Record release SHA, publisher, rules revision, tester updates and results.
+5. If checks fail, keep operations paused and restore matching rules/APK together. Inventory events and
+   inbox records already published: rollback does not undo committed order changes or notifications.
+   Preserve those records and their read/visibility state; do not delete or replay them. Verify the rollback
+   reader/rules can handle retained data before resuming; the original APK may require a compatible reader.
+
+CI and emulator results do not establish shared-backend readiness. This documentation update performs no deployment.
+
 ## Notification state management — #202
 
 NotificationsViewModel loads inbox and preferences independently and clears both on session changes.
@@ -63,10 +92,32 @@ Saves are serialized per page: its UI must disable mutation controls while Conte
 Other pages remain usable. Further writes on the saving page are ignored, rather than queued.
 Preference saves send only changed toggles, then reload authoritative settings from all devices.
 Failed saves preserve confirmed data and their retry action. A refresh requested during a save is
-retained after failure and runs after a successful retry, or when an explicit refresh dismisses it.
+resumed after either save outcome; inbox refreshes preserve failed read retries and save errors.
 The S5 screen increment renders these states with EN/FR resources and disables page mutation
 controls during saves. Profile opens the inbox and preferences; order links forward the full ID
 to the existing Order Details route. The authenticated graph owns the repository and page models.
 After a successful save, a background reload keeps confirmed content visible. A failed reload
 has its own retry feedback; retrying it reads again without repeating the successful write.
-New lifecycle-event types listed in #236 remain outside these screen/navigation increments.
+The inbox renders all five supported event types; other proposed lifecycle events remain out of scope.
+
+## Inbox reading and refresh — #510
+
+Opening schedules an unread entry's persistent read and navigates immediately, even if that write fails.
+Only server-confirmed success marks it read; failed writes retain their read retry, which never navigates.
+Writes stay serialized: other unread opens and explicit read actions are unavailable while saving;
+already-read orders remain openable. Sticky feedback explains saving and keeps errors/retry reachable.
+ProfileRoutes remembers its opener with current state and checks lifecycle, session and back-stack identity.
+The inbox entry's VM survives pushing Details (and checkout); composition exit does not cancel its write.
+Popping the inbox entry, session end or process death can cancel work. Reopening reloads persisted state;
+this is not a durable background-write queue. Cached Details requires a prior confirmation in this session.
+Cancellation cannot roll back a transaction already committed; later reads resolve uncertain outcomes.
+RefreshOnResume/manual requests during saving coalesce into one refresh after either outcome.
+Preference-only reloadAfterSuccess still requires persistence success. Refresh retains saveError and retry;
+only refresh success clears refreshError. Retry saving recovers the write; Refresh retries a read.
+Counts derive from confirmed visible entries, including zero. Cancelled reads cannot publish stale results;
+confirmed server snapshots replace the inbox without client-side read-state merging.
+Both [Source.SERVER](https://firebase.google.com/docs/reference/android/com/google/firebase/firestore/Source) queries reject cached/pending metadata as OrderError.Unknown, never partial/empty success.
+Materialization awaits transactional preference filtering/commit. Reads are not an atomic snapshot or live sync.
+Cards show dated history; Order Details supplies current status.
+
+AI assistance: OpenAI Codex.

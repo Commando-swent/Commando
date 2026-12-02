@@ -1,5 +1,6 @@
 package com.commando.app.ui.trips
 
+// AI assistance: OpenAI Codex for focused trip card regression tests (#466).
 import android.content.Context
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
@@ -95,6 +96,97 @@ class AvailableTripsScreenTest {
         .assert(hasText(string(R.string.trips_departure, expectedDeparture)))
         .assert(hasText(string(R.string.trips_handoff, "EPFL")))
   }
+
+  @Test
+  fun sameStoreTripsShowTheirOwnDepartures() {
+    val later = trip.copy(id = "later-trip", scheduledAt = departure.plusSeconds(3600))
+    show(AvailableTripsUiState.Content(listOf(trip, later)))
+
+    for ((current, other) in listOf(trip to later, later to trip)) {
+      scrollTo(hasTestTag(AvailableTripsScreenTestTags.tripCard(current.id)))
+      compose
+          .assertTripCard(current)
+          .assert(hasText(string(R.string.trips_departure, expectedDeparture(current.scheduledAt))))
+          .assert(!hasText(string(R.string.trips_departure, expectedDeparture(other.scheduledAt))))
+          .assert(hasText(string(R.string.trips_handoff, trip.handoffLocation.name)))
+    }
+  }
+
+  @Test
+  fun sameStoreTripsShowTheirOwnMeetups() {
+    val otherMeetup = trip.copy(id = "other-meetup", handoffLocation = rolex)
+    show(AvailableTripsUiState.Content(listOf(trip, otherMeetup)))
+
+    for ((current, other) in listOf(trip to otherMeetup, otherMeetup to trip)) {
+      scrollTo(hasTestTag(AvailableTripsScreenTestTags.tripCard(current.id)))
+      compose
+          .assertTripCard(current)
+          .assert(hasText(string(R.string.trips_handoff, current.handoffLocation.name)))
+          .assert(!hasText(string(R.string.trips_handoff, other.handoffLocation.name)))
+          .assert(hasText(string(R.string.trips_departure, expectedDeparture(departure))))
+    }
+  }
+
+  @Test
+  @Config(qualifiers = "fr-rFR")
+  fun cardLabelsAndDepartureAreLocalizedInFrench() {
+    show(AvailableTripsUiState.Content(listOf(trip)))
+
+    scrollTo(hasTestTag(AvailableTripsScreenTestTags.tripCard(trip.id)))
+    compose
+        .assertTripCard(trip)
+        .assert(
+            hasText(string(R.string.trips_departure, expectedDeparture(departure, Locale.FRANCE)))
+        )
+        .assert(hasText(string(R.string.trips_handoff, trip.handoffLocation.name)))
+        .assert(!hasText(string(R.string.trips_departure, expectedDeparture(departure, Locale.US))))
+  }
+
+  @Test
+  @Config(qualifiers = "en-rUS-w360dp-h640dp-mdpi")
+  fun longTextCardRemainsSelectableWithLargeFonts() {
+    val longTrip =
+        trip.copy(
+            id = "long-text-trip",
+            store =
+                trip.store.copy(
+                    name = "Migros Ecublens shopping centre near the university campus"
+                ),
+            handoffLocation =
+                rolex.copy(
+                    name = "Rolex Learning Center main entrance beside the library reception"
+                ),
+        )
+    val selections = mutableListOf<String>()
+    compose.setContent {
+      CompositionLocalProvider(LocalDensity provides Density(density = 1f, fontScale = 2f)) {
+        MaterialTheme {
+          AvailableTripsScreen(
+              state = AvailableTripsUiState.Content(listOf(trip, longTrip)),
+              onRetry = {},
+              onTripSelected = { selections.add(it) },
+          )
+        }
+      }
+    }
+
+    compose.runOnIdle { assertTrue(selections.isEmpty()) }
+    scrollTo(hasTestTag(AvailableTripsScreenTestTags.tripCard(longTrip.id)))
+    // Semantics and selection verify reachability; clipping and reflow still need emulator QA.
+    compose
+        .assertTripCard(longTrip)
+        .assert(hasText(string(R.string.trips_handoff, longTrip.handoffLocation.name)))
+        .assert(hasText(string(R.string.trips_departure, expectedDeparture(departure))))
+        .assertHasClickAction()
+        .performClick()
+    compose.runOnIdle { assertEquals(listOf(longTrip.id), selections) }
+  }
+
+  private fun expectedDeparture(at: Instant, locale: Locale = Locale.US): String =
+      DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+          .withLocale(locale)
+          .withZone(ZoneId.of("UTC"))
+          .format(at)
 
   @Test
   fun multipleTripsRenderInSuppliedOrder() {

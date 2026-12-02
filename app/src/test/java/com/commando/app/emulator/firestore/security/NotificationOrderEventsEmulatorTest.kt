@@ -52,7 +52,7 @@ class NotificationOrderEventsEmulatorTest {
   }
 
   @Test
-  fun handoffAndReceiptPreserveExistingEventsWithoutPublishingAnotherNotification() = runTest {
+  fun handoffRetriesPublishOneRequesterEventAndPreserveAcceptance() = runTest {
     withClients("owner" to true, "requester" to true) { (owner, requester) ->
       val order = place(owner, requester)
       assertTrue(
@@ -61,18 +61,39 @@ class NotificationOrderEventsEmulatorTest {
       )
       val before = inbox(requester).single()
       assertEquals(NotificationEventType.ORDER_ACCEPTED, before.event.type)
+      payAsRequester(requester, order.id)
       repeat(2) {
         val ready = orders(owner).markReadyForHandoff(order.id)
         assertTrue(ready is OrderResult.Success)
         assertEquals(OrderStatus.READY_FOR_HANDOFF, (ready as OrderResult.Success).data.status)
       }
-      assertEquals(listOf(before), inbox(requester))
+      val readyNotice =
+          inbox(requester).single { it.event.type == NotificationEventType.ORDER_READY_FOR_HANDOFF }
+      assertEquals(requester.auth.currentUser!!.uid, readyNotice.event.recipientId)
+      assertTrue(!readyNotice.event.occurredAt.isBefore(before.event.occurredAt))
+      assertEquals(setOf(before, readyNotice), inbox(requester).toSet())
       assertEquals(NotificationEventType.ORDER_PLACED, inbox(owner).single().event.type)
-      val placedInbox = inbox(owner)
       val placedEvents = rawEvents(owner)
       val acceptedEvents = rawEvents(requester)
       assertEquals(setOf("${order.id}_ORDER_PLACED"), placedEvents.keys)
-      assertEquals(setOf("${order.id}_ORDER_ACCEPTED"), acceptedEvents.keys)
+      assertEquals(
+          setOf("${order.id}_ORDER_ACCEPTED", "${order.id}_ORDER_READY_FOR_HANDOFF"),
+          acceptedEvents.keys,
+      )
+    }
+  }
+
+  @Test
+  fun receiptRetriesPreserveHandoffEvents() = runTest {
+    withClients("owner" to true, "requester" to true) { (owner, requester) ->
+      val order = place(owner, requester)
+      orders(owner).decideOrder(order.id, OrderDecision.ACCEPT, order.revision)
+      payAsRequester(requester, order.id)
+      assertTrue(orders(owner).markReadyForHandoff(order.id) is OrderResult.Success)
+      val placedInbox = inbox(owner)
+      val placedEvents = rawEvents(owner)
+      val acceptedEvents = rawEvents(requester)
+      val before = inbox(requester)
       val delivered = OrderResult.Success(order.copy(status = OrderStatus.DELIVERED))
       val requesterOrders = orders(requester)
       assertEquals(delivered, requesterOrders.confirmReceipt(order.id))
@@ -81,12 +102,12 @@ class NotificationOrderEventsEmulatorTest {
       assertEquals(placedEvents, rawEvents(owner))
       assertEquals(acceptedEvents, rawEvents(requester))
       assertEquals(placedInbox, inbox(owner))
-      assertEquals(listOf(before), inbox(requester))
+      assertEquals(before, inbox(requester))
     }
   }
 
   @Test
-  fun cancellationPreservesPlacementNotificationWithoutPublishingAnotherEvent() = runTest {
+  fun requesterCancellationRetriesNotifyBothParticipantsOnce() = runTest {
     withClients("owner" to true, "requester" to true) { (owner, requester) ->
       val order = place(owner, requester)
       val placed = inbox(owner).single()
@@ -97,8 +118,101 @@ class NotificationOrderEventsEmulatorTest {
             orders(requester).cancelOrder(order.id),
         )
       }
-      assertEquals(listOf(placed), inbox(owner))
-      assertTrue(inbox(requester).isEmpty())
+      assertCancellationPair(owner, requester, order)
+      assertTrue(inbox(owner).contains(placed))
+    }
+  }
+
+  @Test
+  fun ownerCancellationRetriesNotifyBothParticipantsOnce() = runTest {
+    withClients("owner" to true, "requester" to true) { (owner, requester) ->
+      val order = place(owner, requester)
+      orders(owner).decideOrder(order.id, OrderDecision.ACCEPT, order.revision)
+      repeat(2) { assertTrue(orders(owner).cancelAcceptedOrder(order.id) is OrderResult.Success) }
+      assertCancellationPair(owner, requester, order)
+      assertTrue(inbox(requester).any { it.event.type == NotificationEventType.ORDER_ACCEPTED })
+    }
+  }
+
+  private suspend fun assertCancellationPair(
+      owner: EmulatorClient,
+      requester: EmulatorClient,
+      order: Order,
+  ) {
+    val type = NotificationEventType.ORDER_CANCELLED
+    val times =
+        listOf(requester, owner).map { client ->
+          val notice = inbox(client).single { it.event.type == type }
+          val uid = client.auth.currentUser!!.uid
+          assertEquals(uid, notice.event.recipientId)
+          assertEquals(type.eventId(order.id, uid.takeIf { client == owner }), notice.event.id)
+          val before = rawEvents(client)
+          assertEquals(OrderResult.Success(Unit), notifications(client).markAsRead(notice.event.id))
+          assertTrue(inbox(client).single { it.event.type == type }.isRead)
+          assertEquals(before, rawEvents(client))
+          notice.event.occurredAt
+        }
+    assertEquals(times.first(), times.last())
+  }
+
+  @Test
+  fun forgedCancellationOwnerSuffixRollsBackTheBatch() =
+      rejectForgedTransitionEvent(NotificationEventType.ORDER_CANCELLED, forgeSuffixOnly = true)
+
+  @Test
+  fun forgedCancellationOwnerRecipientRollsBackTheBatch() =
+      rejectForgedTransitionEvent(NotificationEventType.ORDER_CANCELLED)
+
+  @Test
+  fun forgedHandoffRecipientRollsBackTheBatch() =
+      rejectForgedTransitionEvent(NotificationEventType.ORDER_READY_FOR_HANDOFF)
+
+  private fun rejectForgedTransitionEvent(
+      type: NotificationEventType,
+      forgeSuffixOnly: Boolean = false,
+  ) = runTest {
+    withClients("owner" to true, "requester" to true, "other" to true) { (owner, requester, other)
+      ->
+      val order = place(owner, requester)
+      orders(owner).decideOrder(order.id, OrderDecision.ACCEPT, order.revision)
+      val ref = owner.firestore.collection("orders").document(order.id)
+      val trip = owner.firestore.collection("trips").document(order.tripId)
+      val before = ref.get(Source.SERVER).await().data
+      val count = trip.get(Source.SERVER).await().getLong("openOrderCount")
+      val ownerId = owner.auth.currentUser!!.uid
+      val otherId = other.auth.currentUser!!.uid
+      val cancellation = type == NotificationEventType.ORDER_CANCELLED
+      val events = owner.firestore.collection("orderEvents")
+      val forged = events.document(type.eventId(order.id, otherId.takeIf { cancellation }))
+      val required =
+          if (cancellation) listOf(order.requesterId to false, ownerId to true) else emptyList()
+      fun data(recipient: String) =
+          mapOf(
+              "orderId" to order.id,
+              "recipientId" to recipient,
+              "type" to type.name,
+              "occurredAt" to FieldValue.serverTimestamp(),
+          )
+      assertPermissionDenied {
+        owner.firestore
+            .runBatch { batch ->
+              batch.update(ref, "status", if (cancellation) "CANCELLED" else "READY_FOR_HANDOFF")
+              if (cancellation) batch.moveOpenOrderCount(owner, order.tripId, order.id, -1)
+              for ((recipient, additional) in required) {
+                batch.set(
+                    events.document(type.eventId(order.id, recipient.takeIf { additional })),
+                    data(recipient),
+                )
+              }
+              batch.set(forged, data(if (forgeSuffixOnly) ownerId else otherId))
+            }
+            .await()
+      }
+      assertEquals(before, ref.get(Source.SERVER).await().data)
+      assertEquals(count, trip.get(Source.SERVER).await().getLong("openOrderCount"))
+      for (client in listOf(owner, requester, other)) {
+        assertTrue(rawEvents(client).values.none { it["type"] == type.name })
+      }
     }
   }
 

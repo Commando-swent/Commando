@@ -3,20 +3,26 @@ package com.commando.app.ui.notifications
 // AI assistance: OpenAI Codex. Layout: Notifications proposal, Figma #190/#202.
 // AI assistance: Claude Code for the order cancellation event (#401).
 import androidx.annotation.StringRes
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -28,7 +34,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.commando.app.R
 import com.commando.app.model.*
-import com.commando.app.ui.orders.OrderStatusBadge
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -66,10 +71,11 @@ private const val REFERENCE_SUFFIX_LENGTH = 8
  * must leave this destination when the session ends.
  *
  * @param onMarkRead receives the full event ID; writes are disabled while the page is saving.
- * @param onOrder receives the full order ID, including characters hidden in the displayed suffix.
+ * @param onOrder receives the full notification ID for immediate opening and asynchronous reading.
  * @param onRetrySave retries the last failed read-state update.
  */
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 fun NotificationInboxScreen(
     state: NotificationPageState<List<OrderNotification>>,
     onBack: () -> Unit,
@@ -80,6 +86,15 @@ fun NotificationInboxScreen(
     onOrder: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+  val listState = rememberLazyListState()
+  // Cap feedback at half the viewport; use the window until the list has been measured.
+  val feedbackHeightPx by remember {
+    derivedStateOf { listState.layoutInfo.viewportSize.height / 2 }
+  }
+  val windowHeightPx = LocalWindowInfo.current.containerSize.height
+  val feedbackHeight =
+      with(LocalDensity.current) { feedbackHeightPx.toDp() }.takeIf { feedbackHeightPx > 0 }
+          ?: with(LocalDensity.current) { windowHeightPx.toDp() } / 2
   NotificationPage(
       R.string.notifications_title,
       onBack,
@@ -89,40 +104,56 @@ fun NotificationInboxScreen(
         Modifier.weight(1f).testTag(NotificationTestTags.LIST),
         verticalArrangement = Arrangement.spacedBy(SECTION_GAP),
         contentPadding = PaddingValues(bottom = PAGE_PADDING),
+        state = listState,
     ) {
       item {
         TextButton(onPreferences, Modifier.testTag(NotificationTestTags.SETTINGS)) {
           Text(stringResource(R.string.notifications_preferences))
         }
       }
-      if (state is NotificationPageState.Content && state.value.isNotEmpty()) {
+      if (state is NotificationPageState.Content) {
         item {
           val unread = state.value.count { !it.isRead }
           Text(
               pluralStringResource(R.plurals.notifications_unread, unread, unread),
+              modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
               style = MaterialTheme.typography.titleSmall,
           )
-          SaveFeedback(
-              state.isSaving,
-              state.saveError != null,
-              onRetrySave,
-              state.refreshError != null,
+          Text(stringResource(R.string.notifications_history))
+          PageActionButton(
+              onRefresh,
+              NotificationTestTags.REFRESH,
+              R.string.notifications_refresh,
           )
+          if (state.isRefreshing) {
+            CircularProgressIndicator(Modifier.testTag(NotificationTestTags.LOADING))
+            Text(stringResource(R.string.notifications_loading))
+          }
+          if (state.value.isEmpty() && state.refreshError == null)
+              Text(stringResource(R.string.notifications_empty))
+        }
+        if (state.isSaving || state.saveError != null || state.refreshError != null) {
+          stickyHeader {
+            Column(
+                Modifier.fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.background)
+                    .heightIn(max = feedbackHeight)
+                    .verticalScroll(rememberScrollState())
+            ) {
+              SaveFeedback(
+                  state.isSaving,
+                  state.saveError != null,
+                  onRetrySave,
+                  state.refreshError != null,
+                  savingLabel = R.string.notifications_read_pending,
+              )
+            }
+          }
         }
         items(state.value, key = { it.event.id }) { notification ->
           NotificationCard(notification, !state.isSaving, onMarkRead, onOrder)
         }
-      } else
-          item {
-            PageState(state, onRefresh) {
-              Text(stringResource(R.string.notifications_empty))
-              PageActionButton(
-                  onRefresh,
-                  NotificationTestTags.REFRESH,
-                  R.string.notifications_refresh,
-              )
-            }
-          }
+      } else item { PageState(state, onRefresh) {} }
     }
   }
 }
@@ -263,6 +294,7 @@ private fun NotificationCard(
         NotificationEventType.ORDER_PLACED -> R.string.notifications_placed
         NotificationEventType.ORDER_ACCEPTED -> R.string.notifications_accepted
         NotificationEventType.ORDER_REJECTED -> R.string.notifications_rejected
+        NotificationEventType.ORDER_READY_FOR_HANDOFF -> R.string.notifications_ready
         NotificationEventType.ORDER_CANCELLED -> R.string.notifications_cancelled
       }
   val message =
@@ -270,6 +302,7 @@ private fun NotificationCard(
         NotificationEventType.ORDER_PLACED -> R.string.notifications_placed_body
         NotificationEventType.ORDER_ACCEPTED -> R.string.notifications_accepted_body
         NotificationEventType.ORDER_REJECTED -> R.string.notifications_rejected_body
+        NotificationEventType.ORDER_READY_FOR_HANDOFF -> R.string.notifications_ready_body
         NotificationEventType.ORDER_CANCELLED -> R.string.notifications_cancelled_body
       }
   val locale = LocalConfiguration.current.locales[0]
@@ -308,14 +341,6 @@ private fun NotificationCard(
             style = MaterialTheme.typography.bodySmall,
         )
       }
-      OrderStatusBadge(
-          when (event.type) {
-            NotificationEventType.ORDER_PLACED -> OrderStatus.PENDING
-            NotificationEventType.ORDER_ACCEPTED -> OrderStatus.ACCEPTED
-            NotificationEventType.ORDER_REJECTED -> OrderStatus.REJECTED
-            NotificationEventType.ORDER_CANCELLED -> OrderStatus.CANCELLED
-          }
-      )
       Text(
           date,
           style = MaterialTheme.typography.bodySmall,
@@ -334,8 +359,9 @@ private fun NotificationCard(
       // A wrapping flow keeps both actions reachable with large fonts and narrow displays.
       FlowRow(horizontalArrangement = Arrangement.spacedBy(LINE_GAP)) {
         TextButton(
-            { onOrder(event.orderId) },
+            { onOrder(event.id) },
             Modifier.testTag(NotificationTestTags.ORDER + event.id),
+            enabled = enabled || notification.isRead,
         ) {
           Text(stringResource(R.string.notifications_view_order))
         }
@@ -388,12 +414,14 @@ private fun SaveFeedback(
     failed: Boolean,
     onRetry: () -> Unit,
     refreshFailed: Boolean,
+    @StringRes savingLabel: Int = R.string.notifications_saving,
 ) {
+  val retryLabel = if (failed) R.string.notifications_retry_save else R.string.notifications_refresh
   if (saving || failed || refreshFailed) {
     Text(
         stringResource(
             when {
-              saving -> R.string.notifications_saving
+              saving -> savingLabel
               failed -> R.string.notifications_save_error
               else -> R.string.notifications_refresh_error
             }
@@ -403,7 +431,19 @@ private fun SaveFeedback(
             if (failed || refreshFailed) MaterialTheme.colorScheme.error
             else MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    if (failed || refreshFailed) PageActionButton(onRetry, NotificationTestTags.SAVE_RETRY)
+    if (failed && refreshFailed) {
+      Text(
+          stringResource(R.string.notifications_refresh_error),
+          Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+          color = MaterialTheme.colorScheme.error,
+      )
+    }
+    if (failed || refreshFailed)
+        PageActionButton(
+            onRetry,
+            NotificationTestTags.SAVE_RETRY,
+            retryLabel,
+        )
   }
 }
 

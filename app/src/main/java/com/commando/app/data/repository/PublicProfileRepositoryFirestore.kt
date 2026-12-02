@@ -1,5 +1,7 @@
 package com.commando.app.data.repository
 
+// AI assistance: Claude Code, sign-out write gate (#542).
+import com.commando.app.data.cache.FirestoreWriteGate
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -10,6 +12,7 @@ import kotlinx.coroutines.tasks.await
 class PublicProfileRepositoryFirestore(
     private val currentUserId: () -> String?,
     private val firestore: FirebaseFirestore = FirebaseFirestore.getInstance(),
+    private val writes: FirestoreWriteGate = FirestoreWriteGate.process,
 ) : PublicProfileRepository {
   private fun document(uid: String) = firestore.collection("publicProfiles").document(uid)
 
@@ -24,12 +27,12 @@ class PublicProfileRepositoryFirestore(
   override suspend fun publishDisplayName(displayName: String) {
     inSession { uid ->
       require(isValidPublicName(displayName)) { "Invalid public display name" }
-      document(uid).set(mapOf(DISPLAY_NAME to displayName)).await()
+      writes.enqueue { document(uid).set(mapOf(DISPLAY_NAME to displayName)) }.await()
     }
   }
 
   override suspend fun removeDisplayName() {
-    inSession { uid -> document(uid).delete().await() }
+    inSession { uid -> writes.enqueue { document(uid).delete() }.await() }
   }
 
   private suspend fun <T> inSession(operation: suspend (String) -> T): T {

@@ -80,6 +80,8 @@ interface OrderRepository {
    * Trip owner only, excluding self-orders; atomically changes only ACCEPTED to READY_FOR_HANDOFF.
    * Authorization precedes read-only repeats and AlreadyDecided conflicts containing persisted
    * state. Ended sessions cannot receive results; cancellation cannot undo a committed transition.
+   * The same transaction requires a confirmed, unrefunded payment matching the order and its stored
+   * total, otherwise returns [OrderError.PaymentNotConfirmed] without writing (#420).
    */
   suspend fun markReadyForHandoff(orderId: String): OrderResult<Order>
 

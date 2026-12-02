@@ -181,6 +181,7 @@ class FakeRatingRepository(
         OrderError.NotFound -> RatingError.NotFound
         OrderError.PermissionDenied -> RatingError.PermissionDenied
         OrderError.OwnTrip,
+        OrderError.PaymentNotConfirmed,
         OrderError.InvalidData -> RatingError.InvalidData
         is OrderError.AlreadyDecided,
         OrderError.NetworkError,

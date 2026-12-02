@@ -409,6 +409,62 @@ class AuthRepositoryFirebaseTest {
 
   // ---------- sign out ----------
 
+  // ---------- password reset (#397, AI assistance: Claude Code) ----------
+
+  private suspend fun resetFails(error: Exception): Result<Unit> {
+    every { auth.sendPasswordResetEmail(any()) } returns Tasks.forException(error)
+    return repository.sendPasswordResetEmail("alex@epfl.ch")
+  }
+
+  @Test
+  fun sendsTrimmedEmail() = runTest {
+    every { auth.sendPasswordResetEmail("alex@epfl.ch") } returns Tasks.forResult(null)
+    assertTrue(repository.sendPasswordResetEmail("  alex@epfl.ch ").isSuccess)
+    verify(exactly = 1) { auth.sendPasswordResetEmail("alex@epfl.ch") }
+  }
+
+  @Test
+  fun unknownOrDisabledAccountGetsTheSameNeutralSuccess() = runTest {
+    for (code in listOf("ERROR_USER_NOT_FOUND", "ERROR_USER_DISABLED")) {
+      assertTrue(resetFails(FirebaseAuthInvalidUserException(code, "no user")).isSuccess)
+    }
+  }
+
+  @Test
+  fun firebaseErrorsMapToAuthExceptions() = runTest {
+    val cases =
+        mapOf(
+            FirebaseNetworkException("offline") to AuthException.Network::class,
+            FirebaseTooManyRequestsException("slow down") to AuthException.TooManyRequests::class,
+            FirebaseAuthInvalidCredentialsException("ERROR_INVALID_EMAIL", "bad") to
+                AuthException.InvalidEmail::class,
+            IllegalStateException("boom") to AuthException.Unknown::class,
+        )
+    for ((error, expected) in cases) {
+      val failure = resetFails(error).exceptionOrNull()
+      assertEquals(expected, failure!!::class)
+      assertEquals(error, failure.cause)
+    }
+  }
+
+  @Test
+  fun resetCancellationIsUnknownOrRethrownToTheCaller() = runTest {
+    every { auth.sendPasswordResetEmail(any()) } returns Tasks.forCanceled()
+    assertTrue(
+        repository.sendPasswordResetEmail("a@b.ch").exceptionOrNull() is AuthException.Unknown
+    )
+    every { auth.sendPasswordResetEmail(any()) } returns TaskCompletionSource<Void>().task
+    var result: Result<Unit>? = null
+    val job =
+        launch(UnconfinedTestDispatcher(testScheduler)) {
+          result = repository.sendPasswordResetEmail("a@b.ch")
+        }
+    job.cancel()
+    advanceUntilIdle()
+    assertTrue(job.isCancelled)
+    assertNull(result)
+  }
+
   @Test
   fun signOutCallsFirebase() {
     every { auth.signOut() } just Runs

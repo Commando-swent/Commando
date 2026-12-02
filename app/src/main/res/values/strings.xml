@@ -57,4 +57,5 @@
     <string name="refund_failed">Refund failed. Retry cancellation when available.</string>
     <string name="refund_uncertain">Refund not confirmed. Refresh its status before retrying.</string>
     <string name="refund_refresh">Refresh refund status</string>
+    <string name="sign_out_cache_purge">Clearing the previous account\'s data</string>
 </resources>

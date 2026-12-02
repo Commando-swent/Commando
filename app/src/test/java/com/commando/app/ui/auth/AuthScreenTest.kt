@@ -34,7 +34,9 @@ class AuthScreenTest {
       google: suspend () -> androidx.credentials.Credential? = { null },
   ) {
     val viewModel = AuthViewModel(repository)
-    compose.setContent { SampleAppTheme { AuthRoute(viewModel, google, authenticated::add, {}) } }
+    compose.setContent {
+      SampleAppTheme { AuthRoute(viewModel, google, authenticated::add, {}, {}) }
+    }
   }
 
   private fun node(tag: String) = compose.onNodeWithTag(tag)
@@ -82,7 +84,7 @@ class AuthScreenTest {
     val viewModel = AuthViewModel(fake)
     compose.setContent {
       view = LocalView.current
-      SampleAppTheme { AuthRoute(viewModel, { null }, {}, {}) }
+      SampleAppTheme { AuthRoute(viewModel, { null }, {}, {}, {}) }
     }
     node("auth_tab_signup").performClick()
     val variation = InputType.TYPE_MASK_CLASS or InputType.TYPE_MASK_VARIATION
@@ -209,7 +211,7 @@ class AuthScreenTest {
     val viewModel = AuthViewModel(fake)
     var backs = 0
     compose.setContent {
-      SampleAppTheme { AuthRoute(viewModel, { null }, authenticated::add, { backs++ }) }
+      SampleAppTheme { AuthRoute(viewModel, { null }, authenticated::add, { backs++ }, {}) }
     }
     node("auth_google").performClick()
     node("auth_submit").assertIsEnabled()

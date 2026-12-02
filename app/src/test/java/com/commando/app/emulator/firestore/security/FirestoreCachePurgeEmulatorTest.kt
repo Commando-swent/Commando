@@ -1,8 +1,9 @@
 package com.commando.app.emulator.firestore.security
 
-// AI assistance: Claude Code (#464).
+// AI assistance: Claude Code (#464, #542).
 import android.content.Context
 import com.commando.app.data.cache.FirestoreCachePurger
+import com.commando.app.data.cache.FirestoreWriteGate
 import com.commando.app.data.repository.ProfilePhotoRepositoryFirestore
 import com.commando.app.data.repository.parseEmulatorHostAndPort
 import com.commando.app.emulator.auth.FirebaseAuthEmulator.runTest
@@ -43,6 +44,7 @@ import org.robolectric.RuntimeEnvironment
 class FirestoreCachePurgeEmulatorTest {
   private lateinit var app: FirebaseApp
   private lateinit var auth: FirebaseAuth
+  private val writes = FirestoreWriteGate()
   private val purger =
       FirestoreCachePurger(
           { firestore() },
@@ -51,6 +53,7 @@ class FirestoreCachePurgeEmulatorTest {
               .also { FirestoreCachePurger.startTracking(it, freshInstall = true) },
           destructivePurgeEnabled =
               true, // Exercise dormant machinery explicitly, not production policy.
+          writes = writes,
       )
 
   @Before
@@ -212,6 +215,35 @@ class FirestoreCachePurgeEmulatorTest {
         }
     )
     assertNotSame(drained, firestore())
+  }
+
+  @Test
+  fun writeHandedOffBeforeTheFreezeBlocksThePurgeAndOneAfterIsRefused() = runTest {
+    val email = "gate-${UUID.randomUUID()}@example.com"
+    val alice =
+        checkNotNull(auth.createUserWithEmailAndPassword(email, "password").await().user).uid
+    purger.track(alice)
+    val previous = firestore()
+    previous.disableNetwork().await()
+    // The real SDK queues the write before set() returns, so the check that follows counts it.
+    writes.enqueue { photo(alice).writePhoto() }
+    var late: Throwable? = null
+    assertTrue(
+        purger.signOut(alice) {
+          late = runCatching { writes.enqueue { photo(alice).delete() } }.exceptionOrNull()
+          auth.signOut()
+          true
+        }
+    )
+    assertEquals(
+        FirebaseFirestoreException.Code.UNAUTHENTICATED,
+        (late as FirebaseFirestoreException).code,
+    )
+    assertSame(previous, firestore()) // Not purged: the early write is still on disk.
+    previous.terminate().await()
+    auth.signInWithEmailAndPassword(email, "password").await()
+    firestore().waitForPendingWrites().await()
+    assertNotNull(photo(alice).get(Source.SERVER).await().getBlob("photo"))
   }
 
   private fun endpoint(variable: String): Pair<String, Int> {

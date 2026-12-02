@@ -112,7 +112,7 @@ app never reads them from there, but anyone with access to the app's storage cou
 `destructivePurgeEnabled` to false, including the process-wide instance used by `MainActivity`.
 The flag is an internal constructor seam for testing the dormant machinery, not a runtime setting.
 
-Sign-out still freezes the session identity and the photo write guard, closes the in-memory
+Sign-out still freezes the session identity and the write gate, closes the in-memory
 session cache after successful authentication sign-out, and clears authenticated navigation.
 The production purger logs the skip and calls auth sign-out without resolving Firestore,
 waiting for pending writes, terminating its instance or clearing persistence. A failed sign-out
@@ -130,13 +130,17 @@ updated install remains unknown, and the purger is shared across activity recrea
 
 ### Prerequisites before enabling destructive purging
 
-Both must land before the production default can change:
+Both must land before the production default can change (the second has):
 
 1. Durable write admission: before an account can enqueue writes, persist its uncertainty marker
    successfully or durably disable purging. An in-memory `trackingLost` flag alone cannot survive
    a failed commit followed by process death.
-2. The write gate tracked in #542: coordinate every admitted writer with freezing and the
-   pending-write snapshot, or skip purging whenever an in-flight writer cannot be accounted for.
+2. Done in #542: `FirestoreWriteGate`. Every queued write (`set`, `delete`, batches; transactions
+   are not queued offline) is handed to the SDK inside `enqueue`, under the same lock as `freeze()`.
+   The SDK queues the write and `waitForPendingWrites` on one serial worker before returning, so a
+   write handed off before the freeze is counted by the check, and one attempted after it is
+   refused with UNAUTHENTICATED. Repositories may check their session and suspend before
+   `enqueue`; admission is only final there. The gate is process-wide, like the cache it protects.
 
 Until then, #464's disk-erasure acceptance criterion is **not complete**. This PR is safe staging
 of the sign-out infrastructure, not completion of destructive cache cleanup. Existing ownership

@@ -1,6 +1,6 @@
 package com.commando.app.data.cache
 
-// AI assistance: Claude Code (#464).
+// AI assistance: Claude Code (#464, #542).
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
@@ -18,12 +18,15 @@ import kotlinx.coroutines.withTimeoutOrNull
 /**
  * Coordinates sign-out and the optional destructive Firestore cache purge (#464).
  *
- * Destructive purging is DISABLED in production until durable write admission and the in-flight
- * write gate (#542) are implemented. This default survives process death and does not depend on
- * account-marker persistence succeeding. Existing cache and pending writes remain on disk.
+ * Destructive purging is DISABLED in production until durable write admission is implemented. This
+ * default survives process death and does not depend on account-marker persistence succeeding.
+ * Existing cache and pending writes remain on disk.
+ *
+ * [writes] is frozen for the whole sign-out, so no write can be queued after the pending-write
+ * check started (#542).
  *
  * [destructivePurgeEnabled] is an internal test seam for exercising the dormant purge machinery,
- * not a runtime setting. Do not enable it in production before both safety prerequisites land. When
+ * not a runtime setting. Do not enable it in production before durable write admission lands. When
  * enabled, [track] records account history and sign-out checks the current account's pending writes
  * before terminating the shared instance. See docs/session-cache.md for the limitations.
  */
@@ -32,17 +35,13 @@ internal constructor(
     private val firestore: () -> FirebaseFirestore,
     private val preferences: SharedPreferences,
     private val destructivePurgeEnabled: Boolean = false,
+    private val writes: FirestoreWriteGate = FirestoreWriteGate.process,
 ) {
   private val running = MutableStateFlow(false)
-  @Volatile private var frozen = false
   @Volatile private var trackingLost = false
 
   /** True while the cache is purged: the next session must not obtain a Firestore instance yet. */
   val purging: StateFlow<Boolean> = running.asStateFlow()
-
-  /** True during a sign-out: repositories kept across accounts must not enqueue writes. */
-  val writesFrozen: Boolean
-    get() = frozen
 
   /**
    * Records [uid] synchronously; false if the history is unknown or persistence fails. A failure
@@ -60,7 +59,7 @@ internal constructor(
    * check, it signs out without purging.
    */
   suspend fun signOut(uid: String, signOut: () -> Boolean): Boolean {
-    frozen = true
+    writes.freeze()
     try {
       if (!destructivePurgeEnabled) {
         Log.i(TAG, "Cache purge disabled: durable write admission and in-flight gate are required")
@@ -93,7 +92,7 @@ internal constructor(
       }
       return true
     } finally {
-      frozen = false
+      writes.unfreeze()
     }
   }
 

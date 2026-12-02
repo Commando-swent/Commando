@@ -1,6 +1,8 @@
 package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex and Claude Code.
+// AI assistance: Claude Code, sign-out write gate (#542).
+import com.commando.app.data.cache.FirestoreWriteGate
 import com.commando.app.model.FavouriteProducts
 import com.commando.app.model.Product
 import com.commando.app.model.ProductPage
@@ -296,8 +298,10 @@ internal interface ProductFirestoreDataSource {
 /**
  * Server-only active-product queries; cached pages must not masquerade as the end of the catalogue.
  */
-internal class FirebaseProductFirestoreDataSource(private val firestore: FirebaseFirestore) :
-    ProductFirestoreDataSource {
+internal class FirebaseProductFirestoreDataSource(
+    private val firestore: FirebaseFirestore,
+    private val writes: FirestoreWriteGate = FirestoreWriteGate.process,
+) : ProductFirestoreDataSource {
   override suspend fun queryProducts(
       storeId: String,
       terms: List<String>,
@@ -380,9 +384,13 @@ internal class FirebaseProductFirestoreDataSource(private val firestore: Firebas
             .collection(FAVOURITES_COLLECTION)
             .document(productId)
     if (favourite) {
-      reference.set(mapOf(FIELD_PRODUCT_ID to productId, FIELD_STORE_ID to storeId)).await()
+      writes
+          .enqueue {
+            reference.set(mapOf(FIELD_PRODUCT_ID to productId, FIELD_STORE_ID to storeId))
+          }
+          .await()
     } else {
-      reference.delete().await()
+      writes.enqueue { reference.delete() }.await()
     }
   }
 }

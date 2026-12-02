@@ -139,14 +139,7 @@ internal class TransactionalPaymentRepository(
     requirePayment(owner.isNotBlank() && owner != order.requesterId)
     requirePayment(OrderDraft(order.tripId, order.items, order.commissionCents).isValid())
     val payment = context.payment
-    if (payment != null)
-        requirePayment(
-            payment.id == id &&
-                payment.orderId == id &&
-                payment.requesterId == order.requesterId &&
-                payment.amountCents > 0 &&
-                payment.amountCents == order.totalCents,
-        )
+    if (payment != null) requirePayment(payment.matchesOrder(order))
     val refund = context.refund
     if (refund != null)
         requirePayment(

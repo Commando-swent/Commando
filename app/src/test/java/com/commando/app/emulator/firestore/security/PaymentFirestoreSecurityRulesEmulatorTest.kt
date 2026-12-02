@@ -510,9 +510,134 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
       withOrder(OrderStatus.ACCEPTED) {
         updateDocumentAsOwner("payments/${order.id}", mapOf("status" to status.name))
         val result = orders().markReadyForHandoff(order.id)
-        if (status == PaymentStatus.CONFIRMED) assertTrue(result is OrderResult.Success)
-        else assertEquals(denied, result)
+        if (status == PaymentStatus.CONFIRMED) {
+          assertTrue(result is OrderResult.Success)
+          assertEquals(OrderResult.Success(result.data()), orders().markReadyForHandoff(order.id))
+          assertTrue(readyEvent())
+        } else assertHandoffBlocked(result)
       }
+
+  @Test
+  fun missingPaymentBlocksHandoff() =
+      withOrder(OrderStatus.ACCEPTED, captured = false) {
+        assertHandoffBlocked(orders().markReadyForHandoff(order.id))
+      }
+
+  @Test
+  fun mismatchedPaymentsBlockHandoff() {
+    for (mismatch in
+        listOf(
+            mapOf("requesterId" to "someone-else"),
+            mapOf("amountCents" to PaymentFixtures.order.totalCents - 1),
+            mapOf("orderId" to "another-order"),
+        )) withOrder(OrderStatus.ACCEPTED) {
+      updateDocumentAsOwner("payments/${order.id}", mismatch)
+      assertHandoffBlocked(orders().markReadyForHandoff(order.id))
+    }
+  }
+
+  @Test
+  fun paymentConfirmedBeforeHandoffAllowsIt() =
+      withOrder(OrderStatus.ACCEPTED, captured = false) {
+        assertHandoffBlocked(orders().markReadyForHandoff(order.id))
+        assertTrue(repo().processPayment(order.id, PaymentMethod.CARD) is PaymentResult.Success)
+        assertTrue(orders().markReadyForHandoff(order.id) is OrderResult.Success)
+        assertTrue(readyEvent())
+      }
+
+  @Test
+  fun concurrentPaymentAndHandoffNeverCommitAnUnpaidHandoff() =
+      withOrder(OrderStatus.ACCEPTED, captured = false) {
+        val start = CompletableDeferred<Unit>()
+        val payment =
+            async(Dispatchers.IO) {
+              start.await()
+              repo().processPayment(order.id, PaymentMethod.TWINT)
+            }
+        val handoff =
+            async(Dispatchers.IO) {
+              start.await()
+              orders().markReadyForHandoff(order.id)
+            }
+        start.complete(Unit)
+        assertTrue(payment.await() is PaymentResult.Success)
+        val handedOff = handoff.await()
+        if (handedOff !is OrderResult.Success) {
+          assertEquals(OrderResult.Error(OrderError.PaymentNotConfirmed), handedOff)
+        }
+        val status = doc("orders").get(Source.SERVER).await().getString("status")
+        assertEquals(
+            if (handedOff is OrderResult.Success) "READY_FOR_HANDOFF" else "ACCEPTED",
+            status,
+        )
+        assertEquals(handedOff is OrderResult.Success, readyEvent())
+      }
+
+  @Test
+  fun directUnpaidHandoffIsDenied() =
+      withOrder(OrderStatus.ACCEPTED, captured = false) {
+        assertPermissionDenied { handOffDirectly() }
+      }
+
+  @Test
+  fun directHandoffWithAnUnconfirmedPaymentIsDenied() =
+      withOrder(OrderStatus.ACCEPTED) {
+        updateDocumentAsOwner("payments/${order.id}", mapOf("status" to "PENDING"))
+        assertPermissionDenied { handOffDirectly() }
+      }
+
+  @Test
+  fun directHandoffWithAMismatchedPaymentIsDenied() =
+      withOrder(OrderStatus.ACCEPTED) {
+        updateDocumentAsOwner("payments/${order.id}", mapOf("requesterId" to "someone-else"))
+        assertPermissionDenied { handOffDirectly() }
+      }
+
+  @Test
+  fun directHandoffWithAConfirmedPaymentCommits() =
+      withOrder(OrderStatus.ACCEPTED) {
+        handOffDirectly()
+        assertEquals(
+            "READY_FOR_HANDOFF",
+            doc("orders").get(Source.SERVER).await().getString("status"),
+        )
+      }
+
+  @Test
+  fun requesterCannotHandOffItsOwnPaidOrder() =
+      withOrder(OrderStatus.ACCEPTED) { assertPermissionDenied { handOffDirectly(requester) } }
+
+  /** A blocked attempt keeps the order ACCEPTED and publishes no notification event. */
+  private suspend fun assertHandoffBlocked(result: OrderResult<Order>) {
+    assertEquals(OrderResult.Error(OrderError.PaymentNotConfirmed), result)
+    assertEquals("ACCEPTED", doc("orders").get(Source.SERVER).await().getString("status"))
+    assertFalse(readyEvent())
+  }
+
+  /** Only the recipient may read events, and only through its recipient-scoped query. */
+  private suspend fun readyEvent() =
+      events().any { it.id == NotificationEventType.ORDER_READY_FOR_HANDOFF.eventId(order.id) }
+
+  /** The owner's raw transition with its event, bypassing the repository's payment check. */
+  private suspend fun handOffDirectly(client: EmulatorClient = owner) {
+    val type = NotificationEventType.ORDER_READY_FOR_HANDOFF
+    client.firestore
+        .runBatch {
+          it.update(doc("orders", client = client), "status", type.name.removePrefix("ORDER_"))
+          it.set(
+              doc("orderEvents", type.eventId(order.id), client),
+              mapOf(
+                  "orderId" to order.id,
+                  "recipientId" to order.requesterId,
+                  "type" to type.name,
+                  "occurredAt" to FieldValue.serverTimestamp(),
+              ),
+          )
+        }
+        .await()
+  }
+
+  private fun <T> OrderResult<T>.data(): T = (this as OrderResult.Success).data
 
   @Test
   fun refundReservationBlocksPendingAcceptance() = withOrder {

@@ -1,5 +1,6 @@
 package com.commando.app.model.authentication
 
+// AI assistance: Claude Code (#397).
 import androidx.credentials.Credential
 import kotlinx.coroutines.flow.Flow
 
@@ -38,6 +39,12 @@ interface AuthRepository {
    * [ProfileUpdateResult.user] contains confirmed values; a requested email is separate.
    */
   suspend fun updateProfile(fullName: String, email: String): Result<ProfileUpdateResult>
+
+  /**
+   * Requests a password-reset email for the trimmed [email] without changing the session. Unknown
+   * accounts also succeed, so callers never reveal whether an email is registered.
+   */
+  suspend fun sendPasswordResetEmail(email: String): Result<Unit>
 
   /**
    * Requests a verification link for the current account; success confirms the send request.

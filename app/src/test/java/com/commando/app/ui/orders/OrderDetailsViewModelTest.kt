@@ -7,12 +7,15 @@ import androidx.lifecycle.viewModelScope
 import com.commando.app.data.repository.OrderError
 import com.commando.app.data.repository.OrderRepository
 import com.commando.app.data.repository.OrderResult
+import com.commando.app.data.repository.PaymentRepository
+import com.commando.app.data.repository.PaymentResult
 import com.commando.app.data.repository.RatingError
 import com.commando.app.data.repository.RatingRepository
 import com.commando.app.data.repository.RatingResult
 import com.commando.app.data.repository.TripError
 import com.commando.app.data.repository.TripRepository
 import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.confirmedPayment
 import com.commando.app.model.Location
 import com.commando.app.model.NewRating
 import com.commando.app.model.NewTrip
@@ -21,6 +24,7 @@ import com.commando.app.model.OrderDecision
 import com.commando.app.model.OrderDraft
 import com.commando.app.model.OrderItem
 import com.commando.app.model.OrderStatus
+import com.commando.app.model.PaymentMethod
 import com.commando.app.model.Rating
 import com.commando.app.model.RatingSummary
 import com.commando.app.model.ReliabilitySummary
@@ -1029,9 +1033,25 @@ class OrderDetailsViewModelTest {
   @Test
   fun readinessEligibilitySavingRecoveryAndSessionLossUseConfirmedContent() = runTest {
     val accepted = order.copy(status = OrderStatus.ACCEPTED)
+    val payment = confirmedPayment(accepted)
+    fun paid(order: Order, mutation: OrderMutationState = OrderMutationState.Idle) =
+        OrderDetailsUiState.Content(
+            order,
+            trip,
+            trip.ownerId,
+            mutation,
+            payment = PaymentResult.Success(payment),
+            refund = RefundUiState.Content(payment, null),
+        )
     for (status in OrderStatus.entries) for (viewer in
         listOf(trip.ownerId, "requester", "stranger", null)) {
-      val content = OrderDetailsUiState.Content(order.copy(status = status), trip, viewer)
+      val content =
+          OrderDetailsUiState.Content(
+              order.copy(status = status),
+              trip,
+              viewer,
+              payment = PaymentResult.Success(payment),
+          )
       assertEquals(
           viewer == trip.ownerId && status == OrderStatus.ACCEPTED,
           content.canMarkReadyForHandoff,
@@ -1039,7 +1059,27 @@ class OrderDetailsViewModelTest {
     }
     orders.lookup = { OrderResult.Success(accepted) }
     val session = kotlinx.coroutines.flow.MutableStateFlow<String?>(trip.ownerId)
-    val vm = OrderDetailsViewModel(order.id, orders, trips, { session.value }, session)
+    val vm =
+        OrderDetailsViewModel(
+            order.id,
+            orders,
+            trips,
+            { session.value },
+            session,
+            // The fixture's opaque IDs are not document IDs, so stub the confirmed reads.
+            paymentRepositoryFactory = {
+              object : PaymentRepository {
+                override suspend fun getPayment(orderId: String) = PaymentResult.Success(payment)
+
+                override suspend fun processPayment(orderId: String, method: PaymentMethod) =
+                    error("unused")
+
+                override suspend fun getRefund(orderId: String) = PaymentResult.Success(null)
+
+                override suspend fun refundForCancellation(orderId: String) = error("unused")
+              }
+            },
+        )
     advanceUntilIdle()
     for (error in
         listOf(
@@ -1051,12 +1091,7 @@ class OrderDetailsViewModelTest {
       advanceUntilIdle()
       val confirmed = if (error is OrderError.AlreadyDecided) error.persistedOrder else accepted
       assertEquals(
-          OrderDetailsUiState.Content(
-              confirmed,
-              trip,
-              trip.ownerId,
-              OrderMutationState.Failed(error),
-          ),
+          paid(confirmed, OrderMutationState.Failed(error)),
           vm.uiState.value,
       )
     }
@@ -1080,7 +1115,7 @@ class OrderDetailsViewModelTest {
     gate.complete(OrderResult.Success(ready))
     advanceUntilIdle()
     assertEquals(
-        OrderDetailsUiState.Content(ready, trip, trip.ownerId, OrderMutationState.Saved),
+        paid(ready, OrderMutationState.Saved),
         vm.uiState.value,
     )
     vm.markReadyForHandoff()

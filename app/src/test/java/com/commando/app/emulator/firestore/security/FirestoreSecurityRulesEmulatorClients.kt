@@ -3,7 +3,11 @@ package com.commando.app.emulator.firestore.security
 // AI assistance: Claude Code for updateDocumentAsOwner (#233), moveOpenOrderCount (#449) and
 // verified campus accounts (#529).
 
+import com.commando.app.data.repository.PaymentRepositoryFirestore
+import com.commando.app.data.repository.PaymentResult
 import com.commando.app.data.repository.parseEmulatorHostAndPort
+import com.commando.app.model.PaymentMethod
+import com.commando.app.model.PaymentStatus
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.Timestamp
@@ -102,6 +106,14 @@ internal fun WriteBatch.recordDelivery(
         mapOf("lastOrderId" to witnessOrderId),
     )
   }
+}
+
+/** The requester's simulated checkout of an ACCEPTED order, which handoff requires (#420). */
+internal suspend fun payAsRequester(requester: EmulatorClient, orderId: String) {
+  val payment =
+      PaymentRepositoryFirestore({ requester.auth.currentUser?.uid }, requester.firestore)
+          .processPayment(orderId, PaymentMethod.TWINT)
+  assertEquals(PaymentStatus.CONFIRMED, (payment as PaymentResult.Success).data.status)
 }
 
 /**

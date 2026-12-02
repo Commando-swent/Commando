@@ -2,6 +2,7 @@
 const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
 const { initializeApp, deleteApp } = require("firebase-admin/app");
+const { getAuth } = require("firebase-admin/auth");
 const { getFirestore } = require("firebase-admin/firestore");
 const Stripe = require("stripe");
 
@@ -14,7 +15,7 @@ function localHost(variable) {
   return host;
 }
 
-async function signIn(authHost, email, password) {
+async function signIn(authHost, auth, email, password) {
   const call = (method) => fetch(`http://${authHost}/identitytoolkit.googleapis.com/v1/accounts:${method}?key=local`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -23,6 +24,13 @@ async function signIn(authHost, email, password) {
   let response = await call("signInWithPassword");
   if (!response.ok) response = await call("signUp");
   assert.ok(response.ok, "Could not sign in to the Firebase Auth emulator");
+  const user = await response.json();
+  const { emailVerified } = await auth.getUser(user.localId);
+  if (emailVerified) return user;
+
+  await auth.updateUser(user.localId, { emailVerified: true });
+  response = await call("signInWithPassword");
+  assert.ok(response.ok, "Could not refresh the verified emulator account");
   return response.json();
 }
 
@@ -50,9 +58,10 @@ async function main() {
   const app = initializeApp({ projectId: project });
   try {
     const db = getFirestore(app);
+    const auth = getAuth(app);
     const [requester, commando] = await Promise.all([
-      signIn(authHost, "requester@example.test", password),
-      signIn(authHost, "commando@example.test", password),
+      signIn(authHost, auth, "commando-demo-requester@epfl.ch", password),
+      signIn(authHost, auth, "commando-demo-beneficiary@epfl.ch", password),
     ]);
     const status = await invoke(functionHost, "getStripeOnboardingStatus", commando);
     if (!status.transfersEnabled || !status.payoutsEnabled) {

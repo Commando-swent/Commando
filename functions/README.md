@@ -8,8 +8,8 @@ payouts are tracked for S9.
 
 ## Callable contract
 
-Use Firebase Functions in `europe-west6` with a Firebase-authenticated account.
-The app must keep each response bound to the account that started the request.
+Use Firebase Functions in `europe-west6` with a Firebase account whose EPFL email
+is verified. The app must keep each response bound to the account that started the request.
 
 | Function | Input | Result |
 | --- | --- | --- |
@@ -92,7 +92,8 @@ signature test uses Stripe's SDK with a generated fixture event.
    ```
 5. In a separate terminal, load the sandbox secret into
    `STRIPE_TEST_SECRET_KEY` from the local file without echoing it. Set
-   `COMMANDO_DEMO_PASSWORD` to a local-only test password. Run the demo.
+   `COMMANDO_DEMO_PASSWORD` to a local-only test password. The script creates or
+   reuses two verified campus fixtures in the local Auth emulator. Run the demo.
    Open the printed Stripe link on the first run and enter Stripe's test
    onboarding data. Re-run the command in the same emulator session after the
    beneficiary is ready. The second run verifies CHF 12.50, the correct
@@ -132,7 +133,9 @@ running the payment demo alongside the APK, point the Stripe listener and demo
 script at Functions on port `49101`, Auth on `49199` and Firestore on `49180`.
 
 1. Open **Command’o Local**. Use the email and password sign-up in the app
-   with a fresh test identity, such as `commando.apk@example.test`.
+   with a fresh local-only campus identity, such as `commando-demo-apk@epfl.ch`.
+   Use the verification link printed by the Auth emulator and return to the
+   app to check verification.
 2. Switch to **Commando** mode. Open **Profile → Payouts → Continue to Stripe**.
 3. Use Stripe test data in the hosted browser form. To test recovery, exit
    before completing it, return to the app and choose **Resume setup**.

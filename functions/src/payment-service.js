@@ -102,10 +102,11 @@ function createPaymentService({ db, provider, now = Date.now }) {
       requireCondition(order.requesterId === uid, "permission-denied", "Only the requester can pay.");
       const [previous, publicSnapshot] = await tx.getAll(privatePaymentRef(orderId), publicPaymentRef(orderId));
       const payment = publicSnapshot.data();
-      if (previous.exists) {
+      const retryCanceled = previous.exists && payment?.provider === "stripe" && payment.status === "FAILED";
+      if (previous.exists && !retryCanceled) {
         const reservation = previous.data();
         requireCondition(payment?.provider === "stripe", "internal", "Payment state is inconsistent.");
-        if (payment.status === "CONFIRMED" || payment.status === "FAILED") {
+        if (payment.status === "CONFIRMED") {
           return { terminalStatus: payment.status };
         }
         requireCondition(payment.method === method, "failed-precondition",
@@ -116,7 +117,7 @@ function createPaymentService({ db, provider, now = Date.now }) {
 
       requireCondition(order.status === "ACCEPTED" && validDocumentId(order.tripId),
         "failed-precondition", "The order must be accepted before payment.");
-      requireCondition(!payment || (payment.status === "FAILED" && !payment.provider),
+      requireCondition(retryCanceled || !payment || (payment.status === "FAILED" && !payment.provider),
         "failed-precondition", "The order already has a payment.");
 
       const trip = (await tx.get(tripRef(order.tripId))).data();
@@ -132,7 +133,7 @@ function createPaymentService({ db, provider, now = Date.now }) {
       requireCondition(verifiedAccountId === accountId, "aborted", "The beneficiary changed. Try again.");
       const reservation = { ...newReservation(now), accountId, amountCents, method };
       if (paymentConfiguration) reservation.paymentConfiguration = paymentConfiguration;
-      tx.create(privatePaymentRef(orderId), reservation);
+      tx.set(privatePaymentRef(orderId), reservation);
       tx.set(publicPaymentRef(orderId), {
         orderId, requesterId: uid, amountCents, method, provider: "stripe", status: "PENDING",
       });

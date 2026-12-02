@@ -146,6 +146,25 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
       }
 
   @Test
+  fun requesterCannotRetryStripePaymentThroughSimulatedCheckout() =
+      withOrder(OrderStatus.ACCEPTED) {
+        updateDocumentAsOwner(
+            "payments/${order.id}",
+            mapOf("provider" to "stripe", "status" to "FAILED"),
+        )
+        assertPermissionDenied { doc("payments").update("status", "CONFIRMED").await() }
+        assertEquals("FAILED", doc("payments").get(Source.SERVER).await().getString("status"))
+      }
+
+  @Test
+  fun ownerCannotCreateSimulatedRefundForConfirmedStripePayment() =
+      withOrder(OrderStatus.ACCEPTED) {
+        updateDocumentAsOwner("payments/${order.id}", mapOf("provider" to "stripe"))
+        val fields = refund().firestoreFields() + ("requestedBy" to owner.auth.currentUser!!.uid)
+        assertPermissionDenied { doc("refunds", client = owner).set(fields).await() }
+      }
+
+  @Test
   fun concurrentRefundsPersistOneOperationAndReloadWithoutAnotherWrite() = withOrder {
     val start = CompletableDeferred<Unit>()
     val jobs =

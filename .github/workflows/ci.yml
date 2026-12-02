@@ -71,6 +71,16 @@ jobs:
           --non-interactive --project demo-commando --config firebase.firestore-open-test.json --only firestore
           'node --test tools/catalog-import/import.test.mjs tools/trip-counters/backfill.test.mjs'
 
+      - name: Payment Functions tests including signed HTTP webhook
+        env:
+          FUNCTIONS_EMULATOR_HOST: 127.0.0.1:5001
+          STRIPE_WEBHOOK_SECRET: whsec_emulator_fixture
+        run: |
+          npm --prefix functions ci
+          echo "STRIPE_TEST_SECRET_KEY=sk_test_emulator_fixture" > functions/.secret.local
+          echo "STRIPE_WEBHOOK_SECRET=$STRIPE_WEBHOOK_SECRET" >> functions/.secret.local
+          npx --yes "firebase-tools@${FIREBASE_TOOLS_VERSION}" emulators:exec --non-interactive --project demo-commando --only auth,firestore,functions 'npm --prefix functions test'
+
       - name: Test CI discovery and coverage checks
         run: python3 scripts/ci/test_ci_checks.py
 

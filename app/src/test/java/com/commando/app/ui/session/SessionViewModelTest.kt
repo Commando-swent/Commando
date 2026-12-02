@@ -8,9 +8,14 @@ import com.commando.app.model.authentication.AuthRepository
 import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
@@ -34,11 +39,231 @@ class SessionViewModelTest {
   }
 
   @Test
+  fun sessionChangeClearsThePreviousRefreshFailure() = runTest {
+    val fake = FakeAuthRepository(FakeAuthRepository.campusUser("alice"))
+    fake.reloadCurrentUserResult = Result.failure(AuthException.Network())
+    val vm = createViewModel(fake)
+    advanceUntilIdle()
+    assertNotNull(vm.uiState.value.tokenRefreshError)
+    fake.signOut()
+    runCurrent()
+    assertEquals(SessionUiState(), vm.uiState.value)
+    fake.reloadCurrentUserResult = null
+    fake.signInWithEmailResult = Result.success(FakeAuthRepository.campusUser("bob"))
+    fake.signInWithEmail("", "")
+    runCurrent()
+    assertNull(vm.uiState.value.tokenRefreshError)
+    assertFalse(vm.uiState.value.isRefreshingToken)
+  }
+
+  @Test
+  fun retryDoesNotReloadASignedOutSession() = runTest {
+    val fake = FakeAuthRepository()
+    var calls = 0
+    val repository =
+        object : AuthRepository by fake {
+          override suspend fun reloadCurrentUser() = fake.reloadCurrentUser().also { calls++ }
+        }
+    val vm = createViewModel(repository)
+    runCurrent()
+    vm.retryTokenRefresh()
+    runCurrent()
+    assertEquals(0, calls)
+  }
+
+  @Test
+  fun retryDoesNotReloadAnIneligibleAccount() = runTest {
+    val fake = FakeAuthRepository(alice)
+    var calls = 0
+    val repository =
+        object : AuthRepository by fake {
+          override suspend fun reloadCurrentUser() = fake.reloadCurrentUser().also { calls++ }
+        }
+    val vm = createViewModel(repository)
+    runCurrent()
+    vm.retryTokenRefresh()
+    runCurrent()
+    assertEquals(0, calls)
+  }
+
+  @Test
+  fun failedRefreshRetriesSuccessfullyWithoutAnotherAuthEmission() = runTest {
+    val fake = FakeAuthRepository(FakeAuthRepository.campusUser("alice"))
+    var calls = 0
+    val repository =
+        object : AuthRepository by fake {
+          override suspend fun reloadCurrentUser(): Result<AuthUser?> {
+            calls++
+            return if (calls == 1) Result.failure(AuthException.Network())
+            else Result.success(fake.currentUser)
+          }
+        }
+    val vm = createViewModel(repository)
+    runCurrent()
+    assertEquals(1, calls)
+    advanceTimeBy(1_000)
+    runCurrent()
+    assertEquals(2, calls)
+    vm.retryTokenRefresh()
+    runCurrent()
+    assertEquals(2, calls)
+  }
+
+  @Test
+  fun persistentFailureStopsAfterThreeAttemptsAndAllowsExplicitRetry() = runTest {
+    val fake = FakeAuthRepository(FakeAuthRepository.campusUser("alice"))
+    var calls = 0
+    var fail = true
+    val repository =
+        object : AuthRepository by fake {
+          override suspend fun reloadCurrentUser(): Result<AuthUser?> {
+            calls++
+            fake.signInWithEmailResult =
+                Result.success(FakeAuthRepository.campusUser("alice", "Reload $calls"))
+            fake.signInWithEmail("", "")
+            return if (fail) Result.failure(AuthException.Network())
+            else Result.success(fake.currentUser)
+          }
+        }
+    val vm = createViewModel(repository)
+    advanceUntilIdle()
+    assertEquals(3, calls)
+    assertTrue(vm.uiState.value.tokenRefreshError is AuthException.Network)
+    assertFalse(vm.uiState.value.isRefreshingToken)
+    fail = false
+    vm.retryTokenRefresh()
+    assertTrue(vm.uiState.value.isRefreshingToken)
+    runCurrent()
+    assertEquals(4, calls)
+    assertNull(vm.uiState.value.tokenRefreshError)
+    assertFalse(vm.uiState.value.isRefreshingToken)
+  }
+
+  @Test
+  fun signingOutAndBackIntoSameUidRefreshesAgain() = runTest {
+    val user = FakeAuthRepository.campusUser("alice")
+    val fake = FakeAuthRepository(user)
+    var calls = 0
+    val repository =
+        object : AuthRepository by fake {
+          override suspend fun reloadCurrentUser() = fake.reloadCurrentUser().also { calls++ }
+        }
+    val vm = createViewModel(repository)
+    runCurrent()
+    assertTrue(vm.signOut())
+    runCurrent()
+    fake.signInWithEmailResult = Result.success(user)
+    fake.signInWithEmail("", "")
+    runCurrent()
+    assertEquals(2, calls)
+  }
+
+  @Test
+  fun authReemissionAndManualRetryDoNotDuplicateAnActiveRefresh() = runTest {
+    val user = FakeAuthRepository.campusUser("alice")
+    val fake = FakeAuthRepository(user)
+    val gate = CompletableDeferred<Unit>()
+    var calls = 0
+    val repository =
+        object : AuthRepository by fake {
+          override suspend fun reloadCurrentUser(): Result<AuthUser?> {
+            calls++
+            fake.signInWithEmailResult = Result.success(user.copy(displayName = "Updated"))
+            fake.signInWithEmail("", "")
+            gate.await()
+            return Result.success(fake.currentUser)
+          }
+        }
+    val vm = createViewModel(repository)
+    runCurrent()
+    vm.retryTokenRefresh()
+    runCurrent()
+    assertEquals(1, calls)
+    gate.complete(Unit)
+    runCurrent()
+    vm.retryTokenRefresh()
+    runCurrent()
+    assertEquals(1, calls)
+  }
+
+  @Test fun oldRefreshCannotCompleteTheNewAccountsRefresh() = staleRefresh("bob")
+
+  @Test fun oldRefreshCannotCompleteANewSessionWithTheSameUid() = staleRefresh("alice")
+
+  private fun staleRefresh(nextUid: String) = runTest {
+    val fake = FakeAuthRepository(FakeAuthRepository.campusUser("alice"))
+    val oldGate = CompletableDeferred<Unit>()
+    var calls = 0
+    val repository =
+        object : AuthRepository by fake {
+          override suspend fun reloadCurrentUser(): Result<AuthUser?> {
+            calls++
+            if (calls == 1) {
+              withContext(NonCancellable) { oldGate.await() }
+              return Result.success(FakeAuthRepository.campusUser("alice"))
+            }
+            return Result.failure(AuthException.Network())
+          }
+        }
+    val vm = createViewModel(repository)
+    runCurrent()
+    fake.signOut()
+    runCurrent()
+    fake.signInWithEmailResult = Result.success(FakeAuthRepository.campusUser(nextUid))
+    fake.signInWithEmail("", "")
+    runCurrent()
+    oldGate.complete(Unit)
+    advanceUntilIdle()
+    assertEquals(nextUid, vm.uiState.value.user?.uid)
+    assertEquals(4, calls)
+    assertTrue(vm.uiState.value.tokenRefreshError is AuthException.Network)
+    vm.retryTokenRefresh()
+    runCurrent()
+    assertEquals(5, calls)
+    store.clear()
+  }
+
+  @Test
+  fun refreshCancellationIsNotRetried() = runTest {
+    val fake = FakeAuthRepository(FakeAuthRepository.campusUser("alice"))
+    var calls = 0
+    val repository =
+        object : AuthRepository by fake {
+          override suspend fun reloadCurrentUser(): Result<AuthUser?> {
+            calls++
+            throw CancellationException("cancelled")
+          }
+        }
+    createViewModel(repository)
+    advanceUntilIdle()
+    assertEquals(1, calls)
+  }
+
+  @Test
   fun signedOutSessionIsAvailableImmediately() = runTest {
     val viewModel = createViewModel(FakeAuthRepository())
     assertEquals(SessionUiState(), viewModel.uiState.value)
     runCurrent()
     assertEquals(SessionUiState(), viewModel.uiState.value)
+  }
+
+  @Test
+  fun eligibleAccountsRefreshTheirTokenOncePerSession() = runTest {
+    val fake = FakeAuthRepository(alice)
+    var reloads = 0
+    val repository =
+        object : AuthRepository by fake {
+          override suspend fun reloadCurrentUser() = fake.reloadCurrentUser().also { reloads++ }
+        }
+    createViewModel(repository)
+    runCurrent()
+    assertEquals(0, reloads) // alice is not verified
+    fake.reloadCurrentUserResult = Result.success(FakeAuthRepository.campusUser("bob", "Bob"))
+    fake.signInWithEmailResult = Result.success(FakeAuthRepository.campusUser("bob"))
+    fake.signInWithEmail("", "")
+    runCurrent()
+    assertEquals(1, reloads)
+    assertEquals("Bob", fake.currentUser?.displayName)
   }
 
   @Test

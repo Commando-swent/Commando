@@ -47,6 +47,7 @@ internal fun AuthField(
         when (it) {
           FieldError.REQUIRED -> R.string.auth_required
           FieldError.INVALID_EMAIL -> R.string.auth_invalid_email
+          FieldError.NOT_CAMPUS_EMAIL -> R.string.auth_campus_email_required
           FieldError.PASSWORD_MISMATCH -> R.string.auth_password_mismatch
         }
     )

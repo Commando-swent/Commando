@@ -33,7 +33,6 @@ import com.commando.app.model.OrderNegotiation
 import com.commando.app.model.OrderOffer
 import com.commando.app.model.OrderStatus
 import com.commando.app.model.OrderTerms
-import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.auth.GoogleCredentialClient
 import com.commando.app.ui.orders.CheckoutTestTags
@@ -74,7 +73,7 @@ class OrderNegotiationNavigationTest {
   private val counter = original.copy(offer = OrderOffer(1, original.trip.ownerId, terms))
   private var stored = counter
   private val requester = original.order.requesterId
-  private val auth = FakeAuthRepository(AuthUser(requester, displayName = "Requester"))
+  private val auth = FakeAuthRepository(FakeAuthRepository.campusUser(requester, "Requester"))
   private val trips = FakeTripRepository(requester, initialTrips = listOf(original.trip))
   private val orders =
       FakeOrderRepository({ requester }, listOf(original.order), tripRepository = trips)

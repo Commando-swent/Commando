@@ -39,5 +39,19 @@ interface AuthRepository {
    */
   suspend fun updateProfile(fullName: String, email: String): Result<ProfileUpdateResult>
 
+  /**
+   * Requests a verification link for the current account; success confirms the send request.
+   * Returns SessionChanged when no account is signed in. Sending does not establish eligibility.
+   */
+  suspend fun sendEmailVerification(): Result<Unit>
+
+  /**
+   * Reloads the signed-in account and refreshes its ID token when verified, then republishes it.
+   * Returns null when no session exists and a failure if the account differs when the reload
+   * finishes. Verification alone does not imply campus eligibility; use
+   * [CampusEligibility.isEligible].
+   */
+  suspend fun reloadCurrentUser(): Result<AuthUser?>
+
   fun signOut(): Result<Unit>
 }

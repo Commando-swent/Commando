@@ -183,6 +183,42 @@ class CommandoAppTest {
   }
 
   @Test
+  @Config(qualifiers = "en-rUS-w412dp-h917dp-mdpi")
+  fun tripDetailsRemainsReadableAndOrderingRequiresRevalidation() {
+    val network = FakeConnectivityMonitor()
+    val base = twoTrips(alice.uid)
+    var failRead = false
+    val trips =
+        object : TripRepository by base {
+          override suspend fun getTripById(tripId: String): TripResult<Trip> =
+              if (failRead) TripResult.Error(TripError.NetworkError) else base.getTripById(tripId)
+        }
+    val addItems = compose.activity.getString(R.string.trip_details_add_items)
+    val saved = compose.activity.getString(R.string.offline_confirmed_time, "").trimEnd()
+    show(FakeAuthRepository(alice), trips, connectivity = network)
+    click(HomeTestTags.TRIP_ACTION)
+    compose.onTripCard(firstTrip.id).performClick()
+    compose.onNodeWithText(addItems).assertIsEnabled()
+    compose.runOnIdle { network.setOnline(false) }
+    compose.onNodeWithText(saved, substring = true).assertExists()
+    compose.onNodeWithText(firstTrip.store.name).assertExists()
+    compose.onNodeWithText(addItems).assertIsNotEnabled()
+    compose.runOnIdle {
+      failRead = true
+      network.setOnline(true)
+    }
+    compose.onNodeWithText(saved, substring = true).assertExists()
+    compose.onNodeWithText(addItems).assertIsNotEnabled()
+    compose.runOnIdle { failRead = false }
+    compose
+        .onNodeWithText(compose.activity.getString(R.string.trips_retry))
+        .performScrollTo()
+        .performClick()
+    compose.onNodeWithText(saved, substring = true).assertDoesNotExist()
+    compose.onNodeWithText(addItems).assertIsEnabled()
+  }
+
+  @Test
   @Config(qualifiers = "en-rUS-w412dp-h830dp-mdpi")
   fun profileKeepsItsScrollPositionAfterReturningFromEveryMenuCategory() {
     show(FakeAuthRepository(alice))

@@ -88,7 +88,9 @@ session changes.
 A signed event or authenticated server retrieval can reconcile an intent only
 when it matches the reserved currency, amount, method, beneficiary and operation.
 `CONFIRMED` requires the full CHF amount to have been received. A declined attempt
-keeps the same intent retryable and a canceled intent becomes `FAILED`.
+keeps the same intent retryable and a canceled intent becomes `FAILED`. Retrying an accepted order starts a new
+Stripe attempt after rechecking the order and beneficiary. Events for the canceled
+attempt cannot change its replacement.
 The stored payment reaches a terminal state once. While an intent can still be
 paid, keep the order payable and require the same intent on retry.
 

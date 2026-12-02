@@ -86,7 +86,8 @@ async function main() {
     const intentId = payment.clientSecret.split("_secret_")[0];
     const intent = await stripe.paymentIntents.confirm(intentId, {
       payment_method: "pm_card_visa",
-      return_url: process.env.STRIPE_ONBOARDING_RETURN_URL || "https://github.com/Commando-swent/Commando",
+      return_url: process.env.STRIPE_PAYMENT_RETURN_URL ||
+        `http://${functionHost}/${project}/${region}/stripeOnboardingReturn`,
     });
     assert.equal(intent.status, "succeeded");
     assert.equal(intent.amount_received, amount);

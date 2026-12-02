@@ -33,13 +33,22 @@ If the link has expired, the app requests a new one on the same connected accoun
 
 ## Tests without Stripe access
 
-From the repository root with Node 22 and the Firebase CLI installed:
+From the repository root with Node 22 and the Firebase CLI installed, set
+`STRIPE_TEST_SECRET_KEY=sk_test_emulator_fixture` and
+`STRIPE_WEBHOOK_SECRET=whsec_emulator_fixture` in the ignored
+`functions/.secret.local` for fixture-only runs. If using an existing sandbox
+configuration, export its matching webhook secret instead. Then run:
 
 ```bash
 npm --prefix functions ci
-firebase emulators:exec --project demo-commando --only auth,firestore 'npm --prefix functions test'
+export FUNCTIONS_EMULATOR_HOST=127.0.0.1:5001
+export STRIPE_WEBHOOK_SECRET=whsec_emulator_fixture # match functions/.secret.local
+firebase emulators:exec --project demo-commando --only auth,firestore,functions 'npm --prefix functions test'
 ./gradlew check assembleDebug
 ```
+
+The demo card does not redirect. To supply a payment-specific return URL, set
+`STRIPE_PAYMENT_RETURN_URL` in the demo environment.
 
 The Firebase tests use real Auth and Firestore emulators, including the
 production Firestore rules, and a deterministic fake Stripe provider. The
@@ -104,7 +113,7 @@ Use the same Firebase test project for Android Auth and the backend.
 
 The `local` Android build installs alongside the regular app as
 **Command’o Local** and connects Firebase Auth, Firestore and Functions to the
-Mac through the Android emulator. The Firebase project is `demo-commando`.
+host machine through the Android emulator. The Firebase project is `demo-commando`.
 Team Firebase and release builds keep their existing settings.
 
 From the repository root, start the local Firebase profile and build and

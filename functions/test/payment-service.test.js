@@ -208,12 +208,12 @@ test("participants can recover provider status while provider-only documents sta
   assert.equal((await clientRead("stripeBeneficiaries/" + f.owner, token)).status, 403);
 });
 
-test("a Stripe cancellation releases the reservation without allowing simulated rewrites", async () => {
+test("a canceled Stripe attempt permits one new intent and still blocks simulated rewrites", async () => {
   const f = await fixture();
   await f.service.startOnboarding(f.owner, "commando@example.test");
   await f.start();
   assert.equal(await f.service.reconcilePayment({ ...f.getIntent(), status: "canceled" }), "FAILED");
-  assert.deepEqual(await f.start(), { status: "FAILED", clientSecret: null });
+  const canceled = { ...f.getIntent(), status: "canceled" };
   const response = await fetch(`http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${project}/databases/(default)/documents/payments/${f.orderId}`, {
     method: "PATCH",
     headers: { Authorization: "Bearer " + f.requester.idToken, "Content-Type": "application/json" },
@@ -224,11 +224,21 @@ test("a Stripe cancellation releases the reservation without allowing simulated 
     } }),
   });
   assert.equal(response.status, 403);
+  const [first, duplicate] = await Promise.all([f.start(), f.start()]);
+  assert.equal(first.status, "PENDING");
+  assert.ok(first.clientSecret);
+  assert.deepEqual(first, duplicate);
+  assert.equal(f.intents.size, 2);
+  const replacement = (await f.operation.get()).data();
+  assert.notEqual(replacement.intentId, canceled.id);
+  assert.equal(await f.service.reconcilePayment(canceled), null);
+  const paid = { ...f.intents.get(replacement.operationId), status: "succeeded", amount_received: f.amount };
+  assert.equal(await f.service.reconcilePayment(paid), "CONFIRMED");
 });
 
 const functionsHost = process.env.FUNCTIONS_EMULATOR_HOST;
 test("the HTTP webhook rejects unsigned requests and confirms a signed test payment",
-  { skip: !functionsHost }, async () => {
+  async () => {
     assert.match(functionsHost, /^(127\.0\.0\.1|localhost):\d+$/);
     const signingSecret = process.env.STRIPE_WEBHOOK_SECRET;
     assert.ok(signingSecret, "Export the signing fixture used by the Functions emulator");

@@ -1,6 +1,7 @@
 package com.commando.app.ui.navigation
 
 // AI assistance: OpenAI Codex (#323). Claude Code: sign-out in progress (#464).
+// AI assistance: Claude Code (#546); OpenAI Codex (review fixes).
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.SnackbarHostState

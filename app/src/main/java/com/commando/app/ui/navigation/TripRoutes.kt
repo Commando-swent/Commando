@@ -2,6 +2,7 @@ package com.commando.app.ui.navigation
 
 // AI assistance: Claude Code moved the trip destinations out of CommandoApp (#322) and added the
 // owner's earnings (#301), and wired the trip form's saved, offline-aware publication (#429).
+// AI assistance: Claude Code (#546); OpenAI Codex (review fixes).
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -99,11 +100,11 @@ internal fun NavGraphBuilder.tripRoutes(
     val usual by usualLocation.uiState.collectAsState()
     // Each visit starts on the usual location when no point is selected; the user can change or
     // clear it for this visit (#546).
-    var startedOnUsual by rememberSaveable { mutableStateOf(false) }
+    var defaultHandled by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(usual.location) {
       val point = usual.location ?: return@LaunchedEffect
-      if (!startedOnUsual) {
-        startedOnUsual = true
+      if (!defaultHandled) {
+        defaultHandled = true
         if (locationFilter.selected.value == null) locationFilter.select(point)
       }
     }
@@ -113,8 +114,14 @@ internal fun NavGraphBuilder.tripRoutes(
         viewModel = availableTripsViewModel,
         selectedPoint = selectedPoint,
         points = TripLocations.handoffPoints,
-        onSelectPoint = locationFilter::select,
-        onClearPoint = locationFilter::clear,
+        onSelectPoint = {
+          defaultHandled = true
+          locationFilter.select(it)
+        },
+        onClearPoint = {
+          defaultHandled = true
+          locationFilter.clear()
+        },
         criteria = criteria,
         onCriteriaChange = locationFilter::setCriteria,
         onClearCriteria = locationFilter::clearCriteria,

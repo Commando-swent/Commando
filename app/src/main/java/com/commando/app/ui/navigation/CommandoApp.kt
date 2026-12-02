@@ -10,6 +10,7 @@ package com.commando.app.ui.navigation
 // extracted the profile and catalogue routes, and Claude Code rebased them onto the shared
 // helpers (#323), then moved the order destinations into their own file (#378) and Review
 // Order into the order-flow routes (#379).
+// AI assistance: Claude Code (#546); OpenAI Codex (review fixes).
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.layout.Box

@@ -2,6 +2,7 @@ package com.commando.app.ui.navigation
 
 // AI assistance: Claude Code for the incoming-orders (#147), checklist (#193) and password-reset
 // (#397) destinations.
+// AI assistance: Claude Code (#546); OpenAI Codex (review fixes).
 import android.net.Uri
 import androidx.annotation.StringRes
 import com.commando.app.R

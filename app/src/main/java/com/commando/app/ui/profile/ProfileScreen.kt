@@ -3,6 +3,7 @@ package com.commando.app.ui.profile
 // AI assistance: OpenAI Codex (notification menu entries). Claude Code: sign-out in progress
 // (#464).
 
+// AI assistance: Claude Code (#546); OpenAI Codex (review fixes).
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState

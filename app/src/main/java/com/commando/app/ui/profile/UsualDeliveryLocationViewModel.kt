@@ -1,6 +1,6 @@
 package com.commando.app.ui.profile
 
-// AI assistance: Claude Code (#546).
+// AI assistance: Claude Code (#546); OpenAI Codex (review fixes).
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.commando.app.data.repository.TripResult
@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-/** [location] is the saved point; [saveFailed] is true until the next successful change. */
+/** [location] includes the current optimistic choice; [saveFailed] clears on the next choice. */
 data class UsualDeliveryLocationUiState(
     val location: Location? = null,
     val saveFailed: Boolean = false,
@@ -23,30 +23,39 @@ class UsualDeliveryLocationViewModel(private val repository: UsualDeliveryLocati
     ViewModel() {
   private val mutableState = MutableStateFlow(UsualDeliveryLocationUiState())
   val uiState: StateFlow<UsualDeliveryLocationUiState> = mutableState.asStateFlow()
-  private var changed = false
+  private var revision = 0L
+  private var savedRevision = 0L
+  private var savedLocation: Location? = null
   private var saving: Job? = null
 
   init {
     viewModelScope.launch {
       val result = repository.get()
-      // A choice made while loading wins over the stored value.
-      if (result is TripResult.Success && !changed)
-          mutableState.value = UsualDeliveryLocationUiState(result.data)
+      // A late load establishes the rollback value, but cannot replace a successful save.
+      if (result is TripResult.Success && savedRevision == 0L) {
+        savedLocation = result.data
+        if (revision == 0L || mutableState.value.saveFailed)
+            mutableState.value = mutableState.value.copy(location = savedLocation)
+      }
     }
   }
 
   /**
-   * Shows [location] at once and keeps the previous one if saving fails. A newer choice replaces an
-   * unfinished save, so a late failure can never undo it.
+   * Shows [location] immediately and restores the last confirmed value if saving fails. Results
+   * from superseded requests cannot replace the current choice, even if cancellation is ignored.
    */
   fun select(location: Location?) {
-    changed = true
+    val request = ++revision
     saving?.cancel()
-    val previous = mutableState.value.location
     mutableState.value = UsualDeliveryLocationUiState(location)
     saving = viewModelScope.launch {
-      if (repository.set(location) !is TripResult.Success)
-          mutableState.value = UsualDeliveryLocationUiState(previous, saveFailed = true)
+      val result = repository.set(location)
+      if (result is TripResult.Success && request > savedRevision) {
+        savedRevision = request
+        savedLocation = location
+      }
+      if (request == revision && result !is TripResult.Success)
+          mutableState.value = UsualDeliveryLocationUiState(savedLocation, saveFailed = true)
     }
   }
 }

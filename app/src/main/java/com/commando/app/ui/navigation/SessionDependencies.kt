@@ -2,6 +2,7 @@ package com.commando.app.ui.navigation
 
 // AI assistance: Claude Code moved the session dependency wiring out of CommandoApp (#322) and
 // added the session cache (#428) and the session-bound trips (#463).
+// AI assistance: Claude Code (#546); OpenAI Codex (review fixes).
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext

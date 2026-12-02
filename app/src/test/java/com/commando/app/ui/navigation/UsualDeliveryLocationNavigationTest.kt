@@ -1,4 +1,4 @@
-// AI assistance: Claude Code (#546).
+// AI assistance: Claude Code (#546); OpenAI Codex (review fixes).
 package com.commando.app.ui.navigation
 
 import android.content.Context
@@ -15,6 +15,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.credentials.Credential
+import androidx.lifecycle.SavedStateHandle
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
 import com.commando.app.R
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
@@ -22,6 +25,9 @@ import com.commando.app.data.repository.FakeOrderRepository
 import com.commando.app.data.repository.FakeRatingRepository
 import com.commando.app.data.repository.FakeTripRepository
 import com.commando.app.data.repository.PublicProfileTestRepository
+import com.commando.app.data.repository.SavedTripSearchRepositoryLocal
+import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.UsualDeliveryLocationRepository
 import com.commando.app.data.repository.UsualDeliveryLocationRepositoryLocal
 import com.commando.app.model.Location
 import com.commando.app.model.TripLocations
@@ -30,16 +36,22 @@ import com.commando.app.ui.auth.GoogleCredentialClient
 import com.commando.app.ui.catalogue.StubProductRepository
 import com.commando.app.ui.home.HomeTestTags
 import com.commando.app.ui.profile.UsualDeliveryLocationTestTags
+import com.commando.app.ui.profile.UsualDeliveryLocationViewModel
 import com.commando.app.ui.theme.SampleAppTheme
 import com.commando.app.ui.trips.AvailableTripsScreenTestTags
 import com.commando.app.ui.trips.CreateTripScreenTestTags
+import com.commando.app.ui.trips.SavedTripSearchViewModel
+import com.commando.app.ui.trips.TripLocationFilterViewModel
 import com.commando.app.ui.trips.discoveryTrip
 import java.time.Instant
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -201,5 +213,55 @@ class UsualDeliveryLocationNavigationTest {
     awaitRow(rolex.name)
     compose.waitUntil(5_000) { prefs.getString(bob.uid, null) == rolex.name }
     assertEquals(ce.name, prefs.getString(alice.uid, null))
+  }
+
+  @Test
+  fun clearingAnExistingFilterBeforeTheUsualPointLoadsKeepsItCleared() {
+    val loaded = CompletableDeferred<Location?>()
+    val usual =
+        UsualDeliveryLocationViewModel(
+            object : UsualDeliveryLocationRepository {
+              override suspend fun get(): TripResult<Location?> = TripResult.Success(loaded.await())
+
+              override suspend fun set(location: Location?): TripResult<Unit> =
+                  TripResult.Success(Unit)
+            }
+        )
+    val filter = TripLocationFilterViewModel(SavedStateHandle()).apply { select(rolex) }
+    val trips = FakeTripRepository(alice.uid, now = { time.minusSeconds(60) })
+    val orders = FakeOrderRepository({ alice.uid }, tripRepository = trips)
+    val searches = SavedTripSearchViewModel(SavedTripSearchRepositoryLocal(context, { alice.uid }))
+    compose.setContent {
+      val nav = rememberNavController()
+      SampleAppTheme {
+        NavHost(nav, startDestination = CommandoScreens.AvailableTrips.name) {
+          tripRoutes(
+              nav,
+              trips,
+              TripRouteSession(
+                  alice.uid,
+                  { AppMode.Requester },
+                  { FakeRatingRepository({ alice.uid }, orders, trips) },
+                  orders,
+                  lazy { PublicProfileTestRepository() },
+                  { alice.uid },
+                  MutableStateFlow(alice.uid),
+              ),
+              filter,
+              searches,
+              MutableStateFlow(true),
+              usual,
+          )
+        }
+      }
+    }
+    awaitFilter(rolex)
+    scrollTo(AvailableTripsScreenTestTags.CLEAR_LOCATION)
+    click(AvailableTripsScreenTestTags.CLEAR_LOCATION)
+    compose.runOnIdle { loaded.complete(ce) }
+    compose.waitUntil(5_000) { usual.uiState.value.location == ce }
+    compose.waitForIdle()
+    awaitFilter(null)
+    compose.runOnIdle { assertNull(filter.selected.value) }
   }
 }

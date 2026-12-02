@@ -1,4 +1,4 @@
-// AI assistance: Claude Code (#546).
+// AI assistance: Claude Code (#546); OpenAI Codex (review fixes).
 package com.commando.app.ui.profile
 
 import com.commando.app.MainDispatcherRule
@@ -9,8 +9,10 @@ import com.commando.app.model.Location
 import com.commando.app.model.TripLocations
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -92,7 +94,7 @@ class UsualDeliveryLocationViewModelTest {
 
           override suspend fun set(location: Location?): TripResult<Unit> {
             if (saves++ > 0) return TripResult.Success(Unit)
-            firstSave.await()
+            withContext(NonCancellable) { firstSave.await() }
             return TripResult.Error(TripError.Unknown)
           }
         }
@@ -101,6 +103,7 @@ class UsualDeliveryLocationViewModelTest {
     vm.select(rolex)
     advanceUntilIdle()
     vm.select(ce)
+    advanceUntilIdle()
     firstSave.complete(Unit)
     advanceUntilIdle()
     assertEquals(UsualDeliveryLocationUiState(ce), vm.uiState.value)
@@ -116,5 +119,54 @@ class UsualDeliveryLocationViewModelTest {
     repo.gate.complete(Unit)
     advanceUntilIdle()
     assertEquals(UsualDeliveryLocationUiState(ce), vm.uiState.value)
+  }
+
+  @Test
+  fun cancelledIntermediateChoiceAndFailedLatestSaveRestoreThePersistedPoint() = runTest {
+    val pending = CompletableDeferred<Unit>()
+    val repo =
+        object : UsualDeliveryLocationRepository {
+          override suspend fun get(): TripResult<Location?> = TripResult.Success(rolex)
+
+          override suspend fun set(location: Location?): TripResult<Unit> {
+            if (location == ce) pending.await()
+            return TripResult.Error(TripError.Unknown)
+          }
+        }
+    val vm = UsualDeliveryLocationViewModel(repo)
+    advanceUntilIdle()
+    vm.select(ce)
+    advanceUntilIdle()
+    vm.select(TripLocations.handoffPoints[1])
+    advanceUntilIdle()
+    assertEquals(UsualDeliveryLocationUiState(rolex, saveFailed = true), vm.uiState.value)
+  }
+
+  @Test
+  fun failedChoiceRestoresTheLastSuccessfulSave() = runTest {
+    val repo = Repo(rolex)
+    val vm = UsualDeliveryLocationViewModel(repo)
+    advanceUntilIdle()
+    vm.select(ce)
+    advanceUntilIdle()
+    repo.setResult = TripResult.Error(TripError.Unknown)
+    vm.select(null)
+    advanceUntilIdle()
+    assertEquals(UsualDeliveryLocationUiState(ce, saveFailed = true), vm.uiState.value)
+  }
+
+  @Test
+  fun delayedLoadProvidesRollbackAfterAFailedChoice() = runTest {
+    val repo =
+        Repo(rolex).apply {
+          gate = CompletableDeferred()
+          setResult = TripResult.Error(TripError.Unknown)
+        }
+    val vm = UsualDeliveryLocationViewModel(repo)
+    vm.select(ce)
+    advanceUntilIdle()
+    repo.gate.complete(Unit)
+    advanceUntilIdle()
+    assertEquals(UsualDeliveryLocationUiState(rolex, saveFailed = true), vm.uiState.value)
   }
 }

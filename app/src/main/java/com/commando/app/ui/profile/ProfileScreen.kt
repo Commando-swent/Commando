@@ -206,7 +206,7 @@ private fun rememberProfileScrollState(): ScrollState {
 @Composable
 internal fun ProfilePreview() {
   val demoUser = remember {
-    AuthUser(uid = "profile-preview", displayName = "Alex Morgan", email = "alex@example.com")
+    AuthUser("profile-preview", "Alex Morgan", "alex@epfl.ch", isEmailVerified = true)
   }
   SampleAppTheme {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {

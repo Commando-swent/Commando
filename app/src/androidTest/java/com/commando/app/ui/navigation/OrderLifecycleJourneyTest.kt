@@ -67,17 +67,15 @@ class OrderLifecycleJourneyTest {
     val clients = mutableListOf<OrderJourneyFirebaseClient>()
     val client = orderJourneyClient(host!!).also(clients::add)
     val password = UUID.randomUUID().toString()
-    val ownerEmail = "owner-${UUID.randomUUID()}@example.test"
-    val requesterEmail = "requester-${UUID.randomUUID()}@example.test"
+    val ownerEmail = "owner-${UUID.randomUUID()}@epfl.ch"
+    val requesterEmail = "requester-${UUID.randomUUID()}@epfl.ch"
     val storeId = requireNotNull(storeIdFor(store.name))
     val documentId = "lifecycle-${UUID.randomUUID()}"
     val product = Product("$storeId:$documentId", storeId, documentId, PRODUCT_PRICE_CENTS)
     try {
-      val requesterId =
-          client.auth.createUserWithEmailAndPassword(requesterEmail, password).await().user!!.uid
+      val requesterId = client.auth.signInCampusUser(requesterEmail, password)
       client.auth.signOut()
-      val ownerId =
-          client.auth.createUserWithEmailAndPassword(ownerEmail, password).await().user!!.uid
+      val ownerId = client.auth.signInCampusUser(ownerEmail, password)
       client.auth.signOut()
       catalogueFixture(host, storeId, documentId, product)
       val auth = AuthRepositoryFirebase(client.auth)

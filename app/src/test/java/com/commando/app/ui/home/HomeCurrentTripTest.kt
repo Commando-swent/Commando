@@ -13,7 +13,6 @@ import com.commando.app.data.repository.FakeTripRepository
 import com.commando.app.data.repository.TripRepository
 import com.commando.app.data.repository.TripResult
 import com.commando.app.model.*
-import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.auth.GoogleCredentialClient
 import com.commando.app.ui.navigation.*
@@ -104,7 +103,7 @@ class HomeCurrentTripTest {
 
   @Test
   fun changingAccountDoesNotReuseThePreviousUsersTrip() = runTest {
-    val auth = FakeAuthRepository(AuthUser("alice"))
+    val auth = FakeAuthRepository(FakeAuthRepository.campusUser("alice"))
     val aliceTrips = FakeTripRepository("alice", { now }, listOf(trip))
     val trips =
         object : TripRepository by aliceTrips {
@@ -115,7 +114,7 @@ class HomeCurrentTripTest {
     compose.setContent { SampleAppTheme { CommandoApp(auth, trips, googleCredentials) } }
     compose.onNodeWithTag(AppTestTags.COMMANDO_MODE).performClick()
     compose.onNodeWithTag(HomeTestTags.CURRENT_TRIP).assertIsDisplayed()
-    auth.signInWithEmailResult = Result.success(AuthUser("bob"))
+    auth.signInWithEmailResult = Result.success(FakeAuthRepository.campusUser("bob"))
     auth.signInWithEmail("", "")
     compose.onNodeWithTag(AppTestTags.COMMANDO_MODE).performClick()
     compose.onNodeWithTag(HomeTestTags.CURRENT_TRIP).assertDoesNotExist()
@@ -124,7 +123,7 @@ class HomeCurrentTripTest {
 
   @Test
   fun returningFromProfileReloadsTheTripAndSignOutRemovesIt() {
-    val auth = FakeAuthRepository(AuthUser("alice"))
+    val auth = FakeAuthRepository(FakeAuthRepository.campusUser("alice"))
     val trips = FakeTripRepository("alice", { now }, listOf(trip))
     compose.setContent { SampleAppTheme { CommandoApp(auth, trips, googleCredentials) } }
     compose.onNodeWithTag(AppTestTags.COMMANDO_MODE).performClick()

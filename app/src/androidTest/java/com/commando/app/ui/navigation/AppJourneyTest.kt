@@ -18,7 +18,6 @@ import com.commando.app.data.repository.FakeTripRepository
 import com.commando.app.data.repository.ProductRepository
 import com.commando.app.data.repository.ProductResult
 import com.commando.app.model.*
-import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.auth.AuthTestTags
 import com.commando.app.ui.auth.GoogleCredentialClient
@@ -54,7 +53,7 @@ class AppJourneyTest {
 
   @Test
   fun signInOrderEditProfilePublishTripAndSignOut() {
-    val alice = AuthUser("alice", displayName = "Alice", email = "alice@epfl.ch")
+    val alice = FakeAuthRepository.campusUser("alice", "Alice")
     val auth = FakeAuthRepository().apply { signInWithEmailResult = Result.success(alice) }
     val now = Instant.now()
     val trip =

@@ -12,11 +12,13 @@ package com.commando.app.ui.navigation
 // Order into the order-flow routes (#379).
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,6 +40,8 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.credentials.exceptions.ClearCredentialException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -592,8 +596,9 @@ private fun AdmissionGate(
     onRetry: () -> Unit,
     onSignOut: () -> Unit,
 ) {
+  // Draws its own themed background, so its text stays readable wherever it is shown.
   Column(
-      Modifier.fillMaxSize(),
+      Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(24.dp),
       verticalArrangement = Arrangement.Center,
       horizontalAlignment = Alignment.CenterHorizontally,
   ) {
@@ -601,6 +606,8 @@ private fun AdmissionGate(
       Text(
           stringResource(R.string.session_admission_failed),
           Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+          color = MaterialTheme.colorScheme.onBackground,
+          textAlign = TextAlign.Center,
       )
       TextButton(onRetry) { Text(stringResource(R.string.session_admission_retry)) }
       TextButton(onSignOut) { Text(stringResource(R.string.nav_sign_out)) }

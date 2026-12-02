@@ -15,7 +15,6 @@ import com.commando.app.data.repository.FakeOrderRepository
 import com.commando.app.data.repository.FakeTripRepository
 import com.commando.app.data.repository.PaymentRepository
 import com.commando.app.model.*
-import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.auth.GoogleCredentialClient
 import com.commando.app.ui.orders.CheckoutTestTags
@@ -37,7 +36,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34], qualifiers = "en-rUS-w412dp-h917dp-mdpi")
 class CheckoutNavigationTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-  private val auth = FakeAuthRepository(AuthUser("alice", displayName = "Alice"))
+  private val auth = FakeAuthRepository(FakeAuthRepository.campusUser("alice", "Alice"))
   private val time = Instant.parse("2030-01-01T12:00:00Z")
   private val trip =
       Trip(

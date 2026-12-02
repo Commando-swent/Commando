@@ -9,7 +9,6 @@ import com.commando.app.data.repository.FakeTripRepository
 import com.commando.app.model.Location
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
-import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.auth.GoogleCredentialClient
 import com.commando.app.ui.home.HomeTestTags
@@ -26,7 +25,7 @@ import org.robolectric.annotation.Config
 @Config(qualifiers = "w412dp-h915dp-mdpi")
 class HomeTripCreationNavigationTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-  private val auth = FakeAuthRepository(AuthUser("alice"))
+  private val auth = FakeAuthRepository(FakeAuthRepository.campusUser("alice"))
   private val google =
       object : GoogleCredentialClient {
         override suspend fun request(context: Context) = null

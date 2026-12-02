@@ -29,6 +29,13 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
   private lateinit var order: Order
 
   @Test
+  fun refundsRequireCampusEligibility() = withOrder {
+    assertCampusWriteRequiresEligibility(requester) { actor ->
+      doc("refunds", client = actor).set(refund().firestoreFields()).await()
+    }
+  }
+
+  @Test
   fun requesterPaymentsPersistOneDerivedAmountForBothMethods() {
     for (method in PaymentMethod.entries) withOrder(OrderStatus.ACCEPTED, captured = false) {
       val expected =

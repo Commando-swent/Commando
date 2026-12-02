@@ -10,7 +10,6 @@ import com.commando.app.data.repository.TripFirestoreDataSource
 import com.commando.app.data.repository.TripFirestoreDocument
 import com.commando.app.data.repository.TripRepositoryFirestore
 import com.commando.app.data.repository.TripTransitionWrite
-import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.auth.GoogleCredentialClient
 import com.commando.app.ui.navigation.AppTestTags
@@ -53,7 +52,7 @@ class HomeFirestoreIntegrationTest {
         override suspend fun clearSession() {}
       }
   private val now = Instant.now()
-  private val auth = FakeAuthRepository(AuthUser("alice"))
+  private val auth = FakeAuthRepository(FakeAuthRepository.campusUser("alice"))
   private val source = HomeDataSource()
 
   private fun document(owner: String, status: String = "PUBLISHED") =
@@ -142,7 +141,7 @@ class HomeFirestoreIntegrationTest {
     source.pendingAlice = aliceResponse
     show()
     compose.onNodeWithTag(HomeTestTags.LOADING).assertIsDisplayed()
-    auth.signInWithEmailResult = Result.success(AuthUser("bob"))
+    auth.signInWithEmailResult = Result.success(FakeAuthRepository.campusUser("bob"))
     auth.signInWithEmail("", "")
     compose.onNodeWithTag(AppTestTags.COMMANDO_MODE).performClick()
     compose.onNodeWithTag(HomeTestTags.EMPTY_STATE_TITLE).assertIsDisplayed()

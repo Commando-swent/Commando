@@ -29,6 +29,14 @@ Once logged in, users can:
 
 Each account will have its own profile, ratings, reward point balance, active requests, and trip history.
 
+### Password reset (#397)
+
+"Forgot password?" on the login form asks Firebase (`sendPasswordResetEmail`) to email a reset
+link to the trimmed address. The app shows the same "Check your inbox" message for unknown or
+disabled accounts, so it never reveals whether an email is registered. The request does not change
+the session and the app stores no password or token: the new password is chosen on Firebase's
+hosted page with its default email template. Network, rate-limit and other errors offer a retry.
+
 ### Campus verification (#529)
 
 Only verified accounts ending exactly in `@epfl.ch` (any case) enter the app, email or Google.

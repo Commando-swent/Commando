@@ -1,6 +1,6 @@
 package com.commando.app.model.authentication
 
-// AI assistance: Claude (Anthropic).
+// AI assistance: Claude (Anthropic); Claude Code for password reset (#397).
 import androidx.credentials.Credential
 import androidx.credentials.CustomCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -52,6 +52,7 @@ class AuthRepositoryFirebase(
     SIGN_IN_EMAIL,
     GOOGLE,
     PROFILE,
+    PASSWORD_RESET,
   }
 
   // Updating profile fields does not reliably trigger Firebase's authentication listener.
@@ -118,6 +119,20 @@ class AuthRepositoryFirebase(
       auth.signInWithCredential(helper.toFirebaseCredential(idToken)).await()
     }
   }
+
+  override suspend fun sendPasswordResetEmail(email: String): Result<Unit> =
+      try {
+        auth.sendPasswordResetEmail(email.trim()).await()
+        Result.success(Unit)
+      } catch (e: CancellationException) {
+        currentCoroutineContext().ensureActive()
+        Result.failure(AuthException.Unknown(e))
+      } catch (_: FirebaseAuthInvalidUserException) {
+        // Unknown or disabled accounts get the same neutral confirmation as registered ones.
+        Result.success(Unit)
+      } catch (e: Exception) {
+        Result.failure(e.toAuthException(Operation.PASSWORD_RESET))
+      }
 
   override suspend fun sendEmailVerification(): Result<Unit> {
     val user = auth.currentUser ?: return Result.failure(AuthException.SessionChanged())

@@ -1,6 +1,7 @@
 package com.commando.app.ui.navigation
 
-// AI assistance: Claude Code for the incoming-orders (#147) and checklist (#193) destinations.
+// AI assistance: Claude Code for the incoming-orders (#147), checklist (#193) and password-reset
+// (#397) destinations.
 import android.net.Uri
 import androidx.annotation.StringRes
 import com.commando.app.R
@@ -13,6 +14,8 @@ enum class CommandoScreens(
 ) {
   Welcome(title = R.string.welcome_title),
   Auth(title = R.string.nav_login),
+  /** Reached from the login form; returns to it with the form state kept. */
+  PasswordReset(title = R.string.auth_reset_title),
   /** Signed in without a verified campus email (#529); the app stays closed until verified. */
   VerifyEmail(title = R.string.verify_email_title),
   App(title = R.string.nav_home),

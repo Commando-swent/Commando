@@ -58,7 +58,8 @@ error in its repository first.
 
 - Memory only: the cache is lost when Android stops the app, and nothing is written to disk.
 - It does not replace Firestore's own offline cache, which is shared by all accounts on the
-  device. Do not read private data from it without checking its owner against the session.
+  device. Do not read private data from it without checking its owner against the session: destructive
+  purging is currently disabled (see below).
 - Showing cached data never proves it is current; always mark it as stale with `confirmedAt`.
 
 ## Trip details reads
@@ -100,6 +101,58 @@ something different for trips (#390, #391, #392):
   or the reader's own; a by-ID get returns any status (requesters keep their trip after it closes,
   #449), so `getTripById` adds no owner check of its own.
 
-Limit: the previous account's trips stay in Firestore's disk cache until #464 purges it. The app
-never reads them from there, but anyone with access to the app's storage could.
+Limit: the previous account's trips can stay in Firestore's disk cache (see the purge below). The
+app never reads them from there, but anyone with access to the app's storage could.
 
+## Firestore cache purge on sign-out
+
+<!-- AI assistance: Claude Code (#464); OpenAI Codex for the disabled production policy. -->
+
+**Destructive purging is disabled in production.** `FirestoreCachePurger` defaults
+`destructivePurgeEnabled` to false, including the process-wide instance used by `MainActivity`.
+The flag is an internal constructor seam for testing the dormant machinery, not a runtime setting.
+
+Sign-out still freezes the session identity and the photo write guard, closes the in-memory
+session cache after successful authentication sign-out, and clears authenticated navigation.
+The production purger logs the skip and calls auth sign-out without resolving Firestore,
+waiting for pending writes, terminating its instance or clearing persistence. A failed sign-out
+restores the write guards. Offline sign-out does not wait for the network.
+
+This policy intentionally retains Firestore's disk cache and queued writes. It survives process
+restarts even when an account-marker commit failed and the last persisted record lacks that
+account. It also prevents an already-admitted write from being erased after a pending-write
+snapshot: production never starts that snapshot or the destructive purge.
+
+Account tracking remains best-effort bookkeeping, not permission to admit a write safely.
+Synchronous `commit()` is retained because its Boolean result is needed; the KTX edit helper
+discards it. Reads of preference sets are copied into immutable snapshots. Unknown history on an
+updated install remains unknown, and the purger is shared across activity recreation.
+
+### Prerequisites before enabling destructive purging
+
+Both must land before the production default can change:
+
+1. Durable write admission: before an account can enqueue writes, persist its uncertainty marker
+   successfully or durably disable purging. An in-memory `trackingLost` flag alone cannot survive
+   a failed commit followed by process death.
+2. The write gate tracked in #542: coordinate every admitted writer with freezing and the
+   pending-write snapshot, or skip purging whenever an in-flight writer cannot be accounted for.
+
+Until then, #464's disk-erasure acceptance criterion is **not complete**. This PR is safe staging
+of the sign-out infrastructure, not completion of destructive cache cleanup. Existing ownership
+and server-read protections remain necessary; they do not erase cached documents from disk.
+
+### Dormant purge machinery and tests
+
+Tests explicitly opt in to exercise the bounded pending-write check, per-account history,
+termination/clear ordering, cancellation and the next-session gate. These opt-in tests are not
+proof that production purging can be enabled before the prerequisites above.
+
+The two-account emulator regression uses each actual Firebase UID for both `track()` and
+`signOut()`. Bob's marker is removed after his check; Alice's pending marker is therefore the
+reason her queued write survives. After Alice reconnects, the test verifies server persistence
+and a successful opt-in purge, demonstrating that no stale Bob marker masks the result.
+
+Separate production-default tests verify sign-out and the next session without destructive
+operations, restart after a failed marker commit from the last persisted state, a late admitted
+writer, and retention of the persistent Firestore cache on the emulator.

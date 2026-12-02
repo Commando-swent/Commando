@@ -37,6 +37,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
   @Test
   fun deliverySummaryAndWitnessRequireCampusEligibility() =
       withReliability { owner, requester, order ->
+        payAsRequester(requester, order.id) // Handoff requires a confirmed payment (#420).
         assertTrue(orders(owner).markReadyForHandoff(order.id) is OrderResult.Success)
         assertCampusWriteRequiresEligibility(requester) { actor ->
           actor.firestore

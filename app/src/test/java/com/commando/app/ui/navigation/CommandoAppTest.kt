@@ -1,7 +1,7 @@
 package com.commando.app.ui.navigation
 
 // AI assistance: OpenAI Codex (real-trip map integration). Claude Code: connectivity banner (#393),
-// password reset (#397).
+// cache purge on sign-out (#464); password reset (#397).
 
 import android.content.Context
 import android.net.ConnectivityManager
@@ -24,6 +24,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -38,6 +39,7 @@ import androidx.credentials.exceptions.ClearCredentialUnknownException
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
 import com.commando.app.R
+import com.commando.app.data.cache.FirestoreCachePurger
 import com.commando.app.data.connectivity.ConnectivityMonitor
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
 import com.commando.app.data.repository.FakeCommandoPositionRepository
@@ -93,6 +95,9 @@ import com.commando.app.ui.trips.TripSearchTestTags
 import com.commando.app.ui.trips.assertTripCard
 import com.commando.app.ui.trips.discoveryTrip
 import com.commando.app.ui.trips.onTripCard
+import com.google.android.gms.tasks.TaskCompletionSource
+import com.google.android.gms.tasks.Tasks
+import com.google.firebase.firestore.FirebaseFirestore
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -372,6 +377,7 @@ class CommandoAppTest {
       openForm: Boolean = true,
       ratings: ((() -> String?) -> RatingRepository)? = null,
       connectivity: ConnectivityMonitor? = FakeConnectivityMonitor(),
+      cachePurger: FirestoreCachePurger? = null,
   ) {
     compose.setContent {
       SampleAppTheme {
@@ -387,6 +393,7 @@ class CommandoAppTest {
               FakeCommandoPositionRepository(MutableStateFlow(repository.currentUser?.uid))
             },
             connectivityMonitor = connectivity,
+            cachePurger = cachePurger,
         )
       }
     }
@@ -1231,6 +1238,85 @@ class CommandoAppTest {
   }
 
   @Test
+  fun productionSignOutAndNextSessionDoNotNeedADestructivePurge() = runTest {
+    val repository = FakeAuthRepository(alice)
+    show(
+        repository,
+        FakeTripRepository(currentUserId = "alice"),
+        cachePurger = FirestoreCachePurger({ error("Production must not purge") }, preferences()),
+    )
+    click(AppTestTags.PROFILE_BUTTON)
+    click(NavigationTestTags.SIGN_OUT_BUTTON)
+    assertScreen(WelcomeTestTags.SCREEN)
+    repository.signInWithEmailResult = Result.success(bob)
+    repository.signInWithEmail("", "")
+    assertScreen(NavigationTestTags.HOME_SCREEN)
+    compose.onNodeWithContentDescription(string(R.string.sign_out_cache_purge)).assertDoesNotExist()
+  }
+
+  @Test
+  fun nextAccountStartsOnlyOnceThePreviousCacheIsPurged() = runTest {
+    val cleared = TaskCompletionSource<Void>()
+    val firestore =
+        mockk<FirebaseFirestore> {
+          every { waitForPendingWrites() } returns Tasks.forResult(null)
+          every { terminate() } returns Tasks.forResult(null)
+          every { clearPersistence() } returns cleared.task
+        }
+    val repository = FakeAuthRepository(alice)
+    show(
+        repository,
+        FakeTripRepository(currentUserId = "alice"),
+        cachePurger =
+            FirestoreCachePurger({ firestore }, preferences(), destructivePurgeEnabled = true),
+    )
+    click(AppTestTags.PROFILE_BUTTON)
+    click(NavigationTestTags.SIGN_OUT_BUTTON)
+    assertScreen(WelcomeTestTags.SCREEN)
+    repository.signInWithEmailResult = Result.success(bob)
+    repository.signInWithEmail("", "")
+    compose.waitForIdle()
+    compose.onNodeWithTag(NavigationTestTags.HOME_SCREEN).assertDoesNotExist()
+    compose.onNodeWithContentDescription(string(R.string.sign_out_cache_purge)).assertIsDisplayed()
+    compose.runOnIdle { cleared.setResult(null) }
+    assertScreen(NavigationTestTags.HOME_SCREEN)
+  }
+
+  @Test
+  fun secondSignOutTapIsIgnoredWhileTheFirstRuns() {
+    val checked = TaskCompletionSource<Void>()
+    val firestore =
+        mockk<FirebaseFirestore> {
+          every { waitForPendingWrites() } returns checked.task
+          every { terminate() } returns Tasks.forResult(null)
+          every { clearPersistence() } returns Tasks.forResult(null)
+        }
+    val fake = FakeAuthRepository(alice)
+    var signOuts = 0
+    val repository =
+        object : AuthRepository by fake {
+          override fun signOut() = fake.signOut().also { signOuts++ }
+        }
+    show(
+        repository,
+        FakeTripRepository(currentUserId = "alice"),
+        cachePurger =
+            FirestoreCachePurger({ firestore }, preferences(), destructivePurgeEnabled = true),
+    )
+    click(AppTestTags.PROFILE_BUTTON)
+    val button = compose.onNodeWithTag(NavigationTestTags.SIGN_OUT_BUTTON)
+    val tap = button.fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+    compose.runOnUiThread {
+      tap()
+      tap() // Before the button can be disabled.
+    }
+    button.assertIsNotEnabled()
+    compose.runOnIdle { checked.setResult(null) }
+    assertScreen(WelcomeTestTags.SCREEN)
+    assertEquals(1, signOuts)
+  }
+
+  @Test
   fun changingAccountClearsPreviousProfileAndStartsAtHome() = runTest {
     val repository = FakeAuthRepository(alice)
     show(repository)
@@ -1678,6 +1764,11 @@ class CommandoAppTest {
     compose.onNodeWithTag(SavedTripSearchTestTags.NAME_FIELD).performTextReplacement(name)
     click(SavedTripSearchTestTags.CONFIRM)
   }
+
+  private fun preferences() =
+      compose.activity.getSharedPreferences("purge", Context.MODE_PRIVATE).also {
+        FirestoreCachePurger.startTracking(it, freshInstall = true)
+      }
 
   private fun string(id: Int, vararg args: Any) = compose.activity.getString(id, *args)
 

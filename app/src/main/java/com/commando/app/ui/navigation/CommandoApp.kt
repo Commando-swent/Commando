@@ -21,7 +21,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -197,12 +197,14 @@ fun CommandoApp(
           // The account is durably recorded before its repositories exist, so none can write first
           // (#549). The record is saved off the main thread.
           val admitted by cachePurge.admitted.collectAsState()
-          LaunchedEffect(user.uid, purging) { if (!purging) cachePurge.admit(user.uid) }
+          // After every composition, not in a coroutine: a relaunched entry must never wait on an
+          // effect that was not started. admit ignores repeated calls.
+          SideEffect { if (!purging) cachePurge.admit(user.uid) }
           if (purging || admitted != user.uid) {
             AdmissionGate(
                 purging,
                 admitted == ADMISSION_FAILED,
-                onRetry = { cachePurge.admit(user.uid) },
+                onRetry = { cachePurge.admit(user.uid, retry = true) },
                 // Auth sign-out queues no Firestore write, so it is safe before admission.
                 onSignOut = { sessionViewModel.signOut() },
             )
@@ -522,13 +524,19 @@ private class CachePurgeViewModel(private val purger: FirestoreCachePurger?) : V
   val purging: StateFlow<Boolean> = purger?.purging ?: MutableStateFlow(false)
   private val admittedUid = MutableStateFlow<String?>(null)
   private var admission: Job? = null
+  private var requested: String? = null
 
   /** The account whose writes are admitted, or [ADMISSION_FAILED]; null while recording. */
   val admitted: StateFlow<String?> = admittedUid.asStateFlow()
 
-  /** Records [uid] on the IO dispatcher before its session starts; a retry after a failure. */
-  fun admit(uid: String) {
-    if (admittedUid.value == uid) return
+  /**
+   * Records [uid] on the IO dispatcher before its session starts. Repeated calls are ignored while
+   * [uid] is admitted, being recorded, or failed; only an explicit [retry] records it again.
+   */
+  fun admit(uid: String, retry: Boolean = false) {
+    val current = admittedUid.value
+    if (current == uid || (requested == uid && (current == null || !retry))) return
+    requested = uid
     // Only the latest request publishes: a late result for another account must not replace it.
     admission?.cancel()
     admittedUid.value = null
@@ -555,6 +563,7 @@ private class CachePurgeViewModel(private val purger: FirestoreCachePurger?) : V
       if (signedOut) {
         // The sign-out removed the account from the record: its next session records it again.
         admittedUid.value = null
+        requested = null
         onSignedOut()
       }
     }

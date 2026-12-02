@@ -44,6 +44,12 @@ class FakeAuthRepository(initialUser: AuthUser? = null) : AuthRepository {
       field = validateResult(value)
     }
 
+  var sendEmailVerificationResult: Result<Unit> = Result.success(Unit)
+  var verificationEmailRequests = 0
+
+  /** Null keeps the current user; a configured user replaces the session, like a reload. */
+  var reloadCurrentUserResult: Result<AuthUser?>? = null
+
   /** Null uses a successful local update; configured errors keep the existing session. */
   var updateProfileResult: Result<ProfileUpdateResult>? = null
     set(value) {
@@ -91,6 +97,13 @@ class FakeAuthRepository(initialUser: AuthUser? = null) : AuthRepository {
     )
   }
 
+  override suspend fun sendEmailVerification(): Result<Unit> = sendEmailVerificationResult.also {
+    verificationEmailRequests++
+  }
+
+  override suspend fun reloadCurrentUser(): Result<AuthUser?> =
+      (reloadCurrentUserResult ?: Result.success(currentUser)).onSuccess { session.value = it }
+
   override fun signOut(): Result<Unit> {
     return signOutResult.onSuccess { session.value = null }
   }
@@ -98,6 +111,12 @@ class FakeAuthRepository(initialUser: AuthUser? = null) : AuthRepository {
   private suspend fun authenticate(result: Result<AuthUser>): Result<AuthUser> {
     currentCoroutineContext().ensureActive()
     return result.onSuccess { user -> session.value = user }
+  }
+
+  companion object {
+    /** A user allowed into the app: a verified `uid@epfl.ch` address (#529). */
+    fun campusUser(uid: String, displayName: String? = null) =
+        AuthUser(uid, displayName, "$uid@epfl.ch", isEmailVerified = true)
   }
 
   private fun <T> validateResult(result: Result<T>): Result<T> {

@@ -1,6 +1,6 @@
 package com.commando.app.ui.navigation
 
-// AI assistance: OpenAI Codex.
+// AI assistance: OpenAI Codex; verified campus accounts (#529): Claude Code.
 import androidx.test.platform.app.InstrumentationRegistry
 import com.commando.app.data.repository.productSearchTerms
 import com.commando.app.model.Product
@@ -13,6 +13,7 @@ import com.google.firebase.firestore.MemoryCacheSettings
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
+import kotlinx.coroutines.tasks.await
 import org.json.JSONObject
 import org.junit.Assert.assertTrue
 
@@ -51,6 +52,35 @@ internal fun orderJourneyClient(
         useEmulator(host, ORDER_JOURNEY_FIRESTORE_PORT)
       }
   return OrderJourneyFirebaseClient(app, auth, firestore)
+}
+
+/** Signs in a new verified campus account, as the app and write rules require (#529). */
+internal suspend fun FirebaseAuth.signInCampusUser(
+    email: String = "journey-${UUID.randomUUID()}@epfl.ch",
+    password: String = UUID.randomUUID().toString(),
+): String {
+  val uid = checkNotNull(createUserWithEmailAndPassword(email, password).await().user).uid
+  markEmailVerified(uid)
+  // Signing in again as the same uid does not notify auth state listeners, so a running app
+  // would keep the unverified user: sign out first.
+  signOut()
+  signInWithEmailAndPassword(email, password).await()
+  return uid
+}
+
+/** Confirms the account's email as the Auth emulator owner, like opening the emailed link. */
+internal fun markEmailVerified(uid: String) {
+  val host = InstrumentationRegistry.getArguments().getString("firebaseEmulatorHost")
+  val path = "identitytoolkit.googleapis.com/v1/accounts:update?key=fake"
+  val connection = URL("http://$host:$ORDER_JOURNEY_AUTH_PORT/$path").openConnection()
+  (connection as HttpURLConnection).run {
+    setRequestProperty("Authorization", "Bearer owner")
+    setRequestProperty("Content-Type", "application/json")
+    doOutput = true
+    outputStream.use { it.write("""{"localId":"$uid","emailVerified":true}""".toByteArray()) }
+    assertTrue("Verification failed: $responseCode", responseCode in 200..299)
+    disconnect()
+  }
 }
 
 internal const val ORDER_JOURNEY_PROJECT = "demo-commando"

@@ -225,6 +225,11 @@ class ProfileViewModelTest {
     assertNull(model.editState.value)
     model.beginEditing()
     model.updateFullName(" Alice Dupont ")
+    // A verified non-campus address would lock the account out of the app (#529).
+    model.updateEmail("alice@gmail.com")
+    model.saveProfile()
+    assertTrue(model.editState.value!!.emailNotCampus)
+    assertFalse(model.editState.value!!.saved)
     model.updateEmail(" new@epfl.ch ")
     model.saveProfile()
     runCurrent()

@@ -20,7 +20,6 @@ import com.commando.app.data.repository.OrderResult
 import com.commando.app.data.repository.ProductResult
 import com.commando.app.data.repository.TripError
 import com.commando.app.model.*
-import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.auth.GoogleCredentialClient
 import com.commando.app.ui.catalogue.CatalogueTestTags
@@ -52,7 +51,7 @@ import org.robolectric.annotation.Config
 class CatalogueNavigationTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
   private val ratingIds = mutableListOf<String>()
-  private val alice = AuthUser("alice", displayName = "Alice", email = "alice@example.com")
+  private val alice = FakeAuthRepository.campusUser("alice", "Alice")
   private val auth = FakeAuthRepository(alice)
   private val time = Instant.parse("2030-01-01T12:00:00Z")
   private val migrosTrip = publishedTrip("trip / % 雪", "Migros EPFL", 3600)

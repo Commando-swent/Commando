@@ -106,7 +106,7 @@ class FirestoreCachePurgeEmulatorTest {
 
   @Test
   fun productionDefaultKeepsThePersistentCacheAndTheInstance() = runTest {
-    val alice = checkNotNull(auth.signInAnonymously().await().user).uid
+    val alice = auth.signInNewUser()
     photo(alice).writePhoto().await()
     val previous = firestore()
     val preferences =
@@ -123,7 +123,7 @@ class FirestoreCachePurgeEmulatorTest {
     )
     assertSame(previous, firestore())
     assertTrue(photo(alice).get(Source.CACHE).await().exists())
-    val bob = checkNotNull(auth.signInAnonymously().await().user).uid
+    val bob = auth.signInNewUser()
     assertTrue(disabled.track(bob))
     assertTrue(
         disabled.signOut(bob) {
@@ -136,7 +136,7 @@ class FirestoreCachePurgeEmulatorTest {
 
   @Test
   fun signOutPurgesThePreviousAccountsDocuments() = runTest {
-    val alice = checkNotNull(auth.signInAnonymously().await().user).uid
+    val alice = auth.signInNewUser()
     photo(alice).writePhoto().await()
     photo(alice).get(Source.SERVER).await()
     assertTrue(photo(alice).get(Source.CACHE).await().exists())
@@ -155,7 +155,7 @@ class FirestoreCachePurgeEmulatorTest {
     )
 
     assertNotSame(previous, firestore())
-    val bob = checkNotNull(auth.signInAnonymously().await().user).uid
+    val bob = auth.signInNewUser()
     identity.signInWithEmailResult = Result.success(AuthUser(bob))
     identity.signInWithEmail("", "")
     firestore().disableNetwork().await()
@@ -171,9 +171,9 @@ class FirestoreCachePurgeEmulatorTest {
 
   @Test
   fun pendingWritesSkipThePurgeEvenForTheNextAccountAndReachTheServerLater() = runTest {
-    val email = "purge-${UUID.randomUUID()}@example.com"
-    val alice =
-        checkNotNull(auth.createUserWithEmailAndPassword(email, "password").await().user).uid
+    // Writes need a verified campus account since #529.
+    val email = "purge-${UUID.randomUUID()}@epfl.ch"
+    val alice = auth.signInNewUser(email)
     purger.track(alice)
     val previous = firestore()
     previous.disableNetwork().await()
@@ -189,7 +189,7 @@ class FirestoreCachePurgeEmulatorTest {
     assertSame(previous, firestore())
     // Bob's queue is empty, but Alice's write is still on disk: his sign-out must not purge.
     previous.enableNetwork().await()
-    val bob = checkNotNull(auth.signInAnonymously().await().user).uid
+    val bob = auth.signInNewUser()
     assertTrue(purger.track(bob))
     assertTrue(
         purger.signOut(bob) {
@@ -200,7 +200,7 @@ class FirestoreCachePurgeEmulatorTest {
     assertSame(previous, firestore())
     // The write survives on disk, even in a new instance, until its account comes back online.
     previous.terminate().await()
-    auth.signInWithEmailAndPassword(email, "password").await()
+    auth.signInWithEmailAndPassword(email, "emulator-password").await()
     firestore().waitForPendingWrites().await()
     assertNotNull(photo(alice).get(Source.SERVER).await().getBlob("photo"))
     // Once Alice's own check passes, no stale Bob marker may prevent the enabled test purge.

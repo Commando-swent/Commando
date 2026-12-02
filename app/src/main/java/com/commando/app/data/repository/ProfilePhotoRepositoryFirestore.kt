@@ -1,9 +1,11 @@
 package com.commando.app.data.repository
 
+// AI assistance: Claude Code (#464, #542).
 import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import androidx.core.graphics.scale
+import com.commando.app.data.cache.FirestoreWriteGate
 import com.commando.app.model.ProfilePhotoSource
 import com.commando.app.model.authentication.AuthRepository
 import com.google.firebase.firestore.Blob
@@ -16,14 +18,20 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
-/** Private Firestore photos with image encoding delegated to the injected IO dispatcher. */
+/**
+ * Private Firestore photos with image encoding delegated to the injected IO dispatcher. The
+ * activity keeps this repository across accounts, so [firestore] is resolved on each call: the
+ * sign-out cache purge replaces the instance (#464). Writes go through [writes], so a save cannot
+ * add a write the sign-out purge would erase (#542).
+ */
 class ProfilePhotoRepositoryFirestore(
     private val resolver: ContentResolver,
     private val auth: AuthRepository,
-    private val firestore: FirebaseFirestore = FirebaseFirestore.getInstance(),
+    private val firestore: () -> FirebaseFirestore = FirebaseFirestore::getInstance,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val writes: FirestoreWriteGate = FirestoreWriteGate.process,
 ) : ProfilePhotoRepository {
-  private fun document(userId: String) = firestore.collection("profilePhotos").document(userId)
+  private fun document(userId: String) = firestore().collection("profilePhotos").document(userId)
 
   private fun checkSession(userId: String) = check(auth.currentUser?.uid == userId)
 
@@ -38,13 +46,21 @@ class ProfilePhotoRepositoryFirestore(
     checkSession(userId)
     val bytes = source?.let { withContext(ioDispatcher) { encode(it) } }
     checkSession(userId)
+    // Resolved outside the gate, which only hands the write to the SDK (#542).
     val document = document(userId)
-    if (bytes == null) document.delete().await()
-    else {
-      val data =
-          mapOf("photo" to Blob.fromBytes(bytes), "updatedAt" to FieldValue.serverTimestamp())
-      document.set(data).await()
-    }
+    // The sign-out purge may have started during the encoding: the gate decides (#542).
+    writes
+        .enqueue {
+          if (bytes == null) document.delete()
+          else
+              document.set(
+                  mapOf(
+                      "photo" to Blob.fromBytes(bytes),
+                      "updatedAt" to FieldValue.serverTimestamp(),
+                  )
+              )
+        }
+        .await()
     checkSession(userId)
     return bytes
   }

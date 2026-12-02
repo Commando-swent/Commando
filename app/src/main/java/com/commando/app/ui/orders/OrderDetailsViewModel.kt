@@ -26,6 +26,7 @@ import com.commando.app.model.PaymentStatus
 import com.commando.app.model.Rating
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
+import com.commando.app.model.authorizesHandoff
 import com.commando.app.model.isActiveForTracking
 import com.commando.app.model.normalizeRatingComment
 import com.commando.app.ui.session.SessionGuard
@@ -126,12 +127,23 @@ sealed class OrderDetailsUiState {
     val canDecide: Boolean
       get() = isEligibleOwner && order.status == OrderStatus.PENDING
 
-    val canMarkReadyForHandoff: Boolean
+    private val isHandoffStage: Boolean
       get() =
           isEligibleOwner &&
               order.status == OrderStatus.ACCEPTED &&
               refund != RefundUiState.Loading &&
               (refund as? RefundUiState.Content)?.refund == null
+
+    /** Loading or unreadable payments never enable handoff; the repository re-checks it (#420). */
+    private val paymentAuthorizesHandoff: Boolean
+      get() = (payment as? PaymentResult.Success)?.data.authorizesHandoff(order)
+
+    val canMarkReadyForHandoff: Boolean
+      get() = isHandoffStage && paymentAuthorizesHandoff
+
+    /** The owner sees the handoff action disabled, with its reason, until payment is confirmed. */
+    val awaitsHandoffPayment: Boolean
+      get() = isHandoffStage && !paymentAuthorizesHandoff
 
     /**
      * Presentation eligibility; the repository independently authorizes the persisted requester.
@@ -652,6 +664,8 @@ class OrderDetailsViewModel(
     // Preserve payment/refund feedback received while the mutation was running.
     val latest = mutableState.value as? OrderDetailsUiState.Content ?: return
     mutableState.value = mutationResult(latest, result)
+    // A stale payment status may have allowed the attempt; show the persisted one.
+    if (result == OrderResult.Error(OrderError.PaymentNotConfirmed)) loadPayment()
     if (result is OrderResult.Success && latest.live) onSuccess(result.data)
     if (!latest.live && !isOffline) load()
   }

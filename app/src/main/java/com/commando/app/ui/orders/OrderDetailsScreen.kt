@@ -58,6 +58,8 @@ object OrderDetailsTestTags {
   const val CONFIRM_CANCEL = "order_details_confirm_cancel"
   const val KEEP_ORDER = "order_details_keep_order"
   const val MARK_READY_FOR_HANDOFF = "order_details_mark_ready_for_handoff"
+  const val HANDOFF_AWAITS_PAYMENT = "order_details_handoff_awaits_payment"
+  const val HANDOFF_PAYMENT_REFRESH = "order_details_handoff_payment_refresh"
   const val CONFIRM_RECEIPT = "order_details_confirm_receipt"
   const val SUBMITTED_RATING = "order_details_submitted_rating"
   const val RATING_SCORE = "order_details_rating_score"
@@ -114,6 +116,7 @@ fun OrderDetailsScreen(
     onRatingDismiss: () -> Unit = {},
     onPay: (() -> Unit)? = null,
     onRefundRefresh: () -> Unit = {},
+    negotiation: (@Composable () -> Unit)? = null,
 ) {
   val colors = MaterialTheme.colorScheme
   Column(
@@ -177,8 +180,9 @@ fun OrderDetailsScreen(
       when (state) {
         is OrderDetailsUiState.Content -> {
           state.cachedAt?.let { com.commando.app.ui.components.CachedDataLabel(it) }
-          OrderDetailsContent(state.order, state.trip)
-          state.payment?.let { OrderPaymentStatus(state, it, onPay) }
+          OrderDetailsContent(state.order, state.trip, termsInNegotiation = negotiation != null)
+          negotiation?.invoke()
+          state.payment?.let { OrderPaymentStatus(state, it, onPay.takeIf { negotiation == null }) }
           OrderRefundStatus(state.refund, onRefundRefresh)
           if (onChat != null && state.isChatParticipant) OrderChatEntry(state, onChat)
           if (state.canRate) state.submittedRating?.let { SubmittedOrderRating(it) }
@@ -190,7 +194,7 @@ fun OrderDetailsScreen(
                 Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
           }
-          if (state.canEdit && onEdit != null) {
+          if (negotiation == null && state.canEdit && onEdit != null) {
             OutlinedButton(
                 onClick = onEdit,
                 enabled = !state.isSaving,
@@ -199,7 +203,15 @@ fun OrderDetailsScreen(
               Text(stringResource(R.string.order_edit))
             }
           }
-          OrderStatusActions(state, onDecision, onMarkReadyForHandoff, onCancel, onConfirmReceipt)
+          OrderStatusActions(
+              state,
+              onDecision,
+              onMarkReadyForHandoff,
+              onCancel,
+              onConfirmReceipt,
+              onRefundRefresh,
+              decisionsManaged = negotiation != null,
+          )
         }
         OrderDetailsUiState.OfflineUnavailable ->
             OrderDetailsMessage(true, onRetry, R.string.offline_no_copy)
@@ -241,6 +253,8 @@ private fun OrderStatusActions(
     onMarkReadyForHandoff: () -> Unit,
     onCancel: () -> Unit,
     onConfirmReceipt: () -> Unit,
+    onPaymentRefresh: () -> Unit,
+    decisionsManaged: Boolean,
 ) {
   val canCancel = state.canCancel || state.canCancelAccepted
   var confirmCancellation by
@@ -249,13 +263,16 @@ private fun OrderStatusActions(
       when (val mutation = state.mutation) {
         OrderMutationState.Saved -> R.string.order_decision_saved
         is OrderMutationState.Failed ->
-            if (mutation.error is OrderError.AlreadyDecided) R.string.order_status_conflict
-            else R.string.order_status_error
+            when (mutation.error) {
+              is OrderError.AlreadyDecided -> R.string.order_status_conflict
+              OrderError.PaymentNotConfirmed -> R.string.order_handoff_payment_rejected
+              else -> R.string.order_status_error
+            }
         else -> null
       }
   if (message != null)
       Text(stringResource(message), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-  if (state.canDecide) {
+  if (state.canDecide && !decisionsManaged) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
       OutlinedButton(
           onClick = { onDecision(OrderDecision.REJECT) },
@@ -284,13 +301,30 @@ private fun OrderStatusActions(
       Text(stringResource(R.string.order_cancel_action))
     }
   }
-  if (state.canMarkReadyForHandoff) {
+  if (state.canMarkReadyForHandoff || state.awaitsHandoffPayment) {
     Button(
         onClick = onMarkReadyForHandoff,
-        enabled = !state.isSaving,
+        enabled = state.canMarkReadyForHandoff && !state.isSaving,
         modifier = Modifier.fillMaxWidth().testTag(OrderDetailsTestTags.MARK_READY_FOR_HANDOFF),
     ) {
       Text(stringResource(R.string.order_mark_ready_for_handoff))
+    }
+  }
+  if (state.awaitsHandoffPayment) {
+    // An unreadable payment may already be confirmed; its status card says so, so only offer
+    // refresh.
+    if (state.payment !is PaymentResult.Error)
+        Text(
+            stringResource(R.string.order_handoff_awaits_payment),
+            Modifier.testTag(OrderDetailsTestTags.HANDOFF_AWAITS_PAYMENT),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    TextButton(
+        onPaymentRefresh,
+        enabled = !state.isSaving,
+        modifier = Modifier.testTag(OrderDetailsTestTags.HANDOFF_PAYMENT_REFRESH),
+    ) {
+      Text(stringResource(R.string.order_handoff_payment_refresh))
     }
   }
   if (state.canConfirmReceipt) {
@@ -345,23 +379,25 @@ private fun OrderStatusActions(
 }
 
 @Composable
-private fun OrderDetailsContent(order: Order, trip: Trip) {
+private fun OrderDetailsContent(order: Order, trip: Trip, termsInNegotiation: Boolean) {
   val locale = LocalConfiguration.current.locales[0]
   OrderDetailsCard {
     OrderDetailsSection(stringResource(R.string.order_details_trip))
     val fields =
-        listOf(
+        listOfNotNull(
             Triple(R.drawable.ic_trip_shopping_bag, R.string.order_details_store, trip.store.name),
             Triple(
                 R.drawable.ic_trip_calendar,
                 R.string.trip_details_shopping_time,
                 formatTripDeparture(trip.scheduledAt, locale),
             ),
-            Triple(
-                R.drawable.ic_trip_map_pin,
-                R.string.order_details_handoff,
-                trip.handoffLocation.name,
-            ),
+            if (termsInNegotiation) null
+            else
+                Triple(
+                    R.drawable.ic_trip_map_pin,
+                    R.string.order_details_handoff,
+                    trip.handoffLocation.name,
+                ),
         )
     fields.forEachIndexed { index, (icon, label, value) ->
       if (index > 0) OrderDetailsDivider()
@@ -388,13 +424,14 @@ private fun OrderDetailsContent(order: Order, trip: Trip) {
       }
     }
   }
-  OrderDetailsCard {
-    OrderDetailsSection(stringResource(R.string.order_details_commission))
-    Text(
-        money(order.commissionCents),
-        style = MaterialTheme.typography.titleMedium.copy(fontSize = 26.sp, lineHeight = 35.sp),
-    )
-  }
+  if (!termsInNegotiation)
+      OrderDetailsCard {
+        OrderDetailsSection(stringResource(R.string.order_details_commission))
+        Text(
+            money(order.commissionCents),
+            style = MaterialTheme.typography.titleMedium.copy(fontSize = 26.sp, lineHeight = 35.sp),
+        )
+      }
 }
 
 @Composable
@@ -454,7 +491,7 @@ private fun OrderRefundStatus(
       when {
         busy -> R.string.refund_processing
         error != null && error != PaymentError.UNKNOWN -> R.string.refund_ineligible
-        content == null || content.error != null -> R.string.refund_unavailable
+        content == null || error != null -> R.string.refund_unavailable
         content.payment.status != com.commando.app.model.PaymentStatus.CONFIRMED ->
             R.string.refund_payment_unconfirmed
         content.refund == null -> R.string.refund_required

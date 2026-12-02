@@ -1,6 +1,7 @@
 package com.commando.app.ui.profile
 
-// AI assistance: OpenAI Codex (notification menu entries).
+// AI assistance: OpenAI Codex (notification menu entries). Claude Code: sign-out in progress
+// (#464).
 
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
@@ -54,6 +55,7 @@ fun ProfileScreen(
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
     signOutError: AuthException? = null,
+    signingOut: Boolean = false,
     onEdit: (() -> Unit)? = null,
     photo: PhotoUiState? = null,
     onPhotoClick: (() -> Unit)? = null,
@@ -175,6 +177,7 @@ fun ProfileScreen(
     }
     OutlinedButton(
         onClick = onSignOut,
+        enabled = !signingOut,
         modifier =
             Modifier.fillMaxWidth()
                 .heightIn(min = 48.dp)
@@ -208,7 +211,7 @@ private fun rememberProfileScrollState(): ScrollState {
 @Composable
 internal fun ProfilePreview() {
   val demoUser = remember {
-    AuthUser(uid = "profile-preview", displayName = "Alex Morgan", email = "alex@example.com")
+    AuthUser("profile-preview", "Alex Morgan", "alex@epfl.ch", isEmailVerified = true)
   }
   SampleAppTheme {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {

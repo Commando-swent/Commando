@@ -42,6 +42,7 @@ class AuthRepositoryFirebaseProfileTest {
     every { user.displayName } answers { name }
     every { user.email } returns "alice@example.test"
     every { user.photoUrl } returns null
+    every { user.isEmailVerified } returns false
     every { auth.addAuthStateListener(any()) } just Runs
     every { auth.removeAuthStateListener(any()) } just Runs
     every { user.updateProfile(any()) } answers

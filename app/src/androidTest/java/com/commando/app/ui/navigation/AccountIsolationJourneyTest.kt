@@ -27,6 +27,7 @@ import com.commando.app.model.*
 import com.commando.app.model.authentication.AuthRepositoryFirebase
 import com.commando.app.ui.auth.AuthTestTags
 import com.commando.app.ui.auth.GoogleCredentialClient
+import com.commando.app.ui.auth.VerifyEmailTestTags
 import com.commando.app.ui.auth.WelcomeTestTags
 import com.commando.app.ui.catalogue.CatalogueTestTags
 import com.commando.app.ui.orders.MyOrdersTestTags
@@ -35,6 +36,7 @@ import com.commando.app.ui.profile.ProfileTestTags
 import com.commando.app.ui.theme.SampleAppTheme
 import com.commando.app.ui.trips.AvailableTripsScreenTestTags
 import com.commando.app.ui.trips.CreateTripScreenTestTags
+import com.google.firebase.auth.FirebaseAuth
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
@@ -64,6 +66,7 @@ class AccountIsolationJourneyTest {
 
   /** Counts credential requests; returning none is what a dismissed account picker does. */
   private val googleRequests = AtomicInteger()
+  private var appAuth: FirebaseAuth? = null
   private val dismissedGoogle =
       object : GoogleCredentialClient {
         override suspend fun request(context: Context): Credential? {
@@ -79,8 +82,8 @@ class AccountIsolationJourneyTest {
     val host = InstrumentationRegistry.getArguments().getString("firebaseEmulatorHost")
     assumeTrue("Requires Auth/Firestore emulators and firebaseEmulatorHost", !host.isNullOrBlank())
     val run = UUID.randomUUID().toString()
-    val alice = Person("Alice $run".take(MAX_NAME_LENGTH), "alice-$run@example.test")
-    val bob = Person("Bob $run".take(MAX_NAME_LENGTH), "bob-$run@example.test")
+    val alice = Person("Alice $run".take(MAX_NAME_LENGTH), "alice-$run@epfl.ch")
+    val bob = Person("Bob $run".take(MAX_NAME_LENGTH), "bob-$run@epfl.ch")
     val password = UUID.randomUUID().toString()
     val appName = "accounts-$run"
     val clients = mutableListOf(orderJourneyClient(host!!, appName))
@@ -90,7 +93,7 @@ class AccountIsolationJourneyTest {
     try {
       // Fixtures: a trip by a third account and an importer-owned product.
       val owner = orderJourneyClient(host).also(clients::add)
-      owner.auth.signInAnonymously().await()
+      owner.auth.signInCampusUser()
       val trip =
           (TripRepositoryFirestore(AuthRepositoryFirebase(owner.auth), owner.firestore)
                   .publishTrip(NewTrip(store, Instant.now().plus(1, ChronoUnit.DAYS), handoff))
@@ -189,6 +192,7 @@ class AccountIsolationJourneyTest {
 
   /** Replaces the activity's content, so a second call starts the app again as a relaunch does. */
   private fun launchApp(client: OrderJourneyFirebaseClient) {
+    appAuth = client.auth
     val auth = AuthRepositoryFirebase(client.auth)
     compose.runOnUiThread {
       compose.activity.setContent {
@@ -253,6 +257,10 @@ class AccountIsolationJourneyTest {
     typeCredentials(person.email, password)
     compose.onNodeWithTag(AuthTestTags.CONFIRMATION).performTextReplacement(password)
     click(AuthTestTags.SUBMIT)
+    // New accounts must verify their campus email before entering the app (#529).
+    awaitTag(VerifyEmailTestTags.SCREEN)
+    markEmailVerified(checkNotNull(appAuth?.currentUser).uid)
+    click(VerifyEmailTestTags.CHECK)
   }
 
   private fun typeCredentials(email: String, password: String) {

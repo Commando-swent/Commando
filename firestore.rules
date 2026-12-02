@@ -6,6 +6,13 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    // Creates and updates need a verified campus address (#529), as CampusEligibility in the app;
+    // owners may still delete their own data. The email is lowercased whatever the provider stored.
+    function isCampusVerified() {
+      return request.auth != null && request.auth.token.email_verified == true
+        && request.auth.token.get('email', '').lower().matches('[^@\\s]+@epfl[.]ch');
+    }
+
     function hasExactTripFields(data) {
       return data.keys().hasAll([
         "ownerId",
@@ -82,7 +89,7 @@ service cloud.firestore {
             || get(/databases/$(database)/documents/orders/$(orderId)).data.tripId == resource.data.tripId);
       }
 
-      allow create, update: if isAuthenticated() && request.auth.uid == ownerId
+      allow create, update: if isCampusVerified() && request.auth.uid == ownerId
         && request.resource.data.keys().hasAll([
           "tripId", "latitude", "longitude", "accuracyMeters", "capturedAt", "updatedAt"])
         && request.resource.data.keys().hasOnly([
@@ -115,7 +122,7 @@ service cloud.firestore {
       // Public consent contains no coordinates; positions remain one guarded document per owner.
       match /discovery/{consentId} {
         allow get: if isAuthenticated() && consentId == "consent";
-        allow create, update: if isAuthenticated() && request.auth.uid == ownerId
+        allow create, update: if isCampusVerified() && request.auth.uid == ownerId
           && consentId == "consent"
           && request.resource.data.keys().hasAll(["enabled", "tripId", "updatedAt"])
           && request.resource.data.keys().hasOnly(["enabled", "tripId", "updatedAt"])
@@ -131,7 +138,7 @@ service cloud.firestore {
       // Each requester privately identifies one current order; no coordinates are duplicated.
       match /viewers/{viewerId} {
         allow get, delete: if isAuthenticated() && request.auth.uid == viewerId;
-        allow create, update: if isAuthenticated() && request.auth.uid == viewerId
+        allow create, update: if isCampusVerified() && request.auth.uid == viewerId
           && request.resource.data.keys().hasAll(["orderId"])
           && request.resource.data.keys().hasOnly(["orderId"])
           && request.resource.data.orderId is string
@@ -191,14 +198,14 @@ service cloud.firestore {
     }
 
     match /tripOrderCounterWrites/{tripId} {
-      allow create, update: if isAuthenticated()
+      allow create, update: if isCampusVerified()
         && request.resource.data.keys().hasOnly(["lastOrderId"])
         && isOpenOrderCountMove(tripId, request.resource.data.lastOrderId);
       allow read, delete: if false;
     }
 
     match /trips/{tripId} {
-      allow create: if isAuthenticated()
+      allow create: if isCampusVerified()
         && isValidTrip(request.resource.data)
         && request.resource.data.ownerId == request.auth.uid
         && request.resource.data.status == "PUBLISHED"
@@ -217,7 +224,7 @@ service cloud.firestore {
         && (resource.data.status == "PUBLISHED"
           || resource.data.ownerId == request.auth.uid);
 
-      allow update: if isAuthenticated()
+      allow update: if isCampusVerified()
         && resource.data.ownerId == request.auth.uid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status", "updatedAt"])
         && request.resource.data.updatedAt == request.time
@@ -225,7 +232,7 @@ service cloud.firestore {
         && (!(request.resource.data.status in ["COMPLETED", "CANCELLED"])
           || resource.data.get("openOrderCount", -1) == 0);
 
-      allow update: if isAuthenticated()
+      allow update: if isCampusVerified()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["openOrderCount"])
         && isOpenOrderCountMove(tripId, getAfter(orderCounterWitness(tripId)).data.lastOrderId);
 
@@ -279,6 +286,12 @@ service cloud.firestore {
         && payment.amountCents == order.commissionCents + checkedTotal(order.items, 0)
           + checkedTotal(order.items, 1) + checkedTotal(order.items, 2)
           + checkedTotal(order.items, 3) + checkedTotal(order.items, 4);
+    }
+
+    // Handoff (#420) needs a confirmed matching payment from any provider; mirrors Payment.kt.
+    function handoffPaymentConfirmed(orderId, order) {
+      let path = /databases/$(database)/documents/payments/$(orderId);
+      return existsAfter(path) && paymentMatchesOrder(orderId, getAfter(path).data, order);
     }
 
     function hasNoPayment(orderId) {
@@ -359,13 +372,13 @@ service cloud.firestore {
 
     match /reliabilitySummaries/{ownerId} {
       allow get: if isAuthenticated();
-      allow create, update: if isAuthenticated() && validReliabilityUpdate(ownerId,
+      allow create, update: if isCampusVerified() && validReliabilityUpdate(ownerId,
         getAfter(/databases/$(database)/documents/reliabilitySummaryWrites/$(ownerId)).data.lastOrderId);
       allow list, delete: if false;
     }
 
     match /reliabilitySummaryWrites/{ownerId} {
-      allow create, update: if isAuthenticated()
+      allow create, update: if isCampusVerified()
         && validReliabilityUpdate(ownerId, request.resource.data.lastOrderId);
       allow read, delete: if false;
     }
@@ -393,8 +406,8 @@ service cloud.firestore {
           && !existsAfter(/databases/$(database)/documents/refunds/$(orderId));
       }
       allow get: if paymentParticipant(orderId);
-      allow create: if validPayment(request.resource.data);
-      allow update: if validPayment(request.resource.data)
+      allow create: if isCampusVerified() && validPayment(request.resource.data);
+      allow update: if isCampusVerified() && validPayment(request.resource.data)
         && resource.data.status == "FAILED" && resource.data.get("provider", "") == ""
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["method", "status"]);
       allow list, delete: if false;
@@ -425,15 +438,15 @@ service cloud.firestore {
             || (order.status == "ACCEPTED" && ownsOrderTrip(order)));
       }
       allow get: if paymentParticipant(orderId);
-      allow create: if isAuthenticated() && validRefund(request.resource.data);
-      allow update: if isAuthenticated() && validRefund(request.resource.data)
+      allow create: if isCampusVerified() && validRefund(request.resource.data);
+      allow update: if isCampusVerified() && validRefund(request.resource.data)
         && resource.data.status != "CONFIRMED"
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status", "updatedAt"]);
       allow list, delete: if false;
     }
 
     match /orders/{orderId} {
-      allow create: if isAuthenticated()
+      allow create: if isCampusVerified()
         && request.resource.data.keys().hasAll(["tripId", "requesterId", "items", "commissionCents", "status", "createdAt"])
         && request.resource.data.keys().hasOnly(["tripId", "requesterId", "items", "commissionCents", "status", "createdAt", "revision"])
         && request.resource.data.get("revision", 0) is int
@@ -460,12 +473,10 @@ service cloud.firestore {
       // Queries must filter by requesterId == uid, or by a tripId the caller owns (#147).
       allow list: if isAuthenticated()
         && (resource.data.requesterId == request.auth.uid || ownsOrderTrip(resource.data));
-      allow update: if isAuthenticated()
+      allow update: if isCampusVerified()
         && (request.resource.data.status != "REJECTED" || hasNoPayment(orderId))
         && (request.resource.data.status != "READY_FOR_HANDOFF"
-          || !existsAfter(/databases/$(database)/documents/payments/$(orderId))
-          || paymentMatchesOrder(orderId,
-            getAfter(/databases/$(database)/documents/payments/$(orderId)).data, resource.data))
+          || handoffPaymentConfirmed(orderId, resource.data))
         && (request.resource.data.status == "CANCELLED"
           ? paidCancellationAllowed(orderId, resource.data)
             && hasCancellationEvents(orderId, resource.data)
@@ -493,7 +504,7 @@ service cloud.firestore {
               && request.resource.data.status == "DELIVERED"
               && recordsReliability(orderId, resource.data, true)));
       // Requester edits preserve identity/status and independently revalidate the whole payload.
-      allow update: if isAuthenticated()
+      allow update: if isCampusVerified()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["items", "commissionCents", "revision"])
         && hasNoPayment(orderId)
         && !existsAfter(/databases/$(database)/documents/refunds/$(orderId))
@@ -546,7 +557,7 @@ service cloud.firestore {
               && getAfter(/databases/$(database)/documents/trips/$(chatOrder().tripId)).data.status
                 in ["PUBLISHED", "IN_PROGRESS"]);
         }
-        allow create: if chatParticipant()
+        allow create: if isCampusVerified() && chatParticipant()
           && getAfter(/databases/$(database)/documents/orders/$(orderId)).data.status
             in ["ACCEPTED", "READY_FOR_HANDOFF"]
           && request.resource.data.keys().hasAll(["senderId", "text", "createdAt"])
@@ -554,7 +565,7 @@ service cloud.firestore {
           && request.resource.data.senderId == request.auth.uid
           && request.resource.data.createdAt == request.time
           && request.resource.data.text is string && validChatContent(request.resource.data);
-        allow update: if chatParticipant() && chatOrder().requesterId == request.auth.uid
+        allow update: if isCampusVerified() && chatParticipant() && chatOrder().requesterId == request.auth.uid
           && resource.data.senderId != request.auth.uid && 'meetup' in resource.data
           && getAfter(/databases/$(database)/documents/orders/$(orderId)).data.status in ["ACCEPTED", "READY_FOR_HANDOFF"]
           && getAfter(/databases/$(database)/documents/trips/$(chatOrder().tripId)).data.status in ["PUBLISHED", "IN_PROGRESS"]
@@ -606,7 +617,7 @@ service cloud.firestore {
 
     match /ratings/{orderId} {
       allow get: if isAuthenticated() && ratingParticipant(orderId);
-      allow create: if isAuthenticated() && validRating(orderId, request.resource.data)
+      allow create: if isCampusVerified() && validRating(orderId, request.resource.data)
         && getAfter(/databases/$(database)/documents/ratingSummaries/$(request.resource.data.commandoId)).data.lastOrderId == orderId
         && validRatingSummary(request.resource.data.commandoId,
           getAfter(/databases/$(database)/documents/ratingSummaries/$(request.resource.data.commandoId)).data);
@@ -615,7 +626,7 @@ service cloud.firestore {
 
     match /ratingSummaries/{commandoId} {
       allow get: if isAuthenticated();
-      allow create, update: if isAuthenticated() && validRatingSummary(commandoId, request.resource.data);
+      allow create, update: if isCampusVerified() && validRatingSummary(commandoId, request.resource.data);
       allow list, delete: if false;
     }
 
@@ -629,7 +640,7 @@ service cloud.firestore {
     // contain characters that document IDs cannot; one product has exactly one document.
     match /shoppingChecklists/{tripId}/items/{key} {
       allow read, delete: if isAuthenticated() && ownsTrip(tripId);
-      allow create, update: if isAuthenticated() && ownsTrip(tripId)
+      allow create, update: if isCampusVerified() && ownsTrip(tripId)
         && request.resource.data.keys().hasAll(["productId", "quantity", "updatedAt"])
         && request.resource.data.keys().hasOnly(["productId", "quantity", "updatedAt"])
         && request.resource.data.productId is string
@@ -685,7 +696,7 @@ service cloud.firestore {
 
     match /orderEvents/{eventId} {
       allow read: if isAuthenticated() && resource.data.recipientId == request.auth.uid;
-      allow create: if isAuthenticated() && validOrderEvent(eventId, request.resource.data);
+      allow create: if isCampusVerified() && validOrderEvent(eventId, request.resource.data);
       allow update, delete: if false;
     }
 
@@ -712,9 +723,9 @@ service cloud.firestore {
 
     match /users/{userId}/notifications/{eventId} {
       allow read: if ownsNotificationData(userId);
-      allow create: if ownsNotificationData(userId)
+      allow create: if isCampusVerified() && ownsNotificationData(userId)
         && validInboxEntry(request.resource.data, userId, eventId);
-      allow update: if ownsNotificationData(userId) && resource.data.visible == true
+      allow update: if isCampusVerified() && ownsNotificationData(userId) && resource.data.visible == true
         && request.resource.data.isRead == true
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["isRead"]);
       allow delete: if false;
@@ -722,7 +733,7 @@ service cloud.firestore {
 
     match /users/{userId}/notificationPreferences/settings {
       allow get: if ownsNotificationData(userId);
-      allow create, update: if ownsNotificationData(userId)
+      allow create, update: if isCampusVerified() && ownsNotificationData(userId)
         && request.resource.data.keys().hasAll(["newOrders", "orderDecisions"])
         && request.resource.data.keys().hasOnly(["newOrders", "orderDecisions"])
         && request.resource.data.newOrders is bool && request.resource.data.orderDecisions is bool;
@@ -732,7 +743,7 @@ service cloud.firestore {
     // Private product references; product details remain canonical under stores/{storeId}/products.
     match /users/{userId}/favourites/{productId} {
       allow read, delete: if isAuthenticated() && request.auth.uid == userId;
-      allow create, update: if isAuthenticated() && request.auth.uid == userId
+      allow create, update: if isCampusVerified() && request.auth.uid == userId
         && request.resource.data.keys().hasAll(["productId", "storeId"])
         && request.resource.data.keys().hasOnly(["productId", "storeId"])
         && request.resource.data.productId == productId
@@ -767,14 +778,14 @@ service cloud.firestore {
       allow get: if isAuthenticated()
         && (resource == null || validPublicName(resource.data));
       allow list: if false;
-      allow create, update: if isAuthenticated() && request.auth.uid == userId
+      allow create, update: if isCampusVerified() && request.auth.uid == userId
         && validPublicName(request.resource.data);
       allow delete: if isAuthenticated() && request.auth.uid == userId;
     }
 
     match /profilePhotos/{userId} {
       allow get, delete: if isAuthenticated() && request.auth.uid == userId;
-      allow create, update: if isAuthenticated() && request.auth.uid == userId
+      allow create, update: if isCampusVerified() && request.auth.uid == userId
         && request.resource.data.keys().hasAll(["photo", "updatedAt"])
         && request.resource.data.keys().hasOnly(["photo", "updatedAt"])
         && request.resource.data.photo is bytes

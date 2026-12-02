@@ -37,6 +37,19 @@
     <string name="auth_unknown_error">Connexion impossible. Réessayez.</string>
     <string name="auth_google_unavailable">La connexion Google doit encore être configurée. Utilisez votre e-mail et votre mot de passe pour le moment.</string>
     <string name="auth_google_clear_error">Impossible de réinitialiser le choix du compte Google. Réessayez plus tard.</string>
+    <string name="auth_forgot_password">Mot de passe oublié ?</string>
+    <string name="auth_reset_title">Mot de passe oublié ?</string>
+    <string name="auth_reset_subtitle">Pas de souci. Nous vous enverrons un lien de réinitialisation.</string>
+    <string name="auth_reset_send">Envoyer le lien  →</string>
+    <string name="auth_reset_sending">Envoi…</string>
+    <string name="auth_reset_retry">Réessayer  →</string>
+    <string name="auth_reset_help">Utilisez l’e-mail associé à votre compte.</string>
+    <string name="auth_reset_sent_title">Consultez vos e-mails.</string>
+    <string name="auth_reset_sent_subtitle">Si un compte existe pour %1$s, nous lui avons envoyé un lien de réinitialisation.</string>
+    <string name="auth_reset_sent_body">Ouvrez le lien pour choisir un nouveau mot de passe. Cela peut prendre quelques minutes ; vérifiez aussi vos spams.</string>
+    <string name="auth_reset_back_to_login">Retour à la connexion</string>
+    <string name="auth_reset_send_again">Renvoyer</string>
+    <string name="auth_reset_error">Impossible d’envoyer l’e-mail de réinitialisation. Réessayez.</string>
     <string name="catalogue_trip_summary">%1$s · %2$s</string>
     <string name="catalogue_search_hint">Rechercher des produits</string>
     <string name="catalogue_clear_query">Effacer la recherche</string>
@@ -240,6 +253,9 @@
     <string name="order_details_rejected">REFUSÉE</string>
     <string name="order_details_ready_for_handoff">PRÊTE À ÊTRE REMISE</string>
     <string name="order_mark_ready_for_handoff">Marquer comme prête à être remise</string>
+    <string name="order_handoff_awaits_payment">Vous pourrez marquer cette commande comme prête une fois le paiement du demandeur confirmé.</string>
+    <string name="order_handoff_payment_rejected">Le paiement du demandeur n\'est pas encore confirmé : la commande n\'a pas été marquée comme prête.</string>
+    <string name="order_handoff_payment_refresh">Actualiser le statut du paiement</string>
     <string name="order_status_saving">Enregistrement du statut de la commande…</string>
     <string name="order_status_error">Impossible de mettre à jour le statut de la commande. Vérifiez votre connexion et réessayez.</string>
     <string name="order_status_conflict">Cette commande a changé. Vérifiez ses dernières informations avant de réessayer.</string>
@@ -563,4 +579,5 @@
     <string name="refund_failed">Échec du remboursement. Réessayez l’annulation lorsqu’elle est disponible.</string>
     <string name="refund_uncertain">Remboursement non confirmé. Actualisez son statut avant de réessayer.</string>
     <string name="refund_refresh">Actualiser le remboursement</string>
+    <string name="sign_out_cache_purge">Effacement des données du compte précédent</string>
 </resources>

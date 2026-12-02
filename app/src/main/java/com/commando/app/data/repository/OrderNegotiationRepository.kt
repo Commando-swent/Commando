@@ -26,7 +26,7 @@ import com.commando.app.model.OrderTerms
  * Never return another account’s state after a session change. CancellationException propagates.
  */
 interface OrderNegotiationRepository {
-  suspend fun get(orderId: String): OrderResult<OrderNegotiation>
+  suspend operator fun get(orderId: String): OrderResult<OrderNegotiation>
 
   suspend fun propose(
       orderId: String,

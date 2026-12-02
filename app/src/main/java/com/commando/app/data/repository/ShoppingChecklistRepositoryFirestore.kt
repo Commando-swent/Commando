@@ -1,6 +1,8 @@
 package com.commando.app.data.repository
 
 // AI assistance: Claude Code.
+// AI assistance: Claude Code, sign-out write gate (#542).
+import com.commando.app.data.cache.FirestoreWriteGate
 import com.commando.app.model.ShoppingChecklistItem
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -22,6 +24,7 @@ import kotlinx.coroutines.tasks.await
 class ShoppingChecklistRepositoryFirestore(
     private val currentUserId: () -> String?,
     private val instance: FirebaseFirestore? = null,
+    private val writes: FirestoreWriteGate = FirestoreWriteGate.process,
 ) : ShoppingChecklistRepository {
   private fun items(tripId: String) =
       (instance ?: FirebaseFirestore.getInstance())
@@ -58,10 +61,10 @@ class ShoppingChecklistRepositoryFirestore(
                   QUANTITY_FIELD to item.requiredQuantity,
                   UPDATED_AT_FIELD to FieldValue.serverTimestamp(),
               )
-          document.set(data).await()
+          writes.enqueue { document.set(data) }.await()
         } else {
           // Deleting a missing document succeeds, so unchecking before any save is a no-op.
-          document.delete().await()
+          writes.enqueue { document.delete() }.await()
         }
         OrderResult.Success(Unit)
       }

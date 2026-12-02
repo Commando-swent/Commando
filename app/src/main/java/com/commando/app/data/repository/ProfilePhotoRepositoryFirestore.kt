@@ -46,10 +46,11 @@ class ProfilePhotoRepositoryFirestore(
     checkSession(userId)
     val bytes = source?.let { withContext(ioDispatcher) { encode(it) } }
     checkSession(userId)
+    // Resolved outside the gate, which only hands the write to the SDK (#542).
+    val document = document(userId)
     // The sign-out purge may have started during the encoding: the gate decides (#542).
     writes
         .enqueue {
-          val document = document(userId)
           if (bytes == null) document.delete()
           else
               document.set(

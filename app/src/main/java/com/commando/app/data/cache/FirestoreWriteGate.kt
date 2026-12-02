@@ -14,6 +14,7 @@ import com.google.firebase.firestore.FirebaseFirestoreException
  * is only final here. Transactions are not queued offline, so they need no gate.
  */
 class FirestoreWriteGate {
+  private val lock = Any()
   private var frozen = false
 
   /**
@@ -22,7 +23,7 @@ class FirestoreWriteGate {
    * task outside: only the hand-off holds the lock, never the network.
    */
   fun <T> enqueue(handOff: () -> T): T =
-      synchronized(this) {
+      synchronized(lock) {
         if (frozen)
             throw FirebaseFirestoreException(
                 "Writes are paused during sign-out",
@@ -32,10 +33,10 @@ class FirestoreWriteGate {
       }
 
   /** After this returns, every write handed off before is queued and no new one can be. */
-  fun freeze() = synchronized(this) { frozen = true }
+  fun freeze() = synchronized(lock) { frozen = true }
 
   /** Admits writes again once the sign-out ended, whether it purged or not. */
-  fun unfreeze() = synchronized(this) { frozen = false }
+  fun unfreeze() = synchronized(lock) { frozen = false }
 
   companion object {
     /**

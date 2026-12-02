@@ -51,7 +51,8 @@ class ProfilePhotoRepositoryFirestoreTest {
         FirebaseFirestoreException.Code.UNAUTHENTICATED,
         (failure as FirebaseFirestoreException).code,
     )
-    verify(exactly = 0) { firestore.collection(any()) }
+    val document = firestore.collection("profilePhotos").document("alice")
+    verify(exactly = 0) { document.set(any()) }
   }
 
   @Test

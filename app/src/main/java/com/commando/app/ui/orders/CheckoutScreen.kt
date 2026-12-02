@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -43,10 +44,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.commando.app.R
 import com.commando.app.data.repository.PaymentError
+import com.commando.app.model.OrderTerms
 import com.commando.app.model.PaymentMethod
 import com.commando.app.model.PaymentStatus
 import com.commando.app.model.itemCount
 import com.commando.app.model.totalCents
+import com.commando.app.ui.trips.formatTripDeparture
 
 object CheckoutTestTags {
   const val BACK = "checkout_back"
@@ -92,6 +95,11 @@ fun CheckoutScreen(
       CheckoutUiState.SessionEnded -> CheckoutMessage(R.string.payment_session_ended)
     }
   }
+}
+
+@Composable
+private fun AgreedHandoffTime(terms: OrderTerms?) {
+  terms?.let { SecondaryText(formatTripDeparture(it.at, LocalConfiguration.current.locales[0])) }
 }
 
 @Composable
@@ -179,7 +187,13 @@ private fun ColumnScope.PaymentForm(
               state.order.itemCount.toInt(),
           )
       )
-      SecondaryText(stringResource(R.string.payment_handoff, state.trip.handoffLocation.name))
+      AgreedHandoffTime(state.agreedTerms)
+      SecondaryText(
+          stringResource(
+              R.string.payment_handoff,
+              (state.agreedTerms?.location ?: state.trip.handoffLocation.name),
+          )
+      )
     }
     PaymentBreakdown(state.order, paid = false)
     Column(
@@ -298,7 +312,12 @@ private fun ColumnScope.ConfirmedPayment(state: CheckoutUiState.Content, onDone:
     PaymentBreakdown(state.order, paid = true)
     PaymentCard {
       AmountRow(stringResource(R.string.payment_paid_with), methodName(state.method))
-      SecondaryText("${state.trip.store.name} · ${state.trip.handoffLocation.name}")
+      AgreedHandoffTime(state.agreedTerms)
+      // Legacy checkout keeps the trip location; an unverifiable negotiated handoff shows none.
+      val location =
+          state.agreedTerms?.location
+              ?: state.trip.handoffLocation.name.takeUnless { state.handoffUnverified }
+      SecondaryText(listOfNotNull(state.trip.store.name, location).joinToString(" · "))
     }
   }
   PaymentBottomBar(

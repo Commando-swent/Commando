@@ -1,6 +1,9 @@
 package com.commando.app.ui.trips
 
 // AI assistance: Claude Code.
+// AI assistance: OpenAI Codex for available-trip card hierarchy and theme-based store accents
+// (#466).
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -18,12 +21,14 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.commando.app.R
@@ -32,6 +37,7 @@ import com.commando.app.model.HANDOFF_RADIUS_METERS
 import com.commando.app.model.Location
 import com.commando.app.model.Trip
 import com.commando.app.model.TripSearchCriteria
+import com.commando.app.model.storeIdFor
 import com.commando.app.ui.navigation.NavigationTestTags
 import java.time.Instant
 import java.time.LocalDate
@@ -48,6 +54,13 @@ private val runsMuted = Color(0xFFC3C9B2)
 private val runsAccent = Color(0xFFB9E48A)
 private val runsOnAccent = Color(0xFF17240A)
 
+// Keep card content inset and separated while allowing rows and badges to grow with font size.
+private val tripCardPadding = 16.dp
+private val tripCardSpacing = 12.dp
+private val tripCardInlineSpacing = 8.dp
+private val tripCardIconSize = 20.dp
+private val tripCardBadgeMinSize = 40.dp
+
 object AvailableTripsScreenTestTags {
   const val LOCATION_FIELD = "availableTripsLocationField"
   const val CLEAR_LOCATION = "availableTripsClearLocation"
@@ -61,6 +74,7 @@ object AvailableTripsScreenTestTags {
   fun tripCard(tripId: String) = "availableTripsTripCard_$tripId"
 }
 
+/** Displays discovery state from [viewModel] and reports the selected trip's exact ID. */
 @Composable
 fun AvailableTripsScreen(
     viewModel: AvailableTripsViewModel,
@@ -244,29 +258,91 @@ fun AvailableTripsScreen(
 private fun TripCard(trip: Trip, onClick: () -> Unit) {
   val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
   val departure = formatTripDeparture(trip.scheduledAt, locale)
+  val colors = MaterialTheme.colorScheme
+  val storeId = storeIdFor(trip.store.name)
+  // App palette accents, not official brand colors; unresolved names keep a neutral badge.
+  val (badgeColor, badgeContentColor) =
+      when (storeId) {
+        "migros" -> colors.primary to colors.onPrimary
+        "coop" -> colors.secondaryContainer to colors.onSecondaryContainer
+        else -> colors.surfaceContainerHigh to colors.onSurfaceVariant
+      }
   Card(
       onClick = onClick,
       modifier = Modifier.fillMaxWidth().testTag(AvailableTripsScreenTestTags.tripCard(trip.id)),
       shape = RoundedCornerShape(16.dp),
-      colors = CardDefaults.cardColors(containerColor = runsSurfaceContainer),
-      border = BorderStroke(1.dp, runsOutlineVariant),
+      colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
+      border = BorderStroke(1.dp, colors.outlineVariant),
   ) {
     Column(
-        Modifier.padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        Modifier.fillMaxWidth().padding(tripCardPadding),
+        verticalArrangement = Arrangement.spacedBy(tripCardSpacing),
     ) {
-      Text(trip.store.name, color = runsText, style = MaterialTheme.typography.titleMedium)
-      Text(
-          stringResource(R.string.trips_departure, departure),
-          color = runsAccent,
-          style = MaterialTheme.typography.bodySmall,
+      Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(tripCardInlineSpacing),
+      ) {
+        Box(
+            Modifier.defaultMinSize(
+                    minWidth = tripCardBadgeMinSize,
+                    minHeight = tripCardBadgeMinSize,
+                )
+                .background(badgeColor, CircleShape)
+                .padding(tripCardInlineSpacing)
+                .clearAndSetSemantics {},
+            contentAlignment = Alignment.Center,
+        ) {
+          when (storeId) {
+            "migros",
+            "coop" ->
+                Text(
+                    storeId.take(1).uppercase(Locale.ROOT),
+                    color = badgeContentColor,
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            else ->
+                Icon(
+                    painterResource(R.drawable.ic_trip_shopping_bag),
+                    contentDescription = null,
+                    modifier = Modifier.size(tripCardIconSize),
+                    tint = badgeContentColor,
+                )
+          }
+        }
+        Text(
+            trip.store.name,
+            modifier = Modifier.weight(1f),
+            color = colors.onSurface,
+            style = MaterialTheme.typography.titleMedium,
+        )
+      }
+      TripCardDetail(
+          icon = R.drawable.ic_trip_calendar,
+          text = stringResource(R.string.trips_departure, departure),
+          color = colors.primary,
+          style = MaterialTheme.typography.labelLarge,
       )
-      Text(
-          stringResource(R.string.trips_handoff, trip.handoffLocation.name),
-          color = runsMuted,
-          style = MaterialTheme.typography.bodySmall,
+      TripCardDetail(
+          icon = R.drawable.ic_trip_map_pin,
+          text = stringResource(R.string.trips_handoff, trip.handoffLocation.name),
+          color = colors.onSurface,
+          style = MaterialTheme.typography.bodyMedium,
       )
     }
+  }
+}
+
+/** Keeps each distinguishing value beside its decorative icon without restricting text height. */
+@Composable
+private fun TripCardDetail(@DrawableRes icon: Int, text: String, color: Color, style: TextStyle) {
+  Row(horizontalArrangement = Arrangement.spacedBy(tripCardInlineSpacing)) {
+    Icon(
+        painterResource(icon),
+        contentDescription = null,
+        modifier = Modifier.size(tripCardIconSize),
+        tint = color,
+    )
+    Text(text, modifier = Modifier.weight(1f), color = color, style = style)
   }
 }
 

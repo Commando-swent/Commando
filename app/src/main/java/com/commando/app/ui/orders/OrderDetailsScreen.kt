@@ -114,6 +114,7 @@ fun OrderDetailsScreen(
     onRatingDismiss: () -> Unit = {},
     onPay: (() -> Unit)? = null,
     onRefundRefresh: () -> Unit = {},
+    negotiation: (@Composable () -> Unit)? = null,
 ) {
   val colors = MaterialTheme.colorScheme
   Column(
@@ -177,8 +178,9 @@ fun OrderDetailsScreen(
       when (state) {
         is OrderDetailsUiState.Content -> {
           state.cachedAt?.let { com.commando.app.ui.components.CachedDataLabel(it) }
-          OrderDetailsContent(state.order, state.trip)
-          state.payment?.let { OrderPaymentStatus(state, it, onPay) }
+          OrderDetailsContent(state.order, state.trip, termsInNegotiation = negotiation != null)
+          negotiation?.invoke()
+          state.payment?.let { OrderPaymentStatus(state, it, onPay.takeIf { negotiation == null }) }
           OrderRefundStatus(state.refund, onRefundRefresh)
           if (onChat != null && state.isChatParticipant) OrderChatEntry(state, onChat)
           if (state.canRate) state.submittedRating?.let { SubmittedOrderRating(it) }
@@ -190,7 +192,7 @@ fun OrderDetailsScreen(
                 Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
           }
-          if (state.canEdit && onEdit != null) {
+          if (negotiation == null && state.canEdit && onEdit != null) {
             OutlinedButton(
                 onClick = onEdit,
                 enabled = !state.isSaving,
@@ -199,7 +201,14 @@ fun OrderDetailsScreen(
               Text(stringResource(R.string.order_edit))
             }
           }
-          OrderStatusActions(state, onDecision, onMarkReadyForHandoff, onCancel, onConfirmReceipt)
+          OrderStatusActions(
+              state,
+              onDecision,
+              onMarkReadyForHandoff,
+              onCancel,
+              onConfirmReceipt,
+              decisionsManaged = negotiation != null,
+          )
         }
         OrderDetailsUiState.OfflineUnavailable ->
             OrderDetailsMessage(true, onRetry, R.string.offline_no_copy)
@@ -241,6 +250,7 @@ private fun OrderStatusActions(
     onMarkReadyForHandoff: () -> Unit,
     onCancel: () -> Unit,
     onConfirmReceipt: () -> Unit,
+    decisionsManaged: Boolean,
 ) {
   val canCancel = state.canCancel || state.canCancelAccepted
   var confirmCancellation by
@@ -255,7 +265,7 @@ private fun OrderStatusActions(
       }
   if (message != null)
       Text(stringResource(message), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-  if (state.canDecide) {
+  if (state.canDecide && !decisionsManaged) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
       OutlinedButton(
           onClick = { onDecision(OrderDecision.REJECT) },
@@ -345,23 +355,25 @@ private fun OrderStatusActions(
 }
 
 @Composable
-private fun OrderDetailsContent(order: Order, trip: Trip) {
+private fun OrderDetailsContent(order: Order, trip: Trip, termsInNegotiation: Boolean) {
   val locale = LocalConfiguration.current.locales[0]
   OrderDetailsCard {
     OrderDetailsSection(stringResource(R.string.order_details_trip))
     val fields =
-        listOf(
+        listOfNotNull(
             Triple(R.drawable.ic_trip_shopping_bag, R.string.order_details_store, trip.store.name),
             Triple(
                 R.drawable.ic_trip_calendar,
                 R.string.trip_details_shopping_time,
                 formatTripDeparture(trip.scheduledAt, locale),
             ),
-            Triple(
-                R.drawable.ic_trip_map_pin,
-                R.string.order_details_handoff,
-                trip.handoffLocation.name,
-            ),
+            if (termsInNegotiation) null
+            else
+                Triple(
+                    R.drawable.ic_trip_map_pin,
+                    R.string.order_details_handoff,
+                    trip.handoffLocation.name,
+                ),
         )
     fields.forEachIndexed { index, (icon, label, value) ->
       if (index > 0) OrderDetailsDivider()
@@ -388,13 +400,14 @@ private fun OrderDetailsContent(order: Order, trip: Trip) {
       }
     }
   }
-  OrderDetailsCard {
-    OrderDetailsSection(stringResource(R.string.order_details_commission))
-    Text(
-        money(order.commissionCents),
-        style = MaterialTheme.typography.titleMedium.copy(fontSize = 26.sp, lineHeight = 35.sp),
-    )
-  }
+  if (!termsInNegotiation)
+      OrderDetailsCard {
+        OrderDetailsSection(stringResource(R.string.order_details_commission))
+        Text(
+            money(order.commissionCents),
+            style = MaterialTheme.typography.titleMedium.copy(fontSize = 26.sp, lineHeight = 35.sp),
+        )
+      }
 }
 
 @Composable

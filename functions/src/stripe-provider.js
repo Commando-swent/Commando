@@ -1,7 +1,7 @@
 // AI assistance: OpenAI Codex. Stripe test-mode adapter for issue #484.
 const Stripe = require("stripe");
 const { HttpsError } = require("firebase-functions/v2/https");
-const { currency } = require("./payment-service");
+const { currency } = require("./payment-contract");
 
 /** Keeps all Stripe credentials and account/intent operations in the trusted backend. */
 function createStripeProvider(secretKey, onboardingUrls, paymentConfiguration = () => null) {
@@ -79,7 +79,22 @@ function createStripeProvider(secretKey, onboardingUrls, paymentConfiguration = 
     }, { idempotencyKey: "commando-payment-" + reservation.operationId });
   }
 
+  function createRefund(orderId, operation) {
+    return stripe.refunds.create({ payment_intent: operation.intentId, amount: operation.amountCents,
+      metadata: { commandoOrderId: orderId, commandoOperationId: operation.operationId,
+        commandoPaymentOperationId: operation.paymentOperationId } },
+      { idempotencyKey: "commando-refund-" + operation.operationId });
+  }
+
+  async function findRefund(intentId, operationId) {
+    for await (const refund of stripe.refunds.list({ payment_intent: intentId, limit: 100 })) {
+      if (refund.metadata?.commandoOperationId === operationId) return refund;
+    }
+    return null;
+  }
+
   return {
+    createRefund, findRefund, getRefund: (id) => stripe.refunds.retrieve(id),
     createBeneficiary, getBeneficiary, createOnboardingLink, getPaymentConfiguration, createPayment,
     getPayment: (id) => stripe.paymentIntents.retrieve(id),
   };

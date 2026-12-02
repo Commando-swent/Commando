@@ -418,6 +418,10 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    match /stripeRefunds/{orderId} {
+      allow read, write: if false;
+    }
+
     match /stripeBeneficiaries/{uid} {
       allow read, write: if false;
     }

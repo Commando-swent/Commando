@@ -12,4 +12,8 @@
     <string name="verify_email_not_verified">Nous n’avons pas encore pu confirmer %1$s. Le lien a peut-être expiré : renvoyez-en un nouveau, puis touchez « J’ai vérifié mon e-mail ».</string>
     <string name="verify_email_other">Utiliser un autre e-mail</string>
     <string name="verify_email_not_campus">Command’o est réservé à la communauté EPFL. Utilisez votre e-mail EPFL (@epfl.ch).</string>
+    <string name="session_refresh_title">Reconnectez votre compte</string>
+    <string name="session_refresh_body">Nous n’avons pas pu reconnecter votre compte. Vérifiez votre connexion et réessayez pour continuer.</string>
+    <string name="session_refresh_retry">Réessayer</string>
+    <string name="session_refresh_retrying">Nouvelle tentative…</string>
 </resources>

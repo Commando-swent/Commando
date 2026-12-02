@@ -76,6 +76,7 @@ import com.commando.app.ui.map.MapTestTags
 import com.commando.app.ui.map.TripMapTestTags
 import com.commando.app.ui.profile.ProfileEditTestTags
 import com.commando.app.ui.profile.ProfileTestTags
+import com.commando.app.ui.session.SessionRefreshTestTags
 import com.commando.app.ui.theme.SampleAppTheme
 import com.commando.app.ui.trips.AvailableTripsScreenTestTags
 import com.commando.app.ui.trips.CreateTripScreenTestTags
@@ -124,6 +125,54 @@ class CommandoAppTest {
   private val ratingIds = mutableListOf<String>()
   private val alice = FakeAuthRepository.campusUser("alice", "Alice Smith")
   private val bob = FakeAuthRepository.campusUser("bob", "Bob Jones")
+
+  @Test
+  fun exhaustedSessionRefreshCanRecoverFromTheAppWithoutSigningOut() {
+    val fake = FakeAuthRepository(alice)
+    val retry = CompletableDeferred<Unit>()
+    var calls = 0
+    val repository =
+        object : AuthRepository by fake {
+          override suspend fun reloadCurrentUser(): Result<AuthUser?> {
+            calls++
+            if (calls <= 3) return Result.failure(AuthException.Network())
+            retry.await()
+            return Result.success(alice)
+          }
+        }
+    show(repository)
+    compose.onNodeWithTag(AppTestTags.PROFILE_BUTTON).performClick()
+    ShadowLooper.idleMainLooper(3_000)
+    compose.onNodeWithTag(SessionRefreshTestTags.DIALOG).assertIsDisplayed()
+    assertEquals(3, calls)
+    compose.onNodeWithTag(SessionRefreshTestTags.RETRY).performClick()
+    compose.onNodeWithText("Retrying…").assertIsDisplayed()
+    compose.onNodeWithTag(SessionRefreshTestTags.RETRY).assertIsNotEnabled()
+    compose.onNodeWithTag(SessionRefreshTestTags.DIALOG).assertIsDisplayed()
+    compose.runOnIdle { retry.complete(Unit) }
+    compose.onNodeWithTag(SessionRefreshTestTags.DIALOG).assertDoesNotExist()
+    assertScreen(NavigationTestTags.PROFILE_SCREEN)
+    compose.runOnIdle {
+      assertEquals(4, calls)
+      assertEquals(alice, fake.currentUser)
+    }
+  }
+
+  @Test
+  fun failedRecoveryStaysVisibleAndCanBeRetriedAgain() {
+    val repository = FakeAuthRepository(alice)
+    repository.reloadCurrentUserResult = Result.failure(AuthException.Network())
+    show(repository)
+    ShadowLooper.idleMainLooper(3_000)
+    compose.onNodeWithTag(SessionRefreshTestTags.RETRY).performClick()
+    ShadowLooper.idleMainLooper(3_000)
+    compose.onNodeWithTag(SessionRefreshTestTags.DIALOG).assertIsDisplayed()
+    compose.onNodeWithTag(SessionRefreshTestTags.RETRY).assertIsEnabled()
+    compose.runOnIdle { repository.reloadCurrentUserResult = Result.success(alice) }
+    compose.onNodeWithTag(SessionRefreshTestTags.RETRY).performClick()
+    compose.onNodeWithTag(SessionRefreshTestTags.DIALOG).assertDoesNotExist()
+    assertScreen(NavigationTestTags.HOME_SCREEN)
+  }
 
   @Test
   @Config(qualifiers = "en-rUS-w412dp-h830dp-mdpi")

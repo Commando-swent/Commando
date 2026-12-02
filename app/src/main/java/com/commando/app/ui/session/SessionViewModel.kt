@@ -58,6 +58,7 @@ class SessionViewModel(private val repository: AuthRepository) : ViewModel() {
     sessionUid = uid
     refreshed = false
     refreshStarted = false
+    mutableState.update { it.copy(tokenRefreshError = null, isRefreshingToken = false) }
   }
 
   /** Retries a failed token refresh; active and successful refreshes are never duplicated. */
@@ -74,18 +75,31 @@ class SessionViewModel(private val repository: AuthRepository) : ViewModel() {
   private fun refreshToken() {
     val generation = sessionGeneration
     refreshStarted = true
+    mutableState.update { it.copy(isRefreshingToken = true) }
     refreshJob = viewModelScope.launch {
-      // Bound automatic retries: reload can re-emit auth state, including on failure.
-      repeat(3) { attempt ->
-        val result = repository.reloadCurrentUser()
-        currentCoroutineContext().ensureActive()
-        if (generation != sessionGeneration) return@launch
-        result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
-        if (result.isSuccess) {
-          refreshed = true
-          return@launch
+      try {
+        // Bound automatic retries: reload can re-emit auth state, including on failure.
+        repeat(3) { attempt ->
+          val result = repository.reloadCurrentUser()
+          currentCoroutineContext().ensureActive()
+          if (generation != sessionGeneration) return@launch
+          val error = result.exceptionOrNull()
+          if (error is CancellationException) throw error
+          if (result.isSuccess) {
+            refreshed = true
+            mutableState.update { it.copy(tokenRefreshError = null) }
+            return@launch
+          }
+          if (attempt < 2) delay(1_000L)
+          else
+              mutableState.update {
+                it.copy(tokenRefreshError = error as? AuthException ?: AuthException.Unknown(error))
+              }
         }
-        if (attempt < 2) delay(1_000L)
+      } finally {
+        if (generation == sessionGeneration) {
+          mutableState.update { it.copy(isRefreshingToken = false) }
+        }
       }
     }
   }

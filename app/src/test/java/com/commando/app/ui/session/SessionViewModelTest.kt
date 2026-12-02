@@ -39,6 +39,24 @@ class SessionViewModelTest {
   }
 
   @Test
+  fun sessionChangeClearsThePreviousRefreshFailure() = runTest {
+    val fake = FakeAuthRepository(FakeAuthRepository.campusUser("alice"))
+    fake.reloadCurrentUserResult = Result.failure(AuthException.Network())
+    val vm = createViewModel(fake)
+    advanceUntilIdle()
+    assertNotNull(vm.uiState.value.tokenRefreshError)
+    fake.signOut()
+    runCurrent()
+    assertEquals(SessionUiState(), vm.uiState.value)
+    fake.reloadCurrentUserResult = null
+    fake.signInWithEmailResult = Result.success(FakeAuthRepository.campusUser("bob"))
+    fake.signInWithEmail("", "")
+    runCurrent()
+    assertNull(vm.uiState.value.tokenRefreshError)
+    assertFalse(vm.uiState.value.isRefreshingToken)
+  }
+
+  @Test
   fun retryDoesNotReloadASignedOutSession() = runTest {
     val fake = FakeAuthRepository()
     var calls = 0
@@ -110,10 +128,15 @@ class SessionViewModelTest {
     val vm = createViewModel(repository)
     advanceUntilIdle()
     assertEquals(3, calls)
+    assertTrue(vm.uiState.value.tokenRefreshError is AuthException.Network)
+    assertFalse(vm.uiState.value.isRefreshingToken)
     fail = false
     vm.retryTokenRefresh()
+    assertTrue(vm.uiState.value.isRefreshingToken)
     runCurrent()
     assertEquals(4, calls)
+    assertNull(vm.uiState.value.tokenRefreshError)
+    assertFalse(vm.uiState.value.isRefreshingToken)
   }
 
   @Test
@@ -193,6 +216,7 @@ class SessionViewModelTest {
     advanceUntilIdle()
     assertEquals(nextUid, vm.uiState.value.user?.uid)
     assertEquals(4, calls)
+    assertTrue(vm.uiState.value.tokenRefreshError is AuthException.Network)
     vm.retryTokenRefresh()
     runCurrent()
     assertEquals(5, calls)

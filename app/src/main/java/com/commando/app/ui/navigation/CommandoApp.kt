@@ -75,6 +75,7 @@ import com.commando.app.ui.profile.AppLanguage
 import com.commando.app.ui.profile.ProfilePhotoSnackbarHost
 import com.commando.app.ui.profile.ProfileViewModel
 import com.commando.app.ui.profile.PublicNameWritesViewModel
+import com.commando.app.ui.session.SessionRefreshDialog
 import com.commando.app.ui.session.SessionViewModel
 import com.commando.app.ui.trips.SavedTripSearchViewModel
 import com.commando.app.ui.trips.TripLocationFilterViewModel
@@ -208,6 +209,12 @@ fun CommandoApp(
           )
         }
       }
+    }
+    if (eligible && sessionUiState.tokenRefreshError != null) {
+      SessionRefreshDialog(
+          isRefreshing = sessionUiState.isRefreshingToken,
+          onRetry = sessionViewModel::retryTokenRefresh,
+      )
     }
   }
 }

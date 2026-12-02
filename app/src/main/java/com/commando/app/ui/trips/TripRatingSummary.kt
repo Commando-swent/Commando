@@ -52,12 +52,13 @@ private val RETRY_CONTENT_PADDING = 0.dp
  */
 @Composable
 internal fun TripRatingSummary(
-    state: TripRatingUiState,
+    state: TripRatingUiState?,
     onRetry: () -> Unit,
     commandoName: String?,
     modifier: Modifier = Modifier,
     reliabilityState: RatingResult<ReliabilitySummary>? = null,
     onRetryReliability: () -> Unit = {},
+    showReliability: Boolean = true,
 ) {
   val colors = MaterialTheme.colorScheme
   val typography = MaterialTheme.typography
@@ -106,6 +107,7 @@ internal fun TripRatingSummary(
         )
       }
     }
+    if (state == null) return@Column
     Column(
         Modifier.fillMaxWidth()
             .padding(start = CREATOR_TEXT_INSET)
@@ -177,10 +179,12 @@ internal fun TripRatingSummary(
         }
       }
     }
-    TripReliabilitySummary(
-        reliabilityState,
-        onRetryReliability,
-        Modifier.fillMaxWidth().padding(start = CREATOR_TEXT_INSET),
-    )
+    if (showReliability) {
+      TripReliabilitySummary(
+          reliabilityState,
+          onRetryReliability,
+          Modifier.fillMaxWidth().padding(start = CREATOR_TEXT_INSET),
+      )
+    }
   }
 }

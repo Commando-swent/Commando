@@ -191,6 +191,34 @@ class TripDetailsScreenTest {
   }
 
   @Test
+  fun missingOfflineTripOffersRetryWithoutShowingPrivateFields() {
+    show(TripDetailsUiState.Error(TripError.NetworkError, offlineUnavailable = true))
+    compose
+        .onNodeWithText(RuntimeEnvironment.getApplication().getString(R.string.offline_no_copy))
+        .assertExists()
+    compose.onNodeWithText(trip.store.name).assertDoesNotExist()
+  }
+
+  @Test
+  fun cachedTripShowsItsLastKnownStatusAndBlocksOrdering() {
+    show(TripDetailsUiState.Content(trip, cachedAt = departure))
+    compose
+        .onNodeWithText(
+            RuntimeEnvironment.getApplication()
+                .getString(R.string.offline_confirmed_time, "")
+                .trimEnd(),
+            substring = true,
+        )
+        .assertExists()
+    compose.onNodeWithTag(MyTripsTestTags.STATUS_PREFIX + trip.id).assertExists()
+    compose
+        .onNodeWithText(
+            RuntimeEnvironment.getApplication().getString(R.string.trip_details_add_items)
+        )
+        .assertIsNotEnabled()
+  }
+
+  @Test
   fun ratingContentEmptyAndLoadingRenderWithoutInventingAZeroAverage() {
     val state = mutableStateOf<TripRatingUiState>(TripRatingUiState.Loading)
     compose.setContent { MaterialTheme { TripRatingSummary(state.value, {}, null) } }

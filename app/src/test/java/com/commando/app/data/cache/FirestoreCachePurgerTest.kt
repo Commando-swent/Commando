@@ -216,7 +216,7 @@ class FirestoreCachePurgerTest {
   }
 
   @Test
-  fun hangingPurgeIsBoundedAndReleasesTheNextSession() = runTest {
+  fun nextSessionWaitsUntilClearPersistenceFinishes() = runTest {
     // The local clear is not timed out: reopening the gate would let the next session use its
     // files.
     val cleared = TaskCompletionSource<Void>()

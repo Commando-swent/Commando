@@ -24,7 +24,6 @@ import com.commando.app.model.ReliabilitySummary
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
 import com.commando.app.model.TripTransition
-import com.commando.app.ui.components.TripStatusBadgeTestTags
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -209,7 +208,7 @@ class TripDetailsScreenTest {
             substring = true,
         )
         .assertExists()
-    compose.onNodeWithTag(TripStatusBadgeTestTags.STATUS_PREFIX + trip.id).assertExists()
+    compose.onNodeWithTag(MyTripsTestTags.STATUS_PREFIX + trip.id).assertExists()
     compose
         .onNodeWithText(
             RuntimeEnvironment.getApplication().getString(R.string.trip_details_add_items)

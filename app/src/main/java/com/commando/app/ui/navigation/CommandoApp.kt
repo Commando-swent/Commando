@@ -97,6 +97,7 @@ import com.commando.app.ui.session.SessionRefreshDialog
 import com.commando.app.ui.session.SessionViewModel
 import com.commando.app.ui.trips.SavedTripSearchViewModel
 import com.commando.app.ui.trips.TripLocationFilterViewModel
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -204,10 +205,10 @@ fun CommandoApp(
           // After every composition, not in a coroutine: a relaunched entry must never wait on an
           // effect that was not started. admit ignores repeated calls.
           SideEffect { if (!purging) cachePurge.admit(user.uid) }
-          if (purging || admitted != user.uid) {
+          if (purging || admitted != Admission.Admitted(user.uid)) {
             AdmissionGate(
                 purging,
-                admitted == ADMISSION_FAILED,
+                admitted == Admission.Failed(user.uid),
                 onRetry = { cachePurge.admit(user.uid, retry = true) },
                 // Auth sign-out queues no Firestore write, so it is safe before admission.
                 onSignOut = { sessionViewModel.signOut() },
@@ -522,16 +523,19 @@ private class ConnectivityViewModel(context: Context) : ViewModel() {
  * Runs one sign-out at a time, with the cache purge that follows it, in a scope that outlives the
  * activity. [signingOut] is true from the tap until auth sign-out and the purge are done.
  */
-private class CachePurgeViewModel(private val purger: FirestoreCachePurger?) : ViewModel() {
+private class CachePurgeViewModel(
+    private val purger: FirestoreCachePurger?,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) : ViewModel() {
   private val running = MutableStateFlow(false)
   val signingOut: StateFlow<Boolean> = running.asStateFlow()
   val purging: StateFlow<Boolean> = purger?.purging ?: MutableStateFlow(false)
-  private val admittedUid = MutableStateFlow<String?>(null)
+  private val admittedUid = MutableStateFlow<Admission>(Admission.Recording)
   private var admission: Job? = null
   private var requested: String? = null
 
-  /** The account whose writes are admitted, or [ADMISSION_FAILED]; null while recording. */
-  val admitted: StateFlow<String?> = admittedUid.asStateFlow()
+  /** Whether the latest requested account is being recorded, admitted, or failed (#549). */
+  val admitted: StateFlow<Admission> = admittedUid.asStateFlow()
 
   /**
    * Records [uid] on the IO dispatcher before its session starts. Repeated calls are ignored while
@@ -539,18 +543,19 @@ private class CachePurgeViewModel(private val purger: FirestoreCachePurger?) : V
    */
   fun admit(uid: String, retry: Boolean = false) {
     val current = admittedUid.value
-    if (current == uid || (requested == uid && (current == null || !retry))) return
+    if (current == Admission.Admitted(uid)) return
+    if (requested == uid && (current == Admission.Recording || !retry)) return
     requested = uid
     // Only the latest request publishes: a late result for another account must not replace it.
     admission?.cancel()
-    admittedUid.value = null
+    admittedUid.value = Admission.Recording
     if (purger == null) {
-      admittedUid.value = uid
+      admittedUid.value = Admission.Admitted(uid)
       return
     }
     admission = viewModelScope.launch {
-      val recorded = withContext(Dispatchers.IO) { purger.track(uid) }
-      admittedUid.value = if (recorded) uid else ADMISSION_FAILED
+      val recorded = withContext(ioDispatcher) { purger.track(uid) }
+      admittedUid.value = if (recorded) Admission.Admitted(uid) else Admission.Failed(uid)
     }
   }
 
@@ -566,7 +571,7 @@ private class CachePurgeViewModel(private val purger: FirestoreCachePurger?) : V
           }
       if (signedOut) {
         // The sign-out removed the account from the record: its next session records it again.
-        admittedUid.value = null
+        admittedUid.value = Admission.Recording
         requested = null
         onSignedOut()
       }
@@ -585,8 +590,17 @@ internal fun chatDraftOwner(
           it.arguments?.getString(CommandoScreens.ORDER_ID_ARGUMENT) == orderId
     } ?: entry
 
-/** Never a Firebase UID, which has no spaces. */
-private const val ADMISSION_FAILED = "admission failed"
+/**
+ * An account's admission: typed so that no Firebase UID, which may be any string, can be mistaken
+ * for a failure (#549 review).
+ */
+private sealed interface Admission {
+  data object Recording : Admission
+
+  data class Admitted(val uid: String) : Admission
+
+  data class Failed(val uid: String) : Admission
+}
 
 /** Waits for the purge or the account record; offers a retry when the record failed (#549). */
 @Composable

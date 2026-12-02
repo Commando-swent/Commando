@@ -1359,6 +1359,24 @@ class CommandoAppTest {
   }
 
   @Test
+  fun aUidThatSpellsTheOldFailureMarkerIsNotAdmittedWithoutARecord() {
+    // Firebase accepts any UID string, including the text the failure state once used (#549).
+    val odd = AuthUser("admission failed", "Odd", "odd@epfl.ch", isEmailVerified = true)
+    val preferences = ControlledPreferences(preferences()).apply { admits = { false } }
+    show(
+        FakeAuthRepository(odd),
+        FakeTripRepository(currentUserId = "admission failed"),
+        cachePurger = FirestoreCachePurger({ error("No sign-out here") }, preferences),
+    )
+    val failed = string(R.string.session_admission_failed)
+    compose.waitUntil(5_000) {
+      compose.onAllNodesWithText(failed).fetchSemanticsNodes().isNotEmpty()
+    }
+    compose.onNodeWithTag(NavigationTestTags.HOME_SCREEN).assertDoesNotExist()
+    assertEquals(0, sessionsStarted)
+  }
+
+  @Test
   fun recordThatReachesNoDiskOffersARetryInsteadOfHome() {
     val preferences = ControlledPreferences(preferences()).apply { admits = { false } }
     show(

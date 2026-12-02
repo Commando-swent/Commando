@@ -10,6 +10,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import io.mockk.verifyOrder
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -38,7 +39,7 @@ class FirestoreCachePurgerTest {
   private val preferences =
       RuntimeEnvironment.getApplication().getSharedPreferences("purge", Context.MODE_PRIVATE)
   private val purger =
-      FirestoreCachePurger({ firestore }, preferences).also {
+      FirestoreCachePurger({ firestore }, preferences, destructivePurgeEnabled = true).also {
         FirestoreCachePurger.startTracking(preferences, freshInstall = true)
       }
 
@@ -48,6 +49,72 @@ class FirestoreCachePurgerTest {
     assertFalse(purger.purging.value)
     assertTrue(purger.writesFrozen)
     result
+  }
+
+  @Test
+  fun productionDefaultSignsOutWithoutResolvingOrPurgingFirestore() = runTest {
+    val disabled = FirestoreCachePurger({ error("Must not resolve Firestore") }, preferences)
+    assertTrue(disabled.track("alice"))
+    assertTrue(
+        disabled.signOut("alice") {
+          assertTrue(disabled.writesFrozen)
+          true
+        }
+    )
+    assertFalse(disabled.writesFrozen)
+    assertFalse(disabled.purging.value)
+    assertEquals(0L, testScheduler.currentTime)
+  }
+
+  @Test
+  fun failedMarkerThenRestartFromLastPersistedStateCannotPurgeAnotherAccountsWrites() = runTest {
+    val failedPreferences =
+        mockk<SharedPreferences> {
+          every { getStringSet(any(), null) } answers { preferences.getStringSet(firstArg(), null) }
+          every { edit().putStringSet(any(), any()).commit() } returns false
+        }
+    val beforeDeath = FirestoreCachePurger({ firestore }, failedPreferences)
+    assertFalse(beforeDeath.track("alice"))
+    // Simulate a restart from disk, not the failed editor's in-memory state or trackingLost flag.
+    assertEquals(emptySet<String>(), preferences.getStringSet("unconfirmed_uids", null))
+    val restarted = FirestoreCachePurger({ firestore }, preferences)
+    assertTrue(restarted.track("bob"))
+    assertTrue(restarted.signOut("bob") { true })
+    verify(exactly = 0) { firestore.waitForPendingWrites() }
+    verify(exactly = 0) { firestore.terminate() }
+    verify(exactly = 0) { firestore.clearPersistence() }
+  }
+
+  @Test
+  fun admittedWriterResumingAfterSignOutCannotBeErasedByProductionPurger() = runTest {
+    val disabled = FirestoreCachePurger({ firestore }, preferences)
+    val admitted = CompletableDeferred<Unit>()
+    val enqueue = CompletableDeferred<Unit>()
+    val writer = launch {
+      admitted.complete(Unit)
+      enqueue.await()
+      calls += "enqueue"
+    }
+    admitted.await()
+    assertTrue(
+        disabled.signOut("alice") {
+          calls += "signOut"
+          enqueue.complete(Unit)
+          true
+        }
+    )
+    writer.join()
+    assertEquals(listOf("signOut", "enqueue"), calls)
+    verify(exactly = 0) { firestore.waitForPendingWrites() }
+    verify(exactly = 0) { firestore.terminate() }
+    verify(exactly = 0) { firestore.clearPersistence() }
+  }
+
+  @Test
+  fun productionDefaultFailedSignOutRestoresTheWriteGuard() = runTest {
+    val disabled = FirestoreCachePurger({ error("Must not resolve Firestore") }, preferences)
+    assertFalse(disabled.signOut("alice") { false })
+    assertFalse(disabled.writesFrozen)
   }
 
   @Test
@@ -87,7 +154,7 @@ class FirestoreCachePurgerTest {
   fun accountRecordedBeforeAProcessDeathBlocksTheNextPurge() = runTest {
     purger.track("alice") // Alice queues a write; the process dies before she signs out.
     FirestoreCachePurger.startTracking(preferences, freshInstall = true) // Next start keeps it.
-    val restarted = FirestoreCachePurger({ firestore }, preferences)
+    val restarted = FirestoreCachePurger({ firestore }, preferences, destructivePurgeEnabled = true)
     restarted.track("bob")
     assertTrue(restarted.signOut("bob") { true })
     verify(exactly = 0) { firestore.terminate() }
@@ -98,7 +165,7 @@ class FirestoreCachePurgerTest {
     val updated =
         RuntimeEnvironment.getApplication().getSharedPreferences("updated", Context.MODE_PRIVATE)
     FirestoreCachePurger.startTracking(updated, freshInstall = false)
-    val purger = FirestoreCachePurger({ firestore }, updated)
+    val purger = FirestoreCachePurger({ firestore }, updated, destructivePurgeEnabled = true)
     purger.track("bob") // Alice may have queued a write before this version recorded accounts.
     assertTrue(purger.signOut("bob") { true })
     verify(exactly = 0) { firestore.terminate() }
@@ -111,7 +178,7 @@ class FirestoreCachePurgerTest {
           every { getStringSet(any(), null) } returns emptySet()
           every { edit().putStringSet(any(), any()).commit() } returns false
         }
-    val purger = FirestoreCachePurger({ firestore }, preferences)
+    val purger = FirestoreCachePurger({ firestore }, preferences, destructivePurgeEnabled = true)
     purger.track("alice")
     assertTrue(purger.signOut("alice") { true })
     verify(exactly = 0) { firestore.terminate() }
@@ -197,7 +264,12 @@ class FirestoreCachePurgerTest {
 
   @Test
   fun missingFirestoreStillSignsOut() = runTest {
-    val purger = FirestoreCachePurger({ error("No Firebase app") }, preferences)
+    val purger =
+        FirestoreCachePurger(
+            { error("No Firebase app") },
+            preferences,
+            destructivePurgeEnabled = true,
+        )
     assertTrue(purger.signOut("alice") { true })
   }
 }

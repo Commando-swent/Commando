@@ -165,7 +165,8 @@ fun CommandoApp(
             }
             return@composable
           }
-          // Recorded before the session writes, so its queued writes are never purged (#464).
+          // Best-effort history only: destructive purging stays disabled until write admission
+          // requires durable tracking and all in-flight writers are covered (#542).
           remember { cachePurge.track(user.uid) }
           val session =
               rememberSessionDependencies(

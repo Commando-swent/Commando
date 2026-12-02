@@ -49,6 +49,8 @@ class FirestoreCachePurgeEmulatorTest {
           RuntimeEnvironment.getApplication()
               .getSharedPreferences("purge", Context.MODE_PRIVATE)
               .also { FirestoreCachePurger.startTracking(it, freshInstall = true) },
+          destructivePurgeEnabled =
+              true, // Exercise dormant machinery explicitly, not production policy.
       )
 
   @Before
@@ -103,19 +105,50 @@ class FirestoreCachePurgeEmulatorTest {
       )
 
   @Test
+  fun productionDefaultKeepsThePersistentCacheAndTheInstance() = runTest {
+    val alice = checkNotNull(auth.signInAnonymously().await().user).uid
+    photo(alice).writePhoto().await()
+    val previous = firestore()
+    val preferences =
+        RuntimeEnvironment.getApplication()
+            .getSharedPreferences("production-purge", Context.MODE_PRIVATE)
+    FirestoreCachePurger.startTracking(preferences, freshInstall = true)
+    val disabled = FirestoreCachePurger(::firestore, preferences)
+    assertTrue(disabled.track(alice))
+    assertTrue(
+        disabled.signOut(alice) {
+          auth.signOut()
+          true
+        }
+    )
+    assertSame(previous, firestore())
+    assertTrue(photo(alice).get(Source.CACHE).await().exists())
+    val bob = checkNotNull(auth.signInAnonymously().await().user).uid
+    assertTrue(disabled.track(bob))
+    assertTrue(
+        disabled.signOut(bob) {
+          auth.signOut()
+          true
+        }
+    )
+    assertSame(previous, firestore())
+  }
+
+  @Test
   fun signOutPurgesThePreviousAccountsDocuments() = runTest {
     val alice = checkNotNull(auth.signInAnonymously().await().user).uid
     photo(alice).writePhoto().await()
     photo(alice).get(Source.SERVER).await()
     assertTrue(photo(alice).get(Source.CACHE).await().exists())
     val previous = firestore()
+    assertTrue(purger.track(alice))
     // Created before the purge, like the activity's repository kept across accounts.
     val identity = FakeAuthRepository()
     val resolver = app.applicationContext.contentResolver
     val photos = ProfilePhotoRepositoryFirestore(resolver, identity, ::firestore)
 
     assertTrue(
-        purger.signOut("account") {
+        purger.signOut(alice) {
           auth.signOut()
           true
         }
@@ -156,9 +189,10 @@ class FirestoreCachePurgeEmulatorTest {
     assertSame(previous, firestore())
     // Bob's queue is empty, but Alice's write is still on disk: his sign-out must not purge.
     previous.enableNetwork().await()
-    purger.track(checkNotNull(auth.signInAnonymously().await().user).uid)
+    val bob = checkNotNull(auth.signInAnonymously().await().user).uid
+    assertTrue(purger.track(bob))
     assertTrue(
-        purger.signOut("bob") {
+        purger.signOut(bob) {
           auth.signOut()
           true
         }
@@ -169,6 +203,15 @@ class FirestoreCachePurgeEmulatorTest {
     auth.signInWithEmailAndPassword(email, "password").await()
     firestore().waitForPendingWrites().await()
     assertNotNull(photo(alice).get(Source.SERVER).await().getBlob("photo"))
+    // Once Alice's own check passes, no stale Bob marker may prevent the enabled test purge.
+    val drained = firestore()
+    assertTrue(
+        purger.signOut(alice) {
+          auth.signOut()
+          true
+        }
+    )
+    assertNotSame(drained, firestore())
   }
 
   private fun endpoint(variable: String): Pair<String, Int> {

@@ -1137,6 +1137,23 @@ class CommandoAppTest {
   }
 
   @Test
+  fun productionSignOutAndNextSessionDoNotNeedADestructivePurge() = runTest {
+    val repository = FakeAuthRepository(alice)
+    show(
+        repository,
+        FakeTripRepository(currentUserId = "alice"),
+        cachePurger = FirestoreCachePurger({ error("Production must not purge") }, preferences()),
+    )
+    click(AppTestTags.PROFILE_BUTTON)
+    click(NavigationTestTags.SIGN_OUT_BUTTON)
+    assertScreen(WelcomeTestTags.SCREEN)
+    repository.signInWithEmailResult = Result.success(bob)
+    repository.signInWithEmail("", "")
+    assertScreen(NavigationTestTags.HOME_SCREEN)
+    compose.onNodeWithContentDescription(string(R.string.sign_out_cache_purge)).assertDoesNotExist()
+  }
+
+  @Test
   fun nextAccountStartsOnlyOnceThePreviousCacheIsPurged() = runTest {
     val cleared = TaskCompletionSource<Void>()
     val firestore =
@@ -1149,7 +1166,8 @@ class CommandoAppTest {
     show(
         repository,
         FakeTripRepository(currentUserId = "alice"),
-        cachePurger = FirestoreCachePurger({ firestore }, preferences()),
+        cachePurger =
+            FirestoreCachePurger({ firestore }, preferences(), destructivePurgeEnabled = true),
     )
     click(AppTestTags.PROFILE_BUTTON)
     click(NavigationTestTags.SIGN_OUT_BUTTON)
@@ -1181,7 +1199,8 @@ class CommandoAppTest {
     show(
         repository,
         FakeTripRepository(currentUserId = "alice"),
-        cachePurger = FirestoreCachePurger({ firestore }, preferences()),
+        cachePurger =
+            FirestoreCachePurger({ firestore }, preferences(), destructivePurgeEnabled = true),
     )
     click(AppTestTags.PROFILE_BUTTON)
     val button = compose.onNodeWithTag(NavigationTestTags.SIGN_OUT_BUTTON)

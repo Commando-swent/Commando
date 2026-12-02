@@ -16,17 +16,22 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Signs out, then deletes Firestore's disk cache, which every account on the device shares (#464).
- * See docs/session-cache.md. Clearing also deletes unconfirmed writes, so [preferences] durably
- * records every account that may have some: [track] adds it when its session starts, before it
- * writes, and a sign-out removes it once its [FirebaseFirestore.waitForPendingWrites] check (run
- * while it is signed in, bounded by [CHECK_TIMEOUT_MS]) passed. The cache is purged only when that
- * record exists and is empty. [firestore] is resolved on each sign-out, since `getInstance()`
- * returns a new instance after [FirebaseFirestore.terminate].
+ * Coordinates sign-out and the optional destructive Firestore cache purge (#464).
+ *
+ * Destructive purging is DISABLED in production until durable write admission and the in-flight
+ * write gate (#542) are implemented. This default survives process death and does not depend on
+ * account-marker persistence succeeding. Existing cache and pending writes remain on disk.
+ *
+ * [destructivePurgeEnabled] is an internal test seam for exercising the dormant purge machinery,
+ * not a runtime setting. Do not enable it in production before both safety prerequisites land. When
+ * enabled, [track] records account history and sign-out checks the current account's pending writes
+ * before terminating the shared instance. See docs/session-cache.md for the limitations.
  */
-class FirestoreCachePurger(
+class FirestoreCachePurger
+internal constructor(
     private val firestore: () -> FirebaseFirestore,
     private val preferences: SharedPreferences,
+    private val destructivePurgeEnabled: Boolean = false,
 ) {
   private val running = MutableStateFlow(false)
   @Volatile private var frozen = false
@@ -40,21 +45,27 @@ class FirestoreCachePurger(
     get() = frozen
 
   /**
-   * Records [uid] before its session writes; false if not. A failure stops purges in this process.
+   * Records [uid] synchronously; false if the history is unknown or persistence fails. A failure
+   * only stops the opt-in purge in this process: this is not a durable write-admission guarantee.
    */
   fun track(uid: String): Boolean {
-    val stored = preferences.getStringSet(UNCONFIRMED_KEY, null) ?: return false // Unknown history.
+    val stored =
+        preferences.getStringSet(UNCONFIRMED_KEY, null)?.toSet() ?: return false // Unknown history.
     return preferences.saveSet(UNCONFIRMED_KEY, stored + uid).also { if (!it) trackingLost = true }
   }
 
   /**
-   * Signs [uid] out and returns [signOut]'s result; purge failures are logged and never fail the
-   * sign-out. A requested sign-out always runs: cancelled during the check, it signs out without
-   * purging.
+   * Signs [uid] out and returns [signOut]'s result; purging is disabled by default. When enabled,
+   * purge failures never fail the sign-out. A requested sign-out always runs: cancelled during the
+   * check, it signs out without purging.
    */
   suspend fun signOut(uid: String, signOut: () -> Boolean): Boolean {
     frozen = true
     try {
+      if (!destructivePurgeEnabled) {
+        Log.i(TAG, "Cache purge disabled: durable write admission and in-flight gate are required")
+        return signOut()
+      }
       val confirmed =
           try {
             noPendingWrites()
@@ -88,7 +99,7 @@ class FirestoreCachePurger(
 
   /** Removes [uid], whose writes were confirmed; true when the record is known and now empty. */
   private fun confirm(uid: String): Boolean {
-    val stored = preferences.getStringSet(UNCONFIRMED_KEY, null) ?: return false
+    val stored = preferences.getStringSet(UNCONFIRMED_KEY, null)?.toSet() ?: return false
     val remaining = stored - uid
     val saved = preferences.saveSet(UNCONFIRMED_KEY, remaining)
     return saved && remaining.isEmpty() && !trackingLost

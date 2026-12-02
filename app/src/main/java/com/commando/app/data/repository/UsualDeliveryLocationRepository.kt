@@ -1,6 +1,7 @@
 package com.commando.app.data.repository
 
-// AI assistance: Claude Code (#546).
+// AI assistance: Claude Code (#546); OpenAI Codex (Sonar review fixes).
+import android.annotation.SuppressLint
 import android.content.Context
 import com.commando.app.model.Location
 import com.commando.app.model.TripLocations
@@ -39,6 +40,9 @@ class UsualDeliveryLocationRepositoryLocal(
     TripResult.Success(TripLocations.handoffPoints.firstOrNull { it.name == name })
   }
 
+  @SuppressLint(
+      "UseKtx"
+  ) // KTX edit(commit = true) discards the Boolean needed to report disk failures.
   override suspend fun set(location: Location?): TripResult<Unit> {
     if (location != null && location !in TripLocations.handoffPoints)
         return TripResult.Error(TripError.InvalidData)

@@ -60,18 +60,24 @@ internal class ProfileRouteActions(
     val selectLanguage: (AppLanguage) -> Unit,
 )
 
+/** App-owned models shared by Profile and its settings destinations. */
+internal data class ProfileRouteModels(
+    val profile: ProfileViewModel,
+    val usualLocation: UsualDeliveryLocationViewModel,
+    val publicNameWrites: PublicNameWritesViewModel,
+)
+
 /** Registers Profile and its settings pages around the app-owned shared Profile ViewModel. */
 internal fun NavGraphBuilder.profileRoutes(
     navController: NavHostController,
-    profileViewModel: ProfileViewModel,
-    usualLocation: UsualDeliveryLocationViewModel,
-    publicNameWrites: PublicNameWritesViewModel,
+    models: ProfileRouteModels,
     session: SessionDependencies,
     userId: String,
     isCommandoMode: () -> Boolean,
     photoSnackbarHost: SnackbarHostState,
     actions: ProfileRouteActions,
 ) {
+  val (profileViewModel, usualLocation, publicNameWrites) = models
   composable(route = CommandoScreens.Profile.name) {
     val profileUiState by profileViewModel.uiState.collectAsState()
     val (photo, onPhotoClick) = rememberProfilePhotoActions(profileViewModel, photoSnackbarHost)

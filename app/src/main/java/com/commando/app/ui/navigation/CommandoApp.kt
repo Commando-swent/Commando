@@ -485,9 +485,7 @@ private fun AuthenticatedApp(
 
       profileRoutes(
           navController = navController,
-          profileViewModel = profileViewModel,
-          usualLocation = usualLocation,
-          publicNameWrites = publicNameWrites,
+          models = ProfileRouteModels(profileViewModel, usualLocation, publicNameWrites),
           session = session,
           userId = userId,
           isCommandoMode = { appUiState.mode == AppMode.Commando },

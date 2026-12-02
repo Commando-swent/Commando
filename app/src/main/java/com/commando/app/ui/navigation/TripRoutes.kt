@@ -86,62 +86,13 @@ internal fun NavGraphBuilder.tripRoutes(
     )
   }
   composable(route = CommandoScreens.AvailableTrips.name) { entry ->
-    val availableTripsViewModel: AvailableTripsViewModel =
-        viewModel(viewModelStoreOwner = entry) {
-          // The resume observer below loads on entry and on every return.
-          AvailableTripsViewModel(
-              tripRepository,
-              locationFilter.selected,
-              loadImmediately = false,
-              criteria = locationFilter.criteria,
-          )
-        }
-    RefreshOnResume(availableTripsViewModel, availableTripsViewModel::retry)
-    val usual by usualLocation.uiState.collectAsState()
-    // Each visit starts on the usual location when no point is selected; the user can change or
-    // clear it for this visit (#546).
-    var defaultHandled by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(usual.location) {
-      val point = usual.location ?: return@LaunchedEffect
-      if (!defaultHandled) {
-        defaultHandled = true
-        if (locationFilter.selected.value == null) locationFilter.select(point)
-      }
-    }
-    val selectedPoint by locationFilter.selected.collectAsState()
-    val criteria by locationFilter.criteria.collectAsState()
-    AvailableTripsScreen(
-        viewModel = availableTripsViewModel,
-        selectedPoint = selectedPoint,
-        points = TripLocations.handoffPoints,
-        onSelectPoint = {
-          defaultHandled = true
-          locationFilter.select(it)
-        },
-        onClearPoint = {
-          defaultHandled = true
-          locationFilter.clear()
-        },
-        criteria = criteria,
-        onCriteriaChange = locationFilter::setCriteria,
-        onClearCriteria = locationFilter::clearCriteria,
-        presets = {
-          val presetState by savedSearchViewModel.uiState.collectAsState()
-          SavedTripSearches(
-              state = presetState,
-              onSave = { savedSearchViewModel.save(it, criteria) },
-              // A preset replaces the criteria only; the delivery point is kept.
-              onApply = { locationFilter.setCriteria(it.criteria) },
-              onRename = savedSearchViewModel::rename,
-              onDelete = savedSearchViewModel::delete,
-          )
-        },
-        onTripSelected = { tripId ->
-          navController.navigate(CommandoScreens.tripDetailsRoute(tripId))
-        },
-        onOpenMap = {
-          navController.navigate(CommandoScreens.TripMap.name) { launchSingleTop = true }
-        },
+    AvailableTripsRoute(
+        entry,
+        navController,
+        tripRepository,
+        locationFilter,
+        savedSearchViewModel,
+        usualLocation,
     )
   }
   composable(route = CommandoScreens.MyTrips.name) { entry ->
@@ -282,4 +233,73 @@ private fun rememberTripRating(
     }
     model
   }
+}
+
+/** Owns the trip-list state and the once-per-visit usual-location default. */
+@Composable
+private fun AvailableTripsRoute(
+    entry: NavBackStackEntry,
+    navController: NavHostController,
+    tripRepository: TripRepository,
+    locationFilter: TripLocationFilterViewModel,
+    savedSearchViewModel: SavedTripSearchViewModel,
+    usualLocation: UsualDeliveryLocationViewModel,
+) {
+  val availableTripsViewModel: AvailableTripsViewModel =
+      viewModel(viewModelStoreOwner = entry) {
+        // The resume observer below loads on entry and on every return.
+        AvailableTripsViewModel(
+            tripRepository,
+            locationFilter.selected,
+            loadImmediately = false,
+            criteria = locationFilter.criteria,
+        )
+      }
+  RefreshOnResume(availableTripsViewModel, availableTripsViewModel::retry)
+  val usual by usualLocation.uiState.collectAsState()
+  // Each visit starts on the usual location when no point is selected; the user can change or
+  // clear it for this visit (#546).
+  var defaultHandled by rememberSaveable { mutableStateOf(false) }
+  LaunchedEffect(usual.location) {
+    val point = usual.location ?: return@LaunchedEffect
+    if (!defaultHandled) {
+      defaultHandled = true
+      if (locationFilter.selected.value == null) locationFilter.select(point)
+    }
+  }
+  val selectedPoint by locationFilter.selected.collectAsState()
+  val criteria by locationFilter.criteria.collectAsState()
+  AvailableTripsScreen(
+      viewModel = availableTripsViewModel,
+      selectedPoint = selectedPoint,
+      points = TripLocations.handoffPoints,
+      onSelectPoint = {
+        defaultHandled = true
+        locationFilter.select(it)
+      },
+      onClearPoint = {
+        defaultHandled = true
+        locationFilter.clear()
+      },
+      criteria = criteria,
+      onCriteriaChange = locationFilter::setCriteria,
+      onClearCriteria = locationFilter::clearCriteria,
+      presets = {
+        val presetState by savedSearchViewModel.uiState.collectAsState()
+        SavedTripSearches(
+            state = presetState,
+            onSave = { savedSearchViewModel.save(it, criteria) },
+            // A preset replaces the criteria only; the delivery point is kept.
+            onApply = { locationFilter.setCriteria(it.criteria) },
+            onRename = savedSearchViewModel::rename,
+            onDelete = savedSearchViewModel::delete,
+        )
+      },
+      onTripSelected = { tripId ->
+        navController.navigate(CommandoScreens.tripDetailsRoute(tripId))
+      },
+      onOpenMap = {
+        navController.navigate(CommandoScreens.TripMap.name) { launchSingleTop = true }
+      },
+  )
 }

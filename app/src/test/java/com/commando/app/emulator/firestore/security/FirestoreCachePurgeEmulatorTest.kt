@@ -219,9 +219,8 @@ class FirestoreCachePurgeEmulatorTest {
 
   @Test
   fun writeHandedOffBeforeTheFreezeBlocksThePurgeAndOneAfterIsRefused() = runTest {
-    val email = "gate-${UUID.randomUUID()}@example.com"
-    val alice =
-        checkNotNull(auth.createUserWithEmailAndPassword(email, "password").await().user).uid
+    val email = "gate-${UUID.randomUUID()}@epfl.ch"
+    val alice = auth.signInNewUser(email) // Writes need a verified campus account (#529).
     purger.track(alice)
     val previous = firestore()
     previous.disableNetwork().await()
@@ -241,7 +240,7 @@ class FirestoreCachePurgeEmulatorTest {
     )
     assertSame(previous, firestore()) // Not purged: the early write is still on disk.
     previous.terminate().await()
-    auth.signInWithEmailAndPassword(email, "password").await()
+    auth.signInWithEmailAndPassword(email, "emulator-password").await()
     firestore().waitForPendingWrites().await()
     assertNotNull(photo(alice).get(Source.SERVER).await().getBlob("photo"))
   }

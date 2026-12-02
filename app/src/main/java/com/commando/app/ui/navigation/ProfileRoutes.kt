@@ -1,6 +1,7 @@
 package com.commando.app.ui.navigation
 
 // AI assistance: OpenAI Codex (#323). Claude Code: sign-out in progress (#464).
+// AI assistance: Claude Code (#546); OpenAI Codex (review fixes).
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.SnackbarHostState
@@ -43,6 +44,8 @@ import com.commando.app.ui.profile.ProfileViewModel
 import com.commando.app.ui.profile.PublicNameEditor
 import com.commando.app.ui.profile.PublicNameViewModel
 import com.commando.app.ui.profile.PublicNameWritesViewModel
+import com.commando.app.ui.profile.UsualDeliveryLocationScreen
+import com.commando.app.ui.profile.UsualDeliveryLocationViewModel
 import com.commando.app.ui.profile.rememberProfilePhotoActions
 
 /**
@@ -57,20 +60,28 @@ internal class ProfileRouteActions(
     val selectLanguage: (AppLanguage) -> Unit,
 )
 
+/** App-owned models shared by Profile and its settings destinations. */
+internal data class ProfileRouteModels(
+    val profile: ProfileViewModel,
+    val usualLocation: UsualDeliveryLocationViewModel,
+    val publicNameWrites: PublicNameWritesViewModel,
+)
+
 /** Registers Profile and its settings pages around the app-owned shared Profile ViewModel. */
 internal fun NavGraphBuilder.profileRoutes(
     navController: NavHostController,
-    profileViewModel: ProfileViewModel,
-    publicNameWrites: PublicNameWritesViewModel,
+    models: ProfileRouteModels,
     session: SessionDependencies,
     userId: String,
     isCommandoMode: () -> Boolean,
     photoSnackbarHost: SnackbarHostState,
     actions: ProfileRouteActions,
 ) {
+  val (profileViewModel, usualLocation, publicNameWrites) = models
   composable(route = CommandoScreens.Profile.name) {
     val profileUiState by profileViewModel.uiState.collectAsState()
     val (photo, onPhotoClick) = rememberProfilePhotoActions(profileViewModel, photoSnackbarHost)
+    val usual by usualLocation.uiState.collectAsState()
     ProfileScreen(
         uiState = profileUiState,
         onBack = { navController.popBackStack() },
@@ -97,7 +108,13 @@ internal fun NavGraphBuilder.profileRoutes(
           profileViewModel.beginEditing()
           navController.navigate(CommandoScreens.EditProfile.name) { launchSingleTop = true }
         },
+        usualLocation = usual.location?.name,
+        onUsualLocation = { navController.openScreen(CommandoScreens.UsualDeliveryLocation) },
     )
+  }
+  composable(route = CommandoScreens.UsualDeliveryLocation.name) {
+    val state by usualLocation.uiState.collectAsState()
+    UsualDeliveryLocationScreen(state, usualLocation::select) { navController.popBackStack() }
   }
   composable(route = CommandoScreens.PayoutOnboarding.name) { entry ->
     val model: PayoutOnboardingViewModel =

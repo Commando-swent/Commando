@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="profile_delivery">Livraison</string>
+    <string name="usual_location_title">Lieu de livraison habituel</string>
+    <string name="usual_location_not_set">Non défini</string>
+    <string name="usual_location_places">Lieux de remise EPFL</string>
+    <string name="usual_location_current">Actuel</string>
+    <string name="usual_location_clear">Effacer le lieu habituel</string>
+    <string name="usual_location_help">La liste des trajets démarre sur ce lieu. Enregistré pour ce compte sur cet appareil ; vous pouvez toujours choisir un autre lieu lors de la recherche.</string>
+    <string name="usual_location_save_failed">Impossible d\'enregistrer votre lieu habituel. Réessayez.</string>
+</resources>

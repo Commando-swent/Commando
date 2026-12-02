@@ -2,6 +2,7 @@ package com.commando.app.ui.navigation
 
 // AI assistance: Claude Code for the incoming-orders (#147), checklist (#193) and password-reset
 // (#397) destinations.
+// AI assistance: Claude Code (#546); OpenAI Codex (review fixes).
 import android.net.Uri
 import androidx.annotation.StringRes
 import com.commando.app.R
@@ -26,6 +27,7 @@ enum class CommandoScreens(
   PayoutOnboarding(title = R.string.payouts_title),
   ProfileHelp(title = R.string.profile_help),
   ProfileLanguage(title = R.string.profile_language),
+  UsualDeliveryLocation(title = R.string.usual_location_title),
   Notifications(title = R.string.notifications_title),
   NotificationPreferences(title = R.string.notifications_preferences),
   AvailableTrips(title = R.string.trips_title, showModeSelector = true, showBottomBar = true),

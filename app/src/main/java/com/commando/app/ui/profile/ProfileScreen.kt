@@ -3,6 +3,7 @@ package com.commando.app.ui.profile
 // AI assistance: OpenAI Codex (notification menu entries). Claude Code: sign-out in progress
 // (#464).
 
+// AI assistance: Claude Code (#546); OpenAI Codex (review fixes).
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
@@ -64,6 +65,8 @@ fun ProfileScreen(
     onLanguage: (() -> Unit)? = null,
     onNotifications: (() -> Unit)? = null,
     onNotificationPreferences: (() -> Unit)? = null,
+    usualLocation: String? = null,
+    onUsualLocation: (() -> Unit)? = null,
     onPayouts: (() -> Unit)? = null,
 ) {
   Column(
@@ -115,6 +118,19 @@ fun ProfileScreen(
         }
         is ProfileUiState.Content -> {
           ProfileInformation(uiState, onEdit = onEdit, photo = photo, onPhotoClick = onPhotoClick)
+          onUsualLocation?.let {
+            ProfileMenuSection(R.string.profile_delivery) {
+              ProfileMenuRow(
+                  R.string.usual_location_title,
+                  it,
+                  Modifier.testTag(UsualDeliveryLocationTestTags.ROW),
+                  R.drawable.ic_trip_map_pin,
+                  usualLocation ?: stringResource(R.string.usual_location_not_set),
+                  // The trip pin is drawn dark; the Profile icons use the primary color.
+                  iconTint = MaterialTheme.colorScheme.primary,
+              )
+            }
+          }
           ProfileMenuSection(R.string.profile_account) {
             ProfileMenuRow(
                 R.string.profile_order_history,

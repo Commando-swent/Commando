@@ -2,7 +2,7 @@ package com.commando.app.ui.profile
 
 // AI assistance: OpenAI Codex (#484).
 import androidx.activity.ComponentActivity
-import androidx.compose.runtime.mutableStateOf
+import androidx.annotation.StringRes
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -25,53 +25,91 @@ class PayoutOnboardingScreenTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
   @Test
-  fun actionsFollowProviderProgressAndRecoverFromAnError() {
-    val state = mutableStateOf(PayoutOnboardingState(status = PayoutSetupStatus.Incomplete))
-    var backed = 0
-    var resumed = 0
-    var refreshed = 0
-    compose.setContent {
-      SampleAppTheme {
-        PayoutOnboardingScreen(
-            state.value,
-            onBack = { backed += 1 },
-            onContinue = { resumed += 1 },
-            onRefresh = { refreshed += 1 },
-        )
-      }
-    }
+  fun requiredSetupStartsOnboarding() {
+    var continued = 0
+    show(PayoutOnboardingState(status = PayoutSetupStatus.Required), onContinue = { continued++ })
 
-    compose.onNodeWithText(compose.activity.getString(R.string.payouts_finish)).assertIsDisplayed()
-    compose.onNodeWithText(compose.activity.getString(R.string.payouts_resume)).performClick()
-    compose.runOnIdle {
-      assertEquals(1, resumed)
-      state.value = PayoutOnboardingState(status = PayoutSetupStatus.VerificationPending)
-    }
-    compose
-        .onNodeWithText(compose.activity.getString(R.string.payouts_verification))
-        .assertIsDisplayed()
-    compose.onNodeWithText(compose.activity.getString(R.string.payouts_check_status)).performClick()
-    compose.runOnIdle {
-      assertEquals(1, refreshed)
-      state.value = PayoutOnboardingState(busy = true)
-    }
-    compose.onNodeWithText("Check status").assertDoesNotExist()
-    compose.runOnIdle {
-      state.value = PayoutOnboardingState(status = PayoutSetupStatus.Ready, busy = true)
-    }
-    compose.onNodeWithText("Back to profile").assertIsNotEnabled()
-    compose.runOnIdle {
-      state.value = PayoutOnboardingState(status = PayoutSetupStatus.Ready, unavailable = true)
-    }
-    compose
-        .onNodeWithText("Could not reach payout setup. Check your connection and try again.")
-        .assertIsDisplayed()
-    compose.onNodeWithText("Retry").performScrollTo().performClick()
-    compose.runOnIdle {
-      assertEquals(2, refreshed)
-      state.value = PayoutOnboardingState(status = PayoutSetupStatus.Ready)
-    }
-    compose.onNodeWithText("Back to profile").performScrollTo().performClick()
+    text(R.string.payouts_activate).assertIsDisplayed()
+    text(R.string.payouts_continue).performScrollTo().performClick()
+
+    compose.runOnIdle { assertEquals(1, continued) }
+  }
+
+  @Test
+  fun incompleteSetupResumesOnboarding() {
+    var resumed = 0
+    show(PayoutOnboardingState(status = PayoutSetupStatus.Incomplete), onContinue = { resumed++ })
+
+    text(R.string.payouts_finish).assertIsDisplayed()
+    text(R.string.payouts_resume).performScrollTo().performClick()
+
+    compose.runOnIdle { assertEquals(1, resumed) }
+  }
+
+  @Test
+  fun pendingVerificationCanRefreshStatus() {
+    var refreshed = 0
+    show(
+        PayoutOnboardingState(status = PayoutSetupStatus.VerificationPending),
+        onRefresh = { refreshed++ },
+    )
+
+    text(R.string.payouts_verification).assertIsDisplayed()
+    text(R.string.payouts_check_status).performScrollTo().performClick()
+
+    compose.runOnIdle { assertEquals(1, refreshed) }
+  }
+
+  @Test
+  fun readySetupReturnsToProfile() {
+    var backed = 0
+    show(PayoutOnboardingState(status = PayoutSetupStatus.Ready), onBack = { backed++ })
+
+    text(R.string.payouts_active).assertIsDisplayed()
+    text(R.string.payouts_back_to_profile).performScrollTo().performClick()
+
     compose.runOnIdle { assertEquals(1, backed) }
+  }
+
+  @Test
+  fun initialLoadHidesTheStatusAction() {
+    show(PayoutOnboardingState(busy = true))
+
+    text(R.string.payouts_check_status).assertDoesNotExist()
+  }
+
+  @Test
+  fun refreshingDisablesTheReadyAction() {
+    show(PayoutOnboardingState(status = PayoutSetupStatus.Ready, busy = true))
+
+    text(R.string.payouts_back_to_profile).assertIsNotEnabled()
+  }
+
+  @Test
+  fun unavailableSetupOffersRetryAndKeepsLastKnownStatus() {
+    var refreshed = 0
+    show(
+        PayoutOnboardingState(status = PayoutSetupStatus.Ready, unavailable = true),
+        onRefresh = { refreshed++ },
+    )
+
+    text(R.string.payouts_unavailable).assertIsDisplayed()
+    text(R.string.payouts_active).assertIsDisplayed()
+    text(R.string.payouts_retry).performScrollTo().performClick()
+
+    compose.runOnIdle { assertEquals(1, refreshed) }
+  }
+
+  private fun text(@StringRes id: Int) = compose.onNodeWithText(compose.activity.getString(id))
+
+  private fun show(
+      state: PayoutOnboardingState,
+      onBack: () -> Unit = {},
+      onContinue: () -> Unit = {},
+      onRefresh: () -> Unit = {},
+  ) {
+    compose.setContent {
+      SampleAppTheme { PayoutOnboardingScreen(state, onBack, onContinue, onRefresh) }
+    }
   }
 }

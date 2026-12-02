@@ -12,12 +12,16 @@ package com.commando.app.ui.navigation
 // Order into the order-flow routes (#379).
 import android.content.Context
 import android.widget.Toast
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -30,7 +34,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.credentials.exceptions.ClearCredentialException
 import androidx.lifecycle.ViewModel
@@ -87,11 +93,14 @@ import com.commando.app.ui.session.SessionRefreshDialog
 import com.commando.app.ui.session.SessionViewModel
 import com.commando.app.ui.trips.SavedTripSearchViewModel
 import com.commando.app.ui.trips.TripLocationFilterViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** The form and session share the same repository; tests can inject an in-memory implementation. */
 @Composable
@@ -185,16 +194,20 @@ fun CommandoApp(
         composable(route = CommandoScreens.App.name) {
           // Until the previous account's cache is purged, getInstance() returns the instance being
           // terminated, so the next account's repositories are created only afterwards (#464).
-          if (purging) {
-            val purgeLabel = stringResource(R.string.sign_out_cache_purge)
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-              CircularProgressIndicator(Modifier.semantics { contentDescription = purgeLabel })
-            }
+          // The account is durably recorded before its repositories exist, so none can write first
+          // (#549). The record is saved off the main thread.
+          val admitted by cachePurge.admitted.collectAsState()
+          LaunchedEffect(user.uid, purging) { if (!purging) cachePurge.admit(user.uid) }
+          if (purging || admitted != user.uid) {
+            AdmissionGate(
+                purging,
+                admitted == ADMISSION_FAILED,
+                onRetry = { cachePurge.admit(user.uid) },
+                // Auth sign-out queues no Firestore write, so it is safe before admission.
+                onSignOut = { sessionViewModel.signOut() },
+            )
             return@composable
           }
-          // Best-effort history only: destructive purging stays disabled until write admission
-          // requires durable tracking. In-flight writers are covered by the write gate (#542).
-          remember { cachePurge.track(user.uid) }
           val session =
               rememberSessionDependencies(
                   userId = user.uid,
@@ -507,8 +520,27 @@ private class CachePurgeViewModel(private val purger: FirestoreCachePurger?) : V
   private val running = MutableStateFlow(false)
   val signingOut: StateFlow<Boolean> = running.asStateFlow()
   val purging: StateFlow<Boolean> = purger?.purging ?: MutableStateFlow(false)
+  private val admittedUid = MutableStateFlow<String?>(null)
+  private var admission: Job? = null
 
-  fun track(uid: String) = purger?.track(uid)
+  /** The account whose writes are admitted, or [ADMISSION_FAILED]; null while recording. */
+  val admitted: StateFlow<String?> = admittedUid.asStateFlow()
+
+  /** Records [uid] on the IO dispatcher before its session starts; a retry after a failure. */
+  fun admit(uid: String) {
+    if (admittedUid.value == uid) return
+    // Only the latest request publishes: a late result for another account must not replace it.
+    admission?.cancel()
+    admittedUid.value = null
+    if (purger == null) {
+      admittedUid.value = uid
+      return
+    }
+    admission = viewModelScope.launch {
+      val recorded = withContext(Dispatchers.IO) { purger.track(uid) }
+      admittedUid.value = if (recorded) uid else ADMISSION_FAILED
+    }
+  }
 
   fun signOut(uid: String, signOut: () -> Boolean, onSignedOut: suspend () -> Unit) {
     if (running.value) return
@@ -520,7 +552,11 @@ private class CachePurgeViewModel(private val purger: FirestoreCachePurger?) : V
           } finally {
             running.value = false
           }
-      if (signedOut) onSignedOut()
+      if (signedOut) {
+        // The sign-out removed the account from the record: its next session records it again.
+        admittedUid.value = null
+        onSignedOut()
+      }
     }
   }
 }
@@ -535,3 +571,34 @@ internal fun chatDraftOwner(
       it.destination.route == CommandoScreens.OrderDetails.route &&
           it.arguments?.getString(CommandoScreens.ORDER_ID_ARGUMENT) == orderId
     } ?: entry
+
+/** Never a Firebase UID, which has no spaces. */
+private const val ADMISSION_FAILED = "admission failed"
+
+/** Waits for the purge or the account record; offers a retry when the record failed (#549). */
+@Composable
+private fun AdmissionGate(
+    purging: Boolean,
+    failed: Boolean,
+    onRetry: () -> Unit,
+    onSignOut: () -> Unit,
+) {
+  Column(
+      Modifier.fillMaxSize(),
+      verticalArrangement = Arrangement.Center,
+      horizontalAlignment = Alignment.CenterHorizontally,
+  ) {
+    if (failed) {
+      Text(
+          stringResource(R.string.session_admission_failed),
+          Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+      )
+      TextButton(onRetry) { Text(stringResource(R.string.session_admission_retry)) }
+      TextButton(onSignOut) { Text(stringResource(R.string.nav_sign_out)) }
+    } else {
+      val label =
+          stringResource(if (purging) R.string.sign_out_cache_purge else R.string.session_admission)
+      CircularProgressIndicator(Modifier.semantics { contentDescription = label })
+    }
+  }
+}

@@ -36,7 +36,8 @@ class MainActivity : AppCompatActivity() {
             color = MaterialTheme.colorScheme.background,
         ) {
           val auth = remember { AuthRepositoryProvider.repository }
-          // Coordinates sign-out; destructive purging remains disabled pending durable tracking.
+          // Purges Firestore's disk cache on sign-out when no account may have queued writes
+          // (#549).
           // Shared by the process, so a recreated activity sees the same sign-out.
           val purger = remember { FirestoreCachePurger.shared(applicationContext) }
           val photos = remember { ProfilePhotoRepositoryFirestore(contentResolver, auth) }

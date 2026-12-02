@@ -1,17 +1,22 @@
 package com.commando.app.data.cache
 
-// AI assistance: Claude Code (#464).
+// AI assistance: Claude Code (#464, #542).
 import android.content.Context
 import android.content.SharedPreferences
 import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import io.mockk.verifyOrder
+import java.util.concurrent.CountDownLatch
+import kotlin.concurrent.thread
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -38,30 +43,36 @@ class FirestoreCachePurgerTest {
       }
   private val preferences =
       RuntimeEnvironment.getApplication().getSharedPreferences("purge", Context.MODE_PRIVATE)
+  private val writes = FirestoreWriteGate()
   private val purger =
-      FirestoreCachePurger({ firestore }, preferences, destructivePurgeEnabled = true).also {
-        FirestoreCachePurger.startTracking(preferences, freshInstall = true)
-      }
+      FirestoreCachePurger(
+              { firestore },
+              preferences,
+              destructivePurgeEnabled = true,
+              writes = writes,
+          )
+          .also { FirestoreCachePurger.startTracking(preferences, freshInstall = true) }
 
   private fun signOut(result: Boolean): () -> Boolean = {
     calls += "signOut"
     verify(exactly = 1) { firestore.waitForPendingWrites() } // Checked while still signed in.
     assertFalse(purger.purging.value)
-    assertTrue(purger.writesFrozen)
+    assertTrue(writes.isFrozen())
     result
   }
 
   @Test
   fun productionDefaultSignsOutWithoutResolvingOrPurgingFirestore() = runTest {
-    val disabled = FirestoreCachePurger({ error("Must not resolve Firestore") }, preferences)
+    val disabled =
+        FirestoreCachePurger({ error("Must not resolve Firestore") }, preferences, writes = writes)
     assertTrue(disabled.track("alice"))
     assertTrue(
         disabled.signOut("alice") {
-          assertTrue(disabled.writesFrozen)
+          assertTrue(writes.isFrozen())
           true
         }
     )
-    assertFalse(disabled.writesFrozen)
+    assertFalse(writes.isFrozen())
     assertFalse(disabled.purging.value)
     assertEquals(0L, testScheduler.currentTime)
   }
@@ -112,9 +123,10 @@ class FirestoreCachePurgerTest {
 
   @Test
   fun productionDefaultFailedSignOutRestoresTheWriteGuard() = runTest {
-    val disabled = FirestoreCachePurger({ error("Must not resolve Firestore") }, preferences)
+    val disabled =
+        FirestoreCachePurger({ error("Must not resolve Firestore") }, preferences, writes = writes)
     assertFalse(disabled.signOut("alice") { false })
-    assertFalse(disabled.writesFrozen)
+    assertFalse(writes.isFrozen())
   }
 
   @Test
@@ -132,7 +144,7 @@ class FirestoreCachePurgerTest {
       firestore.clearPersistence()
     }
     assertFalse(purger.purging.value)
-    assertFalse(purger.writesFrozen)
+    assertFalse(writes.isFrozen())
   }
 
   @Test
@@ -185,17 +197,17 @@ class FirestoreCachePurgerTest {
   }
 
   @Test
-  fun recreatedActivitySeesTheSignOutOfTheSharedPurger() = runTest {
+  fun theSharedPurgerFreezesTheGateRepositoriesUseByDefault() = runTest {
     val context = RuntimeEnvironment.getApplication()
     var frozen = false
-    // MainActivity's photo guard reads the shared purger the sign-out flow uses.
     assertTrue(
         FirestoreCachePurger.shared(context).signOut("alice") {
-          frozen = FirestoreCachePurger.shared(context).writesFrozen
+          frozen = FirestoreWriteGate.process.isFrozen()
           true
         }
     )
     assertTrue(frozen)
+    assertFalse(FirestoreWriteGate.process.isFrozen())
   }
 
   @Test
@@ -272,4 +284,60 @@ class FirestoreCachePurgerTest {
         )
     assertTrue(purger.signOut("alice") { true })
   }
+
+  @Test
+  fun writeAdmittedBeforeSignOutButHandedOffAfterTheFreezeIsRefused() = runTest {
+    val check = TaskCompletionSource<Void>()
+    every { firestore.waitForPendingWrites() } returns check.task
+    every { firestore.runBatch(any()) } returns Tasks.forResult(null)
+    val tripRead = CompletableDeferred<Unit>()
+    // The session check passed; the repository suspends (reads a trip) before its hand-off.
+    val write = async {
+      tripRead.await()
+      runCatching { writes.enqueue { firestore.runBatch {} } }.exceptionOrNull()
+    }
+    runCurrent()
+    val signOut = launch { assertTrue(purger.signOut("alice") { true }) }
+    runCurrent()
+    assertTrue(writes.isFrozen())
+    assertFalse(signOut.isCompleted)
+    tripRead.complete(Unit)
+    assertEquals(
+        FirebaseFirestoreException.Code.UNAUTHENTICATED,
+        (write.await() as FirebaseFirestoreException).code,
+    )
+    check.setResult(null)
+    signOut.join()
+    verify(exactly = 0) { firestore.runBatch(any()) }
+    verify(exactly = 1) { firestore.clearPersistence() }
+  }
+
+  @Test
+  fun handOffInFlightWhenSignOutStartsIsQueuedBeforeThePendingWritesCheck() {
+    every { firestore.runBatch(any()) } returns Tasks.forResult(null)
+    val entered = CountDownLatch(1)
+    val release = CountDownLatch(1)
+    val writer = thread {
+      writes.enqueue {
+        entered.countDown()
+        release.await()
+        firestore.runBatch {}
+      }
+    }
+    entered.await()
+    val signingOut = thread { runBlocking { purger.signOut("alice") { true } } }
+    awaitBlocked(signingOut) // In freeze(), behind the hand-off.
+    verify(exactly = 0) { firestore.waitForPendingWrites() }
+    release.countDown()
+    writer.join()
+    signingOut.join()
+    verifyOrder {
+      firestore.runBatch(any())
+      firestore.waitForPendingWrites()
+      firestore.terminate()
+    }
+  }
 }
+
+/** True when [FirestoreWriteGate.enqueue] refuses writes. */
+internal fun FirestoreWriteGate.isFrozen() = runCatching { enqueue {} }.isFailure

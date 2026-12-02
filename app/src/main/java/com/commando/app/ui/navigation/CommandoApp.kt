@@ -193,7 +193,7 @@ fun CommandoApp(
             return@composable
           }
           // Best-effort history only: destructive purging stays disabled until write admission
-          // requires durable tracking and all in-flight writers are covered (#542).
+          // requires durable tracking. In-flight writers are covered by the write gate (#542).
           remember { cachePurge.track(user.uid) }
           val session =
               rememberSessionDependencies(

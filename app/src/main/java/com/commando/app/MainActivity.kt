@@ -36,13 +36,10 @@ class MainActivity : AppCompatActivity() {
             color = MaterialTheme.colorScheme.background,
         ) {
           val auth = remember { AuthRepositoryProvider.repository }
-          // Coordinates sign-out; destructive purging remains disabled pending #542 and durable
-          // tracking.
-          // Shared by the process, so a recreated activity's photo guard sees the same sign-out.
+          // Coordinates sign-out; destructive purging remains disabled pending durable tracking.
+          // Shared by the process, so a recreated activity sees the same sign-out.
           val purger = remember { FirestoreCachePurger.shared(applicationContext) }
-          val photos = remember {
-            ProfilePhotoRepositoryFirestore(contentResolver, auth) { !purger.writesFrozen }
-          }
+          val photos = remember { ProfilePhotoRepositoryFirestore(contentResolver, auth) }
           CommandoApp(
               repository = auth,
               photoRepository = photos,

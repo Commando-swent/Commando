@@ -3,6 +3,8 @@ package com.commando.app.data.repository
 // AI assistance: OpenAI Codex; trip-owner query (#147), error mapping (#193), Commando cancellation
 // (#401), open-order counter (#449): Claude Code. Trusted reliability tracking (#387): OpenAI
 // Codex.
+// AI assistance: Claude Code, sign-out write gate (#542).
+import com.commando.app.data.cache.FirestoreWriteGate
 import com.commando.app.model.NotificationEventType
 import com.commando.app.model.Order
 import com.commando.app.model.OrderDecision
@@ -46,7 +48,10 @@ internal constructor(
   constructor(
       currentUserId: () -> String?,
       firestore: FirebaseFirestore? = null,
-  ) : this(FirebaseOrderFirestoreDataSource(firestore, currentUserId), currentUserId)
+  ) : this(
+      FirebaseOrderFirestoreDataSource(firestore, currentUserId = currentUserId),
+      currentUserId,
+  )
 
   private val submissions = Mutex()
   private val pending = mutableMapOf<Pair<String, OrderDraft>, String>()
@@ -324,6 +329,7 @@ internal interface OrderFirestoreDataSource {
  */
 internal class FirebaseOrderFirestoreDataSource(
     private val instance: FirebaseFirestore? = null,
+    private val writes: FirestoreWriteGate = FirestoreWriteGate.process,
     private val currentUserId: (() -> String?)? = null,
 ) : OrderFirestoreDataSource {
   private val firestore
@@ -341,13 +347,16 @@ internal class FirebaseOrderFirestoreDataSource(
                 "Order creation failed",
                 FirebaseFirestoreException.Code.NOT_FOUND,
             )
-    firestore
-        .runBatch { batch ->
-          batch.set(ref, data)
-          batch.setEvent(id, recipient, NotificationEventType.ORDER_PLACED)
-          val tripId = data.getValue("tripId") as String
-          batch.update(tripReference(tripId), openOrderCountMove(1))
-          batch.set(counterWitness(tripId), mapOf(FIELD_LAST_ORDER_ID to id))
+    // The trip read above suspends: sign-out may have started, so the gate admits the batch (#542).
+    writes
+        .enqueue {
+          firestore.runBatch { batch ->
+            batch.set(ref, data)
+            batch.setEvent(id, recipient, NotificationEventType.ORDER_PLACED)
+            val tripId = data.getValue("tripId") as String
+            batch.update(tripReference(tripId), openOrderCountMove(1))
+            batch.set(counterWitness(tripId), mapOf(FIELD_LAST_ORDER_ID to id))
+          }
         }
         .await()
     return checkNotNull(get(ref.id))

@@ -1,7 +1,7 @@
 package com.commando.app.ui.navigation
 
 // AI assistance: OpenAI Codex (real-trip map integration). Claude Code: connectivity banner (#393),
-// cache purge on sign-out (#464); password reset (#397).
+// cache purge on sign-out (#464); password reset (#397); durable write admission (#549).
 
 import android.content.Context
 import android.content.Intent
@@ -40,6 +40,7 @@ import androidx.credentials.exceptions.ClearCredentialUnknownException
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
 import com.commando.app.R
+import com.commando.app.data.cache.ControlledPreferences
 import com.commando.app.data.cache.FirestoreCachePurger
 import com.commando.app.data.connectivity.ConnectivityMonitor
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
@@ -111,6 +112,8 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -428,6 +431,7 @@ class CommandoAppTest {
 
   // These fixtures use unsupported store names, so the catalogue never queries this stub.
   private val products = StubProductRepository()
+  private var sessionsStarted = 0 // Order repositories created by show().
 
   private val publicProfiles = PublicProfileTestRepository()
 
@@ -464,7 +468,10 @@ class CommandoAppTest {
             productRepository = products,
             publicProfileRepositoryFactory = { publicProfiles },
             ratingRepositoryFactory = ratings ?: { RecordingRatings(it, ratingIds) },
-            orderRepositoryFactory = { FakeOrderRepository(it, tripRepository = trips) },
+            orderRepositoryFactory = {
+              sessionsStarted++
+              FakeOrderRepository(it, tripRepository = trips)
+            },
             positionRepositoryFactory = {
               FakeCommandoPositionRepository(MutableStateFlow(repository.currentUser?.uid))
             },
@@ -494,6 +501,12 @@ class CommandoAppTest {
 
   private fun assertScreen(tag: String) {
     compose.onNodeWithTag(tag).assertIsDisplayed()
+  }
+
+  /** With a purger, the account is recorded on the IO dispatcher before its session starts. */
+  private fun awaitScreen(tag: String) {
+    compose.waitUntil(5_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+    assertScreen(tag)
   }
 
   private fun click(tag: String) {
@@ -1314,19 +1327,25 @@ class CommandoAppTest {
   }
 
   @Test
-  fun productionSignOutAndNextSessionDoNotNeedADestructivePurge() = runTest {
+  fun disabledPurgeSignOutAndNextSessionDoNotNeedADestructivePurge() = runTest {
     val repository = FakeAuthRepository(alice)
     show(
         repository,
         FakeTripRepository(currentUserId = "alice"),
-        cachePurger = FirestoreCachePurger({ error("Production must not purge") }, preferences()),
+        cachePurger =
+            FirestoreCachePurger(
+                { error("A disabled purger must not purge") },
+                preferences(),
+                destructivePurgeEnabled = false,
+            ),
     )
+    awaitScreen(NavigationTestTags.HOME_SCREEN)
     click(AppTestTags.PROFILE_BUTTON)
     click(NavigationTestTags.SIGN_OUT_BUTTON)
     assertScreen(WelcomeTestTags.SCREEN)
     repository.signInWithEmailResult = Result.success(bob)
     repository.signInWithEmail("", "")
-    assertScreen(NavigationTestTags.HOME_SCREEN)
+    awaitScreen(NavigationTestTags.HOME_SCREEN)
     compose.onNodeWithContentDescription(string(R.string.sign_out_cache_purge)).assertDoesNotExist()
   }
 
@@ -1346,6 +1365,7 @@ class CommandoAppTest {
         cachePurger =
             FirestoreCachePurger({ firestore }, preferences(), destructivePurgeEnabled = true),
     )
+    awaitScreen(NavigationTestTags.HOME_SCREEN)
     click(AppTestTags.PROFILE_BUTTON)
     click(NavigationTestTags.SIGN_OUT_BUTTON)
     assertScreen(WelcomeTestTags.SCREEN)
@@ -1355,7 +1375,90 @@ class CommandoAppTest {
     compose.onNodeWithTag(NavigationTestTags.HOME_SCREEN).assertDoesNotExist()
     compose.onNodeWithContentDescription(string(R.string.sign_out_cache_purge)).assertIsDisplayed()
     compose.runOnIdle { cleared.setResult(null) }
-    assertScreen(NavigationTestTags.HOME_SCREEN)
+    awaitScreen(NavigationTestTags.HOME_SCREEN)
+  }
+
+  @Test
+  fun homeAndSessionRepositoriesWaitUntilTheAccountIsRecorded() {
+    val release = CountDownLatch(1)
+    val preferences =
+        ControlledPreferences(preferences()).apply {
+          admits = { release.await(5, TimeUnit.SECONDS) }
+        }
+    show(
+        FakeAuthRepository(alice),
+        FakeTripRepository(currentUserId = "alice"),
+        cachePurger = FirestoreCachePurger({ error("No sign-out here") }, preferences),
+    )
+    compose.onNodeWithContentDescription(string(R.string.session_admission)).assertIsDisplayed()
+    compose.onNodeWithTag(NavigationTestTags.HOME_SCREEN).assertDoesNotExist()
+    assertEquals(0, sessionsStarted)
+    release.countDown()
+    awaitScreen(NavigationTestTags.HOME_SCREEN)
+    assertEquals(setOf("alice"), preferences.getStringSet("unconfirmed_uids", null))
+  }
+
+  @Test
+  fun aUidThatSpellsTheOldFailureMarkerIsNotAdmittedWithoutARecord() {
+    // Firebase accepts any UID string, including the text the failure state once used (#549).
+    val odd = AuthUser("admission failed", "Odd", "odd@epfl.ch", isEmailVerified = true)
+    val preferences = ControlledPreferences(preferences()).apply { admits = { false } }
+    show(
+        FakeAuthRepository(odd),
+        FakeTripRepository(currentUserId = "admission failed"),
+        cachePurger = FirestoreCachePurger({ error("No sign-out here") }, preferences),
+    )
+    val failed = string(R.string.session_admission_failed)
+    compose.waitUntil(5_000) {
+      compose.onAllNodesWithText(failed).fetchSemanticsNodes().isNotEmpty()
+    }
+    compose.onNodeWithTag(NavigationTestTags.HOME_SCREEN).assertDoesNotExist()
+    assertEquals(0, sessionsStarted)
+  }
+
+  @Test
+  fun recordThatReachesNoDiskOffersARetryInsteadOfHome() {
+    val preferences = ControlledPreferences(preferences()).apply { admits = { false } }
+    show(
+        FakeAuthRepository(alice),
+        FakeTripRepository(currentUserId = "alice"),
+        cachePurger = FirestoreCachePurger({ error("No sign-out here") }, preferences),
+    )
+    val failed = string(R.string.session_admission_failed)
+    compose.waitUntil(5_000) {
+      compose.onAllNodesWithText(failed).fetchSemanticsNodes().isNotEmpty()
+    }
+    compose.onNodeWithTag(NavigationTestTags.HOME_SCREEN).assertDoesNotExist()
+    assertEquals(0, sessionsStarted)
+    preferences.admits = { true } // The storage recovers.
+    compose.onNodeWithText(string(R.string.session_admission_retry)).performClick()
+    awaitScreen(NavigationTestTags.HOME_SCREEN)
+  }
+
+  @Test
+  fun signingBackInWithTheSameAccountRecordsItAgain() = runTest {
+    val firestore =
+        mockk<FirebaseFirestore> {
+          every { waitForPendingWrites() } returns Tasks.forResult(null)
+          every { terminate() } returns Tasks.forResult(null)
+          every { clearPersistence() } returns Tasks.forResult(null)
+        }
+    val preferences = preferences()
+    val repository = FakeAuthRepository(alice)
+    show(
+        repository,
+        FakeTripRepository(currentUserId = "alice"),
+        cachePurger = FirestoreCachePurger({ firestore }, preferences),
+    )
+    awaitScreen(NavigationTestTags.HOME_SCREEN)
+    click(AppTestTags.PROFILE_BUTTON)
+    click(NavigationTestTags.SIGN_OUT_BUTTON)
+    assertScreen(WelcomeTestTags.SCREEN)
+    assertEquals(emptySet<String>(), preferences.getStringSet("unconfirmed_uids", null))
+    repository.signInWithEmailResult = Result.success(alice)
+    repository.signInWithEmail("", "")
+    awaitScreen(NavigationTestTags.HOME_SCREEN)
+    assertEquals(setOf("alice"), preferences.getStringSet("unconfirmed_uids", null))
   }
 
   @Test
@@ -1379,6 +1482,7 @@ class CommandoAppTest {
         cachePurger =
             FirestoreCachePurger({ firestore }, preferences(), destructivePurgeEnabled = true),
     )
+    awaitScreen(NavigationTestTags.HOME_SCREEN)
     click(AppTestTags.PROFILE_BUTTON)
     val button = compose.onNodeWithTag(NavigationTestTags.SIGN_OUT_BUTTON)
     val tap = button.fetchSemanticsNode().config[SemanticsActions.OnClick].action!!

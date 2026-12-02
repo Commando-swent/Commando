@@ -1,6 +1,6 @@
 package com.commando.app.data.cache
 
-// AI assistance: Claude Code (#464, #542).
+// AI assistance: Claude Code (#464, #542, #549).
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
@@ -16,25 +16,22 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Coordinates sign-out and the optional destructive Firestore cache purge (#464).
+ * Signs out, then deletes Firestore's disk cache, which every account on the device shares (#464).
+ * See docs/session-cache.md. Clearing also deletes unconfirmed writes, so the purge runs only when
+ * no account may still have some:
+ * - [track] durably records an account before its session may write, or durably makes the history
+ *   unknown, which disables purging on this device (#549);
+ * - a sign-out removes its account once its [FirebaseFirestore.waitForPendingWrites] check passed;
+ * - [writes] is frozen for the whole sign-out, so no write is queued after the check started
+ *   (#542).
  *
- * Destructive purging is DISABLED in production until durable write admission is implemented. This
- * default survives process death and does not depend on account-marker persistence succeeding.
- * Existing cache and pending writes remain on disk.
- *
- * [writes] is frozen for the whole sign-out, so no write can be queued after the pending-write
- * check started (#542).
- *
- * [destructivePurgeEnabled] is an internal test seam for exercising the dormant purge machinery,
- * not a runtime setting. Do not enable it in production before durable write admission lands. When
- * enabled, [track] records account history and sign-out checks the current account's pending writes
- * before terminating the shared instance. See docs/session-cache.md for the limitations.
+ * [destructivePurgeEnabled] is a test seam that keeps the cache, as before #549.
  */
 class FirestoreCachePurger
 internal constructor(
     private val firestore: () -> FirebaseFirestore,
     private val preferences: SharedPreferences,
-    private val destructivePurgeEnabled: Boolean = false,
+    private val destructivePurgeEnabled: Boolean = true,
     private val writes: FirestoreWriteGate = FirestoreWriteGate.process,
 ) {
   private val running = MutableStateFlow(false)
@@ -44,25 +41,32 @@ internal constructor(
   val purging: StateFlow<Boolean> = running.asStateFlow()
 
   /**
-   * Records [uid] synchronously; false if the history is unknown or persistence fails. A failure
-   * only stops the opt-in purge in this process: this is not a durable write-admission guarantee.
+   * Durably records [uid] before its session may write (#549); it blocks on disk, so call it off
+   * the main thread. If the record cannot be saved, it is durably dropped instead: an unknown
+   * history never purges, even after a process death. False only when neither reached the disk, and
+   * then the session must not start.
    */
+  @Synchronized
   fun track(uid: String): Boolean {
+    // Unknown history never purges. A failed commit updates memory but not the disk, so this
+    // commit reports whether the disk caught up before the session may write (#549 review).
     val stored =
-        preferences.getStringSet(UNCONFIRMED_KEY, null)?.toSet() ?: return false // Unknown history.
-    return preferences.saveSet(UNCONFIRMED_KEY, stored + uid).also { if (!it) trackingLost = true }
+        preferences.getStringSet(UNCONFIRMED_KEY, null)?.toSet()
+            ?: return preferences.saveSet(UNCONFIRMED_KEY, null)
+    if (preferences.saveSet(UNCONFIRMED_KEY, stored + uid)) return true
+    trackingLost = true
+    return preferences.saveSet(UNCONFIRMED_KEY, null)
   }
 
   /**
-   * Signs [uid] out and returns [signOut]'s result; purging is disabled by default. When enabled,
-   * purge failures never fail the sign-out. A requested sign-out always runs: cancelled during the
-   * check, it signs out without purging.
+   * Signs [uid] out and returns [signOut]'s result; purge failures never fail the sign-out. A
+   * requested sign-out always runs: cancelled during the check, it signs out without purging.
    */
   suspend fun signOut(uid: String, signOut: () -> Boolean): Boolean {
     writes.freeze()
     try {
       if (!destructivePurgeEnabled) {
-        Log.i(TAG, "Cache purge disabled: durable write admission and in-flight gate are required")
+        Log.i(TAG, "Cache purge disabled")
         return signOut()
       }
       val confirmed =
@@ -96,8 +100,13 @@ internal constructor(
     }
   }
 
-  /** Removes [uid], whose writes were confirmed; true when the record is known and now empty. */
+  /**
+   * Removes [uid], whose writes were confirmed; true when the record is known and now empty. A
+   * record without [STARTED_KEY] comes from a build whose tracking was best effort: unknown.
+   */
+  @Synchronized
   private fun confirm(uid: String): Boolean {
+    if (!preferences.getBoolean(STARTED_KEY, false)) return false
     val stored = preferences.getStringSet(UNCONFIRMED_KEY, null)?.toSet() ?: return false
     val remaining = stored - uid
     val saved = preferences.saveSet(UNCONFIRMED_KEY, remaining)
@@ -121,6 +130,7 @@ internal constructor(
     const val CHECK_TIMEOUT_MS = 2_000L
     private const val PREFERENCES = "firestore_cache_purge"
     private const val UNCONFIRMED_KEY = "unconfirmed_uids"
+    private const val STARTED_KEY = "tracking_started"
     private const val TAG = "FirestoreCachePurger"
     @Volatile private var shared: FirestoreCachePurger? = null
 
@@ -142,20 +152,26 @@ internal constructor(
         }
 
     /**
-     * Starts an empty record on a [freshInstall] only: an updated install may hold writes queued by
-     * a version that recorded no account, so its record stays unknown and it never purges.
+     * Starts an empty record once, on a [freshInstall] only: an updated install may hold writes
+     * queued by a version that recorded no account, so its record stays unknown and it never
+     * purges. [STARTED_KEY] is saved in the same commit, so a record [track] dropped later is never
+     * recreated: `firstInstallTime == lastUpdateTime` stays true until the next update.
      */
     fun startTracking(preferences: SharedPreferences, freshInstall: Boolean) {
-      if (freshInstall && !preferences.contains(UNCONFIRMED_KEY))
-          preferences.saveSet(UNCONFIRMED_KEY, emptySet())
+      if (freshInstall && !preferences.contains(STARTED_KEY)) preferences.startRecord()
     }
+
+    @SuppressLint("UseKtx")
+    private fun SharedPreferences.startRecord() =
+        edit().putStringSet(UNCONFIRMED_KEY, emptySet()).putBoolean(STARTED_KEY, true).commit()
   }
 }
 
 /**
- * Writes the unconfirmed accounts synchronously and reports whether they reached the disk. The KTX
- * `edit {}` drops that result, which the purge needs to stay conservative.
+ * Writes the unconfirmed accounts synchronously, or removes them when [values] is null, and reports
+ * whether that reached the disk. The KTX `edit {}` drops that result, which the purge needs to stay
+ * conservative.
  */
 @SuppressLint("UseKtx")
-private fun SharedPreferences.saveSet(key: String, values: Set<String>): Boolean =
+private fun SharedPreferences.saveSet(key: String, values: Set<String>?): Boolean =
     edit().putStringSet(key, values).commit()

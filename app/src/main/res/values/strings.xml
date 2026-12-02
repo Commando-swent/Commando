@@ -58,4 +58,7 @@
     <string name="refund_uncertain">Refund not confirmed. Refresh its status before retrying.</string>
     <string name="refund_refresh">Refresh refund status</string>
     <string name="sign_out_cache_purge">Clearing the previous account\'s data</string>
+    <string name="session_admission">Preparing your account on this device</string>
+    <string name="session_admission_failed">Couldn\'t prepare your account on this device.</string>
+    <string name="session_admission_retry">Try again</string>
 </resources>

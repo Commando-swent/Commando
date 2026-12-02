@@ -580,4 +580,7 @@
     <string name="refund_uncertain">Remboursement non confirmé. Actualisez son statut avant de réessayer.</string>
     <string name="refund_refresh">Actualiser le remboursement</string>
     <string name="sign_out_cache_purge">Effacement des données du compte précédent</string>
+    <string name="session_admission">Préparation de votre compte sur cet appareil</string>
+    <string name="session_admission_failed">Impossible de préparer votre compte sur cet appareil.</string>
+    <string name="session_admission_retry">Réessayer</string>
 </resources>

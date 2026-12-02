@@ -1,6 +1,6 @@
 package com.commando.app.data.cache
 
-// AI assistance: Claude Code (#464, #542).
+// AI assistance: Claude Code (#464, #542, #549).
 import android.content.Context
 import android.content.SharedPreferences
 import com.google.android.gms.tasks.TaskCompletionSource
@@ -62,9 +62,14 @@ class FirestoreCachePurgerTest {
   }
 
   @Test
-  fun productionDefaultSignsOutWithoutResolvingOrPurgingFirestore() = runTest {
+  fun disabledPurgeSignsOutWithoutResolvingOrPurgingFirestore() = runTest {
     val disabled =
-        FirestoreCachePurger({ error("Must not resolve Firestore") }, preferences, writes = writes)
+        FirestoreCachePurger(
+            { error("Must not resolve Firestore") },
+            preferences,
+            destructivePurgeEnabled = false,
+            writes = writes,
+        )
     assertTrue(disabled.track("alice"))
     assertTrue(
         disabled.signOut("alice") {
@@ -78,27 +83,76 @@ class FirestoreCachePurgerTest {
   }
 
   @Test
-  fun failedMarkerThenRestartFromLastPersistedStateCannotPurgeAnotherAccountsWrites() = runTest {
+  fun markerThatReachesNoDiskRefusesTheSession() = runTest {
     val failedPreferences =
         mockk<SharedPreferences> {
           every { getStringSet(any(), null) } answers { preferences.getStringSet(firstArg(), null) }
           every { edit().putStringSet(any(), any()).commit() } returns false
         }
-    val beforeDeath = FirestoreCachePurger({ firestore }, failedPreferences)
-    assertFalse(beforeDeath.track("alice"))
-    // Simulate a restart from disk, not the failed editor's in-memory state or trackingLost flag.
-    assertEquals(emptySet<String>(), preferences.getStringSet("unconfirmed_uids", null))
-    val restarted = FirestoreCachePurger({ firestore }, preferences)
+    // Neither the record nor its removal reached the disk: the session must not write (#549).
+    assertFalse(FirestoreCachePurger({ firestore }, failedPreferences).track("alice"))
+  }
+
+  @Test
+  fun retryAfterADoubleFailureStaysRefusedUntilTheDiskCatchesUp() = runTest {
+    // Memory already lost the record, the disk did not: a retry must not pass as unknown history.
+    val failing = ControlledPreferences(preferences).apply { admits = { false } }
+    val purger = FirestoreCachePurger({ firestore }, failing, writes = writes)
+    assertFalse(purger.track("alice"))
+    assertFalse(purger.track("alice"))
+    failing.admits = { true }
+    assertTrue(purger.track("alice"))
+  }
+
+  @Test
+  fun recordFromABuildWithoutDurableTrackingNeverPurges() = runTest {
+    // An empty record but no tracking_started flag, as written before #549.
+    preferences.edit().clear().putStringSet("unconfirmed_uids", emptySet()).commit()
+    val purger = FirestoreCachePurger({ firestore }, preferences, writes = writes)
+    assertTrue(purger.track("bob"))
+    assertTrue(purger.signOut("bob") { true })
+    verify(exactly = 0) { firestore.terminate() }
+  }
+
+  @Test
+  fun failedMarkerIsDroppedDurablySoNoAccountPurgesAfterARestart() = runTest {
+    val failing = ControlledPreferences(preferences).apply { admits = { it == null } }
+    assertTrue(FirestoreCachePurger({ firestore }, failing, writes = writes).track("alice"))
+    assertFalse(preferences.contains("unconfirmed_uids"))
+    // Restart from disk the way FirestoreCachePurger.shared does on a fresh install, the only
+    // install that has a record to drop.
+    FirestoreCachePurger.startTracking(preferences, freshInstall = true)
+    val restarted = FirestoreCachePurger({ firestore }, preferences, writes = writes)
     assertTrue(restarted.track("bob"))
     assertTrue(restarted.signOut("bob") { true })
-    verify(exactly = 0) { firestore.waitForPendingWrites() }
     verify(exactly = 0) { firestore.terminate() }
     verify(exactly = 0) { firestore.clearPersistence() }
   }
 
   @Test
-  fun admittedWriterResumingAfterSignOutCannotBeErasedByProductionPurger() = runTest {
-    val disabled = FirestoreCachePurger({ firestore }, preferences)
+  fun trackCommitsTheAccountBeforeReturning() {
+    val committed = mutableListOf<Set<String>?>()
+    val recording = ControlledPreferences(preferences).apply { admits = { committed.add(it) } }
+    assertTrue(FirestoreCachePurger({ firestore }, recording, writes = writes).track("alice"))
+    assertEquals(listOf(setOf("alice")), committed)
+    assertEquals(setOf("alice"), preferences.getStringSet("unconfirmed_uids", null))
+  }
+
+  @Test
+  fun productionDefaultPurgesWhenNoAccountHasPendingWrites() = runTest {
+    val production = FirestoreCachePurger({ firestore }, preferences, writes = writes)
+    assertTrue(production.signOut("alice", signOut(true)))
+    assertEquals(listOf("signOut", "terminate"), calls)
+    verifyOrder {
+      firestore.waitForPendingWrites()
+      firestore.terminate()
+      firestore.clearPersistence()
+    }
+  }
+
+  @Test
+  fun admittedWriterResumingAfterSignOutCannotBeErasedByADisabledPurger() = runTest {
+    val disabled = FirestoreCachePurger({ firestore }, preferences, destructivePurgeEnabled = false)
     val admitted = CompletableDeferred<Unit>()
     val enqueue = CompletableDeferred<Unit>()
     val writer = launch {
@@ -122,9 +176,14 @@ class FirestoreCachePurgerTest {
   }
 
   @Test
-  fun productionDefaultFailedSignOutRestoresTheWriteGuard() = runTest {
+  fun disabledPurgeFailedSignOutRestoresTheWriteGuard() = runTest {
     val disabled =
-        FirestoreCachePurger({ error("Must not resolve Firestore") }, preferences, writes = writes)
+        FirestoreCachePurger(
+            { error("Must not resolve Firestore") },
+            preferences,
+            destructivePurgeEnabled = false,
+            writes = writes,
+        )
     assertFalse(disabled.signOut("alice") { false })
     assertFalse(writes.isFrozen())
   }
@@ -188,6 +247,7 @@ class FirestoreCachePurgerTest {
     val preferences =
         mockk<SharedPreferences> {
           every { getStringSet(any(), null) } returns emptySet()
+          every { getBoolean(any(), false) } returns true // A tracked fresh install.
           every { edit().putStringSet(any(), any()).commit() } returns false
         }
     val purger = FirestoreCachePurger({ firestore }, preferences, destructivePurgeEnabled = true)
@@ -341,3 +401,27 @@ class FirestoreCachePurgerTest {
 
 /** True when [FirestoreWriteGate.enqueue] refuses writes. */
 internal fun FirestoreWriteGate.isFrozen() = runCatching { enqueue {} }.isFailure
+
+/** Real preferences whose commits [admits] may block or fail (false) with the set being saved. */
+internal class ControlledPreferences(private val real: SharedPreferences) :
+    SharedPreferences by real {
+  @Volatile var admits: (Set<String>?) -> Boolean = { true }
+
+  override fun edit(): SharedPreferences.Editor {
+    val editor = real.edit()
+    var saved: Set<String>? = null
+    return object : SharedPreferences.Editor by editor {
+      override fun putStringSet(key: String, values: Set<String>?) = apply {
+        saved = values
+        editor.putStringSet(key, values)
+      }
+
+      // Like Android, a failed commit still updates memory; only the disk write is lost.
+      override fun commit(): Boolean {
+        val reachedDisk = admits(saved)
+        editor.commit()
+        return reachedDisk
+      }
+    }
+  }
+}

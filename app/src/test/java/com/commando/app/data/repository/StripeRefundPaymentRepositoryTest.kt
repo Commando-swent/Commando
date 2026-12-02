@@ -157,6 +157,23 @@ class StripeRefundPaymentRepositoryTest {
   }
 
   @Test
+  fun repositoryCreatedWithoutAnAccountStaysBoundToThatMissingSession() = runTest {
+    for (identity in listOf(null, "")) {
+      uid = identity
+      val signedOut = StripeRefundPaymentRepository(stored, { uid }) { _, _ -> error("No call") }
+      assertEquals(
+          PaymentResult.Error(PaymentError.NOT_AUTHENTICATED),
+          signedOut.getRefund("order"),
+      )
+      uid = PaymentFixtures.order.requesterId
+      assertEquals(
+          PaymentResult.Error(PaymentError.NOT_AUTHENTICATED),
+          signedOut.getRefund("order"),
+      )
+    }
+  }
+
+  @Test
   fun coroutineCancellationPropagatesWithoutReadingStoredRefunds() = runTest {
     invoke = { throw CancellationException() }
     try {
@@ -190,6 +207,7 @@ class StripeRefundPaymentRepositoryTest {
             ),
             Triple(FirebaseFunctionsException.Code.DATA_LOSS, null, PaymentError.INVALID_DATA),
             Triple(FirebaseFunctionsException.Code.UNAVAILABLE, null, PaymentError.UNKNOWN),
+            Triple(FirebaseFunctionsException.Code.FAILED_PRECONDITION, null, PaymentError.UNKNOWN),
             Triple(
                 FirebaseFunctionsException.Code.FAILED_PRECONDITION,
                 "NOT_CAPTURED",

@@ -166,7 +166,7 @@ private fun TripCard(trip: Trip, onClick: () -> Unit) {
         )
         Text("›", Modifier.clearAndSetSemantics {}, color = colors.onSurfaceVariant)
       }
-      StatusBadge(trip)
+      TripStatusBadge(trip)
       TripDepartureRow(trip.scheduledAt)
       Text(
           stringResource(R.string.my_trips_handoff, trip.handoffLocation.name),
@@ -179,7 +179,7 @@ private fun TripCard(trip: Trip, onClick: () -> Unit) {
 
 /** Shows the stored status; closed trips use a muted style, as in the Figma. */
 @Composable
-private fun StatusBadge(trip: Trip) {
+internal fun TripStatusBadge(trip: Trip) {
   val colors = MaterialTheme.colorScheme
   val (label, active) =
       when (trip.status) {

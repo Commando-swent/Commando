@@ -72,10 +72,10 @@ or `NotFound`. A successful read can populate the account-scoped session cache a
 checks its session. Retrying after reconnection must confirm the trip again before enabling live
 actions or updating the confirmation time.
 
-Future offline consumers may retain previously confirmed data on `NetworkError` (including an
+Trip Details retains previously confirmed data on `NetworkError` (including an
 unconfirmed pending-write snapshot) or `Unknown`, visibly stale and with its original timestamp.
 `NotFound`, `PermissionDenied` and `InvalidData` must invalidate that trip's entry. Cancellation
-propagates to the caller. This change does not implement screen caching. By-ID publication
+propagates to the caller. After a transient reconnect failure, the saved view offers Retry. Live actions require a confirmed server read. By-ID publication
 reconciliation and transition prechecks also require confirmation; they cannot report cached
 success while offline.
 

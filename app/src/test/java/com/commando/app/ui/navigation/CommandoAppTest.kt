@@ -1299,6 +1299,7 @@ class CommandoAppTest {
                 destructivePurgeEnabled = false,
             ),
     )
+    awaitScreen(NavigationTestTags.HOME_SCREEN)
     click(AppTestTags.PROFILE_BUTTON)
     click(NavigationTestTags.SIGN_OUT_BUTTON)
     assertScreen(WelcomeTestTags.SCREEN)
@@ -1324,6 +1325,7 @@ class CommandoAppTest {
         cachePurger =
             FirestoreCachePurger({ firestore }, preferences(), destructivePurgeEnabled = true),
     )
+    awaitScreen(NavigationTestTags.HOME_SCREEN)
     click(AppTestTags.PROFILE_BUTTON)
     click(NavigationTestTags.SIGN_OUT_BUTTON)
     assertScreen(WelcomeTestTags.SCREEN)
@@ -1422,6 +1424,7 @@ class CommandoAppTest {
         cachePurger =
             FirestoreCachePurger({ firestore }, preferences(), destructivePurgeEnabled = true),
     )
+    awaitScreen(NavigationTestTags.HOME_SCREEN)
     click(AppTestTags.PROFILE_BUTTON)
     val button = compose.onNodeWithTag(NavigationTestTags.SIGN_OUT_BUTTON)
     val tap = button.fetchSemanticsNode().config[SemanticsActions.OnClick].action!!

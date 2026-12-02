@@ -38,6 +38,7 @@ sealed class TripDetailsUiState {
       val transitionInProgress: Boolean = false,
       val transitionError: TripError? = null,
       val cachedAt: Instant? = null,
+      val canRetry: Boolean = false,
   ) : TripDetailsUiState()
 
   data class Error(val error: TripError, val offlineUnavailable: Boolean = false) :
@@ -59,6 +60,7 @@ class TripDetailsViewModel(
 ) : ViewModel() {
   private val mutableState = MutableStateFlow<TripDetailsUiState>(TripDetailsUiState.Loading)
   val uiState: StateFlow<TripDetailsUiState> = mutableState.asStateFlow()
+  private var reloadAfterWrite = false
   private var loadJob: Job? = null
   private val key = SessionCache.key<Trip>("trip-details/$tripId")
   private val session = currentUserId?.let(::SessionGuard)
@@ -175,6 +177,14 @@ class TripDetailsViewModel(
           }
       ensureActive()
       if (sessionEnded()) return@launch
+      val needsReload = reloadAfterWrite
+      reloadAfterWrite = false
+      if (result is TripResult.Error && needsReload && online?.value == true) {
+        cache?.remove(key)
+        mutableState.value = TripDetailsUiState.Loading
+        loadTrip()
+        return@launch
+      }
       mutableState.value =
           when (result) {
             is TripResult.Success -> confirmed(result.data)
@@ -200,13 +210,21 @@ class TripDetailsViewModel(
   }
 
   private fun fallback(error: TripError) =
-      cache?.get(key)?.let { TripDetailsUiState.Content(it.value, cachedAt = it.confirmedAt) }
-          ?: TripDetailsUiState.Error(error, offlineUnavailable = online?.value == false)
+      cache?.get(key)?.let {
+        TripDetailsUiState.Content(
+            it.value,
+            cachedAt = it.confirmedAt,
+            canRetry = online?.value != false,
+        )
+      } ?: TripDetailsUiState.Error(error, offlineUnavailable = online?.value == false)
 
   private fun loadTrip() {
     if (sessionEnded()) return
     // Keep the screen and its action guard until the write's authoritative result arrives.
-    if ((mutableState.value as? TripDetailsUiState.Content)?.transitionInProgress == true) return
+    if ((mutableState.value as? TripDetailsUiState.Content)?.transitionInProgress == true) {
+      reloadAfterWrite = true
+      return
+    }
     if (online?.value == false) {
       loadJob?.cancel()
       mutableState.value = fallback(TripError.NetworkError)

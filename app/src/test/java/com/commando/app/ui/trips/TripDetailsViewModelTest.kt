@@ -113,6 +113,33 @@ class TripDetailsViewModelTest {
   }
 
   @Test
+  fun failedWriteAfterReconnectRequiresFreshReadBeforeNextTransition() = runTest {
+    val online = MutableStateFlow(true)
+    val vm =
+        TripDetailsViewModel(repository, trip.id, cache = SessionCache { "owner" }, online = online)
+    runCurrent()
+    repository.transitionGate = CompletableDeferred()
+    repository.transitionResult = TripResult.Error(TripError.NetworkError)
+    vm.requestTransition(TripTransition.CLOSE)
+    vm.confirmTransition()
+    runCurrent()
+    online.value = false
+    runCurrent()
+    online.value = true
+    runCurrent()
+    repository.gate = CompletableDeferred()
+    repository.transitionGate!!.complete(Unit)
+    runCurrent()
+    assertEquals(listOf(trip.id, trip.id), repository.requestedIds)
+    vm.requestTransition(TripTransition.CLOSE)
+    assertEquals(TripDetailsUiState.Loading, vm.uiState.value)
+    repository.result = TripResult.Success(trip.copy(status = TripStatus.IN_PROGRESS))
+    repository.gate!!.complete(Unit)
+    runCurrent()
+    assertEquals(TripStatus.IN_PROGRESS, content(vm).trip.status)
+  }
+
+  @Test
   fun expiredSessionDropsLateTripReadAndAllSubsequentActions() = runTest {
     var uid: String? = "owner"
     val session = MutableStateFlow(uid)

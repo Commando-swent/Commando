@@ -134,6 +134,7 @@ fun TripDetailsScreen(
           state.cachedAt?.let {
             CachedDataLabel(it)
             TripStatusBadge(state.trip)
+            if (state.canRetry) TripDetailsButton(stringResource(R.string.trips_retry), onRetry)
           }
           TripDetailsContent(state.trip) {
             if (ratingState != null || commandoName != null) {

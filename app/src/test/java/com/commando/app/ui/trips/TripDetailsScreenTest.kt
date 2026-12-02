@@ -201,9 +201,20 @@ class TripDetailsScreenTest {
   @Test
   fun cachedTripShowsItsLastKnownStatusAndBlocksOrdering() {
     show(TripDetailsUiState.Content(trip, cachedAt = departure))
-    compose.onNodeWithText("Saved copy", substring = true).assertExists()
+    compose
+        .onNodeWithText(
+            RuntimeEnvironment.getApplication()
+                .getString(R.string.offline_confirmed_time, "")
+                .trimEnd(),
+            substring = true,
+        )
+        .assertExists()
     compose.onNodeWithTag(TripStatusBadgeTestTags.STATUS_PREFIX + trip.id).assertExists()
-    compose.onNodeWithText("Add items to this run").assertIsNotEnabled()
+    compose
+        .onNodeWithText(
+            RuntimeEnvironment.getApplication().getString(R.string.trip_details_add_items)
+        )
+        .assertIsNotEnabled()
   }
 
   @Test

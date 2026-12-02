@@ -21,7 +21,6 @@ import com.commando.app.data.repository.OrderResult
 import com.commando.app.data.repository.SavedTripSearchRepositoryLocal
 import com.commando.app.data.repository.context
 import com.commando.app.model.*
-import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.auth.GoogleCredentialClient
 import com.commando.app.ui.map.OrderTrackingTestTags
@@ -58,7 +57,7 @@ private class Recorder<T>(private val create: (() -> String?) -> T) : (() -> Str
 @Config(sdk = [34], qualifiers = "w412dp-h917dp-mdpi")
 class SessionDependenciesTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-  private val alice = AuthUser("alice", displayName = "Alice", email = "alice@example.com")
+  private val alice = FakeAuthRepository.campusUser("alice", "Alice")
   private val auth = FakeAuthRepository(alice)
   private val context = ApplicationProvider.getApplicationContext<Context>()
   private val time = Instant.parse("2030-01-01T12:00:00Z")
@@ -125,7 +124,7 @@ class SessionDependenciesTest {
 
   @Test
   fun sessionTripsPreferTheInjectedRepositoryThenTheFactoryThenFirestore() = runTest {
-    val auth = FakeAuthRepository(AuthUser("alice"))
+    val auth = FakeAuthRepository(FakeAuthRepository.campusUser("alice"))
     val identity: () -> String? = { null }
     val injected = FakeTripRepository(currentUserId = "alice")
     assertSame(injected, sessionTripRepository(injected, { error("unused") }, auth, identity))
@@ -158,7 +157,7 @@ class SessionDependenciesTest {
     show()
     visitNotifications()
     assertUids(listOf("alice"), trips, orders, checklists, savedSearches, notifications)
-    auth.signInWithEmailResult = Result.success(AuthUser("bob"))
+    auth.signInWithEmailResult = Result.success(FakeAuthRepository.campusUser("bob"))
     auth.signInWithEmail("", "")
     compose.onNodeWithTag(NavigationTestTags.HOME_SCREEN).assertIsDisplayed()
     visitNotifications()

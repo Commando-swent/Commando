@@ -25,6 +25,15 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class RatingFirestoreSecurityRulesEmulatorTest {
   @Test
+  fun ratingsAndTheirSummaryRequireCampusEligibility() = runTest {
+    withClients("owner" to true, "requester" to true) { (owner, requester) ->
+      val id = seed(owner, requester)
+      val data = payload(id, owner.auth.currentUser!!.uid, requester.auth.currentUser!!.uid)
+      assertCampusWriteRequiresEligibility(requester) { actor -> write(actor, id, data) }
+    }
+  }
+
+  @Test
   fun persistenceConcurrencyPrivacyAndSummaries() = runTest {
     withClients("owner" to true, "requester" to true, "outsider" to true, "signedOut" to false) {
         (owner, requester, outsider, signedOut) ->

@@ -2,7 +2,7 @@ package com.commando.app.ui.navigation
 
 // AI assistance: OpenAI Codex (real-trip map integration and conflict resolution); Claude Code
 // (connectivity monitor wiring, #393, and into trip publication, #429; session cache closed on
-// sign-out, #428; session-bound trips, #463).
+// sign-out, #428; session-bound trips, #463; campus verification gate, #529).
 // Claude Code contributed the shared resume refresh, incoming orders (#147), checklist (#193)
 // and the trip owner's close and complete actions (#233), and moved the shared helpers, session
 // dependencies, authentication, trip and map routes into their own files (#322). OpenAI Codex
@@ -58,9 +58,12 @@ import com.commando.app.data.repository.TripRepository
 import com.commando.app.model.authentication.AuthException
 import com.commando.app.model.authentication.AuthRepository
 import com.commando.app.model.authentication.AuthRepositoryProvider
+import com.commando.app.model.authentication.CampusEligibility
 import com.commando.app.ui.auth.AndroidGoogleCredentialClient
 import com.commando.app.ui.auth.AuthMode
 import com.commando.app.ui.auth.GoogleCredentialClient
+import com.commando.app.ui.auth.VerifyEmailScreen
+import com.commando.app.ui.auth.VerifyEmailViewModel
 import com.commando.app.ui.chat.OrderChatHost
 import com.commando.app.ui.chat.OrderChatViewModel
 import com.commando.app.ui.home.HomeScreen
@@ -72,6 +75,7 @@ import com.commando.app.ui.profile.AppLanguage
 import com.commando.app.ui.profile.ProfilePhotoSnackbarHost
 import com.commando.app.ui.profile.ProfileViewModel
 import com.commando.app.ui.profile.PublicNameWritesViewModel
+import com.commando.app.ui.session.SessionRefreshDialog
 import com.commando.app.ui.session.SessionViewModel
 import com.commando.app.ui.trips.SavedTripSearchViewModel
 import com.commando.app.ui.trips.TripLocationFilterViewModel
@@ -122,14 +126,21 @@ fun CommandoApp(
 
   // Each account gets its own controller and back stack. Signing out removes the whole
   // authenticated graph, rather than leaving protected destinations behind the login screen.
-  key(sessionUiState.user?.uid) {
+  // Becoming eligible rebuilds the graph, leaving no verification screen behind.
+  val user = sessionUiState.user
+  val eligible = user != null && CampusEligibility.isEligible(user)
+  key(user?.uid, eligible) {
     val navController = rememberNavController()
-    val user = sessionUiState.user
     val signedIn = user != null
     var initialAuthMode by rememberSaveable { mutableStateOf(AuthMode.LOGIN) }
     NavHost(
         navController = navController,
-        startDestination = if (signedIn) CommandoScreens.App.name else CommandoScreens.Welcome.name,
+        startDestination =
+            when {
+              eligible -> CommandoScreens.App.name
+              signedIn -> CommandoScreens.VerifyEmail.name
+              else -> CommandoScreens.Welcome.name
+            },
     ) {
       if (!signedIn) {
         authRoutes(
@@ -139,6 +150,18 @@ fun CommandoApp(
             initialAuthMode = { initialAuthMode },
             onAuthModeSelected = { initialAuthMode = it },
         )
+      } else if (!eligible) {
+        composable(route = CommandoScreens.VerifyEmail.name) {
+          VerifyEmailScreen(viewModel { VerifyEmailViewModel(repository) }) {
+            scope.launch {
+              try {
+                googleClient.clearSession()
+              } catch (_: ClearCredentialException) {
+                Toast.makeText(context, clearSessionError, Toast.LENGTH_LONG).show()
+              }
+            }
+          }
+        }
       } else {
         composable(route = CommandoScreens.App.name) {
           val session =
@@ -186,6 +209,12 @@ fun CommandoApp(
           )
         }
       }
+    }
+    if (eligible && sessionUiState.tokenRefreshError != null) {
+      SessionRefreshDialog(
+          isRefreshing = sessionUiState.isRefreshingToken,
+          onRetry = sessionViewModel::retryTokenRefresh,
+      )
     }
   }
 }

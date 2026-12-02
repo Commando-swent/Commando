@@ -56,14 +56,14 @@ class PersistentOrderJourneyTest {
     val clients = mutableListOf<OrderJourneyFirebaseClient>()
     try {
       val first = orderJourneyClient(host!!).also(clients::add)
-      val email = "android-${UUID.randomUUID()}@example.test"
+      val email = "android-${UUID.randomUUID()}@epfl.ch"
       val password = "emulator-password"
-      first.auth.createUserWithEmailAndPassword(email, password).await()
+      first.auth.signInCampusUser(email, password)
       val auth = AuthRepositoryFirebase(first.auth)
       val uid = auth.currentUser!!.uid
       val trips = TripRepositoryFirestore(auth, first.firestore)
       val owner = orderJourneyClient(host).also(clients::add)
-      owner.auth.signInAnonymously().await()
+      owner.auth.signInCampusUser()
       val ownerTrips = TripRepositoryFirestore(AuthRepositoryFirebase(owner.auth), owner.firestore)
       val place = Location("Migros ${uid.take(8)}", 46.52, 6.57)
       val trip =

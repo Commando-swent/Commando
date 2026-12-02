@@ -2,6 +2,7 @@ package com.commando.app.ui.profile
 
 import com.commando.app.data.repository.isValidPublicName
 import com.commando.app.model.authentication.AuthException
+import com.commando.app.model.authentication.CampusEligibility
 import com.commando.app.model.authentication.ProfileValidation
 
 /** A draft is separate from the confirmed profile, including an email awaiting verification. */
@@ -16,8 +17,15 @@ data class ProfileEditUiState(
   val nameInvalid
     get() = fullName.isBlank()
 
+  /** A non-campus address would lock the account out once verified (#529). */
+  val emailNotCampus
+    get() = ProfileValidation.isValidEmail(email) && !CampusEligibility.isCampusEmail(email.trim())
+
   val emailInvalid
-    get() = !ProfileValidation.isValidEmail(email) || error is AuthException.InvalidEmail
+    get() =
+        !ProfileValidation.isValidEmail(email) ||
+            emailNotCampus ||
+            error is AuthException.InvalidEmail
 
   val canSave
     get() = !isSaving && !saved && !nameInvalid && !emailInvalid

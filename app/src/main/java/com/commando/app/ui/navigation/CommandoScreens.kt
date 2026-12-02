@@ -16,6 +16,8 @@ enum class CommandoScreens(
   Auth(title = R.string.nav_login),
   /** Reached from the login form; returns to it with the form state kept. */
   PasswordReset(title = R.string.auth_reset_title),
+  /** Signed in without a verified campus email (#529); the app stays closed until verified. */
+  VerifyEmail(title = R.string.verify_email_title),
   App(title = R.string.nav_home),
   Home(title = R.string.nav_home, showModeSelector = true, showBottomBar = true),
   CreateTrip(title = R.string.create_trip_title),

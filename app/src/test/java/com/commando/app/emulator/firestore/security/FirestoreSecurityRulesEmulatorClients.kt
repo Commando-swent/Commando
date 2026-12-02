@@ -1,8 +1,13 @@
 package com.commando.app.emulator.firestore.security
 
-// AI assistance: Claude Code for updateDocumentAsOwner (#233) and moveOpenOrderCount (#449).
+// AI assistance: Claude Code for updateDocumentAsOwner (#233), moveOpenOrderCount (#449) and
+// verified campus accounts (#529).
 
+import com.commando.app.data.repository.PaymentRepositoryFirestore
+import com.commando.app.data.repository.PaymentResult
 import com.commando.app.data.repository.parseEmulatorHostAndPort
+import com.commando.app.model.PaymentMethod
+import com.commando.app.model.PaymentStatus
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.Timestamp
@@ -16,6 +21,7 @@ import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.WriteBatch
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Base64
 import java.util.UUID
 import kotlinx.coroutines.tasks.await
 import org.json.JSONArray
@@ -43,7 +49,7 @@ internal fun WriteBatch.moveOpenOrderCount(
   )
 }
 
-/** Runs [test] with one Firebase client per configuration, signed in anonymously when `true`. */
+/** Runs [test] with one client per configuration, signed in as a verified campus user if `true`. */
 internal suspend fun withClients(
     vararg configurations: Pair<String, Boolean>,
     test: suspend (List<EmulatorClient>) -> Unit,
@@ -100,6 +106,14 @@ internal fun WriteBatch.recordDelivery(
         mapOf("lastOrderId" to witnessOrderId),
     )
   }
+}
+
+/** The requester's simulated checkout of an ACCEPTED order, which handoff requires (#420). */
+internal suspend fun payAsRequester(requester: EmulatorClient, orderId: String) {
+  val payment =
+      PaymentRepositoryFirestore({ requester.auth.currentUser?.uid }, requester.firestore)
+          .processPayment(orderId, PaymentMethod.TWINT)
+  assertEquals(PaymentStatus.CONFIRMED, (payment as PaymentResult.Success).data.status)
 }
 
 /**
@@ -172,7 +186,7 @@ private suspend fun createClient(
   val auth = FirebaseAuth.getInstance(app)
   auth.useEmulator(authEndpoint.first, authEndpoint.second)
   if (authenticate) {
-    auth.signInAnonymously().await()
+    auth.signInNewUser()
   }
   val firestore = FirebaseFirestore.getInstance(app)
   firestore.firestoreSettings =
@@ -181,6 +195,40 @@ private suspend fun createClient(
           .build()
   firestore.useEmulator(firestoreEndpoint.first, firestoreEndpoint.second)
   return EmulatorClient(app, auth, firestore)
+}
+
+/**
+ * Creates an Auth emulator account, verified unless [verified] is false (writes need a verified
+ * campus email, #529), as the emulator owner, and signs it in with an unsigned custom token: the
+ * SDK's email sign-in waits on the main looper. Returns the new user's ID.
+ */
+internal suspend fun FirebaseAuth.signInNewUser(
+    email: String = "user-${UUID.randomUUID()}@epfl.ch",
+    verified: Boolean = true,
+): String {
+  val account =
+      JSONObject()
+          .put("email", email)
+          .put("password", "emulator-password")
+          .put("emailVerified", verified)
+  val (host, port) =
+      checkNotNull(System.getenv(FIREBASE_AUTH_EMULATOR_HOST_ENVIRONMENT_VARIABLE))
+          .parseEmulatorHostAndPort()
+  val signUp = URL("http://$host:$port/identitytoolkit.googleapis.com/v1/accounts:signUp?key=fake")
+  val uid = JSONObject(ownerRequest("POST", signUp, account)).getString("localId")
+  signInExistingUser(uid)
+  return uid
+}
+
+private suspend fun FirebaseAuth.signInExistingUser(uid: String) {
+  val audience =
+      "https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit"
+  val claims = JSONObject().put("uid", uid).put("aud", audience)
+  val token =
+      listOf(JSONObject().put("alg", "none"), claims).joinToString(".", postfix = ".") {
+        Base64.getUrlEncoder().withoutPadding().encodeToString(it.toString().toByteArray())
+      }
+  signInWithCustomToken(token).await()
 }
 
 private fun createFirebaseApp(name: String): FirebaseApp {
@@ -203,7 +251,10 @@ private fun firestoreOwnerRequest(method: String, path: String, body: JSONObject
           .parseEmulatorHostAndPort()
   // A leading ':' targets a method of the documents resource, e.g. ":commit".
   val separator = if (path.startsWith(":")) "" else "/"
-  val url = URL("http://$host:$port/v1/$DOCUMENTS_PATH$separator$path")
+  ownerRequest(method, URL("http://$host:$port/v1/$DOCUMENTS_PATH$separator$path"), body)
+}
+
+private fun ownerRequest(method: String, url: URL, body: JSONObject?): String {
   val connection = url.openConnection() as HttpURLConnection
   try {
     connection.requestMethod = method
@@ -217,7 +268,8 @@ private fun firestoreOwnerRequest(method: String, path: String, body: JSONObject
       connection.outputStream.use { it.write(body.toString().toByteArray()) }
     }
     val code = connection.responseCode
-    check(code in 200..299) { "Firestore emulator $method $path failed (HTTP $code)." }
+    check(code in 200..299) { "Emulator $method ${url.path} failed (HTTP $code)." }
+    return connection.inputStream.bufferedReader().use { it.readText() }
   } finally {
     connection.disconnect()
   }
@@ -264,3 +316,42 @@ private const val DOCUMENTS_PATH = "projects/$PROJECT_ID/databases/(default)/doc
 private const val OWNER_REQUEST_TIMEOUT_MS = 10_000
 private const val FIRESTORE_EMULATOR_HOST_ENVIRONMENT_VARIABLE = "FIRESTORE_EMULATOR_HOST"
 private const val FIREBASE_AUTH_EMULATOR_HOST_ENVIRONMENT_VARIABLE = "FIREBASE_AUTH_EMULATOR_HOST"
+
+/**
+ * Uses fresh SDK connections for the same UID and valid fixture, avoiding an existing Firestore
+ * stream's cached token. Rejects unverified campus and verified non-campus tokens, then allows a
+ * verified campus token. Only the account's email and verification flag change.
+ */
+internal suspend fun assertCampusWriteRequiresEligibility(
+    client: EmulatorClient,
+    write: suspend (EmulatorClient) -> Unit,
+) {
+  val user = checkNotNull(client.auth.currentUser)
+  val email = checkNotNull(user.email)
+  val host = checkNotNull(System.getenv(FIREBASE_AUTH_EMULATOR_HOST_ENVIRONMENT_VARIABLE))
+  fun account(address: String, verified: Boolean) {
+    ownerRequest(
+        "POST",
+        URL("http://$host/identitytoolkit.googleapis.com/v1/accounts:update?key=fake"),
+        JSONObject().put("localId", user.uid).put("email", address).put("emailVerified", verified),
+    )
+  }
+  try {
+    withClients("unverified" to false, "non-campus" to false, "eligible" to false) { clients ->
+      val cases =
+          listOf(email to false, "outsider-${UUID.randomUUID()}@gmail.com" to true, email to true)
+      for ((index, actor) in clients.withIndex()) {
+        val (address, verified) = cases[index]
+        account(address, verified)
+        actor.auth.signInExistingUser(user.uid)
+        val claims = actor.auth.currentUser!!.getIdToken(false).await().claims
+        assertEquals(address, claims["email"])
+        assertEquals(verified, claims["email_verified"])
+        if (index == 2) write(actor)
+        else assertPermissionDenied("campus eligibility case $index") { write(actor) }
+      }
+    }
+  } finally {
+    account(email, true)
+  }
+}

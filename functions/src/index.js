@@ -30,8 +30,13 @@ function service() {
 function endpoint(handler) {
   return onCall({ region, secrets: [stripeKey] }, async (request) => {
     if (!request.auth?.uid) throw new HttpsError("unauthenticated", "Sign in to continue.");
+    const { email, email_verified: emailVerified } = request.auth.token;
+    // Match the campus eligibility rule used by the app and Firestore (#529).
+    if (emailVerified !== true || typeof email !== "string" || !/^[^@\s]+@epfl\.ch$/i.test(email)) {
+      throw new HttpsError("permission-denied", "Verify your EPFL email to continue.");
+    }
     try {
-      return await handler(service(), request.auth.uid, request.data, request.auth.token.email);
+      return await handler(service(), request.auth.uid, request.data, email);
     } catch (error) {
       if (error instanceof HttpsError) throw error;
       logger.warn("Stripe payment operation failed", { type: error.type, code: error.code });

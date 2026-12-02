@@ -145,6 +145,7 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
           "accept",
           orders(owner).decideOrder(a.id, ACCEPT, a.revision) is OrderResult.Success,
       )
+      payAsRequester(requester, a.id)
       assertTrue("ready", orders(owner).markReadyForHandoff(a.id) is OrderResult.Success)
       assertTrue("receipt", orders(requester).confirmReceipt(a.id) is OrderResult.Success)
       assertTrue(
@@ -191,7 +192,10 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
           listOf<suspend () -> Unit>(
               {}, // PENDING
               { orders(owner).decideOrder(order.id, ACCEPT, order.revision) },
-              { orders(owner).markReadyForHandoff(order.id) },
+              {
+                payAsRequester(requester, order.id)
+                orders(owner).markReadyForHandoff(order.id)
+              },
           )
       // A direct write skips the repository's order check; the rules still refuse it.
       for (step in steps) {

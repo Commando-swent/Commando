@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
 const { after, before, test } = require("node:test");
 const { initializeApp, deleteApp } = require("firebase-admin/app");
+const { getAuth } = require("firebase-admin/auth");
 const { getFirestore } = require("firebase-admin/firestore");
 const { createPaymentService } = require("../src/payment-service");
 
@@ -262,3 +263,36 @@ test("the HTTP webhook rejects unsigned requests and confirms a signed test paym
     assert.equal((await post(signature)).status, 204);
     assert.equal((await f.payment.get()).data().status, "CONFIRMED");
   });
+
+
+test("payment callables require a verified EPFL email", async () => {
+  const functionsHost = process.env.FUNCTIONS_EMULATOR_HOST;
+  assert.match(functionsHost ?? "", /^(127\.0\.0\.1|localhost):\d+$/);
+  const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST;
+  const url = `http://${functionsHost}/${project}/europe-west6/getStripeOnboardingStatus`;
+  const invoke = (token) => fetch(url, {
+    method: "POST",
+    headers: { ...(token && { Authorization: "Bearer " + token }), "Content-Type": "application/json" },
+    body: JSON.stringify({ data: {} }),
+  });
+
+  assert.equal((await invoke()).status, 401);
+  for (const [domain, emailVerified, expectedStatus] of [
+    ["epfl.ch", false, 403],
+    ["example.test", true, 403],
+    ["epfl.ch", true, 200],
+  ]) {
+    const email = randomUUID() + "@" + domain;
+    const password = randomUUID();
+    await getAuth(app).createUser({ email, password, emailVerified });
+    const signIn = await fetch(`http://${authHost}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=local`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password, returnSecureToken: true }),
+    });
+    assert.equal(signIn.status, 200);
+    const { idToken } = await signIn.json();
+    const response = await invoke(idToken);
+    assert.equal(response.status, expectedStatus);
+    if (response.ok) assert.equal((await response.json()).result.started, false);
+  }
+});

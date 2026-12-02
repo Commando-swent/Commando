@@ -21,7 +21,6 @@ import androidx.test.runner.lifecycle.Stage
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
 import com.commando.app.data.repository.*
 import com.commando.app.model.*
-import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.navigation.AppTestTags
 import com.commando.app.ui.navigation.CommandoApp
@@ -84,7 +83,7 @@ class OrderRefundAndroidTest {
           payment.amountCents,
           RefundStatus.CONFIRMED,
       )
-  private val auth = FakeAuthRepository(AuthUser(trip.ownerId))
+  private val auth = FakeAuthRepository(FakeAuthRepository.campusUser(trip.ownerId))
   private val trips = FakeTripRepository(trip.ownerId, initialTrips = listOf(trip))
   private val orders =
       FakeOrderRepository({ auth.currentUser?.uid }, listOf(order), tripRepository = trips)

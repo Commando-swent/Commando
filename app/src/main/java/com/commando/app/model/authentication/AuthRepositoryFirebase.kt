@@ -1,6 +1,6 @@
 package com.commando.app.model.authentication
 
-// AI assistance: Claude (Anthropic).
+// AI assistance: Claude (Anthropic); Claude Code for password reset (#397).
 import androidx.credentials.Credential
 import androidx.credentials.CustomCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -52,6 +52,7 @@ class AuthRepositoryFirebase(
     SIGN_IN_EMAIL,
     GOOGLE,
     PROFILE,
+    PASSWORD_RESET,
   }
 
   // Updating profile fields does not reliably trigger Firebase's authentication listener.
@@ -91,6 +92,9 @@ class AuthRepositoryFirebase(
       authenticate(Operation.SIGN_UP) {
         auth.createUserWithEmailAndPassword(email.trim(), password).await().also { result ->
           fullName?.trim()?.takeIf { it.isNotEmpty() }?.let { result.user?.saveDisplayName(it) }
+          // Best effort: the verification screen offers a resend if this link is lost.
+          runCatching { result.user?.sendEmailVerification()?.await() }
+          currentCoroutineContext().ensureActive()
         }
       }
     } finally {
@@ -115,6 +119,49 @@ class AuthRepositoryFirebase(
       auth.signInWithCredential(helper.toFirebaseCredential(idToken)).await()
     }
   }
+
+  override suspend fun sendPasswordResetEmail(email: String): Result<Unit> =
+      try {
+        auth.sendPasswordResetEmail(email.trim()).await()
+        Result.success(Unit)
+      } catch (e: CancellationException) {
+        currentCoroutineContext().ensureActive()
+        Result.failure(AuthException.Unknown(e))
+      } catch (_: FirebaseAuthInvalidUserException) {
+        // Unknown or disabled accounts get the same neutral confirmation as registered ones.
+        Result.success(Unit)
+      } catch (e: Exception) {
+        Result.failure(e.toAuthException(Operation.PASSWORD_RESET))
+      }
+
+  override suspend fun sendEmailVerification(): Result<Unit> {
+    val user = auth.currentUser ?: return Result.failure(AuthException.SessionChanged())
+    return call { user.sendEmailVerification().await() }
+  }
+
+  override suspend fun reloadCurrentUser(): Result<AuthUser?> {
+    val user = auth.currentUser ?: return Result.success(null)
+    return call {
+      user.reload().await()
+      val reloaded = auth.currentUser?.takeIf { it.uid == user.uid }
+      // Security rules read email_verified from the ID token, which reload does not refresh.
+      if (reloaded?.isEmailVerified == true) reloaded.getIdToken(true).await()
+      currentCoroutineContext().ensureActive()
+      // Reloading does not trigger Firebase's authentication listener.
+      profileUpdates.tryEmit(Unit)
+      reloaded?.toAuthUser() ?: throw AuthException.SessionChanged()
+    }
+  }
+
+  private suspend fun <T> call(request: suspend () -> T): Result<T> =
+      try {
+        Result.success(request())
+      } catch (e: CancellationException) {
+        currentCoroutineContext().ensureActive()
+        Result.failure(AuthException.Unknown(e))
+      } catch (e: Exception) {
+        Result.failure(if (e is AuthException) e else e.toAuthException(Operation.PROFILE))
+      }
 
   override fun signOut(): Result<Unit> =
       try {
@@ -200,7 +247,7 @@ class AuthRepositoryFirebase(
   }
 
   private fun FirebaseUser.toAuthUser() =
-      AuthUser(uid = uid, displayName = displayName, email = email, photoUrl = photoUrl?.toString())
+      AuthUser(uid, displayName, email, photoUrl?.toString(), isEmailVerified)
 
   // Subclasses are checked before their superclasses.
   private fun Exception.toAuthException(operation: Operation): AuthException =

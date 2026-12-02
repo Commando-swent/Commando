@@ -35,7 +35,7 @@ class ProfilePhotoFirestoreSecurityRulesEmulatorTest {
           ProfilePhotoRepositoryFirestore(
               context.contentResolver,
               auth,
-              owner.firestore,
+              { owner.firestore },
               ioDispatcher = StandardTestDispatcher(testScheduler),
           )
       assertEquals(null, repository.load(uid))

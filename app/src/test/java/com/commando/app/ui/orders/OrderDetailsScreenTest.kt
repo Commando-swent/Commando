@@ -17,8 +17,10 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.commando.app.R
 import com.commando.app.data.repository.OrderError
+import com.commando.app.data.repository.PaymentResult
 import com.commando.app.data.repository.RatingError
 import com.commando.app.data.repository.TripError
+import com.commando.app.data.repository.confirmedPayment
 import com.commando.app.model.*
 import com.commando.app.ui.theme.SampleAppTheme
 import java.time.Instant
@@ -565,8 +567,14 @@ class OrderDetailsScreenTest {
 
   @Test
   fun acceptedOwnerCanRequestReadinessAndSavingDisablesTheAction() {
+    val accepted = order.copy(status = OrderStatus.ACCEPTED)
     val content =
-        OrderDetailsUiState.Content(order.copy(status = OrderStatus.ACCEPTED), trip, trip.ownerId)
+        OrderDetailsUiState.Content(
+            accepted,
+            trip,
+            trip.ownerId,
+            payment = PaymentResult.Success(confirmedPayment(accepted)),
+        )
     show(content)
     val ready = compose.onNodeWithTag(OrderDetailsTestTags.MARK_READY_FOR_HANDOFF)
     ready.performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()

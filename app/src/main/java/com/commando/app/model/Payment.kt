@@ -1,6 +1,6 @@
 package com.commando.app.model
 
-/** Simulated methods only; no card number, bank account or real payment credential is stored. */
+/** Checkout methods; payment credentials are handled by the provider. */
 enum class PaymentMethod {
   TWINT,
   CARD,
@@ -22,6 +22,8 @@ data class Payment(
     val amountCents: Long,
     val method: PaymentMethod,
     val status: PaymentStatus,
+    val provider: String? = null,
+    val finalAmountCents: Long? = null,
 )
 
 /** Same order, requester and stored total, including commission; status is checked separately. */

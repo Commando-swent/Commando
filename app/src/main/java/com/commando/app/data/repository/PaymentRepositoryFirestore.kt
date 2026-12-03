@@ -34,10 +34,18 @@ internal class FirebasePaymentDataSource(private val firestore: FirebaseFirestor
                       val raw =
                           read("orders", orderId) ?: return PaymentContext(null, null, null, null)
                       val order = raw.toOrder() ?: throw PaymentFailure(PaymentError.INVALID_DATA)
+                      val payment = read("payments", orderId)?.toPayment()
+                      val settlement =
+                          if (
+                              payment?.provider == "stripe" &&
+                                  payment.status == PaymentStatus.CONFIRMED
+                          )
+                              read("orderSettlements", orderId)
+                          else null
                       return PaymentContext(
                           order,
                           read("trips", order.tripId)?.data?.paymentField<String>("ownerId"),
-                          read("payments", orderId)?.toPayment(),
+                          payment?.withSettlement(order, settlement),
                           read("refunds", orderId)?.toRefund(),
                       )
                     }
@@ -92,7 +100,25 @@ internal fun FirestoreDocument.toPayment() =
         data.paymentField("amountCents"),
         data.paymentEnum("method"),
         data.paymentEnum("status"),
+        data.field<String>("provider"),
     )
+
+private fun Payment.withSettlement(order: Order, settlement: FirestoreDocument?): Payment {
+  val fields = settlement?.data ?: return this
+  if (fields.field<String>("status") != "CONFIRMED") return this
+  val final = fields.paymentField<Long>("finalAmountCents")
+  val refunded = fields.paymentField<Long>("refundedCents")
+  requirePayment(
+      settlement.id == orderId &&
+          fields.paymentField<String>("orderId") == orderId &&
+          fields.paymentField<String>("requesterId") == requesterId &&
+          fields.paymentField<Long>("termsRevision") == order.revision.toLong() &&
+          fields.paymentField<Long>("capturedCents") == amountCents &&
+          final in 0..amountCents &&
+          refunded == amountCents - final
+  )
+  return copy(finalAmountCents = final)
+}
 
 internal fun Payment.firestoreFields(): Map<String, Any> =
     mapOf(

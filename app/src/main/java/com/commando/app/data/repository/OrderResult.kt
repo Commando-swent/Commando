@@ -23,6 +23,12 @@ sealed class OrderError {
   /** Handoff needs a confirmed, unrefunded payment matching the stored order and total (#420). */
   data object PaymentNotConfirmed : OrderError()
 
+  data object HandoffReplacementPending : OrderError()
+
+  data object HandoffRefundPending : OrderError()
+
+  data object HandoffRefundFailed : OrderError()
+
   /** The requester history could not be confirmed by the server. */
   data object NetworkError : OrderError()
 

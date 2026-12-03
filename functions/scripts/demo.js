@@ -82,6 +82,8 @@ async function main() {
       db.collection("trips").doc(tripId).set({ ownerId: commando.localId }),
       db.collection("orders").doc(orderId).set({
         tripId, requesterId: requester.localId, status: "ACCEPTED", commissionCents: 250,
+        agreedTerms: { revision: 0, proposerId: requester.localId, acceptedBy: commando.localId,
+          feeCents: 250, totalCents: amount, location: "Rolex Learning Center", at: new Date() },
         items: [{ productId: "demo-item", name: "Demo item", unitPriceCents: 1000, quantity: 1 }],
       }),
     ]);

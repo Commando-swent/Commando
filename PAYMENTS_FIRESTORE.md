@@ -171,3 +171,26 @@ refund does not cancel the trip or repeat already completed per-order operations
 There is no new aggregate cancellation policy or dashboard. Local integration tests
 cover this sequence and lost-reply recovery; the configured real sandbox Android
 journey and device rotation remain to be replayed with the team setup.
+
+
+## Negotiated Stripe checkout and handoff (#486)
+
+AI assistance: OpenAI Codex.
+
+A trusted negotiation callable atomically persists the agreed revision, fee,
+handoff and total on `orders/{orderId}.agreedTerms`. Its proposer and accepter
+must be different order participants. Stripe attempts read this frozen total
+and record the agreed revision on their private reservation. Only a verified
+Stripe success event writes the public payment as CONFIRMED. A status read or
+a PaymentSheet completion can request a refresh but cannot confirm a charge.
+
+`orderSettlements/{orderId}` is participant-readable and server-writable.
+It stores the order and requester IDs, agreed revision, captured cents, final
+amount, confirmed refunded cents and settlement status. The backend reads
+the replacement proposals for every frozen item. A pending answer blocks
+preparation, an accepted replacement uses its bounded price, and declined or
+expired proposals count as skipped. Settling closes the proposal set.
+A positive difference reserves one private `stripeHandoffRefunds/{orderId}`
+attempt. Firebase rules require a Stripe-confirmed payment and a confirmed
+settlement with captured − refunded = final. A cancellation after a confirmed
+partial refund reserves only the remaining capture.

@@ -64,6 +64,13 @@ function createStripeProvider(secretKey, onboardingUrls, paymentConfiguration = 
     return configurationId;
   }
 
+  async function isPaymentMethodEnabled(stripeType) {
+    const id = paymentConfiguration(stripeType);
+    if (!/^pmc_[A-Za-z0-9]+$/.test(id ?? "")) return false;
+    const config = await stripe.paymentMethodConfigurations.retrieve(id);
+    return config.active === true && config[stripeType]?.available === true;
+  }
+
   function createPayment(orderId, reservation, stripeType) {
     return stripe.paymentIntents.create({
       amount: reservation.amountCents,
@@ -95,8 +102,10 @@ function createStripeProvider(secretKey, onboardingUrls, paymentConfiguration = 
 
   return {
     createRefund, findRefund, getRefund: (id) => stripe.refunds.retrieve(id),
-    createBeneficiary, getBeneficiary, createOnboardingLink, getPaymentConfiguration, createPayment,
+    createBeneficiary, getBeneficiary, createOnboardingLink, getPaymentConfiguration, isPaymentMethodEnabled, createPayment,
     getPayment: (id) => stripe.paymentIntents.retrieve(id),
+    cancelPayment: (id, operationId) => stripe.paymentIntents.cancel(id, {},
+      { idempotencyKey: "commando-cancel-payment-" + operationId }),
   };
 }
 

@@ -277,26 +277,52 @@ service cloud.firestore {
           productAt(items, 3), productAt(items, 4)].removeAll([null]).toSet().size() == items.size();
     }
 
-    // Checkout and refunds use one immutable association and stored total per order.
-    function paymentMatchesOrder(orderId, payment, order) {
+    function confirmedPaymentIdentity(orderId, payment, order) {
       return payment.orderId == orderId && payment.requesterId == order.requesterId
         && payment.status == "CONFIRMED" && payment.amountCents is int
-        && payment.method in ["TWINT", "CARD"]
-        && payment.amountCents > 0
+        && payment.method in ["TWINT", "CARD"] && payment.amountCents > 0;
+    }
+
+    // Cancellation refunds still reconcile against the original capture.
+    function paymentMatchesOrder(orderId, payment, order) {
+      return confirmedPaymentIdentity(orderId, payment, order)
         && payment.amountCents == order.commissionCents + checkedTotal(order.items, 0)
           + checkedTotal(order.items, 1) + checkedTotal(order.items, 2)
           + checkedTotal(order.items, 3) + checkedTotal(order.items, 4);
     }
 
-    // Handoff (#420) needs a confirmed matching payment from any provider; mirrors Payment.kt.
+    function matchesHandoffSettlement(orderId, order, payment, settlement) {
+      return confirmedPaymentIdentity(orderId, payment, order)
+        && payment.get("provider", "") == "stripe"
+        && settlement.orderId == orderId && settlement.requesterId == order.requesterId
+        && settlement.termsRevision == order.agreedTerms.revision
+        && settlement.status == "CONFIRMED" && settlement.capturedCents == payment.amountCents
+        && settlement.finalAmountCents is int && settlement.finalAmountCents >= 0
+        && settlement.refundedCents is int && settlement.refundedCents >= 0
+        && payment.amountCents - settlement.refundedCents == settlement.finalAmountCents;
+    }
+
     function handoffPaymentConfirmed(orderId, order) {
       let path = /databases/$(database)/documents/payments/$(orderId);
-      return existsAfter(path) && paymentMatchesOrder(orderId, getAfter(path).data, order);
+      let settlement = /databases/$(database)/documents/orderSettlements/$(orderId);
+      return existsAfter(path) && (order.get("paymentProvider", "") == "stripe"
+        ? existsAfter(settlement)
+          && matchesHandoffSettlement(orderId, order, getAfter(path).data, getAfter(settlement).data)
+        : paymentMatchesOrder(orderId, getAfter(path).data, order));
     }
 
     function hasNoPayment(orderId) {
       let path = /databases/$(database)/documents/payments/$(orderId);
       return !existsAfter(path) || getAfter(path).data.status == "FAILED";
+    }
+
+    function cancellationRefundMatchesAmount(orderId, refund, payment) {
+      let path = /databases/$(database)/documents/orderSettlements/$(orderId);
+      return !existsAfter(path) ? refund.amountCents == payment.amountCents
+        : getAfter(path).data.status == "CONFIRMED"
+          && getAfter(path).data.capturedCents == payment.amountCents
+          && refund.amountCents == getAfter(path).data.finalAmountCents
+          && payment.amountCents == refund.amountCents + getAfter(path).data.refundedCents;
     }
 
     function refundMatchesPayment(orderId, refund, payment, order) {
@@ -306,7 +332,8 @@ service cloud.firestore {
         && refund.updatedAt is timestamp && refund.updatedAt <= request.time
         && refund.requestedBy in [order.requesterId,
           get(/databases/$(database)/documents/trips/$(order.tripId)).data.ownerId]
-        && refund.amountCents is int && refund.amountCents == payment.amountCents;
+        && refund.amountCents is int && refund.amountCents >= 0
+        && cancellationRefundMatchesAmount(orderId, refund, payment);
     }
 
     function paidCancellationAllowed(orderId, order) {
@@ -392,6 +419,7 @@ service cloud.firestore {
       function validPayment(data) {
         let order = get(/databases/$(database)/documents/orders/$(orderId)).data;
         return isAuthenticated() && order.status == "ACCEPTED"
+          && order.get("paymentProvider", "") != "stripe"
           && order.requesterId == request.auth.uid
           && data.keys().hasAll(["orderId", "requesterId", "amountCents", "method", "status"])
           && data.keys().hasOnly(["orderId", "requesterId", "amountCents", "method", "status"])
@@ -415,6 +443,15 @@ service cloud.firestore {
 
     // Stripe operations and connected-account IDs are only accessible via the trusted backend.
     match /stripePayments/{orderId} {
+      allow read, write: if false;
+    }
+
+    match /orderSettlements/{orderId} {
+      allow get: if paymentParticipant(orderId);
+      allow list, write: if false;
+    }
+
+    match /stripeHandoffRefunds/{orderId} {
       allow read, write: if false;
     }
 
@@ -447,6 +484,15 @@ service cloud.firestore {
         && resource.data.status != "CONFIRMED"
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status", "updatedAt"]);
       allow list, delete: if false;
+    }
+
+    match /orderOffers/{orderId} {
+      allow get: if paymentParticipant(orderId);
+      allow list, write: if false;
+
+      match /operations/{operationId} {
+        allow read, write: if false;
+      }
     }
 
     match /orders/{orderId} {
@@ -492,6 +538,7 @@ service cloud.firestore {
               && resource.data.requesterId != request.auth.uid
               && ((resource.data.status == "PENDING"
                     && request.resource.data.status in ["ACCEPTED", "REJECTED"]
+                    && !exists(/databases/$(database)/documents/orderOffers/$(orderId))
                     && hasOrderEvent(orderId, "ORDER_" + request.resource.data.status, resource.data.requesterId))
                   || (resource.data.status == "ACCEPTED"
                     && request.resource.data.status == "READY_FOR_HANDOFF"
@@ -703,6 +750,17 @@ service cloud.firestore {
         || get(/databases/$(database)/documents/orders/$(orderId)/substitutionPreferences/$(key)).data.preference == "ASK_ME";
     }
 
+    function permittedReplacementPrice(orderId, productId, price) {
+      let order = substitutionOrder(orderId);
+      let items = order.items;
+      return order.get("paymentProvider", "") != "stripe"
+        || ((productAt(items, 0) == productId && price <= items[0].unitPriceCents)
+          || (productAt(items, 1) == productId && price <= items[1].unitPriceCents)
+          || (productAt(items, 2) == productId && price <= items[2].unitPriceCents)
+          || (productAt(items, 3) == productId && price <= items[3].unitPriceCents)
+          || (productAt(items, 4) == productId && price <= items[4].unitPriceCents));
+    }
+
     // Mirrors REPLACEMENT_ANSWER_WINDOW_MINUTES in model/Substitution.kt; change both together.
     function replacementAnswerDeadline(proposal) {
       return proposal.proposedAt + duration.value(5, 'm');
@@ -745,6 +803,7 @@ service cloud.firestore {
     match /orders/{orderId}/replacementProposals/{key} {
       allow get, list: if substitutionParticipant(orderId);
       allow create: if substitutionShopper(orderId)
+        && !existsAfter(/databases/$(database)/documents/orderSettlements/$(orderId))
         && request.resource.data.keys().hasAll(["productId", "name", "unitPriceCents", "response", "proposedAt"])
         && request.resource.data.keys().hasOnly(["productId", "name", "unitPriceCents", "response", "proposedAt"])
         && isOrderedProduct(orderId, request.resource.data.productId)
@@ -755,11 +814,13 @@ service cloud.firestore {
         && request.resource.data.unitPriceCents is int
         && request.resource.data.unitPriceCents >= 0
         && request.resource.data.unitPriceCents <= 2147483647
+        && permittedReplacementPrice(orderId, request.resource.data.productId, request.resource.data.unitPriceCents)
         && request.resource.data.response == "PENDING"
         && request.resource.data.proposedAt == request.time
         && acceptsReplacement(orderId, key)
         && existsAfter(/databases/$(database)/documents/orders/$(orderId)/productPhotos/$("REPLACEMENT_" + key));
       allow update: if substitutionRequester(orderId, "ACCEPTED")
+        && !existsAfter(/databases/$(database)/documents/orderSettlements/$(orderId))
         && resource.data.response == "PENDING"
         && request.time < replacementAnswerDeadline(resource.data)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["response", "respondedAt"])

@@ -1,32 +1,11 @@
 // AI assistance: OpenAI Codex. Provider payment orchestration for issue #484.
-const { randomUUID } = require("node:crypto");
-const { HttpsError } = require("firebase-functions/v2/https");
+const { currency, requireCondition, validDocumentId, newReservation, requireSafeCreationRetry } = require("./payment-contract");
+const { createRefundService } = require("./refund-service");
 
-const currency = "chf";
-const creationRetryWindowMs = 23 * 60 * 60 * 1000;
 const methods = {
   CARD: { stripeType: "card", minimum: 50, maximum: 99_999_999 },
   TWINT: { stripeType: "twint", minimum: 50, maximum: 500_000 },
 };
-
-function requireCondition(condition, code, message) {
-  if (!condition) throw new HttpsError(code, message);
-}
-
-function validDocumentId(id) {
-  return typeof id === "string" && id.trim() === id && id.length > 0 &&
-    Buffer.byteLength(id) <= 1500 && !id.includes("/") && id !== "." && id !== ".." &&
-    !(id.startsWith("__") && id.endsWith("__"));
-}
-
-function newReservation(now) {
-  return { operationId: randomUUID(), reservedAt: now() };
-}
-
-function requireSafeCreationRetry(reservation, now) {
-  requireCondition(now() - reservation.reservedAt < creationRetryWindowMs,
-    "failed-precondition", "Creation could not be reconciled. Contact support before retrying.");
-}
 
 function calculateAcceptedTotal(order, method) {
   requireCondition(Array.isArray(order.items) && order.items.length > 0 && order.items.length <= 5 &&
@@ -215,7 +194,8 @@ function createPaymentService({ db, provider, now = Date.now }) {
     return { status };
   }
 
-  return { startOnboarding, getOnboardingStatus, startPayment, getPaymentStatus, reconcilePayment };
+  return { startOnboarding, getOnboardingStatus, startPayment, getPaymentStatus, reconcilePayment,
+    ...createRefundService({ db, provider, now }) };
 }
 
 module.exports = { createPaymentService, currency };

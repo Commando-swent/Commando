@@ -40,6 +40,9 @@ async function fixture() {
   const intents = new Map();
   const accounts = new Map();
   const attempts = [];
+  const refunds = new Map();
+  const refundAttempts = [];
+  let loseRefundReply = false;
   let loseCreateResponse = false;
   let time = Date.now();
   const provider = {
@@ -56,6 +59,28 @@ async function fixture() {
       };
     },
     ready: true,
+    refundStatus: "succeeded",
+    failBeforeRefund: false,
+    cacheRefundError: false,
+    hideRefunds: false,
+    async createRefund(id, operation) {
+      refundAttempts.push(operation.operationId);
+      if (this.failBeforeRefund) throw new Error("Refund transport unavailable");
+      if (!refunds.has(operation.operationId)) refunds.set(operation.operationId, {
+        id: "re_" + operation.operationId, payment_intent: operation.intentId,
+        amount: operation.amountCents, currency: "chf", status: this.refundStatus,
+        metadata: { commandoOrderId: id, commandoOperationId: operation.operationId,
+          commandoPaymentOperationId: operation.paymentOperationId },
+      });
+      if (this.cacheRefundError) throw new Error("Cached refund 500");
+      if (loseRefundReply) { loseRefundReply = false; throw new Error("Lost refund reply"); }
+      return structuredClone(refunds.get(operation.operationId));
+    },
+    async getRefund(id) { return structuredClone([...refunds.values()].find((r) => r.id === id)); },
+    async findRefund(intentId, operationId) {
+      if (this.hideRefunds) return null;
+      return structuredClone([...refunds.values()].find((r) => r.payment_intent === intentId && r.metadata.commandoOperationId === operationId) ?? null);
+    },
     async createOnboardingLink(accountId) { return "https://connect.stripe.com/" + accountId; },
     async createPayment(id, reservation, type) {
       attempts.push(reservation.operationId);
@@ -79,7 +104,8 @@ async function fixture() {
   };
   const service = createPaymentService({ db, provider, now: () => time });
   return {
-    orderId, owner, requester, outsider, payment, operation, order, provider, service, amount, intents, accounts, attempts,
+    orderId, owner, requester, outsider, payment, operation, order, provider, service, amount, intents, accounts, attempts, refunds, refundAttempts,
+    dropRefundReply() { loseRefundReply = true; },
     async start(method = "CARD") { return service.startPayment(requester.localId, orderId, method); },
     getIntent() { return [...intents.values()][0]; },
     dropNextResponse() { loseCreateResponse = true; },
@@ -265,18 +291,19 @@ test("the HTTP webhook rejects unsigned requests and confirms a signed test paym
   });
 
 
-test("payment callables require a verified EPFL email", async () => {
+test("payment and refund callables require a verified EPFL email", async () => {
   const functionsHost = process.env.FUNCTIONS_EMULATOR_HOST;
   assert.match(functionsHost ?? "", /^(127\.0\.0\.1|localhost):\d+$/);
   const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST;
-  const url = `http://${functionsHost}/${project}/europe-west6/getStripeOnboardingStatus`;
-  const invoke = (token) => fetch(url, {
+  const invoke = (name, token, data = {}) => fetch(`http://${functionsHost}/${project}/europe-west6/${name}`, {
     method: "POST",
     headers: { ...(token && { Authorization: "Bearer " + token }), "Content-Type": "application/json" },
-    body: JSON.stringify({ data: {} }),
+    body: JSON.stringify({ data }),
   });
 
-  assert.equal((await invoke()).status, 401);
+  for (const name of ["getStripeOnboardingStatus", "startStripeRefund", "getStripeRefundStatus"]) {
+    assert.equal((await invoke(name)).status, 401);
+  }
   for (const [domain, emailVerified, expectedStatus] of [
     ["epfl.ch", false, 403],
     ["example.test", true, 403],
@@ -291,8 +318,288 @@ test("payment callables require a verified EPFL email", async () => {
     });
     assert.equal(signIn.status, 200);
     const { idToken } = await signIn.json();
-    const response = await invoke(idToken);
+    const response = await invoke("getStripeOnboardingStatus", idToken);
     assert.equal(response.status, expectedStatus);
     if (response.ok) assert.equal((await response.json()).result.started, false);
+    for (const name of ["startStripeRefund", "getStripeRefundStatus"]) {
+      assert.equal((await invoke(name, idToken, { orderId: "missing-order" })).status,
+        expectedStatus === 200 ? 404 : expectedStatus);
+      if (expectedStatus === 200) {
+        for (const extra of [{ amountCents: 1 }, { status: "CONFIRMED" }]) {
+          assert.equal((await invoke(name, idToken, { orderId: "missing-order", ...extra })).status, 400);
+        }
+      }
+    }
   }
+});
+
+
+async function capturedRefundFixture() {
+  const f = await fixture();
+  await f.service.startOnboarding(f.owner, "commando@example.test");
+  await f.start();
+  Object.assign(f.getIntent(), { status: "succeeded", amount_received: f.amount });
+  await f.service.reconcilePayment(f.getIntent());
+  f.refund = db.collection("refunds").doc(f.orderId);
+  f.refundOperation = db.collection("stripeRefunds").doc(f.orderId);
+  return f;
+}
+
+test("refund status leaves legacy simulated records to the existing repository", async () => {
+  const f = await capturedRefundFixture();
+  await f.payment.update({ provider: require("firebase-admin/firestore").FieldValue.delete() });
+  await f.refund.set({ status: "CONFIRMED" });
+  assert.deepEqual(await f.service.getRefundStatus(f.requester.localId, f.orderId), { status: null });
+  assert.equal(f.refundAttempts.length, 0);
+  await assert.rejects(f.service.startRefund(f.owner, f.orderId),
+    (e) => e.details.reason === "NOT_CAPTURED");
+});
+
+test("pending requester orders cannot start a Stripe refund", async () => {
+  const f = await capturedRefundFixture();
+  await f.order.update({ status: "PENDING" });
+  await assert.rejects(f.service.startRefund(f.requester.localId, f.orderId),
+    (e) => e.details.reason === "INELIGIBLE");
+  assert.equal(f.refundAttempts.length, 0);
+  assert.equal((await f.refund.get()).exists, false);
+});
+
+for (const status of ["READY_FOR_HANDOFF", "DELIVERED", "CANCELLED", "REJECTED"]) {
+  test(`an order already ${status} cannot reserve a refund`, async () => {
+    const f = await capturedRefundFixture();
+    await f.order.update({ status });
+    await assert.rejects(f.service.startRefund(f.owner, f.orderId),
+      (e) => e.details.reason === "INELIGIBLE");
+    assert.equal(f.refundAttempts.length, 0);
+    assert.equal((await f.refund.get()).exists, false);
+  });
+}
+
+test("only the eligible participant can reserve a captured-payment refund", async () => {
+  const f = await capturedRefundFixture();
+  await assert.rejects(f.service.startRefund(f.outsider, f.orderId), { code: "permission-denied" });
+  await assert.rejects(f.service.getRefundStatus(f.outsider, f.orderId), { code: "permission-denied" });
+  await assert.rejects(f.service.startRefund(f.requester.localId, f.orderId),
+    (e) => e.code === "failed-precondition" && e.details.reason === "INELIGIBLE");
+  await f.payment.update({ status: "PENDING" });
+  await assert.rejects(f.service.startRefund(f.owner, f.orderId),
+    (e) => e.code === "failed-precondition" && e.details.reason === "NOT_CAPTURED");
+  assert.equal(f.refunds.size, 0);
+  assert.equal((await f.refund.get()).exists, false);
+});
+
+test("concurrent refunds reuse one captured total and leave cancellation to its existing operation", async () => {
+  const f = await capturedRefundFixture();
+  const results = await Promise.all([f.service.startRefund(f.owner, f.orderId), f.service.startRefund(f.owner, f.orderId)]);
+  assert.deepEqual(results, [{ status: "CONFIRMED" }, { status: "CONFIRMED" }]);
+  assert.equal(f.refunds.size, 1);
+  const refund = (await f.refund.get()).data();
+  assert.equal(refund.operationId, "refund-" + f.orderId);
+  assert.equal(refund.amountCents, f.amount);
+  assert.equal(refund.requestedBy, f.owner);
+  assert.equal((await f.order.get()).data().status, "ACCEPTED");
+  const time = refund.updatedAt;
+  assert.deepEqual(await f.service.startRefund(f.owner, f.orderId), { status: "CONFIRMED" });
+  assert.deepEqual((await f.refund.get()).data().updatedAt, time);
+  assert.equal(f.refunds.size, 1);
+});
+
+for (const [providerStatus, status] of [["pending", "PENDING"], ["failed", "FAILED"], ["unknown", "UNCERTAIN"]]) {
+  test(`provider refund ${providerStatus} stays ${status} without finalizing cancellation`, async () => {
+    const f = await capturedRefundFixture();
+    f.provider.refundStatus = providerStatus;
+    assert.deepEqual(await f.service.startRefund(f.owner, f.orderId), { status });
+    assert.equal((await f.order.get()).data().status, "ACCEPTED");
+    assert.equal((await f.refund.get()).data().status, status);
+    assert.equal(f.refunds.size, 1);
+  });
+}
+
+test("a lost refund reply is reconciled with the same provider operation", async () => {
+  const f = await capturedRefundFixture();
+  f.dropRefundReply();
+  assert.deepEqual(await f.service.startRefund(f.owner, f.orderId), { status: "CONFIRMED" });
+  assert.deepEqual(await f.service.getRefundStatus(f.requester.localId, f.orderId), { status: "CONFIRMED" });
+  assert.equal(f.refunds.size, 1);
+  assert.equal(f.refundAttempts.length, 1);
+  assert.equal(f.refundAttempts[0], (await f.refundOperation.get()).data().operationId);
+});
+
+test("a cached refund 500 is recovered by lookup before the retry window expires", async () => {
+  const f = await capturedRefundFixture();
+  f.provider.cacheRefundError = true;
+  f.provider.hideRefunds = true;
+  assert.deepEqual(await f.service.startRefund(f.owner, f.orderId), { status: "UNCERTAIN" });
+  const operation = (await f.refundOperation.get()).data();
+  f.provider.hideRefunds = false;
+  assert.deepEqual(await f.service.getRefundStatus(f.requester.localId, f.orderId), { status: "CONFIRMED" });
+  assert.equal(f.refunds.size, 1);
+  assert.deepEqual(f.refundAttempts, [operation.operationId, operation.operationId]);
+  const recovered = (await f.refundOperation.get()).data();
+  assert.equal(recovered.operationId, operation.operationId);
+  assert.equal(recovered.reservedAt, operation.reservedAt);
+  assert.equal(recovered.refundId, [...f.refunds.values()][0].id);
+  assert.equal((await f.refund.get()).data().status, "CONFIRMED");
+  assert.equal((await f.order.get()).data().status, "ACCEPTED");
+});
+
+function deferRefundLookup(provider) {
+  const entered = Promise.withResolvers();
+  const response = Promise.withResolvers();
+  provider.findRefund = () => { entered.resolve(); return response.promise; };
+  return { entered: entered.promise, finish: (result = null) => response.resolve(result) };
+}
+
+for (const [providerStatus, status] of [["succeeded", "CONFIRMED"], ["failed", "FAILED"]]) {
+  test(`a webhook's ${status} result wins over an empty in-flight lookup`, async () => {
+    const f = await capturedRefundFixture();
+    f.provider.refundStatus = providerStatus;
+    f.provider.cacheRefundError = true;
+    f.provider.hideRefunds = true;
+    await f.service.startRefund(f.owner, f.orderId);
+    const lookup = deferRefundLookup(f.provider);
+    const pending = f.service.getRefundStatus(f.requester.localId, f.orderId);
+    await lookup.entered;
+    const result = { ...[...f.refunds.values()][0], status: providerStatus };
+    assert.equal(await f.service.reconcileRefund(result), status);
+    const settled = (await f.refund.get()).data();
+    const operation = (await f.refundOperation.get()).data();
+    lookup.finish();
+    assert.deepEqual(await pending, { status });
+    assert.deepEqual((await f.refund.get()).data(), settled);
+    assert.deepEqual((await f.refundOperation.get()).data(), operation);
+    assert.equal(f.refunds.size, 1);
+  });
+}
+
+for (const returnsOldRefund of [false, true]) {
+  test(`a stale lookup returning ${returnsOldRefund ? "the old refund" : "nothing"} aborts after replacement`, async () => {
+    const f = await capturedRefundFixture();
+    f.provider.refundStatus = "failed";
+    f.provider.cacheRefundError = true;
+    f.provider.hideRefunds = true;
+    await f.service.startRefund(f.owner, f.orderId);
+    const lookup = deferRefundLookup(f.provider);
+    const pending = f.service.getRefundStatus(f.owner, f.orderId);
+    await lookup.entered;
+    const oldRefund = structuredClone([...f.refunds.values()][0]);
+    assert.equal(await f.service.reconcileRefund(oldRefund), "FAILED");
+    f.provider.cacheRefundError = false;
+    f.provider.refundStatus = "pending";
+    assert.deepEqual(await f.service.startRefund(f.owner, f.orderId), { status: "PENDING" });
+    const replacement = (await f.refundOperation.get()).data();
+    const refund = (await f.refund.get()).data();
+    lookup.finish(returnsOldRefund ? oldRefund : null);
+    await assert.rejects(pending, { code: "aborted" });
+    assert.deepEqual((await f.refundOperation.get()).data(), replacement);
+    assert.deepEqual((await f.refund.get()).data(), refund);
+    assert.equal(f.refunds.size, 2);
+  });
+}
+
+test("a failed lookup after an ambiguous refund create preserves uncertainty", async () => {
+  const f = await capturedRefundFixture();
+  f.provider.failBeforeRefund = true;
+  f.provider.findRefund = async () => { throw new Error("Refund lookup unavailable"); };
+  await assert.rejects(f.service.startRefund(f.owner, f.orderId), /Refund lookup unavailable/);
+  assert.equal((await f.refund.get()).data().status, "UNCERTAIN");
+  assert.equal((await f.refundOperation.get()).data().refundId, undefined);
+  assert.equal(f.refunds.size, 0);
+  assert.equal(f.refundAttempts.length, 1);
+});
+
+for (const field of ["commandoPaymentOperationId", "commandoOrderId", "commandoOperationId"]) {
+  test(`a mismatched lookup ${field} cannot confirm a cached-error refund`, async () => {
+    const f = await capturedRefundFixture();
+    f.provider.cacheRefundError = true;
+    const findRefund = f.provider.findRefund.bind(f.provider);
+    f.provider.findRefund = async (...args) => {
+      const result = await findRefund(...args);
+      return { ...result, metadata: { ...result.metadata, [field]: "wrong-capture" } };
+    };
+    await assert.rejects(f.service.startRefund(f.owner, f.orderId), { code: "data-loss" });
+    assert.equal((await f.refund.get()).data().status, "UNCERTAIN");
+    assert.equal((await f.refundOperation.get()).data().refundId, undefined);
+    assert.equal(f.refunds.size, 1);
+  });
+}
+
+test("expired refund idempotency keys use provider lookup without another creation", async () => {
+  const f = await capturedRefundFixture();
+  f.dropRefundReply();
+  f.provider.hideRefunds = true;
+  assert.deepEqual(await f.service.startRefund(f.owner, f.orderId), { status: "UNCERTAIN" });
+  f.advance(24);
+  f.provider.hideRefunds = false;
+  assert.deepEqual(await f.service.getRefundStatus(f.owner, f.orderId), { status: "CONFIRMED" });
+  assert.equal(f.refundAttempts.length, 1);
+});
+
+test("an expired unconfirmed refund never assumes absence or creates a second operation", async () => {
+  const f = await capturedRefundFixture();
+  f.provider.failBeforeRefund = true;
+  assert.deepEqual(await f.service.startRefund(f.owner, f.orderId), { status: "UNCERTAIN" });
+  const operation = (await f.refundOperation.get()).data();
+  assert.deepEqual(await f.service.getRefundStatus(f.owner, f.orderId), { status: "UNCERTAIN" });
+  assert.deepEqual((await f.refundOperation.get()).data(), operation);
+  f.advance(24);
+  f.provider.failBeforeRefund = false;
+  assert.deepEqual(await f.service.getRefundStatus(f.owner, f.orderId), { status: "UNCERTAIN" });
+  assert.deepEqual(f.refundAttempts, [operation.operationId, operation.operationId]);
+  assert.equal(f.refunds.size, 0);
+});
+
+test("a definitive failed refund retries with stable public identity and fences old events", async () => {
+  const f = await capturedRefundFixture();
+  f.provider.refundStatus = "failed";
+  assert.deepEqual(await f.service.startRefund(f.owner, f.orderId), { status: "FAILED" });
+  const old = structuredClone([...f.refunds.values()][0]);
+  f.provider.refundStatus = "succeeded";
+  assert.deepEqual(await f.service.startRefund(f.owner, f.orderId), { status: "CONFIRMED" });
+  assert.equal(f.refunds.size, 2);
+  assert.equal((await f.refund.get()).data().operationId, "refund-" + f.orderId);
+  assert.equal(await f.service.reconcileRefund(old), null);
+  assert.equal((await f.refund.get()).data().status, "CONFIRMED");
+});
+
+test("refund reconciliation rejects mismatched totals, currency, capture and identity", async () => {
+  const f = await capturedRefundFixture();
+  f.provider.refundStatus = "pending";
+  await f.service.startRefund(f.owner, f.orderId);
+  const original = structuredClone([...f.refunds.values()][0]);
+  const success = { ...original, status: "succeeded" };
+  for (const invalid of [
+    { ...success, amount: f.amount + 1 }, { ...success, currency: "usd" },
+    { ...success, payment_intent: "pi_other" }, { ...success, livemode: true },
+    { ...success, metadata: { ...success.metadata, commandoOperationId: "other" } },
+    { ...success, metadata: { ...success.metadata, commandoPaymentOperationId: "other" } },
+  ]) assert.equal(await f.service.reconcileRefund(invalid), null);
+  assert.equal((await f.refund.get()).data().status, "PENDING");
+  assert.equal(await f.service.reconcileRefund(success), "CONFIRMED");
+  const time = (await f.refund.get()).data().updatedAt;
+  assert.equal(await f.service.reconcileRefund(original), "CONFIRMED");
+  assert.deepEqual((await f.refund.get()).data().updatedAt, time);
+  assert.equal((await clientRead("stripeRefunds/" + f.orderId, f.requester.idToken)).status, 403);
+});
+
+
+test("the signed refund webhook confirms once and rejects unsigned delivery", async () => {
+  const f = await capturedRefundFixture();
+  f.provider.refundStatus = "pending";
+  await f.service.startRefund(f.owner, f.orderId);
+  const result = { ...structuredClone([...f.refunds.values()][0]), status: "succeeded" };
+  const payload = JSON.stringify({ id: "evt_refund_fixture", livemode: false,
+    type: "refund.updated", data: { object: result } });
+  const Stripe = require("stripe");
+  const signature = Stripe.webhooks.generateTestHeaderString({ payload, secret: process.env.STRIPE_WEBHOOK_SECRET });
+  const post = (sig) => fetch(`http://${functionsHost}/${project}/europe-west6/stripePaymentWebhook`, {
+    method: "POST", headers: { "Content-Type": "application/json", "Stripe-Signature": sig }, body: payload,
+  });
+  assert.equal((await post("invalid")).status, 400);
+  assert.equal((await f.refund.get()).data().status, "PENDING");
+  assert.equal((await post(signature)).status, 204);
+  const confirmed = (await f.refund.get()).data();
+  assert.equal(confirmed.status, "CONFIRMED");
+  assert.equal((await post(signature)).status, 204);
+  assert.deepEqual((await f.refund.get()).data().updatedAt, confirmed.updatedAt);
 });

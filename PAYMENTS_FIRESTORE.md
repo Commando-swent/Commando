@@ -95,3 +95,52 @@ canceled attempt cannot change its replacement.
 
 See [the payment backend setup](functions/README.md) for the callable contract,
 local test commands and live activation requirements.
+
+## Trusted Stripe refunds (#505)
+
+AI assistance: OpenAI Codex for the refund implementation and tests.
+
+The shared Stripe backend exposes `startStripeRefund({orderId})` and
+`getStripeRefundStatus({orderId})` in `europe-west6`. Both require the existing verified
+EPFL session. Extra fields (including amounts/statuses) are rejected. Only the
+accepted-order Commando can start/retry; either participant can reconcile. Stripe
+payments are created only for accepted orders, so pending requester orders cannot
+start a Stripe refund.
+The full amount comes from the captured Stripe payment. These calls return `{status}`
+using the four existing refund outcomes; status is null if no Stripe operation exists.
+Legacy simulated records remain the responsibility of the existing repository.
+
+Public `refunds/{orderId}` keeps the existing eight-field schema and stable
+`refund-{orderId}` identity. Server-only `stripeRefunds/{orderId}` binds a private
+attempt to the captured payment operation/intent, amount and provider refund ID.
+The transaction reserves the public refund before contacting Stripe, so existing
+rules reject a competing handoff. If handoff wins first, reservation is ineligible.
+Provider calls run outside retryable transactions. This backend never changes an
+order, publishes cancellation events or cancels a trip.
+
+After a failed or lost create reply, immediately search Stripe refunds by the
+captured intent and attempt metadata: Stripe can replay a cached `500` even when
+the refund exists. A match goes through the same capture, amount and identity checks
+as a signed event. An empty lookup preserves a terminal result committed by a webhook
+for the same attempt; otherwise it records UNCERTAIN, never absence. Empty and nonempty
+responses return `aborted` if the requested attempt changed in flight; inconsistent data
+on the current attempt remains `data-loss`. Refresh status after an aborted response.
+Reconciliation retrieves a known refund or resumes the same idempotent attempt
+within 23 hours, repeating the lookup if creation fails. After that window it only
+searches, without issuing another refund. An unresolved expired attempt needs operator
+investigation. Only a verified definitive failure permits a new private
+attempt. Delayed events from earlier attempts are ignored; CONFIRMED never regresses.
+The existing signed webhook also accepts refund.created/updated/failed, checking
+capture identity, amount and currency before updating the public record.
+
+Callable errors preserve Firebase codes: unauthenticated, permission-denied,
+not-found, invalid-argument, data-loss and unavailable. A failed-precondition includes
+`details.reason` NOT_CAPTURED or INELIGIBLE. Android maps these to PaymentError;
+transport failures must keep cancellation blocked until a successful reconciliation.
+
+Rollout: deploy the backend and matching rules before enabling Android commands.
+Stripe-backed payment/refund client writes remain denied. Sandbox keys are required;
+no live settlement or deployment is included here. Local Auth/Firestore/Functions
+tests use a fake provider and signed webhook fixtures. They do not establish a real
+Stripe sandbox refund or deployed-project behavior; replay with the team's sandbox
+configuration before closing that validation task.

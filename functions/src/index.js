@@ -50,6 +50,16 @@ exports.getStripeOnboardingStatus = endpoint((payments, uid) => payments.getOnbo
 exports.startStripePayment = endpoint((payments, uid, data) => payments.startPayment(uid, data?.orderId, data?.method));
 exports.getStripePaymentStatus = endpoint((payments, uid, data) => payments.getPaymentStatus(uid, data?.orderId));
 
+function refundOrderId(data) {
+  if (!data || Object.keys(data).length !== 1 || !Object.hasOwn(data, "orderId")) {
+    throw new HttpsError("invalid-argument", "Only orderId is accepted for refunds.");
+  }
+  return data.orderId;
+}
+exports.startStripeRefund = endpoint((payments, uid, data) => payments.startRefund(uid, refundOrderId(data)));
+exports.getStripeRefundStatus = endpoint((payments, uid, data) => payments.getRefundStatus(uid, refundOrderId(data)));
+const refundEvents = new Set(["refund.created", "refund.updated", "refund.failed"]);
+
 const paymentEvents = new Set([
   "payment_intent.succeeded",
   "payment_intent.payment_failed",
@@ -65,11 +75,13 @@ exports.stripePaymentWebhook = onRequest({ region, secrets: [stripeKey, signingS
   } catch {
     return response.sendStatus(400);
   }
-  if (event.livemode !== false || event.account || !paymentEvents.has(event.type)) {
+  if (event.livemode !== false || event.account || (!paymentEvents.has(event.type) && !refundEvents.has(event.type))) {
     return response.sendStatus(204);
   }
   try {
-    await service().reconcilePayment(event.data.object);
+    const payments = service();
+    if (refundEvents.has(event.type)) await payments.reconcileRefund(event.data.object);
+    else await payments.reconcilePayment(event.data.object);
     return response.sendStatus(204);
   } catch (error) {
     logger.warn("Stripe webhook reconciliation failed", { eventId: event.id, code: error.code });

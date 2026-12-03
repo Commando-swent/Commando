@@ -1,6 +1,7 @@
 package com.commando.app.ui.orders
 
 // AI assistance: OpenAI Codex extracted focused review sections without changing the order flow.
+// AI assistance: Claude Code for the item and confirmation slots (#490).
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.*
@@ -39,7 +40,11 @@ object ReviewOrderTags {
   const val BROWSE = "order_browse_trips"
 }
 
-/** Connects the shared review ViewModel to its trip and navigation callbacks. */
+/**
+ * Connects the shared review ViewModel to its trip and navigation callbacks. [itemDetails] is shown
+ * under each item, with whether the form is editable; [confirmationDetails] in the "order sent"
+ * panel.
+ */
 @Composable
 fun ReviewOrderRoute(
     viewModel: ReviewOrderViewModel,
@@ -50,6 +55,8 @@ fun ReviewOrderRoute(
     tripSubtitle: String? = null,
     isDemo: Boolean = false,
     onBrowseTrips: () -> Unit = onBack,
+    itemDetails: @Composable (item: OrderItem, enabled: Boolean) -> Unit = { _, _ -> },
+    confirmationDetails: @Composable () -> Unit = {},
 ) {
   val observed by viewModel.uiState.collectAsState()
   val state = observed.copy(tripMatches = observed.tripMatches && trip.id == observed.draft.tripId)
@@ -71,7 +78,14 @@ fun ReviewOrderRoute(
     ) {
       ReviewError(state)
       if (trip.id == state.draft.tripId) ReviewTrip(trip, tripSubtitle)
-      ReviewItems(state, viewModel::changeQuantity, viewModel::updateCommission, onAddProducts)
+      ReviewItems(
+          state,
+          viewModel::changeQuantity,
+          viewModel::updateCommission,
+          onAddProducts,
+          itemDetails,
+          confirmationDetails,
+      )
       if (state.draft.items.isNotEmpty()) ReviewTotals(state)
     }
     ReviewFooter(state, isDemo, onAddProducts, onViewOrders, viewModel::submit, onBrowseTrips)
@@ -152,6 +166,8 @@ private fun ReviewItems(
     onQuantity: (String, Int) -> Unit,
     onCommission: (String) -> Unit,
     onAddProducts: () -> Unit,
+    itemDetails: @Composable (item: OrderItem, enabled: Boolean) -> Unit,
+    confirmationDetails: @Composable () -> Unit,
 ) {
   val success = state.order != null
   val c = MaterialTheme.colorScheme
@@ -170,12 +186,16 @@ private fun ReviewItems(
           24,
           true,
       )
+      if (success) confirmationDetails()
     }
   } else {
     Label(R.string.order_items, 11, color = c.onSurfaceVariant)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
       state.draft.items.forEach { item ->
-        key(item.productId) { ProductRow(item, state.editable, onQuantity) }
+        key(item.productId) {
+          ProductRow(item, state.editable, onQuantity)
+          itemDetails(item, state.editable)
+        }
       }
     }
     CommissionField(state, onCommission)

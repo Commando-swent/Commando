@@ -1,0 +1,195 @@
+package com.commando.app.ui.orders
+
+// AI assistance: Claude Code.
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import com.commando.app.data.repository.FakeOrderRepository
+import com.commando.app.data.repository.OrderError
+import com.commando.app.data.repository.OrderResult
+import com.commando.app.data.repository.SubstitutionRepository
+import com.commando.app.model.Location
+import com.commando.app.model.OrderItem
+import com.commando.app.model.REPLACEMENT_ANSWER_WINDOW_MINUTES
+import com.commando.app.model.SubstitutionPreference.ASK_ME
+import com.commando.app.model.SubstitutionPreference.SKIP
+import com.commando.app.model.Trip
+import com.commando.app.model.TripStatus
+import com.commando.app.ui.theme.SampleAppTheme
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.confirmVerified
+import io.mockk.mockk
+import java.time.Instant
+import kotlinx.coroutines.flow.map
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Compose tests of the substitution row, the "If unavailable" sheet and the save status on Review
+ * order (#490). The decision logic itself is covered by the ViewModel test.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w412dp-h917dp-mdpi")
+class SubstitutionChoicesTest {
+  @get:Rule val compose = createComposeRule()
+  private val shared = OrderDraftState("trip-1")
+  private val orders = FakeOrderRepository({ "requester" }, newId = { "order-1" })
+  private val substitutions = mockk<SubstitutionRepository>()
+  private val time = Instant.parse("2030-01-01T12:00:00Z")
+  private val trip =
+      Trip(
+          "trip-1",
+          "owner",
+          Location("Migros", 46.52, 6.57),
+          time,
+          Location("EPFL", 46.52, 6.56),
+          TripStatus.PUBLISHED,
+          time,
+          time,
+      )
+  private lateinit var choices: SubstitutionChoicesViewModel
+  private lateinit var review: ReviewOrderViewModel
+
+  private fun show(displayedTrip: Trip = trip) {
+    shared.addItem(OrderItem("milk", "Milk", 220, 2))
+    shared.addItem(OrderItem("bread", "Bread", 340, 1))
+    shared.updateCommission(150)
+    review = ReviewOrderViewModel(orders, shared)
+    choices =
+        SubstitutionChoicesViewModel(
+            lazyOf(substitutions),
+            review.uiState.map { it.order },
+        )
+    compose.setContent {
+      SampleAppTheme {
+        ReviewOrderRoute(
+            review,
+            displayedTrip,
+            {},
+            {},
+            {},
+            itemDetails = { item, enabled -> SubstitutionChoiceRow(choices, item, enabled) },
+            confirmationDetails = { SubstitutionSaveStatusPanel(choices) },
+        )
+      }
+    }
+  }
+
+  private fun tag(tag: String) = compose.onNodeWithTag(tag)
+
+  private fun submit() {
+    tag(ReviewOrderTags.SUBMIT).performClick()
+    compose.waitUntil { review.uiState.value.order != null }
+  }
+
+  @Test
+  fun rowOpensSheetAndSkipSaveUpdatesTheRow() {
+    show()
+    tag(SubstitutionTestTags.row("milk"))
+        .assertTextContains("If unavailable:")
+        .assertTextContains("Ask me")
+    tag(SubstitutionTestTags.row("milk")).performClick()
+    tag(SubstitutionTestTags.SHEET).assertExists()
+    compose.onNodeWithText("If Milk is unavailable").assertExists()
+    compose.onNodeWithText("Your Commando follows your choice while shopping.").assertExists()
+    compose
+        .onNodeWithText(
+            "Your Commando sends a replacement with its photo and price. No answer within " +
+                "$REPLACEMENT_ANSWER_WINDOW_MINUTES min: the item is skipped."
+        )
+        .assertExists()
+    tag(SubstitutionTestTags.option(ASK_ME)).assertIsSelected()
+    compose.onNodeWithText("Save preference").assertExists()
+
+    tag(SubstitutionTestTags.option(SKIP)).performClick()
+    tag(SubstitutionTestTags.option(SKIP)).assertIsSelected()
+    tag(SubstitutionTestTags.SAVE).performClick()
+    tag(SubstitutionTestTags.SHEET).assertDoesNotExist()
+    tag(SubstitutionTestTags.row("milk")).assertTextContains("Skip it")
+    tag(SubstitutionTestTags.row("bread")).assertTextContains("Ask me")
+  }
+
+  @Test
+  fun placedOrderWritesTheSkipAndShowsSavedStatus() {
+    coEvery { substitutions.setPreference(any(), any(), any()) } returns OrderResult.Success(Unit)
+    show()
+    tag(SubstitutionTestTags.row("milk")).performClick()
+    tag(SubstitutionTestTags.option(SKIP)).performClick()
+    tag(SubstitutionTestTags.SAVE).performClick()
+    submit()
+    compose.waitUntil { choices.uiState.value.saveStatus == SubstitutionSaveStatus.SAVED }
+    tag(SubstitutionTestTags.STATUS).assertTextEquals("Substitution choices saved.")
+    tag(SubstitutionTestTags.row("milk")).assertDoesNotExist()
+    coVerify(exactly = 1) { substitutions.setPreference("order-1", "milk", SKIP) }
+    confirmVerified(substitutions)
+  }
+
+  @Test
+  fun failedWriteShowsRetryAndRetrySavesIt() {
+    coEvery { substitutions.setPreference(any(), any(), any()) } returnsMany
+        listOf(OrderResult.Error(OrderError.NetworkError), OrderResult.Success(Unit))
+    show()
+    tag(SubstitutionTestTags.row("milk")).performClick()
+    tag(SubstitutionTestTags.option(SKIP)).performClick()
+    tag(SubstitutionTestTags.SAVE).performClick()
+    submit()
+    compose.waitUntil { choices.uiState.value.saveStatus == SubstitutionSaveStatus.FAILED }
+    tag(SubstitutionTestTags.RETRY).assertTextContains("Retry")
+    tag(SubstitutionTestTags.STATUS)
+        .assertTextEquals("Your order is placed, but some choices were not saved. You can retry.")
+    tag(SubstitutionTestTags.RETRY).performClick()
+    compose.waitUntil { choices.uiState.value.saveStatus == SubstitutionSaveStatus.SAVED }
+    tag(SubstitutionTestTags.RETRY).assertDoesNotExist()
+  }
+
+  @Test
+  fun lockedOrderShowsTheLockedTextWithoutRetry() {
+    coEvery { substitutions.setPreference(any(), any(), any()) } returns
+        OrderResult.Error(OrderError.PermissionDenied)
+    show()
+    tag(SubstitutionTestTags.row("milk")).performClick()
+    tag(SubstitutionTestTags.option(SKIP)).performClick()
+    tag(SubstitutionTestTags.SAVE).performClick()
+    submit()
+    compose.waitUntil { choices.uiState.value.saveStatus == SubstitutionSaveStatus.LOCKED }
+    tag(SubstitutionTestTags.STATUS)
+        .assertTextEquals(
+            "Your substitution choices could not be saved because the order can no longer be " +
+                "changed. Items without a saved choice use “Ask me first”."
+        )
+    tag(SubstitutionTestTags.RETRY).assertDoesNotExist()
+  }
+
+  @Test
+  fun orderWithoutChoicesShowsNoStatusAndWritesNothing() {
+    show()
+    submit()
+    compose.onNodeWithText("Your order is sent").assertExists()
+    tag(SubstitutionTestTags.STATUS).assertDoesNotExist()
+    confirmVerified(substitutions)
+  }
+
+  @Test
+  fun rowIsDisabledWhenTheFormIsNotEditable() {
+    show(displayedTrip = trip.copy(id = "trip-2"))
+    tag(SubstitutionTestTags.row("milk")).assertIsNotEnabled()
+  }
+
+  @Test
+  @Config(qualifiers = "fr-rCH-w412dp-h917dp-mdpi")
+  fun rowIsLocalizedInFrench() {
+    show()
+    tag(SubstitutionTestTags.row("milk"))
+        .assertTextContains("Si indisponible :")
+        .assertTextContains("Me demander")
+  }
+}

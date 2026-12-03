@@ -90,12 +90,12 @@ class SubstitutionRepositoryFirestore(
       session(
           orderId,
           productId,
-          photo.isValidProductPhoto() && isValidReplacement(name, unitPriceCents),
+          photo.isValidProductPhoto() && isValidReplacement(name.trim(), unitPriceCents),
       ) {
         val proposal =
             mapOf(
                 PRODUCT_ID to productId,
-                NAME to name,
+                NAME to name.trim(),
                 UNIT_PRICE_CENTS to unitPriceCents,
                 RESPONSE to PENDING_RESPONSE,
                 PROPOSED_AT to FieldValue.serverTimestamp(),

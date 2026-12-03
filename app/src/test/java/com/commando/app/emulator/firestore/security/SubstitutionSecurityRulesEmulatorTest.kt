@@ -484,6 +484,19 @@ class SubstitutionSecurityRulesEmulatorTest {
   }
 
   @Test
+  fun proposalNameIsStoredTrimmed() = runTest {
+    withOrder(OrderStatus.ACCEPTED) { s ->
+      assertEquals(
+          ok,
+          repo(s.owner).proposeReplacement(s.orderId, milk, "  Oat milk  ", 250, photo),
+      )
+      val proposal =
+          s.ref(s.requester, "replacementProposals", documentKey(milk)).get(Source.SERVER).await()
+      assertEquals("Oat milk", proposal.getString("name"))
+    }
+  }
+
+  @Test
   fun proposalIsWrittenOnceAndCannotBeChangedOrDeleted() = runTest {
     withOrder(OrderStatus.ACCEPTED) { s ->
       val key = documentKey(milk)

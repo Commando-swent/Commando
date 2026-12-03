@@ -23,6 +23,18 @@ enum class SubstitutionPreference {
   SKIP,
 }
 
+/**
+ * Preference of an item without a saved one. The rules' `acceptsReplacement` assumes the same
+ * (change both together).
+ */
+val DEFAULT_SUBSTITUTION_PREFERENCE = SubstitutionPreference.ASK_ME
+
+/**
+ * The preference saved for [productId], or [DEFAULT_SUBSTITUTION_PREFERENCE] when there is none.
+ */
+fun Map<String, SubstitutionPreference>.preferenceFor(productId: String): SubstitutionPreference =
+    this[productId] ?: DEFAULT_SUBSTITUTION_PREFERENCE
+
 /** True when this photo is 1..[MAX_PRODUCT_PHOTO_BYTES] bytes long. */
 fun ByteArray.isValidProductPhoto(): Boolean = size in 1..MAX_PRODUCT_PHOTO_BYTES
 

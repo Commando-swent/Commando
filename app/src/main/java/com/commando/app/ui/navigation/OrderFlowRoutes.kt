@@ -1,6 +1,7 @@
 package com.commando.app.ui.navigation
 
 // AI assistance: OpenAI Codex (#323). Claude Code moved Review Order and its helpers here (#379).
+// AI assistance: Claude Code for the substitution choices (#490).
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalConfiguration
@@ -12,6 +13,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.commando.app.data.repository.ProductRepository
 import com.commando.app.data.repository.ProductRepositoryFirestore
+import com.commando.app.data.repository.SubstitutionRepositoryFirestore
 import com.commando.app.data.repository.TripRepository
 import com.commando.app.model.storeIdFor
 import com.commando.app.ui.catalogue.CatalogueRoute
@@ -20,10 +22,14 @@ import com.commando.app.ui.orders.OrderFlowDraft
 import com.commando.app.ui.orders.ReviewOrderRoute
 import com.commando.app.ui.orders.ReviewOrderViewModel
 import com.commando.app.ui.orders.SessionOrderViewModel
+import com.commando.app.ui.orders.SubstitutionChoiceRow
+import com.commando.app.ui.orders.SubstitutionChoicesViewModel
+import com.commando.app.ui.orders.SubstitutionSaveStatusPanel
 import com.commando.app.ui.trips.TripDetailsScreen
 import com.commando.app.ui.trips.TripDetailsUiState
 import com.commando.app.ui.trips.TripDetailsViewModel
 import com.commando.app.ui.trips.formatTripDeparture
+import kotlinx.coroutines.flow.map
 
 /**
  * Registers Catalogue and Review Order. Both entries edit the same draft, kept in the authenticated
@@ -88,6 +94,17 @@ internal fun NavGraphBuilder.orderFlowRoutes(
           viewModel(viewModelStoreOwner = entry) {
             ReviewOrderViewModel(orders.repository, draft, editId)
           }
+      // New orders only (#490): editing a placed order does not change its saved choices.
+      val choices: SubstitutionChoicesViewModel? =
+          if (editId == null)
+              viewModel(viewModelStoreOwner = entry) {
+                SubstitutionChoicesViewModel(
+                    // Lazy: no Firebase instance until something is written.
+                    lazy { SubstitutionRepositoryFirestore(orders::currentUserId) },
+                    reviewOrderViewModel.uiState.map { it.order },
+                )
+              }
+          else null
       val openOrders = {
         editId?.let(orders::finishEdit)
         navController.openSavedOrder(editId)
@@ -114,6 +131,10 @@ internal fun NavGraphBuilder.orderFlowRoutes(
                     launchSingleTop = true
                   }
                 },
+                itemDetails = { item, enabled ->
+                  choices?.let { SubstitutionChoiceRow(it, item, enabled) }
+                },
+                confirmationDetails = { choices?.let { SubstitutionSaveStatusPanel(it) } },
             )
         // Reuse Trip Details for the loading and failure states of the same lookup.
         else ->

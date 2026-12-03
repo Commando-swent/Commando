@@ -72,4 +72,11 @@ class SubstitutionTest {
       assertEquals(ReplacementStatus.DECLINED, declined.statusAt(now))
     }
   }
+
+  @Test
+  fun preferenceFor_returnsTheSavedOneElseTheDefault() {
+    val saved = mapOf("milk" to SubstitutionPreference.SKIP)
+    assertEquals(SubstitutionPreference.SKIP, saved.preferenceFor("milk"))
+    assertEquals(SubstitutionPreference.ASK_ME, saved.preferenceFor("bread"))
+  }
 }

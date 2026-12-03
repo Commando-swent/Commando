@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="substitution_if_unavailable">If unavailable:</string>
+    <string name="substitution_ask_me">Ask me</string>
+    <string name="substitution_skip">Skip it</string>
+    <string name="substitution_row_description">If %1$s is unavailable: %2$s</string>
+    <string name="substitution_sheet_title">If %1$s is unavailable</string>
+    <string name="substitution_sheet_subtitle">Your Commando follows your choice while shopping.</string>
+    <string name="substitution_ask_me_first">Ask me first</string>
+    <string name="substitution_ask_me_first_description">Your Commando sends a replacement with its photo and price. No answer within %1$d min: the item is skipped.</string>
+    <string name="substitution_skip_description">Your Commando does not buy a replacement, so the item is not bought.</string>
+    <string name="substitution_save_preference">Save preference</string>
+    <string name="substitution_saving">Saving your substitution choices…</string>
+    <string name="substitution_saved">Substitution choices saved.</string>
+    <string name="substitution_save_failed">Your order is placed, but some choices were not saved. You can retry.</string>
+    <string name="substitution_retry">Retry</string>
+    <string name="substitution_locked">Your substitution choices could not be saved because the order can no longer be changed. Items without a saved choice use “Ask me first”.</string>
+</resources>

@@ -1,6 +1,7 @@
 package com.commando.app.ui.orders
 
 // AI assistance: Claude Code.
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
@@ -9,6 +10,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import com.commando.app.data.repository.FakeOrderRepository
 import com.commando.app.data.repository.OrderError
 import com.commando.app.data.repository.OrderResult
@@ -37,6 +39,9 @@ import org.robolectric.annotation.Config
  * Compose tests of the substitution row, the "If unavailable" sheet and the save status on Review
  * order (#490). The decision logic itself is covered by the ViewModel test.
  */
+/** Material's minimum touch target for clickable elements. */
+private val MIN_TOUCH_TARGET = 48.dp
+
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w412dp-h917dp-mdpi")
 class SubstitutionChoicesTest {
@@ -116,6 +121,12 @@ class SubstitutionChoicesTest {
     tag(SubstitutionTestTags.SHEET).assertDoesNotExist()
     tag(SubstitutionTestTags.row("milk")).assertTextContains("Skip it")
     tag(SubstitutionTestTags.row("bread")).assertTextContains("Ask me")
+  }
+
+  @Test
+  fun rowMeetsTheMinimumTouchTarget() {
+    show()
+    tag(SubstitutionTestTags.row("milk")).assertHeightIsAtLeast(MIN_TOUCH_TARGET)
   }
 
   @Test

@@ -41,7 +41,8 @@ import com.commando.app.model.OrderItem
 import com.commando.app.model.SubstitutionPreference
 import com.commando.app.model.preferenceFor
 
-private val ROW_MIN_HEIGHT = 40.dp
+/** Minimum touch target of the row (Material accessibility guideline). */
+private val ROW_MIN_HEIGHT = 48.dp
 private val ROW_CORNER = 12.dp
 private val ROW_PADDING = 12.dp
 private val ROW_SPACING = 6.dp

@@ -562,8 +562,8 @@ internal class FirebaseOrderFirestoreDataSource(
         } else null
     return try {
           attempt(write = true).await()
-        } catch (denied: FirebaseFirestoreException) {
-          reconcileDeniedTransition(denied, from, ::readBack, retryLateCancellation)
+        } catch (failure: FirebaseFirestoreException) {
+          reconcileFailedTransition(failure, from, target, ::readBack, retryLateCancellation)
         }
         .also { ensureSession() }
   }
@@ -632,27 +632,48 @@ internal class FirebaseOrderFirestoreDataSource(
   }
 
   /**
-   * Reauthorizes through [readBack] before proposing at most one late cancellation alternative.
-   * Denial never proves lateness: server rules independently check timing, refund and counter
-   * integrity. If both attempts are denied without a competing transition, preserve the first
-   * denial.
+   * Runs only after the SDK transaction task fails. Firestore already retries transient errors
+   * within its bounded attempt budget; a successful SDK retry never reaches this recovery path. A
+   * final cancellation transport failure can still follow a commit, so reauthorize through the
+   * read-only [readBack] without replaying the write. If connectivity is still unavailable, that
+   * read fails too and its error propagates. An unchanged order preserves the original failure;
+   * changed states are classified by the existing repository. A denial still permits the
+   * server-validated late alternative.
    */
-  private suspend fun reconcileDeniedTransition(
-      denied: FirebaseFirestoreException,
+  private suspend fun reconcileFailedTransition(
+      failure: FirebaseFirestoreException,
       from: OrderStatus,
+      target: OrderStatus,
       readBack: suspend () -> OrderFirestoreDocument,
       retryLateCancellation: (suspend () -> OrderFirestoreDocument)?,
   ): OrderFirestoreDocument {
-    if (denied.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) throw denied
+    if (failure.code != FirebaseFirestoreException.Code.PERMISSION_DENIED)
+        return reconcileCancellationTransportFailure(failure, from, target, readBack)
     val persisted = readBack()
     if (persisted.data["status"] != from.name) return persisted
-    if (retryLateCancellation == null) throw denied
+    if (retryLateCancellation == null) throw failure
     return try {
       retryLateCancellation()
-    } catch (retryDenied: FirebaseFirestoreException) {
-      if (retryDenied.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) throw retryDenied
-      readBack().also { if (it.data["status"] == from.name) throw denied }
+    } catch (retryFailure: FirebaseFirestoreException) {
+      if (retryFailure.code != FirebaseFirestoreException.Code.PERMISSION_DENIED)
+          return reconcileCancellationTransportFailure(retryFailure, from, target, readBack)
+      readBack().also { if (it.data["status"] == from.name) throw failure }
     }
+  }
+
+  /** Only a failed cancellation write permits recovery; a failed recovery read propagates. */
+  private suspend fun reconcileCancellationTransportFailure(
+      failure: FirebaseFirestoreException,
+      from: OrderStatus,
+      target: OrderStatus,
+      readBack: suspend () -> OrderFirestoreDocument,
+  ): OrderFirestoreDocument {
+    if (
+        target != OrderStatus.CANCELLED ||
+            failure.toFirestoreFailure() != FirestoreFailure.NETWORK_UNAVAILABLE
+    )
+        throw failure
+    return readBack().also { if (it.data["status"] == from.name) throw failure }
   }
 
   /**

@@ -191,6 +191,17 @@ finalization/recovery. Trusted provider refund confirmation remains a dependency
 A race between `cancelAcceptedOrder` and `markReadyForHandoff` on two devices leaves exactly one winner:
 the loser returns AlreadyDecided(persistedOrder), and `ORDER_CANCELLED` exists only if the cancellation won.
 
+After an unavailable/deadline-exceeded cancellation write, the adapter re-reads the same order in a
+read-only, actor-authorized transaction. A persisted CANCELLED result is an idempotent success;
+a competing status uses the existing AlreadyDecided result. An unchanged source status keeps the
+original error. Recovery never resubmits the write or retries a failed recovery read, and session
+checks still apply. The server-validated late-cancellation alternative uses the same recovery path.
+When cancelling a published trip, an unresolved refund keeps its order ACCEPTED and the trip
+PUBLISHED. Resolve each order separately, then cancel the trip through its existing open-order guard.
+Confirmed refunds,
+cancellation events and counter changes already committed are preserved on retries. Provider
+confirmation and deployment remain dependent on #505/#484; this recovery does not enable refunds.
+
 ## Trip cancellation — #396 / #449
 
 AI assistance: Claude Code.
@@ -239,8 +250,16 @@ order status.
   (non-blank, at most 100 UTF-16 code units, `MAX_REPLACEMENT_NAME_LENGTH`), `unitPriceCents`
   (>= 0), `response: "PENDING"` and a server `proposedAt`. The trip owner writes it while the
   order is `ACCEPTED`, in one batch with `productPhotos/REPLACEMENT_{key}`, and only if the item is
-  not `SKIP` (no saved preference means "Ask me"). There is one proposal per item; it cannot be
-  changed or deleted yet.
+  not `SKIP` (no saved preference means "Ask me"). There is one proposal per item; nobody deletes
+  it.
+- Only the requester answers a proposal: `response` becomes `ACCEPTED` or `DECLINED` with a server
+  `respondedAt`, once, while the order is `ACCEPTED` and before `proposedAt` plus 5 minutes
+  (`REPLACEMENT_ANSWER_WINDOW_MINUTES`, mirrored in the rules). The first answer wins. `EXPIRED` is
+  never stored: the app derives it from `proposedAt`, and the rules refuse a late answer by server
+  time. Without an answer the item is skipped.
+- An answer never changes the order's `items` or `totalCents` (handoff needs
+  `payment.amountCents == totalCents`). The proposal keeps the replacement's `unitPriceCents`; the
+  price difference is paid or refunded at checkout, in a separate payment issue.
 
 Like the order itself, which clients cannot delete, preferences, photos and proposals are kept
 after the order ends. Deleting order data, photos included, belongs to a separate retention issue.

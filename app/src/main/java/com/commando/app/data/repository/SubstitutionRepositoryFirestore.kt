@@ -4,6 +4,7 @@ package com.commando.app.data.repository
 import com.commando.app.data.cache.FirestoreWriteGate
 import com.commando.app.model.SubstitutionPreference
 import com.commando.app.model.isValidProductPhoto
+import com.commando.app.model.isValidReplacement
 import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -23,8 +24,8 @@ class SubstitutionRepositoryFirestore(
   private fun itemDocument(orderId: String, collection: String, documentId: String) =
       order(orderId).collection(collection).document(documentId)
 
-  private fun referencePhotoDocument(orderId: String, productId: String) =
-      itemDocument(orderId, PHOTOS, REFERENCE_PHOTO_PREFIX + documentKey(productId))
+  private fun photoDocument(orderId: String, prefix: String, productId: String) =
+      itemDocument(orderId, PHOTOS, prefix + documentKey(productId))
 
   private fun photoData(productId: String, photo: ByteArray) =
       mapOf(
@@ -68,14 +69,60 @@ class SubstitutionRepositoryFirestore(
   override suspend fun saveReferencePhoto(orderId: String, productId: String, photo: ByteArray) =
       session(orderId, productId, photo.isValidProductPhoto()) {
         writes
-            .enqueue { referencePhotoDocument(orderId, productId).set(photoData(productId, photo)) }
+            .enqueue {
+              photoDocument(orderId, REFERENCE_PHOTO_PREFIX, productId)
+                  .set(photoData(productId, photo))
+            }
             .await()
         Unit
       }
 
   override suspend fun loadReferencePhoto(orderId: String, productId: String) =
+      loadPhoto(orderId, REFERENCE_PHOTO_PREFIX, productId)
+
+  override suspend fun proposeReplacement(
+      orderId: String,
+      productId: String,
+      name: String,
+      unitPriceCents: Int,
+      photo: ByteArray,
+  ) =
+      session(
+          orderId,
+          productId,
+          photo.isValidProductPhoto() && isValidReplacement(name, unitPriceCents),
+      ) {
+        val proposal =
+            mapOf(
+                PRODUCT_ID to productId,
+                NAME to name,
+                UNIT_PRICE_CENTS to unitPriceCents,
+                RESPONSE to PENDING_RESPONSE,
+                PROPOSED_AT to FieldValue.serverTimestamp(),
+            )
+        // One batch: the rules accept the replacement photo and its proposal only together.
+        writes
+            .enqueue {
+              firestore
+                  .batch()
+                  .set(
+                      photoDocument(orderId, REPLACEMENT_PHOTO_PREFIX, productId),
+                      photoData(productId, photo),
+                  )
+                  .set(itemDocument(orderId, PROPOSALS, documentKey(productId)), proposal)
+                  .commit()
+            }
+            .await()
+        Unit
+      }
+
+  override suspend fun loadReplacementPhoto(orderId: String, productId: String) =
+      loadPhoto(orderId, REPLACEMENT_PHOTO_PREFIX, productId)
+
+  /** Participant read of the [prefix] photo of [productId]; null when none is stored. */
+  private suspend fun loadPhoto(orderId: String, prefix: String, productId: String) =
       session(orderId, productId) {
-        referencePhotoDocument(orderId, productId)
+        photoDocument(orderId, prefix, productId)
             .get(Source.SERVER)
             .await()
             .getBlob(PHOTO)
@@ -113,7 +160,14 @@ private const val ORDERS = "orders"
 private const val PREFERENCES = "substitutionPreferences"
 private const val PHOTOS = "productPhotos"
 private const val REFERENCE_PHOTO_PREFIX = "REFERENCE_"
+private const val REPLACEMENT_PHOTO_PREFIX = "REPLACEMENT_"
+private const val PROPOSALS = "replacementProposals"
 private const val PRODUCT_ID = "productId"
 private const val PREFERENCE = "preference"
 private const val PHOTO = "photo"
 private const val UPDATED_AT = "updatedAt"
+private const val NAME = "name"
+private const val UNIT_PRICE_CENTS = "unitPriceCents"
+private const val RESPONSE = "response"
+private const val PROPOSED_AT = "proposedAt"
+private const val PENDING_RESPONSE = "PENDING"

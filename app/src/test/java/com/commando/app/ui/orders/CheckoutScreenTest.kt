@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.commando.app.data.repository.PaymentError
 import com.commando.app.model.OrderItem
 import com.commando.app.model.PaymentMethod
@@ -51,6 +52,7 @@ class CheckoutScreenTest {
             onSelectMethod = { events += it.name },
             onPay = { events += "pay" },
             onRefresh = { events += "refresh" },
+            onCancelAttempt = { events += "cancel" },
         )
       }
     }
@@ -77,6 +79,40 @@ class CheckoutScreenTest {
         .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
     compose.onNodeWithTag(CheckoutTestTags.METHOD_CARD).assertIsNotSelected()
     compose.onNodeWithText("You’ll confirm the payment in your TWINT app.").assertExists()
+  }
+
+  @Test
+  fun sandboxPendingCardCanResumeRefreshOrReleaseItsAttempt() {
+    show(
+        CheckoutUiState.Content(
+            order,
+            trip,
+            payment(PaymentStatus.PENDING, PaymentMethod.CARD),
+            providerMethods = setOf(PaymentMethod.CARD),
+            providerFailed = true,
+        )
+    )
+    compose.onNodeWithText("3 × Milk").performScrollTo().assertIsDisplayed()
+    compose.onNodeWithText("Check payment status").performScrollTo().performClick()
+    compose.onNodeWithTag(CheckoutTestTags.METHOD_TWINT).assertDoesNotExist()
+    compose.onNodeWithText("Cancel payment attempt").performClick()
+    compose
+        .onNodeWithTag(CheckoutTestTags.PRIMARY)
+        .assertTextEquals("Resume payment")
+        .performClick()
+    assertEquals(listOf("refresh", "cancel", "pay"), events)
+  }
+
+  @Test
+  fun unavailableSandboxMethodsLeaveCheckoutDisabled() {
+    show(
+        CheckoutUiState.Content(order, trip, null, PaymentMethod.CARD, providerMethods = emptySet())
+    )
+    compose
+        .onNodeWithText("No payment method is available in this sandbox.")
+        .performScrollTo()
+        .assertExists()
+    compose.onNodeWithTag(CheckoutTestTags.PRIMARY).assertIsNotEnabled()
   }
 
   @Test

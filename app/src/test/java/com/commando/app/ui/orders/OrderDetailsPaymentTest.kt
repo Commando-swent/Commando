@@ -11,6 +11,9 @@ import com.commando.app.data.repository.OrderResult
 import com.commando.app.data.repository.PaymentError
 import com.commando.app.data.repository.PaymentRepository
 import com.commando.app.data.repository.PaymentResult
+import com.commando.app.data.repository.ProviderCheckout
+import com.commando.app.data.repository.StripeCheckoutAttempt
+import com.commando.app.data.repository.StripeCheckoutOptions
 import com.commando.app.model.*
 import com.commando.app.ui.orders.OrderPaymentFixture.order
 import com.commando.app.ui.orders.OrderPaymentFixture.payment
@@ -21,6 +24,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -135,6 +139,70 @@ class OrderDetailsPaymentTest {
       object : OrderRepository by orders() {
         override suspend fun getOrderById(orderId: String) = OrderResult.Success(order)
       }
+
+  @Test
+  fun providerUpdatesUnlockHandoffOnlyAfterTrustedPreparation() = runTest {
+    user = trip.ownerId
+    var payment = payment(PaymentStatus.PENDING, PaymentMethod.CARD).copy(provider = "stripe")
+    var preparation: OrderResult<Unit> =
+        OrderResult.Error(com.commando.app.data.repository.OrderError.HandoffRefundPending)
+    var transitions = 0
+    val updates = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val provider =
+        object : PaymentRepository by fake(), ProviderCheckout {
+          override fun changes(orderId: String) = updates
+
+          override suspend fun getPayment(orderId: String) = PaymentResult.Success(payment)
+
+          override suspend fun options(): PaymentResult<StripeCheckoutOptions> =
+              error("Owner does not open checkout")
+
+          override suspend fun start(
+              orderId: String,
+              method: PaymentMethod,
+          ): PaymentResult<StripeCheckoutAttempt> = error("Owner cannot start payment")
+
+          override suspend fun prepareHandoff(orderId: String) = preparation
+        }
+    val repository =
+        object : OrderRepository by orders() {
+          override suspend fun markReadyForHandoff(orderId: String): OrderResult<Order> {
+            transitions++
+            return OrderResult.Success(order.copy(status = OrderStatus.READY_FOR_HANDOFF))
+          }
+        }
+    val vm =
+        OrderDetailsViewModel(
+            order.id,
+            repository,
+            FakeTripRepository(trip.ownerId, initialTrips = listOf(trip)),
+            { user },
+            paymentRepositoryFactory = { provider },
+        )
+    advanceUntilIdle()
+    assertTrue((vm.uiState.value as OrderDetailsUiState.Content).paymentUnresolved)
+    vm.markReadyForHandoff()
+    advanceUntilIdle()
+    assertEquals(0, transitions)
+    payment = payment.copy(status = PaymentStatus.CONFIRMED)
+    updates.tryEmit(Unit)
+    advanceUntilIdle()
+    vm.markReadyForHandoff()
+    advanceUntilIdle()
+    assertEquals(0, transitions)
+    assertEquals(
+        OrderMutationState.Failed(com.commando.app.data.repository.OrderError.HandoffRefundPending),
+        (vm.uiState.value as OrderDetailsUiState.Content).mutation,
+    )
+    preparation = OrderResult.Success(Unit)
+    vm.markReadyForHandoff()
+    advanceUntilIdle()
+    assertEquals(1, transitions)
+    assertEquals(
+        OrderStatus.READY_FOR_HANDOFF,
+        (vm.uiState.value as OrderDetailsUiState.Content).order.status,
+    )
+  }
 
   @Test
   fun requesterReadsAnUnpaidAcceptedOrderAsUnpaid() = runTest {
@@ -379,7 +447,12 @@ class OrderDetailsPaymentScreenTest {
   private fun render(
       content: OrderDetailsUiState.Content,
       onPay: (() -> Unit)? = { events += "pay" },
-  ) = compose.setContent { SampleAppTheme { OrderDetailsScreen(content, {}, {}, onPay = onPay) } }
+      onPaymentRefresh: (() -> Unit)? = null,
+  ) = compose.setContent {
+    SampleAppTheme {
+      OrderDetailsScreen(content, {}, {}, onPay = onPay, onPaymentRefresh = onPaymentRefresh)
+    }
+  }
 
   private fun renderPayment(payment: PaymentResult<Payment?>) =
       render(requesterView.copy(payment = payment))
@@ -387,6 +460,40 @@ class OrderDetailsPaymentScreenTest {
   private fun status() = compose.onNodeWithTag(OrderDetailsTestTags.PAYMENT_STATUS)
 
   private fun pay() = compose.onNodeWithTag(OrderDetailsTestTags.PAY)
+
+  @Test
+  fun providerSettlementShowsFinalAmountAndPartialRefund() {
+    renderPayment(
+        PaymentResult.Success(
+            payment(PaymentStatus.CONFIRMED)
+                .copy(
+                    provider = "stripe",
+                    finalAmountCents = 700,
+                )
+        )
+    )
+    compose.onNodeWithText("Final total · CHF 7.00").performScrollTo().assertExists()
+    compose.onNodeWithText("Partial refund confirmed · CHF 1.40").assertExists()
+  }
+
+  @Test
+  fun providerPendingStateExplainsCancellationAndRefreshesOnTap() {
+    render(
+        requesterView.copy(
+            viewerId = trip.ownerId,
+            providerCheckout = true,
+            payment =
+                PaymentResult.Success(payment(PaymentStatus.PENDING).copy(provider = "stripe")),
+        ),
+        onPaymentRefresh = { events += "refresh" },
+    )
+    compose
+        .onNodeWithText("Wait for the payment to settle before cancelling this order.")
+        .performScrollTo()
+        .assertExists()
+    compose.onNodeWithText("Check payment status").performScrollTo().performClick()
+    assertEquals(listOf("refresh"), events)
+  }
 
   @Test
   fun missingPaymentReadHidesThePaymentCard() {

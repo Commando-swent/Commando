@@ -106,7 +106,12 @@ function createRefundService({ db, provider, now }) {
       if (operation.refundId) result = await provider.getRefund(operation.refundId);
       else if (now() - operation.reservedAt < creationRetryWindowMs) {
         // Reuse the same idempotency key when a provider reply was lost, never a new operation.
-        result = await provider.createRefund(id, operation);
+        try {
+          result = await provider.createRefund(id, operation);
+        } catch {
+          // Stripe also caches 500 replies: look up the attempt before waiting for a webhook.
+          result = await provider.findRefund(operation.intentId, operation.operationId);
+        }
       } else result = await provider.findRefund(operation.intentId, operation.operationId);
       if (!result) {
         await markUncertain(id, operation);

@@ -118,11 +118,14 @@ rules reject a competing handoff. If handoff wins first, reservation is ineligib
 Provider calls run outside retryable transactions. This backend never changes an
 order, publishes cancellation events or cancels a trip.
 
-Lost replies become UNCERTAIN. Reconciliation retrieves a known refund or resumes
-the same idempotent attempt within 23 hours. After that window it searches Stripe
-refunds for the captured intent and attempt metadata, without issuing another refund.
-An absent lookup remains UNCERTAIN and needs operator investigation; it does not
-prove no refund happened. Only a verified definitive failure permits a new private
+After a failed or lost create reply, immediately search Stripe refunds by the
+captured intent and attempt metadata: Stripe can replay a cached `500` even when
+the refund exists. A match goes through the same capture, amount and identity checks
+as a signed event. A missing match remains UNCERTAIN; it never proves absence.
+Reconciliation retrieves a known refund or resumes the same idempotent attempt
+within 23 hours, repeating the lookup if creation fails. After that window it only
+searches, without issuing another refund. An unresolved expired attempt needs operator
+investigation. Only a verified definitive failure permits a new private
 attempt. Delayed events from earlier attempts are ignored; CONFIRMED never regresses.
 The existing signed webhook also accepts refund.created/updated/failed, checking
 capture identity, amount and currency before updating the public record.

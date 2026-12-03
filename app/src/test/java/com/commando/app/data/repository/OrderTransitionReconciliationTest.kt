@@ -11,6 +11,7 @@ import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.*
 import io.mockk.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.*
@@ -101,16 +102,17 @@ class OrderTransitionReconciliationTest {
   }
 
   @Test
-  fun lateAlternativeNonPermissionFailurePropagatesWithoutAnotherReadBack() = runTest {
+  fun lostLateCancellationReplyKeepsOriginalErrorWhenOrderRemainsAccepted() = runTest {
     actor = PaymentFixtures.OWNER
     respond(
         Tasks.forException(denied),
         Tasks.forResult(document(OrderStatus.ACCEPTED)),
         Tasks.forException(offline),
+        Tasks.forResult(document(OrderStatus.ACCEPTED)),
     )
 
     assertSame(offline, runCatching { source.cancelAccepted(order.id, actor) }.exceptionOrNull())
-    verifyAttempts(3)
+    verifyAttempts(4)
   }
 
   @Test
@@ -128,6 +130,157 @@ class OrderTransitionReconciliationTest {
 
     assertEquals(persisted, source.cancelAccepted(order.id, actor))
     verifyAttempts(4)
+  }
+
+  @Test
+  fun requesterRecoversCancellationCommittedBeforeTimeout() = runTest {
+    val cancelled = document(OrderStatus.CANCELLED)
+    val deadline =
+        FirebaseFirestoreException("lost reply", FirebaseFirestoreException.Code.DEADLINE_EXCEEDED)
+    respond(Tasks.forException(deadline), Tasks.forResult(cancelled))
+    assertEquals(cancelled, source.cancel(order.id, actor))
+    verifyAttempts(2)
+  }
+
+  @Test
+  fun ambiguousOwnerCancellationReturnsTheCompetingHandoff() = runTest {
+    actor = PaymentFixtures.OWNER
+    val handoff = document(OrderStatus.READY_FOR_HANDOFF)
+    respond(Tasks.forException(offline), Tasks.forResult(handoff))
+    assertEquals(handoff, source.cancelAccepted(order.id, actor))
+    verifyAttempts(2)
+  }
+
+  @Test
+  fun failedReadBackAfterDenialDoesNotTriggerAFurtherAttempt() = runTest {
+    actor = PaymentFixtures.OWNER
+    respond(Tasks.forException(denied), Tasks.forException(offline))
+    assertSame(offline, runCatching { source.cancelAccepted(order.id, actor) }.exceptionOrNull())
+    verifyAttempts(2)
+  }
+
+  @Test
+  fun unchangedRequesterOrderPreservesDenialWithoutALateCancellationAttempt() = runTest {
+    respond(Tasks.forException(denied), Tasks.forResult(document(OrderStatus.PENDING)))
+    assertSame(denied, runCatching { source.cancel(order.id, actor) }.exceptionOrNull())
+    verifyAttempts(2)
+  }
+
+  @Test
+  fun unchangedOrderAfterTwoDenialsPreservesTheFirstDenial() = runTest {
+    actor = PaymentFixtures.OWNER
+    val secondDenial =
+        FirebaseFirestoreException("late denied", FirebaseFirestoreException.Code.PERMISSION_DENIED)
+    respond(
+        Tasks.forException(denied),
+        Tasks.forResult(document(OrderStatus.ACCEPTED)),
+        Tasks.forException(secondDenial),
+        Tasks.forResult(document(OrderStatus.ACCEPTED)),
+    )
+    assertSame(denied, runCatching { source.cancelAccepted(order.id, actor) }.exceptionOrNull())
+    verifyAttempts(4)
+  }
+
+  @Test
+  fun revokedAccessDuringCancellationRecoveryDoesNotReplayTheWrite() = runTest {
+    respond(Tasks.forException(offline), Tasks.forException(denied))
+    assertSame(denied, runCatching { source.cancel(order.id, actor) }.exceptionOrNull())
+    verifyAttempts(2)
+  }
+
+  @Test
+  fun unrelatedReceiptTimeoutDoesNotOpenCancellationRecovery() = runTest {
+    respond(Tasks.forException(offline))
+    assertSame(offline, runCatching { source.confirmReceipt(order.id, actor) }.exceptionOrNull())
+    verifyAttempts(1)
+  }
+
+  @Test
+  fun ownerRecoversTheCommittedLateCancellationWithoutASecondMutation() = runTest {
+    actor = PaymentFixtures.OWNER
+    val cancelled = document(OrderStatus.CANCELLED)
+    respond(
+        Tasks.forException(denied),
+        Tasks.forResult(document(OrderStatus.ACCEPTED)),
+        Tasks.forException(offline),
+        Tasks.forResult(cancelled),
+    )
+    assertEquals(cancelled, source.cancelAccepted(order.id, actor))
+    verifyAttempts(4)
+  }
+
+  @Test
+  fun unchangedPendingOrderPreservesTheOriginalTransportFailure() = runTest {
+    respond(Tasks.forException(offline), Tasks.forResult(document(OrderStatus.PENDING)))
+    assertSame(offline, runCatching { source.cancel(order.id, actor) }.exceptionOrNull())
+    verifyAttempts(2)
+  }
+
+  @Test
+  fun unknownCancellationFailureDoesNotReadOrRetry() = runTest {
+    val failure = FirebaseFirestoreException("internal", FirebaseFirestoreException.Code.INTERNAL)
+    respond(Tasks.forException(failure))
+    assertSame(failure, runCatching { source.cancel(order.id, actor) }.exceptionOrNull())
+    verifyAttempts(1)
+  }
+
+  @Test
+  fun coroutineCancellationNeverTriggersRecovery() = runTest {
+    val cancelled = CancellationException("cancelled operation")
+    respond(Tasks.forException(cancelled))
+    assertSame(cancelled, runCatching { source.cancel(order.id, actor) }.exceptionOrNull())
+    verifyAttempts(1)
+  }
+
+  @Test
+  fun accountChangeAfterTransportFailurePreventsRecoveryDocumentAccess() = runTest {
+    var attempts = 0
+    every { firestore.runTransaction(any<Transaction.Function<OrderFirestoreDocument>>()) } answers
+        {
+          if (attempts++ == 0) {
+            actor = "another-account"
+            Tasks.forException(offline)
+          } else {
+            try {
+              Tasks.forResult(
+                  firstArg<Transaction.Function<OrderFirestoreDocument>>().apply(transaction)
+              )
+            } catch (failure: Exception) {
+              Tasks.forException(failure)
+            }
+          }
+        }
+    val failure = runCatching { source.cancel(order.id, order.requesterId) }.exceptionOrNull()
+    assertEquals(
+        FirebaseFirestoreException.Code.UNAUTHENTICATED,
+        (failure as FirebaseFirestoreException).code,
+    )
+    verify { transaction wasNot Called }
+    verifyAttempts(2)
+  }
+
+  @Test
+  fun recoveryReadsTheAuthorizedOrderWithoutWritingAnyDocument() = runTest {
+    val stored = document(OrderStatus.CANCELLED)
+    every { transaction.get(orderRef) } returns
+        mockk {
+          every { exists() } returns true
+          every { id } returns stored.id
+          every { data } returns stored.data
+        }
+    var attempts = 0
+    every { firestore.runTransaction(any<Transaction.Function<OrderFirestoreDocument>>()) } answers
+        {
+          if (attempts++ == 0) Tasks.forException(offline)
+          else
+              Tasks.forResult(
+                  firstArg<Transaction.Function<OrderFirestoreDocument>>().apply(transaction)
+              )
+        }
+    assertEquals(stored, source.cancel(order.id, actor))
+    verify(exactly = 1) { transaction.get(orderRef) }
+    confirmVerified(transaction)
+    verifyAttempts(2)
   }
 
   private fun document(status: OrderStatus) =

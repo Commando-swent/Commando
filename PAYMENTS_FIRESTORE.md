@@ -144,3 +144,30 @@ no live settlement or deployment is included here. Local Auth/Firestore/Function
 tests use a fake provider and signed webhook fixtures. They do not establish a real
 Stripe sandbox refund or deployed-project behavior; replay with the team's sandbox
 configuration before closing that validation task.
+
+## Android provider recovery (#506 / #507)
+
+AI assistance: OpenAI Codex for integration code and tests.
+
+`StripeRefundPaymentRepository` decorates the existing session-bound repository.
+Order Details keeps its single payment/refund section, controller and cancellation
+operations. A refund read calls getStripeRefundStatus before reading the authorized
+server document; a start calls startStripeRefund and reads that same document.
+No amount, caller identity or local confirmation is sent. Malformed replies, a missing
+record after a reported refund and account changes fail closed. Callable errors map
+to the existing PaymentError values, and coroutine cancellation propagates.
+
+Pending/uncertain refunds offer reconciliation, and failed attempts use the existing
+retry action. Reconnect, navigation return and ViewModel retention reuse the current
+refresh/session handling. If the status callable is missing or temporarily unavailable,
+authorized server refund reads remain available through the existing repository; new commands are
+blocked until a successful status refresh. Permission/validation errors still fail
+closed. Deploy #505's backend/rules to enable Stripe commands; no local simulation
+or cached confirmation is used during rollout.
+
+Trip cancellation retains its open-order guard: resolve each eligible order through
+Order Details, then cancel the trip once all affected orders are terminal. A partial
+refund does not cancel the trip or repeat already completed per-order operations.
+There is no new aggregate cancellation policy or dashboard. Local integration tests
+cover this sequence and lost-reply recovery; the configured real sandbox Android
+journey and device rotation remain to be replayed with the team setup.

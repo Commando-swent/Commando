@@ -44,6 +44,8 @@ class OrderRefundIntegrationTest {
   private var refundRead: suspend () -> PaymentResult<Refund?> = { PaymentResult.Success(saved) }
   private var reads = 0
   private var paymentReads = 0
+  private val providerCalls = mutableListOf<String>()
+  private var providerCall: suspend (String) -> RefundStatus? = { saved?.status }
   private val payments =
       object :
           PaymentRepository by FakePaymentRepository(
@@ -71,7 +73,19 @@ class OrderRefundIntegrationTest {
         }
       }
 
-  private fun model(configured: Boolean = true, stored: Order = order, useCache: Boolean = true) =
+  private val trustedPayments by lazy {
+    StripeRefundPaymentRepository(payments, { user.value }) { name, _ ->
+      providerCalls += name
+      providerCall(name)
+    }
+  }
+
+  private fun model(
+      configured: Boolean = true,
+      stored: Order = order,
+      useCache: Boolean = true,
+      trusted: Boolean = false,
+  ) =
       OrderDetailsViewModel(
           order.id,
           if (stored == order) orders
@@ -79,10 +93,163 @@ class OrderRefundIntegrationTest {
           trips,
           { user.value },
           sessionChanges = user,
-          paymentRepositoryFactory = if (configured) ({ payments }) else null,
+          paymentRepositoryFactory =
+              if (configured) ({ if (trusted) trustedPayments else payments }) else null,
           online = online,
           cache = if (useCache) cache else null,
       )
+
+  @Test
+  fun trustedPendingRefundIsReconciledBeforeTheExistingCancellationCanCommit() = runTest {
+    providerCall = { name ->
+      if (name == "startStripeRefund") saved = refund.copy(status = RefundStatus.PENDING)
+      saved?.status
+    }
+    val vm = model(trusted = true)
+    advanceUntilIdle()
+    vm.cancel()
+    advanceUntilIdle()
+    val pending = vm.uiState.value as OrderDetailsUiState.Content
+    assertEquals(OrderStatus.ACCEPTED, pending.order.status)
+    assertEquals(RefundStatus.PENDING, (pending.refund as RefundUiState.Content).refund?.status)
+    saved = refund
+    vm.refreshRefund()
+    advanceUntilIdle()
+    vm.cancel()
+    advanceUntilIdle()
+    assertEquals(
+        OrderStatus.CANCELLED,
+        (vm.uiState.value as OrderDetailsUiState.Content).order.status,
+    )
+    assertEquals(1, providerCalls.count { it == "startStripeRefund" })
+  }
+
+  @Test
+  fun trustedLostReplyRecoversOnReconnectWithoutSubmittingAnotherRefund() = runTest {
+    providerCall = { name ->
+      if (name == "startStripeRefund") {
+        saved = refund
+        throw IllegalStateException("Response lost after provider commit")
+      }
+      saved?.status
+    }
+    val vm = model(trusted = true)
+    advanceUntilIdle()
+    vm.cancel()
+    advanceUntilIdle()
+    assertEquals(
+        OrderStatus.ACCEPTED,
+        (vm.uiState.value as OrderDetailsUiState.Content).order.status,
+    )
+    online.value = false
+    advanceUntilIdle()
+    online.value = true
+    advanceUntilIdle()
+    vm.cancel()
+    advanceUntilIdle()
+    assertEquals(
+        OrderStatus.CANCELLED,
+        (vm.uiState.value as OrderDetailsUiState.Content).order.status,
+    )
+    assertEquals(1, providerCalls.count { it == "startStripeRefund" })
+  }
+
+  @Test
+  fun tripCancellationRecoversPartialRefundProgressPerOrderBeforeClosingTheTrip() = runTest {
+    val affected = listOf(order, order.copy(id = "second", requesterId = "second-requester"))
+    val captured = affected.map {
+      payment.copy(id = it.id, orderId = it.id, requesterId = it.requesterId)
+    }
+    val persisted = mutableMapOf<String, Refund>()
+    val starts = mutableListOf<String>()
+    var secondPending = true
+    val storage =
+        object :
+            PaymentRepository by FakePaymentRepository(
+                { trip.ownerId },
+                affected,
+                mapOf(trip.id to trip.ownerId),
+                captured,
+            ) {
+          override suspend fun getRefund(orderId: String) =
+              PaymentResult.Success(persisted[orderId])
+        }
+    val provider =
+        StripeRefundPaymentRepository(storage, { trip.ownerId }) { name, id ->
+          if (name == "startStripeRefund") {
+            starts += id
+            val paid = captured.single { it.orderId == id }
+            persisted[id] =
+                refund.copy(
+                    operationId = "refund-$id",
+                    orderId = id,
+                    paymentId = id,
+                    requesterId = paid.requesterId,
+                    amountCents = paid.amountCents,
+                    status = if (id == "second") RefundStatus.PENDING else RefundStatus.CONFIRMED,
+                )
+          }
+          if (id == "second" && !secondPending && persisted[id] != null) {
+            persisted[id] = persisted.getValue(id).copy(status = RefundStatus.CONFIRMED)
+          }
+          persisted[id]?.status
+        }
+    lateinit var lifecycleOrders: FakeOrderRepository
+    val lifecycleTrips =
+        FakeTripRepository(
+            trip.ownerId,
+            initialTrips = listOf(trip),
+            tripOrderStatuses = { id ->
+              (lifecycleOrders.getOrdersForTrip(id) as OrderResult.Success).data.map { it.status }
+            },
+        )
+    lifecycleOrders =
+        FakeOrderRepository({ trip.ownerId }, affected, tripRepository = lifecycleTrips)
+    fun details(id: String) =
+        OrderDetailsViewModel(
+            id,
+            lifecycleOrders,
+            lifecycleTrips,
+            { trip.ownerId },
+            paymentRepositoryFactory = { provider },
+        )
+    val first = details(order.id)
+    val second = details("second")
+    advanceUntilIdle()
+    first.cancel()
+    second.cancel()
+    advanceUntilIdle()
+    assertEquals(
+        OrderStatus.CANCELLED,
+        (first.uiState.value as OrderDetailsUiState.Content).order.status,
+    )
+    assertEquals(
+        OrderStatus.ACCEPTED,
+        (second.uiState.value as OrderDetailsUiState.Content).order.status,
+    )
+    assertEquals(
+        TripResult.Error(TripError.OrdersStillOpen),
+        lifecycleTrips.transitionTrip(trip.id, TripTransition.CANCEL),
+    )
+    secondPending = false
+    val recovered = details("second")
+    advanceUntilIdle()
+    recovered.cancel()
+    advanceUntilIdle()
+    assertEquals(
+        OrderStatus.CANCELLED,
+        (recovered.uiState.value as OrderDetailsUiState.Content).order.status,
+    )
+    assertEquals(
+        TripStatus.CANCELLED,
+        (lifecycleTrips.transitionTrip(trip.id, TripTransition.CANCEL) as TripResult.Success)
+            .data
+            .status,
+    )
+    assertEquals(listOf(order.id, "second"), starts)
+    assertEquals(setOf(order.id, "second"), persisted.keys)
+    assertTrue(persisted.values.all { it.status == RefundStatus.CONFIRMED })
+  }
 
   @Test
   fun refreshRecoversAnUnreadableUnpaidOrderBeforeCancellation() = runTest {

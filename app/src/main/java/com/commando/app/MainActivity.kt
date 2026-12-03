@@ -14,8 +14,8 @@ import androidx.compose.ui.semantics.testTag
 import androidx.core.os.LocaleListCompat
 import androidx.core.view.WindowCompat
 import com.commando.app.data.cache.FirestoreCachePurger
-import com.commando.app.data.repository.PaymentRepositoryFirestore
 import com.commando.app.data.repository.ProfilePhotoRepositoryFirestore
+import com.commando.app.data.repository.StripeRefundPaymentRepository
 import com.commando.app.model.authentication.AuthRepositoryProvider
 import com.commando.app.resources.C
 import com.commando.app.ui.navigation.CommandoApp
@@ -44,7 +44,7 @@ class MainActivity : AppCompatActivity() {
           CommandoApp(
               repository = auth,
               photoRepository = photos,
-              paymentRepositoryFactory = { identity -> PaymentRepositoryFirestore(identity) },
+              paymentRepositoryFactory = { identity -> StripeRefundPaymentRepository(identity) },
               cachePurger = purger,
               onLanguageSelected = { language ->
                 AppCompatDelegate.setApplicationLocales(

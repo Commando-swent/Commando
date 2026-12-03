@@ -253,7 +253,7 @@ private val ANSWER_REFUSAL_CODES = setOf(Code.PERMISSION_DENIED, Code.ABORTED)
  * the rules).
  */
 internal fun DocumentSnapshot.toReplacementProposal(): ReplacementProposal? {
-  val fields = data ?: return null
+  val fields: Map<String, Any?> = data ?: return null
   val productId = (fields[PRODUCT_ID] as? String)?.takeIf { it.isNotBlank() } ?: return null
   val name = fields[NAME] as? String ?: return null
   val unitPriceCents =

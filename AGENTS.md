@@ -1,100 +1,93 @@
-# AGENTS.md
+# Command'o agent instructions
 
-This file defines the guidelines that AI coding agents must follow when working on the Command'o project.
+Command'o is an Android application written in Kotlin and Jetpack Compose. Firebase Auth,
+Firestore and Cloud Functions support authenticated multi-user flows; location is the main phone
+sensor. Human contributors remain responsible for every merged change.
 
-## Project Architecture
+## Before editing
 
-- Follow the MVVM architecture used in the SwEnt bootcamp.
-- Keep UI, ViewModels, models, and repositories separated.
-- UI components must not directly access Firebase or other data sources.
-- Data access should go through repositories.
-- Keep changes small and focused on the requested task.
-- Follow the existing project structure and conventions.
-- Reuse existing components and patterns when possible.
-- Avoid unnecessary dependencies or architectural changes.
+1. Read the issue, acceptance criteria and linked discussion; state unresolved assumptions.
+2. Inspect affected production code, callers, interfaces, existing fakes and nearby tests. Search all
+   uses before changing a shared contract.
+3. Load only the task-relevant sources from the map below. Do not invent project practices.
+4. Report intended files, boundaries, dependencies, risks and verification. Ask before a
+   consequential product, architecture, data or deployment decision.
 
-## Code Quality
+## Sources of truth
 
-### Kotlin and Compose Conventions
+| Need | Source |
+| --- | --- |
+| Architecture and feature boundaries | [Wiki architecture](https://github.com/Commando-swent/Commando/wiki/Architecture-Diagram) and the affected package under `app/src/main/java/com/commando/app/` |
+| Git, issues, PRs and review | [Git conventions](https://github.com/Commando-swent/Commando/wiki/Git-Conventions), [code review](https://github.com/Commando-swent/Commando/wiki/Code-review), [PR template](https://github.com/Commando-swent/Commando/wiki/PR-Description-Template) |
+| Agent lifecycle and task checklists | [Agentic workflow](https://github.com/Commando-swent/Commando/wiki/Agentic-Development-Workflow), [`docs/agent-workflows.md`](docs/agent-workflows.md) |
+| Test layout and Firebase profiles | [`README.md`](README.md#firebase-emulator-tests), [emulator runner](scripts/ci/run-firebase-emulator-tests.sh) |
+| CI commands | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) |
+| Orders, payments and notifications | [`ORDERS_FIRESTORE.md`](ORDERS_FIRESTORE.md), [`PAYMENTS_FIRESTORE.md`](PAYMENTS_FIRESTORE.md), [`NOTIFICATIONS.md`](NOTIFICATIONS.md) |
+| Offline, session and connectivity | [`docs/offline-writes.md`](docs/offline-writes.md), [`docs/offline-chat.md`](docs/offline-chat.md), [`docs/session-cache.md`](docs/session-cache.md), [`docs/connectivity.md`](docs/connectivity.md) |
+| Firestore helpers, location and ratings | [`FIRESTORE_HELPERS.md`](FIRESTORE_HELPERS.md), [`LIVE_POSITIONS.md`](LIVE_POSITIONS.md), [`docs/ratings.md`](docs/ratings.md) |
 
-- Follow the bootcamp's MVVM separation and the existing Command'o naming style.
-- Use PascalCase for classes, enums, and composables; camelCase for functions and variables;
-  uppercase snake case for constants.
-- Declare navigation destinations in `ui/navigation/CommandoScreens.kt`, with a `@StringRes`
-  title. Use the enum's `.name` for `NavHost`, `composable`, and `navigate` routes instead of
-  repeating string literals. Keep only implemented destinations in the enum.
-- Keep navigation in `CommandoApp`, called from `MainActivity`. Screens receive named action
-  callbacks rather than owning the application's navigation controller.
-- Keep screen state and ViewModels in the relevant `ui/` feature folder. Data models and
-  repository interfaces belong in the data/model layer.
-- Expose read-only `StateFlow` from ViewModels and keep `MutableStateFlow` private.
-- Group UI test tags in an object with uppercase constant names, as in the bootcamp.
-- Preserve session routing and clear authenticated navigation state on sign-out or account change.
-- Reuse existing Command'o interfaces; do not copy bootcamp implementations or grading files.
+## Non-negotiable boundaries
 
-- Write clear, readable, and maintainable Kotlin code.
-- Follow the existing coding style of the project.
-- Do not modify unrelated code.
-- Avoid unnecessary complexity.
-- Format code before committing.
-- Add or update tests when implementing new behavior.
-- Never include credentials, API secrets, or other sensitive information in the source code.
+- Compose UI receives state and callbacks; ViewModels own presentation state; repository interfaces
+  isolate data sources. Models live in `model/`; data repository contracts, implementations and fakes
+  generally live in `data/repository/`. Reuse the affected interface's existing fake wherever it lives.
+- Navigation stays in `CommandoApp` with destinations in `CommandoScreens.kt`; screens do not own a
+  `NavController`.
+- Expose read-only `StateFlow` and keep `MutableStateFlow` private. Publish state atomically and
+  reject late results from an old account, trip or request.
+- Preserve account isolation. Firestore's disk cache is shared across accounts; session caches, write
+  gates and authorization checks are security boundaries.
+- Connectivity is a UI hint, not proof of server success. Preserve stable intent IDs, transaction
+  idempotency and reconciliation. `PENDING` or `UNCERTAIN` must not trigger a duplicate payment or write.
+- For client SDK access, Firestore rules are the authorization boundary. Validate identities, fields
+  and transitions there; cover allow and deny cases with production-rule emulator tests.
+- Firestore rules protect client SDK access only; privileged Cloud Functions using the Admin SDK
+  bypass them. Authenticate and authorize server-side, revalidate business invariants, and cover
+  denial paths in Functions tests.
+- Keep domain calculations and mutations out of composables. Reuse resources and test tags; update
+  both `values/` and `values-fr/` for applicable user-visible text.
+- Do not add a dependency, abstraction, broad refactor or infrastructure without task need and human
+  approval. Never weaken validation, rules or tests to pass a check.
+- Never commit credentials, API keys, webhook secrets or sensitive local configuration. Use the
+  documented secret mechanism or ignored local files, and inspect the final diff for secrets.
 
-## Testing
+## Work and verification
 
-Before considering a task complete, run:
+Open the matching checklist in [`docs/agent-workflows.md`](docs/agent-workflows.md). Make the smallest
+focused change, preserve production/fake parity and add a regression for changed behavior. For
+security or concurrency risk, trace actors, trusted data, mutation boundaries, retries, cancellation,
+account changes and stale responses; request an independent review.
+
+Run narrow checks while iterating, then every check required by the affected contract. Report commands
+and actual outcomes; never report an unexecuted or skipped check as passing.
 
 ```bash
+./gradlew ktfmtCheck
+./gradlew assemble
+./gradlew :app:testDebugUnitTest
 ./gradlew check
+bash scripts/ci/run-firebase-emulator-tests.sh
+./gradlew connectedCheck
 ```
 
-Run relevant unit tests and instrumentation tests when necessary.
+- Follow the Firebase profile package and naming contract in `README.md`; use
+  `*SecurityRulesEmulatorTest.kt` for production-rule suites.
+- Run production-rule emulator tests for authorization or persisted-transition changes, including
+  adversarial direct SDK writes.
+- A standalone `connectedCheck` can skip Firebase-backed journeys. Run persistent journeys with the
+  Auth/Firestore emulators and instrumentation arguments documented in `README.md` and CI; report
+  skipped suites explicitly. Run relevant device tests for navigation, lifecycle, sensors or Compose.
+- For build, CI, Functions or tool changes, mirror the affected job in `.github/workflows/ci.yml` or
+  the command documented beside that tool. State unavailable emulators, credentials or services.
 
-Do not claim that a test or build passes unless it has actually been run successfully.
+## Human boundary and handoff
 
-If a test cannot be run, clearly report it instead of assuming that it passes.
+Stop for human approval before changing product requirements, public architecture or repository
+contracts; adding dependencies or infrastructure; migrating, deleting or backfilling data; deploying
+Firebase rules, Functions or releases; accepting mixed-version risk; publishing, pushing, approving
+or merging. Agents never approve their own work.
 
-## Git Workflow
-
-- Never push directly to `main`.
-- Work on a dedicated branch.
-- Changes must be merged through a Pull Request.
-- Keep commits focused on one logical change.
-- Use short and descriptive commit messages.
-- Do not commit generated files, local configuration files, credentials, or secrets.
-- Do not make unrelated changes in the same commit.
-
-Examples of commit messages:
-
-- `Add login screen`
-- `Implement trip repository`
-- `Add request creation flow`
-- `Fix request validation`
-- `Add Firebase authentication`
-
-## AI Usage
-
-AI-generated code must always be reviewed and understood by a team member before being merged.
-
-When AI significantly contributes to a commit or Pull Request, acknowledge the use of AI according to the course requirements.
-
-The human developer remains responsible for:
-
-- Understanding the generated code.
-- Reviewing the changes.
-- Testing the implementation.
-- Approving the final solution.
-
-AI agents should assist development but should not make final project decisions without human review.
-
-## Before Finishing a Task
-
-Before declaring a task complete:
-
-1. Check that the project builds.
-2. Run `./gradlew check`.
-3. Run the relevant tests.
-4. Check that no unrelated files were modified.
-5. Check that no credentials or secrets were introduced.
-6. Summarize the changes that were made.
-7. Report any remaining problems or tests that could not be run.
+Hand off acceptance criteria covered, changed files and decisions, app-wide interactions, risks and
+assumptions, tests added, exact results, skipped validation and approvals still required. Disclose
+material AI assistance in the PR template and preserve existing `AI assistance: <tool>.` attribution
+in substantially agent-authored files. Never fabricate evidence, results or AI involvement.

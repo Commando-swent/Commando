@@ -2,6 +2,8 @@ package com.commando.app.ui.orders
 
 // AI assistance: Claude Code (#419).
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -124,6 +126,55 @@ class CheckoutScreenTest {
     compose.onNodeWithTag(CheckoutTestTags.METHOD_TWINT).assertDoesNotExist()
     compose.onNodeWithTag(CheckoutTestTags.PRIMARY).assertTextEquals("View my order").performClick()
     assertEquals(listOf("back"), events)
+  }
+
+  @Test
+  fun confirmedCardReceiptIgnoresTheSelectedTwintMethod() {
+    show(
+        CheckoutUiState.Content(
+            order,
+            trip,
+            payment(PaymentStatus.CONFIRMED, PaymentMethod.CARD),
+            selectedMethod = PaymentMethod.TWINT,
+        )
+    )
+    compose.onNodeWithText("Debit or credit card").assertExists()
+    compose.onNodeWithText("TWINT").assertDoesNotExist()
+  }
+
+  @Test
+  fun confirmedTwintReceiptIgnoresTheSelectedCardMethod() {
+    show(
+        CheckoutUiState.Content(
+            order,
+            trip,
+            payment(PaymentStatus.CONFIRMED, PaymentMethod.TWINT),
+            selectedMethod = PaymentMethod.CARD,
+        )
+    )
+    compose.onNodeWithText("TWINT").assertExists()
+    compose.onNodeWithText("Debit or credit card").assertDoesNotExist()
+  }
+
+  @Test
+  fun paymentBreakdownUsesProductTotalAndAppliesItsModifier() {
+    val zeroCommission =
+        order.copy(
+            items = listOf(OrderItem("milk", "Milk", 125, 2), OrderItem("bread", "Bread", 340, 1)),
+            commissionCents = 0,
+        )
+    compose.setContent {
+      SampleAppTheme {
+        PaymentBreakdown(
+            zeroCommission,
+            paid = false,
+            modifier = Modifier.testTag("breakdown"),
+        )
+      }
+    }
+    compose.onNodeWithTag("breakdown").assertExists()
+    compose.onNodeWithText("Products · 3 items").assert(hasText("CHF 5.90", substring = true))
+    compose.onNodeWithTag(CheckoutTestTags.TOTAL).assert(hasText("CHF 5.90", substring = true))
   }
 
   @Test

@@ -1,0 +1,29 @@
+{
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "emulators": {
+    "firestore": {
+      "port": 49180
+    },
+    "auth": {
+      "port": 49199
+    },
+    "ui": {
+      "enabled": false
+    },
+    "functions": {
+      "port": 49101
+    },
+    "hub": {
+      "port": 49100
+    },
+    "logging": {
+      "port": 49150
+    }
+  },
+  "functions": {
+    "source": "functions"
+  }
+}

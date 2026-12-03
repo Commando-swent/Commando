@@ -1,15 +1,32 @@
 package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex. Provider boundary tests reuse the shared refund fixtures.
-import com.commando.app.model.*
+import com.commando.app.model.Refund
+import com.commando.app.model.RefundStatus
 import com.commando.app.testing.PaymentFixtures
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.functions.*
-import io.mockk.*
-import kotlinx.coroutines.*
+import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.functions.FirebaseFunctionsException
+import com.google.firebase.functions.FirebaseFunctionsException.Code
+import com.google.firebase.functions.HttpsCallableReference
+import com.google.firebase.functions.HttpsCallableResult
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.mockkStatic
+import io.mockk.unmockkObject
+import io.mockk.unmockkStatic
+import io.mockk.verify
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class StripeRefundPaymentRepositoryTest {
@@ -189,48 +206,66 @@ class StripeRefundPaymentRepositoryTest {
   fun callableFailuresPreserveTypedErrors() = runTest {
     val cases =
         listOf(
-            Triple(
-                FirebaseFunctionsException.Code.UNAUTHENTICATED,
-                null,
-                PaymentError.NOT_AUTHENTICATED,
-            ),
-            Triple(
-                FirebaseFunctionsException.Code.PERMISSION_DENIED,
-                null,
-                PaymentError.PERMISSION_DENIED,
-            ),
-            Triple(FirebaseFunctionsException.Code.NOT_FOUND, null, PaymentError.NOT_FOUND),
-            Triple(
-                FirebaseFunctionsException.Code.INVALID_ARGUMENT,
-                null,
-                PaymentError.INVALID_DATA,
-            ),
-            Triple(FirebaseFunctionsException.Code.DATA_LOSS, null, PaymentError.INVALID_DATA),
-            Triple(FirebaseFunctionsException.Code.UNAVAILABLE, null, PaymentError.UNKNOWN),
-            Triple(FirebaseFunctionsException.Code.FAILED_PRECONDITION, null, PaymentError.UNKNOWN),
-            Triple(
-                FirebaseFunctionsException.Code.FAILED_PRECONDITION,
-                "NOT_CAPTURED",
-                PaymentError.NOT_CAPTURED,
-            ),
-            Triple(
-                FirebaseFunctionsException.Code.FAILED_PRECONDITION,
-                "INELIGIBLE",
-                PaymentError.INELIGIBLE,
-            ),
-            Triple(
-                FirebaseFunctionsException.Code.FAILED_PRECONDITION,
-                "UNKNOWN",
-                PaymentError.UNKNOWN,
-            ),
+            Triple(Code.UNAUTHENTICATED, null, PaymentError.NOT_AUTHENTICATED),
+            Triple(Code.PERMISSION_DENIED, null, PaymentError.PERMISSION_DENIED),
+            Triple(Code.NOT_FOUND, null, PaymentError.NOT_FOUND),
+            Triple(Code.INVALID_ARGUMENT, null, PaymentError.INVALID_DATA),
+            Triple(Code.DATA_LOSS, null, PaymentError.INVALID_DATA),
+            Triple(Code.UNAVAILABLE, null, PaymentError.UNKNOWN),
+            Triple(Code.FAILED_PRECONDITION, null, PaymentError.UNKNOWN),
+            Triple(Code.FAILED_PRECONDITION, "NOT_CAPTURED", PaymentError.NOT_CAPTURED),
+            Triple(Code.FAILED_PRECONDITION, "INELIGIBLE", PaymentError.INELIGIBLE),
+            Triple(Code.FAILED_PRECONDITION, "UNKNOWN", PaymentError.UNKNOWN),
         )
     for ((code, reason, error) in cases) {
-      val failure = mockk<FirebaseFunctionsException>()
-      every { failure.code } returns code
-      every { failure.details } returns reason?.let { mapOf("reason" to it) }
-      invoke = { throw failure }
-      assertEquals(PaymentResult.Error(error), repository.getRefund("order"))
+      invoke = { throw callableFailure(code, reason) }
+      assertEquals(PaymentResult.Error(error), repository.refundForCancellation("order"))
     }
+    coVerify(exactly = 0) { stored.getRefund(any()) }
+  }
+
+  private fun callableFailure(code: Code, reason: String? = null) =
+      mockk<FirebaseFunctionsException> {
+        every { this@mockk.code } returns code
+        every { details } returns reason?.let { mapOf("reason" to it) }
+      }
+
+  @Test
+  fun unavailableStatusKeepsStoredReadsButDisablesNewRefundCommands() = runTest {
+    for (code in listOf(Code.NOT_FOUND, Code.UNAVAILABLE)) {
+      invoke = { throw callableFailure(code) }
+      assertEquals(PaymentResult.Success(saved), repository.getRefund("order"))
+      assertFalse(repository.supportsRefundRequests)
+      assertEquals(
+          PaymentResult.Error(PaymentError.INELIGIBLE),
+          repository.refundForCancellation("order"),
+      )
+    }
+    assertEquals(List(2) { "getStripeRefundStatus" to "order" }, calls)
+    coVerify(exactly = 2) { stored.getRefund("order") }
+    coVerify(exactly = 0) { stored.refundForCancellation(any()) }
+  }
+
+  @Test
+  fun unavailableServiceCannotTurnAFailedStoredReadIntoAConfirmedRefund() = runTest {
+    invoke = { throw callableFailure(Code.UNAVAILABLE) }
+    coEvery { stored.getRefund("order") } returns PaymentResult.Error(PaymentError.UNKNOWN)
+    assertEquals(PaymentResult.Error(PaymentError.UNKNOWN), repository.getRefund("order"))
+  }
+
+  @Test
+  fun successfulRefreshRestoresCommandsAfterTheServiceReturns() = runTest {
+    invoke = { throw callableFailure(Code.UNAVAILABLE) }
+    repository.getRefund("order")
+    invoke = { saved?.status }
+    assertEquals(PaymentResult.Success(saved), repository.getRefund("order"))
+    assertTrue(repository.supportsRefundRequests)
+  }
+
+  @Test
+  fun deniedStatusNeverFallsBackToStoredData() = runTest {
+    invoke = { throw callableFailure(Code.PERMISSION_DENIED) }
+    assertEquals(PaymentResult.Error(PaymentError.PERMISSION_DENIED), repository.getRefund("order"))
     coVerify(exactly = 0) { stored.getRefund(any()) }
   }
 

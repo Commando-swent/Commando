@@ -30,7 +30,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -51,6 +50,7 @@ import com.commando.app.model.itemCount
 import com.commando.app.model.totalCents
 import com.commando.app.ui.trips.formatTripDeparture
 
+/** Stable checkout semantics tags shared by screen and navigation regression tests. */
 object CheckoutTestTags {
   const val BACK = "checkout_back"
   const val TOTAL = "checkout_total"
@@ -180,13 +180,7 @@ private fun ColumnScope.PaymentForm(
           state.trip.store.name,
           style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
       )
-      SecondaryText(
-          pluralStringResource(
-              R.plurals.payment_items,
-              state.order.itemCount.toInt(),
-              state.order.itemCount.toInt(),
-          )
-      )
+      SecondaryText(paymentItemCount(state.order.itemCount))
       AgreedHandoffTime(state.agreedTerms)
       SecondaryText(
           stringResource(
@@ -255,7 +249,7 @@ private fun paymentNotice(state: CheckoutUiState.Content): Notice? =
       state.status == PaymentStatus.FAILED ->
           Notice(R.string.payment_failed_title, R.string.payment_failed_message, true)
       state.status == PaymentStatus.PENDING ->
-          Notice(R.string.payment_pending_title, R.string.payment_pending_message, false)
+          Notice(R.string.payment_status_pending, R.string.payment_pending_message, false)
       state.status == PaymentStatus.UNCERTAIN ->
           Notice(R.string.payment_uncertain_title, R.string.payment_uncertain_message, false)
       else -> null

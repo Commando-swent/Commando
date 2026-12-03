@@ -1,7 +1,8 @@
 package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex. Trusted refunds reuse the existing payment repository and models.
-import com.commando.app.model.*
+import com.commando.app.model.Refund
+import com.commando.app.model.RefundStatus
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.functions.FirebaseFunctionsException
 import kotlinx.coroutines.CancellationException
@@ -21,13 +22,32 @@ internal constructor(
   ) : this(PaymentRepositoryFirestore(currentUserId), currentUserId, FirebaseStripeRefundCall())
 
   private val initialUserId = currentUserId()
-  override val supportsRefundRequests = true
+  private var refundServiceAvailable = true
+  override val supportsRefundRequests: Boolean
+    get() = refundServiceAvailable
 
   override suspend fun getRefund(orderId: String): PaymentResult<Refund?> =
-      guarded(orderId) { readRefund(orderId, call("getStripeRefundStatus", orderId)) }
+      guarded(orderId) {
+        val status =
+            try {
+              call("getStripeRefundStatus", orderId).also { refundServiceAvailable = true }
+            } catch (failure: FirebaseFunctionsException) {
+              if (
+                  failure.code != FirebaseFunctionsException.Code.NOT_FOUND &&
+                      failure.code != FirebaseFunctionsException.Code.UNAVAILABLE
+              )
+                  throw failure
+              // Keep authorized server reads available during rollout; never synthesize
+              // confirmation.
+              refundServiceAvailable = false
+              null
+            }
+        readRefund(orderId, status)
+      }
 
   override suspend fun refundForCancellation(orderId: String): PaymentResult<Refund> =
       guarded(orderId) {
+        requirePayment(refundServiceAvailable, PaymentError.INELIGIBLE)
         val status = call("startStripeRefund", orderId)
         requirePayment(status != null)
         when (val result = readRefund(orderId, status)) {

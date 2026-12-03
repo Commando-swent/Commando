@@ -45,8 +45,7 @@ function createRefundService({ db, provider, now }) {
         requireCondition(matchingRefund(c, id), "data-loss", "The refund operation is inconsistent.");
         if (c.refund.status === "CONFIRMED") return { status: "CONFIRMED" };
       }
-      requireCondition((c.order.status === "PENDING" && uid === c.order.requesterId) ||
-        (c.order.status === "ACCEPTED" && uid === c.owner),
+      requireCondition(c.order.status === "ACCEPTED" && uid === c.owner,
         "failed-precondition", "This caller cannot cancel this order.", { reason: "INELIGIBLE" });
       if (c.operation && !(c.refund.status === "FAILED" && retryOf === c.operation.operationId)) {
         return { ...c.operation, status: c.refund.status };

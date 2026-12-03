@@ -351,6 +351,15 @@ test("refund status leaves legacy simulated records to the existing repository",
     (e) => e.details.reason === "NOT_CAPTURED");
 });
 
+test("pending requester orders cannot start a Stripe refund", async () => {
+  const f = await capturedRefundFixture();
+  await f.order.update({ status: "PENDING" });
+  await assert.rejects(f.service.startRefund(f.requester.localId, f.orderId),
+    (e) => e.details.reason === "INELIGIBLE");
+  assert.equal(f.refundAttempts.length, 0);
+  assert.equal((await f.refund.get()).exists, false);
+});
+
 for (const status of ["READY_FOR_HANDOFF", "DELIVERED", "CANCELLED", "REJECTED"]) {
   test(`an order already ${status} cannot reserve a refund`, async () => {
     const f = await capturedRefundFixture();

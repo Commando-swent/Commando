@@ -1,6 +1,7 @@
 package com.commando.app.ui.navigation
 
 // AI assistance: OpenAI Codex (#323). Claude Code: sign-out in progress (#464).
+// AI assistance: Claude Code (#546); OpenAI Codex (review fixes).
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.SnackbarHostState
@@ -14,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -22,6 +24,7 @@ import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
+import com.commando.app.data.repository.FirebasePayoutOnboardingRepository
 import com.commando.app.data.repository.NotificationRepository
 import com.commando.app.model.authentication.AuthException
 import com.commando.app.ui.notifications.NotificationInboxScreen
@@ -30,6 +33,8 @@ import com.commando.app.ui.notifications.NotificationsViewModel
 import com.commando.app.ui.orders.SessionOrderViewModel
 import com.commando.app.ui.profile.AppLanguage
 import com.commando.app.ui.profile.EditProfileScreen
+import com.commando.app.ui.profile.PayoutOnboardingScreen
+import com.commando.app.ui.profile.PayoutOnboardingViewModel
 import com.commando.app.ui.profile.ProfileEditTestTags
 import com.commando.app.ui.profile.ProfileHelpScreen
 import com.commando.app.ui.profile.ProfileLanguageScreen
@@ -39,6 +44,8 @@ import com.commando.app.ui.profile.ProfileViewModel
 import com.commando.app.ui.profile.PublicNameEditor
 import com.commando.app.ui.profile.PublicNameViewModel
 import com.commando.app.ui.profile.PublicNameWritesViewModel
+import com.commando.app.ui.profile.UsualDeliveryLocationScreen
+import com.commando.app.ui.profile.UsualDeliveryLocationViewModel
 import com.commando.app.ui.profile.rememberProfilePhotoActions
 
 /**
@@ -53,18 +60,28 @@ internal class ProfileRouteActions(
     val selectLanguage: (AppLanguage) -> Unit,
 )
 
+/** App-owned models shared by Profile and its settings destinations. */
+internal data class ProfileRouteModels(
+    val profile: ProfileViewModel,
+    val usualLocation: UsualDeliveryLocationViewModel,
+    val publicNameWrites: PublicNameWritesViewModel,
+)
+
 /** Registers Profile and its settings pages around the app-owned shared Profile ViewModel. */
 internal fun NavGraphBuilder.profileRoutes(
     navController: NavHostController,
-    profileViewModel: ProfileViewModel,
-    publicNameWrites: PublicNameWritesViewModel,
+    models: ProfileRouteModels,
     session: SessionDependencies,
+    userId: String,
+    isCommandoMode: () -> Boolean,
     photoSnackbarHost: SnackbarHostState,
     actions: ProfileRouteActions,
 ) {
+  val (profileViewModel, usualLocation, publicNameWrites) = models
   composable(route = CommandoScreens.Profile.name) {
     val profileUiState by profileViewModel.uiState.collectAsState()
     val (photo, onPhotoClick) = rememberProfilePhotoActions(profileViewModel, photoSnackbarHost)
+    val usual by usualLocation.uiState.collectAsState()
     ProfileScreen(
         uiState = profileUiState,
         onBack = { navController.popBackStack() },
@@ -83,10 +100,41 @@ internal fun NavGraphBuilder.profileRoutes(
         onNotificationPreferences = {
           navController.openScreen(CommandoScreens.NotificationPreferences)
         },
+        onPayouts =
+            if (isCommandoMode()) {
+              { navController.openScreen(CommandoScreens.PayoutOnboarding) }
+            } else null,
         onEdit = {
           profileViewModel.beginEditing()
           navController.navigate(CommandoScreens.EditProfile.name) { launchSingleTop = true }
         },
+        usualLocation = usual.location?.name,
+        onUsualLocation = { navController.openScreen(CommandoScreens.UsualDeliveryLocation) },
+    )
+  }
+  composable(route = CommandoScreens.UsualDeliveryLocation.name) {
+    val state by usualLocation.uiState.collectAsState()
+    UsualDeliveryLocationScreen(state, usualLocation::select) { navController.popBackStack() }
+  }
+  composable(route = CommandoScreens.PayoutOnboarding.name) { entry ->
+    val model: PayoutOnboardingViewModel =
+        viewModel(viewModelStoreOwner = entry) {
+          PayoutOnboardingViewModel(FirebasePayoutOnboardingRepository(userId))
+        }
+    val state by model.uiState.collectAsState()
+    val uriHandler = LocalUriHandler.current
+    RefreshOnResume(model, model::refresh)
+    LaunchedEffect(state.onboardingUrl) {
+      state.onboardingUrl?.let { url ->
+        val opened = runCatching { uriHandler.openUri(url) }.isSuccess
+        model.linkHandled(opened)
+      }
+    }
+    PayoutOnboardingScreen(
+        state,
+        { navController.popBackStack() },
+        model::startOrResume,
+        model::refresh,
     )
   }
   composable(route = CommandoScreens.Notifications.name) { entry ->

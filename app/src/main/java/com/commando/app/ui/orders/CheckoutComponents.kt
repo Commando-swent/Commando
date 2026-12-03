@@ -44,15 +44,21 @@ import com.commando.app.R
 import com.commando.app.model.Order
 import com.commando.app.model.PaymentMethod
 import com.commando.app.model.itemCount
+import com.commando.app.model.productsTotalCents
 import com.commando.app.model.totalCents
 
 /** Building blocks of the checkout states, styled after the Figma payment prototype (#283). */
 @Composable
-internal fun PaymentNotice(title: String, message: String, isError: Boolean) {
+internal fun PaymentNotice(
+    title: String,
+    message: String,
+    isError: Boolean,
+    modifier: Modifier = Modifier,
+) {
   val colors = MaterialTheme.colorScheme
   val accent = if (isError) colors.error else colors.tertiary
   Card(
-      Modifier.fillMaxWidth().testTag(CheckoutTestTags.NOTICE).semantics(mergeDescendants = true) {
+      modifier.fillMaxWidth().testTag(CheckoutTestTags.NOTICE).semantics(mergeDescendants = true) {
         liveRegion = LiveRegionMode.Polite
       },
       shape = RoundedCornerShape(20.dp),
@@ -71,22 +77,17 @@ internal fun PaymentNotice(title: String, message: String, isError: Boolean) {
 }
 
 @Composable
-internal fun PaymentBreakdown(order: Order, paid: Boolean) {
-  val products = order.totalCents - order.commissionCents
-  PaymentCard {
+internal fun PaymentBreakdown(order: Order, paid: Boolean, modifier: Modifier = Modifier) {
+  PaymentCard(modifier) {
     SectionLabel(
         stringResource(if (paid) R.string.payment_receipt else R.string.payment_order_summary)
     )
     AmountRow(
         stringResource(
             R.string.payment_products,
-            pluralStringResource(
-                R.plurals.payment_items,
-                order.itemCount.toInt(),
-                order.itemCount.toInt(),
-            ),
+            paymentItemCount(order.itemCount),
         ),
-        money(products),
+        money(order.productsTotalCents),
     )
     AmountRow(stringResource(R.string.payment_commission), money(order.commissionCents.toLong()))
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -115,10 +116,12 @@ internal fun PaymentMethodRow(
     selected: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
   val colors = MaterialTheme.colorScheme
   Row(
-      Modifier.fillMaxWidth()
+      modifier
+          .fillMaxWidth()
           .heightIn(min = 80.dp)
           .background(
               if (selected) colors.primaryContainer else colors.surfaceContainerLow,
@@ -176,10 +179,12 @@ internal fun PaymentBottomBar(
     enabled: Boolean,
     processing: Boolean,
     footer: String,
+    modifier: Modifier = Modifier,
 ) {
   val colors = MaterialTheme.colorScheme
   Column(
-      Modifier.fillMaxWidth()
+      modifier
+          .fillMaxWidth()
           .background(colors.surfaceContainerLowest)
           .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 24.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
@@ -216,9 +221,12 @@ internal fun PaymentBottomBar(
 }
 
 @Composable
-internal fun PaymentCard(content: @Composable ColumnScope.() -> Unit) {
+internal fun PaymentCard(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
   Card(
-      Modifier.fillMaxWidth(),
+      modifier.fillMaxWidth(),
       shape = RoundedCornerShape(20.dp),
       colors =
           CardDefaults.cardColors(
@@ -236,9 +244,9 @@ internal fun PaymentCard(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-internal fun AmountRow(label: String, amount: String) {
+internal fun AmountRow(label: String, amount: String, modifier: Modifier = Modifier) {
   Row(
-      Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+      modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(12.dp),
   ) {
@@ -253,18 +261,25 @@ internal fun AmountRow(label: String, amount: String) {
 }
 
 @Composable
-internal fun SectionLabel(text: String) =
+internal fun SectionLabel(text: String, modifier: Modifier = Modifier) =
     Text(
         text,
-        Modifier.semantics { heading() },
+        modifier.semantics { heading() },
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
     )
 
 @Composable
-internal fun SecondaryText(text: String) =
+internal fun SecondaryText(text: String, modifier: Modifier = Modifier) =
     Text(
         text,
+        modifier,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
     )
+
+@Composable
+internal fun paymentItemCount(itemCount: Long): String {
+  val count = itemCount.toInt()
+  return pluralStringResource(R.plurals.payment_items, count, count)
+}

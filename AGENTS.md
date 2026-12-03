@@ -39,12 +39,17 @@ sensor. Human contributors remain responsible for every merged change.
   gates and authorization checks are security boundaries.
 - Connectivity is a UI hint, not proof of server success. Preserve stable intent IDs, transaction
   idempotency and reconciliation. `PENDING` or `UNCERTAIN` must not trigger a duplicate payment or write.
-- Firestore rules are the authorization boundary. Validate identities, fields and transitions there;
-  cover allow and deny cases with production-rule emulator tests.
+- For client SDK access, Firestore rules are the authorization boundary. Validate identities, fields
+  and transitions there; cover allow and deny cases with production-rule emulator tests.
+- Firestore rules protect client SDK access only; privileged Cloud Functions using the Admin SDK
+  bypass them. Authenticate and authorize server-side, revalidate business invariants, and cover
+  denial paths in Functions tests.
 - Keep domain calculations and mutations out of composables. Reuse resources and test tags; update
   both `values/` and `values-fr/` for applicable user-visible text.
 - Do not add a dependency, abstraction, broad refactor or infrastructure without task need and human
   approval. Never weaken validation, rules or tests to pass a check.
+- Never commit credentials, API keys, webhook secrets or sensitive local configuration. Use the
+  documented secret mechanism or ignored local files, and inspect the final diff for secrets.
 
 ## Work and verification
 
@@ -68,8 +73,10 @@ bash scripts/ci/run-firebase-emulator-tests.sh
 - Follow the Firebase profile package and naming contract in `README.md`; use
   `*SecurityRulesEmulatorTest.kt` for production-rule suites.
 - Run production-rule emulator tests for authorization or persisted-transition changes, including
-  adversarial direct SDK writes. Run relevant device tests for navigation, lifecycle, sensors or
-  Compose integration.
+  adversarial direct SDK writes.
+- A standalone `connectedCheck` can skip Firebase-backed journeys. Run persistent journeys with the
+  Auth/Firestore emulators and instrumentation arguments documented in `README.md` and CI; report
+  skipped suites explicitly. Run relevant device tests for navigation, lifecycle, sensors or Compose.
 - For build, CI, Functions or tool changes, mirror the affected job in `.github/workflows/ci.yml` or
   the command documented beside that tool. State unavailable emulators, credentials or services.
 

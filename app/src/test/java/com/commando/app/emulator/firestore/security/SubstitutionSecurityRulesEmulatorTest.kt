@@ -19,7 +19,6 @@ import com.google.firebase.firestore.Source
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
-import java.time.ZoneId
 import java.time.ZoneOffset
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -75,18 +74,6 @@ class SubstitutionSecurityRulesEmulatorTest {
       response: String = "ACCEPTED",
       respondedAt: Any = FieldValue.serverTimestamp(),
   ) = mapOf("response" to response, "respondedAt" to respondedAt)
-
-  /** A clock returning [instants] one per call, then repeating the last one. */
-  private fun clockOf(vararg instants: Instant): Clock {
-    var calls = 0
-    return object : Clock() {
-      override fun getZone(): ZoneId = ZoneOffset.UTC
-
-      override fun withZone(zone: ZoneId?): Clock = this
-
-      override fun instant(): Instant = instants[minOf(calls++, instants.size - 1)]
-    }
-  }
 
   private fun photoFields(value: Any = Blob.fromBytes(photo)) =
       mapOf("productId" to milk, "photo" to value, "updatedAt" to FieldValue.serverTimestamp())
@@ -795,17 +782,16 @@ class SubstitutionSecurityRulesEmulatorTest {
   }
 
   @Test
-  fun answerRefusedAtTheDeadlineReportsExpired() = runTest {
+  fun requesterAheadOfTheServerClockStillAnswersInTime() = runTest {
     withOrder(OrderStatus.ACCEPTED) { s ->
-      s.seedProposal(late)
-      // The first read (in the transaction) is inside the window, so the app writes and the rules
-      // refuse by server time; the second read (fallback) is past the deadline.
-      val clock = clockOf(Instant.now().minus(late), Instant.now())
+      s.seedProposal(early)
+      // Inside the window by server time but past it on this phone: the server decides.
+      val ahead = Clock.fixed(Instant.now().plus(window), ZoneOffset.UTC)
       assertEquals(
-          OrderResult.Success(ReplacementStatus.EXPIRED),
-          repo(s.requester, clock).respondToReplacement(s.orderId, milk, true),
+          OrderResult.Success(ReplacementStatus.ACCEPTED),
+          repo(s.requester, ahead).respondToReplacement(s.orderId, milk, true),
       )
-      s.assertStoredPending()
+      assertEquals("ACCEPTED", s.storedProposal().getString("response"))
     }
   }
 

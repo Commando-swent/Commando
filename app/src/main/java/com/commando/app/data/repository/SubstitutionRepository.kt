@@ -57,10 +57,11 @@ interface SubstitutionRepository {
    * Requester only: accepts ([accept] true) or declines the proposal for [productId] while the
    * order is ACCEPTED and before its answer deadline, and returns the resulting status. The first
    * answer wins: a later call returns the stored answer, and an expired proposal returns EXPIRED;
-   * neither writes. This device's clock decides EXPIRED before any write; the server's clock still
-   * refuses a late write (PermissionDenied). Others get PermissionDenied (NotAuthenticated when
-   * signed out); a missing proposal NotFound, a malformed one InvalidData. The order itself, its
-   * items and totalCents included, never changes: the price difference is settled at checkout.
+   * neither writes. The server's clock decides whether an answer is late: a refused late answer
+   * returns EXPIRED, or PermissionDenied while this device's clock is behind the server's. Others
+   * get PermissionDenied (NotAuthenticated when signed out); a missing proposal NotFound, a
+   * malformed one InvalidData. The order itself, its items and totalCents included, never changes:
+   * the price difference is settled at checkout.
    */
   suspend fun respondToReplacement(
       orderId: String,

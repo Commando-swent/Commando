@@ -26,7 +26,7 @@ import kotlinx.coroutines.tasks.await
 
 /**
  * Firestore [SubstitutionRepository] under `orders/{orderId}`; see ORDERS_FIRESTORE.md (#490).
- * [clock] decides when a proposal expires on this device.
+ * [clock] only labels a refused answer as EXPIRED; the server decides whether an answer is late.
  */
 class SubstitutionRepositoryFirestore(
     private val currentUserId: () -> String?,
@@ -149,7 +149,10 @@ class SubstitutionRepositoryFirestore(
         }
       }
 
-  /** Writes the answer if [proposal] is still PENDING by [clock]; returns the resulting status. */
+  /**
+   * Writes the answer if [proposal] is still PENDING and returns the resulting status. The rules
+   * decide by server time whether it is late, so a fast device clock cannot skip a valid answer.
+   */
   private fun answer(
       transaction: Transaction,
       proposal: DocumentReference,
@@ -160,8 +163,7 @@ class SubstitutionRepositoryFirestore(
     val stored =
         snapshot.toReplacementProposal()
             ?: throw FirebaseFirestoreException("Malformed proposal", Code.INVALID_ARGUMENT)
-    val status = stored.statusAt(clock.instant())
-    if (status != ReplacementStatus.PENDING) return status
+    if (stored.response != ReplacementResponse.PENDING) return stored.statusAt(clock.instant())
     val (response, answered) =
         if (accept) ReplacementResponse.ACCEPTED to ReplacementStatus.ACCEPTED
         else ReplacementResponse.DECLINED to ReplacementStatus.DECLINED
@@ -175,7 +177,7 @@ class SubstitutionRepositoryFirestore(
   /**
    * After [failure], the status stored meanwhile: another answer won, or the deadline has passed on
    * this clock too. Rethrows [failure] when it is not a refusal or the proposal still looks PENDING
-   * (the server found the answer late first).
+   * on this clock (another refusal, or this clock is behind the server's).
    */
   private suspend fun storedStatusAfter(
       failure: FirebaseFirestoreException,
@@ -247,14 +249,16 @@ private val ANSWER_REFUSAL_CODES = setOf(Code.PERMISSION_DENIED, Code.ABORTED)
 
 /**
  * Decodes a stored proposal from [DocumentSnapshot.getData], or null when the document is missing
- * or any field is missing, mistyped or inconsistent (written outside the app, bypassing the rules).
+ * or any field is missing, mistyped, invalid or inconsistent (written outside the app, bypassing
+ * the rules).
  */
 internal fun DocumentSnapshot.toReplacementProposal(): ReplacementProposal? {
   val fields = data ?: return null
-  val productId = fields[PRODUCT_ID] as? String ?: return null
+  val productId = (fields[PRODUCT_ID] as? String)?.takeIf { it.isNotBlank() } ?: return null
   val name = fields[NAME] as? String ?: return null
   val unitPriceCents =
       (fields[UNIT_PRICE_CENTS] as? Long)?.takeIf { it in 0..Int.MAX_VALUE }?.toInt() ?: return null
+  if (!isValidReplacement(name, unitPriceCents)) return null
   val response =
       ReplacementResponse.entries.firstOrNull { it.name == fields[RESPONSE] } ?: return null
   val proposedAt = (fields[PROPOSED_AT] as? Timestamp)?.toInstant() ?: return null

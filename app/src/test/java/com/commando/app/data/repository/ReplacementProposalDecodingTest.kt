@@ -1,6 +1,7 @@
 package com.commando.app.data.repository
 
 // AI assistance: Claude Code.
+import com.commando.app.model.MAX_REPLACEMENT_NAME_LENGTH
 import com.commando.app.model.ReplacementProposal
 import com.commando.app.model.ReplacementResponse
 import com.google.firebase.Timestamp
@@ -61,7 +62,10 @@ class ReplacementProposalDecodingTest {
             valid.keys.map { valid - it } +
             listOf(
                 valid + ("productId" to 1L),
+                valid + ("productId" to " "),
                 valid + ("name" to 1L),
+                valid + ("name" to " "),
+                valid + ("name" to "a".repeat(MAX_REPLACEMENT_NAME_LENGTH + 1)),
                 valid + ("unitPriceCents" to "250"),
                 valid + ("unitPriceCents" to 2.5),
                 valid + ("unitPriceCents" to -1L),

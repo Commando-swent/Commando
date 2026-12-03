@@ -236,4 +236,7 @@ order status.
   bytes, `MAX_PRODUCT_PHOTO_BYTES`), written while the order is `PENDING`. Photos cannot be listed
   or deleted.
 
+Like the order itself, which clients cannot delete, preferences and photos are kept after the
+order ends. Deleting order data, photos included, belongs to a separate retention issue.
+
 The rules are not live until they are deployed.

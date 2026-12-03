@@ -64,10 +64,10 @@ function createRefundService({ db, provider, now }) {
     return db.runTransaction(async (tx) => {
       const [privateDoc, publicDoc] = await tx.getAll(ref("stripeRefunds", id), ref("refunds", id));
       const refund = publicDoc.data();
-      if (privateDoc.data()?.operationId !== operation.operationId || !refund) return;
-      if (!["CONFIRMED", "FAILED"].includes(refund.status)) {
-        tx.update(publicDoc.ref, { status: "UNCERTAIN", updatedAt: FieldValue.serverTimestamp() });
-      }
+      if (privateDoc.data()?.operationId !== operation.operationId || !refund) return null;
+      if (["CONFIRMED", "FAILED"].includes(refund.status)) return refund.status;
+      tx.update(publicDoc.ref, { status: "UNCERTAIN", updatedAt: FieldValue.serverTimestamp() });
+      return "UNCERTAIN";
     });
   }
 
@@ -114,8 +114,9 @@ function createRefundService({ db, provider, now }) {
         }
       } else result = await provider.findRefund(operation.intentId, operation.operationId);
       if (!result) {
-        await markUncertain(id, operation);
-        return { status: "UNCERTAIN" };
+        const status = await markUncertain(id, operation);
+        requireCondition(status, "aborted", "The refund attempt changed. Refresh its status.");
+        return { status };
       }
       const status = await reconcileRefund(result);
       requireCondition(status, "data-loss", "Stripe returned an unrecognized refund.");

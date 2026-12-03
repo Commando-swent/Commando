@@ -121,7 +121,9 @@ order, publishes cancellation events or cancels a trip.
 After a failed or lost create reply, immediately search Stripe refunds by the
 captured intent and attempt metadata: Stripe can replay a cached `500` even when
 the refund exists. A match goes through the same capture, amount and identity checks
-as a signed event. A missing match remains UNCERTAIN; it never proves absence.
+as a signed event. An empty lookup preserves a terminal result committed by a webhook
+for the same attempt; otherwise it records UNCERTAIN, never absence. If the attempt
+changed in flight, return `aborted` and refresh the current status.
 Reconciliation retrieves a known refund or resumes the same idempotent attempt
 within 23 hours, repeating the lookup if creation fails. After that window it only
 searches, without issuing another refund. An unresolved expired attempt needs operator

@@ -32,6 +32,9 @@ import com.commando.app.model.MAX_ORDER_PRODUCTS
 import com.commando.app.model.OrderItem
 import com.commando.app.model.Trip
 
+/** Gap between an item and its details (#490), below the 8dp gap between items. */
+private val ITEM_DETAILS_SPACING = 4.dp
+
 object ReviewOrderTags {
   const val COMMISSION = "order_commission"
   const val SUBMIT = "order_submit"
@@ -193,8 +196,11 @@ private fun ReviewItems(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
       state.draft.items.forEach { item ->
         key(item.productId) {
-          ProductRow(item, state.editable, onQuantity)
-          itemDetails(item, state.editable)
+          // Item and its details form one group, closer than two items are to each other.
+          Column(verticalArrangement = Arrangement.spacedBy(ITEM_DETAILS_SPACING)) {
+            ProductRow(item, state.editable, onQuantity)
+            itemDetails(item, state.editable)
+          }
         }
       }
     }

@@ -1,33 +1,119 @@
+<!-- AI assistance: Claude Code drafted the M3 restructuring of this README. -->
+
 # Command'o
 
-## Pitch
+Command'o is an Android app that lets EPFL students do each other's grocery shopping. A student who
+is already going to the store publishes a **trip**; other students attach a small **order** to it.
+The shopper (the *Commando*) accepts orders, buys the items and hands them over at an agreed place
+on campus, for a commission set by the requester.
 
-Students often make short grocery trips to nearby stores, while other students may need only a few items but still have to make a separate trip. **Command'o** connects these students by letting shoppers publish trips they are already planning and allowing nearby users to attach small grocery requests.
+**Links:** [Figma (M3)](https://www.figma.com/design/WPmz3r0efh7jF2BQmUTfRt/Command-o?node-id=0-1) · [Wiki](https://github.com/Commando-swent/Commando/wiki) ·
+[Releases and APKs](https://github.com/Commando-swent/Commando/wiki/Releases) · [Architecture](https://github.com/Commando-swent/Commando/wiki/Architecture-Diagram) ·
+[GitHub releases](https://github.com/Commando-swent/Commando/releases)
 
-Shoppers can accept requests, coordinate purchases, and arrange a predefined handoff point. As an incentive, shoppers earn a reward for each completed request and can choose to receive it either as a monetary delivery fee or as reward points.
+## Implemented features
 
-Reward points have a fixed value (e.g., 100 points = CHF 1) and can be used as credit toward future requests on the app.
+| Area | What a user can do |
+| --- | --- |
+| Account | Sign in with email/password or Google; only verified `@epfl.ch` accounts enter the app; reset a forgotten password. |
+| Profile | Edit name and photo, set a usual delivery location, switch the app between English and French, read Help & FAQ, set up payouts (Stripe Connect sandbox). |
+| Trips | Publish a trip (store, time, handoff point), browse available trips as a list or on the campus map, see one's own trips and their earnings. |
+| Orders | Pick products from the store's catalogue, review quantities and commission, choose what happens if an item is unavailable, edit a pending order, follow it in My Orders and Order Details. |
+| Shopping | As the Commando, accept or reject incoming orders, shop with a checklist, mark the order ready and hand it over; the requester confirms receipt. |
+| Coordination | Chat per order (also offline-aware), announce a delay, propose a meetup, share the live position and track the Commando on the map. |
+| Payment | Pay an accepted order at checkout and see refunds (settlement is simulated; Stripe card and TWINT are in progress). |
+| Notifications and ratings | In-app notification inbox with preferences; rate the other person after delivery. |
+| Offline | Previously loaded trips, orders and chats stay readable offline; writes that cannot be confirmed are never shown as done. |
 
-Command'o primarily targets university students who want to save time, reduce unnecessary trips, and earn a small reward while doing their own shopping.
+## Screenshots
 
-## Split-App Model
+<table>
+  <tr>
+    <td><img src="docs/screenshots/order-edit/edit-review.png" width="200"></td>
+    <td><img src="docs/screenshots/order-chat/conversation.png" width="200"></td>
+    <td><img src="docs/screenshots/live-map/selected-order-tracking.png" width="200"></td>
+    <td><img src="docs/screenshots/meetup/pending-en.png" width="200"></td>
+  </tr>
+  <tr>
+    <td>Review an order</td>
+    <td>Order chat</td>
+    <td>Live tracking of the Commando</td>
+    <td>Meetup proposal</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/offline-order-details/saved.png" width="200"></td>
+    <td><img src="docs/screenshots/payout-onboarding/ready.png" width="200"></td>
+    <td><img src="docs/screenshots/chat-delay/en.png" width="200"></td>
+    <td><img src="docs/screenshots/offline-trip-details/requester.png" width="200"></td>
+  </tr>
+  <tr>
+    <td>Order details offline</td>
+    <td>Payout setup</td>
+    <td>Delay notice in the chat</td>
+    <td>Trip details offline</td>
+  </tr>
+</table>
 
-We plan to use Firebase to manage users, trips, requests, messages, ratings, and notifications, while caching active trips and orders locally for faster access and offline support.
+More screens and their states are in the [Figma](https://www.figma.com/design/WPmz3r0efh7jF2BQmUTfRt/Command-o?node-id=0-1) and under [`docs/screenshots`](docs/screenshots).
 
-## Multi-User Support
+## Architecture
 
-Users will have personal accounts and authenticate using Firebase Authentication, with support for Google Sign-In and email/password authentication.
+The app follows MVVM: Compose screens receive state and callbacks, ViewModels expose read-only
+`StateFlow`, and repository interfaces isolate Firebase. `MainActivity` hosts `CommandoApp`, which
+owns navigation (`CommandoScreens.kt`) and injects session-bound dependencies.
 
-Once logged in, users can:
-- Publish grocery trips
-- Send requests
-- Accept or reject orders
-- Communicate with each other
-- Confirm handoffs
-- Rate users
-- Report or block problematic accounts
+[![Command'o architecture](https://raw.githubusercontent.com/wiki/Commando-swent/Commando/images/commando-architecture-overview.png)](https://github.com/Commando-swent/Commando/wiki/Architecture-Diagram)
 
-Each account will have its own profile, ratings, reward point balance, active requests, and trip history.
+- **Android:** Kotlin, Jetpack Compose, Material 3, Coil, Credential Manager (Google Sign-In).
+- **Backend:** Firebase Authentication, Cloud Firestore protected by [`firestore.rules`](firestore.rules),
+  and Cloud Functions for Stripe in `europe-west6` ([`functions/`](functions)).
+- **Location:** device location for distances and live position sharing; a bundled OpenStreetMap
+  campus map, so no map API key is needed ([`CAMPUS_MAP.md`](CAMPUS_MAP.md)).
+
+The [architecture page](https://github.com/Commando-swent/Commando/wiki/Architecture-Diagram) has the per-feature diagram, the order
+lifecycle and the payment states. Data contracts are in [`ORDERS_FIRESTORE.md`](ORDERS_FIRESTORE.md),
+[`PAYMENTS_FIRESTORE.md`](PAYMENTS_FIRESTORE.md), [`NOTIFICATIONS.md`](NOTIFICATIONS.md) and
+[`LIVE_POSITIONS.md`](LIVE_POSITIONS.md).
+
+## Getting started
+
+Requirements: Android Studio, JDK 17, Android SDK 37, and an emulator or device on Android 9
+(API 28) or later. `app/google-services.json` is in the repository, so the debug build connects to the
+team's Firebase project `command-o`; you need a verified `@epfl.ch` account to sign in.
+
+```bash
+git clone https://github.com/Commando-swent/Commando.git
+cd Commando
+./gradlew installDebug
+```
+
+Checks used by CI:
+
+```bash
+./gradlew ktfmtCheck
+./gradlew check
+bash scripts/ci/run-firebase-emulator-tests.sh
+./gradlew connectedCheck
+```
+
+The emulator script needs the Firebase CLI. The Stripe functions have their own setup in
+[`functions/README.md`](functions/README.md) (Node 22). Ready-made APKs are listed on the
+[Releases](https://github.com/Commando-swent/Commando/wiki/Releases) page.
+
+## Contributing
+
+- Read the wiki first: [Git conventions](https://github.com/Commando-swent/Commando/wiki/Git-Conventions),
+  [naming](https://github.com/Commando-swent/Commando/wiki/Naming-Conventions), [PR description template](https://github.com/Commando-swent/Commando/wiki/PR-Description-Template),
+  [code review](https://github.com/Commando-swent/Commando/wiki/Code-review) and the
+  [communication protocol](https://github.com/Commando-swent/Commando/wiki/Communication-Protocol-&-Time-and-Place-Meetings).
+- One issue (or sub-issue) per PR. Branch from `main` (`feature/…`, `fix/…`, `docs/…`), write
+  Conventional Commits (subject at most 50 characters), and open a draft PR early.
+- A PR stays within 650 changed lines, needs at least one approval, green CI and SonarCloud (at
+  least 90% coverage on new code, no new issue), and is merged by its author with a merge commit.
+- AI agents follow [`AGENTS.md`](AGENTS.md) and [`docs/agent-workflows.md`](docs/agent-workflows.md);
+  AI assistance is disclosed in PRs and reviewed by a teammate.
+
+## Development notes
 
 ### Password reset (#397)
 
@@ -47,26 +133,12 @@ non-EPFL accounts can only switch account. The rules read `email_verified` from 
 checking again, and each session start of an eligible account, forces a new token; existing
 unverified accounts must verify before writing again.
 
-## Sensor Use
-
-GPS will be used to show nearby stores and grocery trips based on the user's location.
-
-In the initial version, shoppers will manually confirm their arrival at the store or meeting point using an **"I have arrived"** button. Automatic GPS-based arrival detection and temporary live location sharing will be considered as stretch goals.
-
-The camera will allow requesters to send photos of specific products and shoppers to share photos of alternatives when an item is unavailable. Shoppers will also be able to photograph the receipt to confirm the final purchase amount and support reimbursement.
-
-## Offline Mode
-
-Previously loaded trips, active requests, product lists, and order details will remain accessible offline.
-
-Actions performed without connectivity will be marked as pending and synchronized once the device reconnects.
-
-## Android backup
+### Android backup
 
 Android backup and Android-to-Android transfer do not carry Command'o's app-managed files
 to a restored installation. See the [storage policy and restore checks](docs/android-backup.md).
 
-## Firebase emulator tests
+### Firebase emulator tests
 
 See [Firestore ratings](docs/ratings.md) for the rating schema, security policy and retry behavior.
 
@@ -94,7 +166,7 @@ bash scripts/ci/run-firebase-emulator-tests.sh
 The security profile is enabled only when `firebase.json` explicitly points to the production
 `firestore.rules` file at the repository root.
 
-## App language and Profile support
+### App language and Profile support
 
 Profile → Language offers English and French. The choice uses Android app locales
 (`AppCompatDelegate`), with AndroidX automatic storage on Android 12 and earlier.
@@ -109,11 +181,7 @@ Profile → Help & FAQ displays expandable answers and the support email address
 `info.commando@gmail.com`, which users can select and copy.
 FAQ answers describe the implemented functionality and need team content review.
 
-## Figma
-
-The application's mockups and wireframes are available on [Figma](https://www.figma.com/design/WPmz3r0efh7jF2BQmUTfRt/Command-o-%E2%80%93-App-Mockups?node-id=0-1&t=NffdyAdRoARsGMDX-1).
-
-## App navigation journey test
+### App navigation journey test
 
 `AppJourneyTest` runs on an Android device or emulator and follows the connected #130 journey:
 email sign-in → available trips → mock map and back → trip details → catalogue → review and
@@ -135,7 +203,7 @@ With a device or emulator connected, run only this journey with:
 The existing CI `connectedCheck` step also discovers it automatically. The instrumented report
 is generated under `app/build/reports/androidTests/connected/debug/`.
 
-## Persistent Orders Android check (#145)
+### Persistent Orders Android check (#145)
 
 The authenticated app uses `OrderRepositoryFirestore` by default; tests may inject a fake.
 `PersistentOrderJourneyTest` uses named Firebase clients in `demo-commando`, production rules,
@@ -158,7 +226,7 @@ to run with the checked-in rules. HTTP is allowed only for local emulator hosts 
 The test saves `cache/persistent-order.png` in the target app for visual inspection.
 See `ORDERS_FIRESTORE.md` for schema, error semantics and production deployment prerequisites.
 
-### Complete order lifecycle Android check
+#### Complete order lifecycle Android check
 
 `OrderLifecycleJourneyTest` drives two email/password accounts through the production app:
 commando login → publish trip → requester login → catalogue search/quantities → submit →
@@ -178,7 +246,7 @@ argument. This does not validate Google OAuth, physical location or deployed pro
 The instrumentation configuration excludes legacy `protobuf-lite` from Espresso-contrib, which
 otherwise shadows Firestore's runtime ([Android Test issue #999](https://github.com/android/android-test/issues/999)).
 
-## Android namespace
+### Android namespace
 
 Source packages and generated resources use `com.commando.app`. The installed
 application ID remains `com.android.sample` to preserve the existing installation

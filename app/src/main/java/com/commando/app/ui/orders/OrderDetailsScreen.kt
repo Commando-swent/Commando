@@ -94,6 +94,7 @@ object OrderDetailsTestTags {
  * @param onRatingSubmit Submits or retries; [onRatingDismiss] closes idle feedback.
  * @param onPay Opens checkout for an eligible requester; null hides the entry point.
  * @param onRefundRefresh Reconciles persisted refund status without submitting a refund.
+ * @param onPaymentRefresh Reconciles a provider payment from either participant’s screen.
  */
 @Composable
 fun OrderDetailsScreen(
@@ -117,6 +118,7 @@ fun OrderDetailsScreen(
     onPay: (() -> Unit)? = null,
     onRefundRefresh: () -> Unit = {},
     negotiation: (@Composable () -> Unit)? = null,
+    onPaymentRefresh: (() -> Unit)? = null,
 ) {
   val colors = MaterialTheme.colorScheme
   Column(
@@ -182,7 +184,9 @@ fun OrderDetailsScreen(
           state.cachedAt?.let { com.commando.app.ui.components.CachedDataLabel(it) }
           OrderDetailsContent(state.order, state.trip, termsInNegotiation = negotiation != null)
           negotiation?.invoke()
-          state.payment?.let { OrderPaymentStatus(state, it, onPay.takeIf { negotiation == null }) }
+          state.payment?.let {
+            OrderPaymentStatus(state, it, onPay.takeIf { negotiation == null }, onPaymentRefresh)
+          }
           OrderRefundStatus(state.refund, onRefundRefresh)
           if (onChat != null && state.isChatParticipant) OrderChatEntry(state, onChat)
           if (state.canRate) state.submittedRating?.let { SubmittedOrderRating(it) }
@@ -266,6 +270,9 @@ private fun OrderStatusActions(
             when (mutation.error) {
               is OrderError.AlreadyDecided -> R.string.order_status_conflict
               OrderError.PaymentNotConfirmed -> R.string.order_handoff_payment_rejected
+              OrderError.HandoffReplacementPending -> R.string.handoff_replacement_pending
+              OrderError.HandoffRefundPending -> R.string.handoff_refund_pending
+              OrderError.HandoffRefundFailed -> R.string.handoff_refund_failed
               else -> R.string.order_status_error
             }
         else -> null
@@ -439,6 +446,7 @@ private fun OrderPaymentStatus(
     state: OrderDetailsUiState.Content,
     payment: PaymentResult<Payment?>,
     onPay: (() -> Unit)?,
+    onPaymentRefresh: (() -> Unit)?,
 ) {
   val stored = (payment as? PaymentResult.Success)?.data
   OrderDetailsCard {
@@ -454,6 +462,30 @@ private fun OrderPaymentStatus(
         money(state.order.totalCents),
         style = MaterialTheme.typography.titleMedium.copy(fontSize = 26.sp, lineHeight = 35.sp),
     )
+    stored?.let { paid ->
+      paid.finalAmountCents
+          ?.takeIf { it < paid.amountCents }
+          ?.let { final ->
+            Text(stringResource(R.string.payment_final_total, money(final)))
+            Text(stringResource(R.string.payment_partial_refunded, money(paid.amountCents - final)))
+          }
+    }
+    if (state.paymentUnresolved && state.awaitsHandoffPayment) {
+      Text(
+          stringResource(R.string.payment_cancellation_wait),
+          Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+      )
+    }
+    if (
+        onPaymentRefresh != null &&
+            stored?.status != PaymentStatus.CONFIRMED &&
+            state.live &&
+            state.order.status == OrderStatus.ACCEPTED
+    ) {
+      OutlinedButton(onClick = onPaymentRefresh, enabled = !state.isSaving) {
+        Text(stringResource(R.string.payment_check_status))
+      }
+    }
     if (state.canPay && onPay != null) {
       Button(
           onClick = onPay,
@@ -505,7 +537,9 @@ private fun OrderRefundStatus(
       }
   OrderDetailsCard(modifier.testTag(OrderRefundTestTags.STATUS)) {
     OrderDetailsSection(stringResource(R.string.refund_title))
-    content?.let { Text(money(it.payment.amountCents)) }
+    content?.let {
+      Text(money(it.refund?.amountCents ?: it.payment.finalAmountCents ?: it.payment.amountCents))
+    }
     Text(stringResource(message), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().testTag(OrderRefundTestTags.PROGRESS))
     TextButton(

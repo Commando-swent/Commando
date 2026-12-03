@@ -2,7 +2,9 @@ package com.commando.app.ui.orders
 
 // AI assistance: OpenAI Codex.
 import com.commando.app.data.repository.OrderNegotiationRepository
+import com.commando.app.model.OfferStatus
 import com.commando.app.model.PaymentStatus
+import com.commando.app.model.totalCents
 
 /** Opt-in until #487 supplies persistence. Uses the existing payment route when configured. */
 data class OrderNegotiationIntegration(
@@ -25,9 +27,14 @@ internal fun CheckoutUiState.withNegotiation(state: OrderNegotiationState): Chec
     OrderNegotiationState.Unavailable ->
         if (receipt) unverifiedReceipt else CheckoutUiState.LoadFailed
     is OrderNegotiationState.Content -> {
-      val confirmed = state.snapshot.checkoutOrder
+      val confirmed = state.snapshot.order
       when {
-        confirmed?.id == order.id && confirmed.commissionCents == order.commissionCents ->
+        state.snapshot.status == OfferStatus.AGREED &&
+            (state.snapshot.checkoutOrder != null ||
+                (receipt && payment?.provider == "stripe" && confirmed.status == order.status)) &&
+            confirmed.id == order.id &&
+            confirmed.revision == order.revision &&
+            confirmed.totalCents == order.totalCents ->
             copy(agreedTerms = state.snapshot.offer.terms, handoffUnverified = false)
         receipt && state.snapshot.order.id == order.id -> unverifiedReceipt
         else -> CheckoutUiState.Ineligible

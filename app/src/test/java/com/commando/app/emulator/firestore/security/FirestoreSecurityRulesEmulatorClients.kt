@@ -3,11 +3,7 @@ package com.commando.app.emulator.firestore.security
 // AI assistance: Claude Code for updateDocumentAsOwner (#233), moveOpenOrderCount (#449) and
 // verified campus accounts (#529).
 
-import com.commando.app.data.repository.PaymentRepositoryFirestore
-import com.commando.app.data.repository.PaymentResult
 import com.commando.app.data.repository.parseEmulatorHostAndPort
-import com.commando.app.model.PaymentMethod
-import com.commando.app.model.PaymentStatus
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.Timestamp
@@ -18,6 +14,7 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.MemoryCacheSettings
 import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.WriteBatch
 import java.net.HttpURLConnection
 import java.net.URL
@@ -108,12 +105,49 @@ internal fun WriteBatch.recordDelivery(
   }
 }
 
-/** The requester's simulated checkout of an ACCEPTED order, which handoff requires (#420). */
-internal suspend fun payAsRequester(requester: EmulatorClient, orderId: String) {
-  val payment =
-      PaymentRepositoryFirestore({ requester.auth.currentUser?.uid }, requester.firestore)
-          .processPayment(orderId, PaymentMethod.TWINT)
-  assertEquals(PaymentStatus.CONFIRMED, (payment as PaymentResult.Success).data.status)
+/** Seeds the trusted records normally created by the signed Stripe webhook and handoff callable. */
+internal suspend fun seedStripeHandoffPayment(
+    requester: EmulatorClient,
+    orderId: String,
+    refundedCents: Long = 0,
+    settlementStatus: String = "CONFIRMED",
+) {
+  val order = requester.firestore.collection("orders").document(orderId).get(Source.SERVER).await()
+  val requesterId = requireNotNull(order.getString("requesterId"))
+  val revision = order.getLong("revision") ?: 0L
+  val items = requireNotNull(order.get("items") as? List<*>)
+  val total =
+      requireNotNull(order.getLong("commissionCents")) +
+          items.sumOf { line ->
+            val item = line as Map<*, *>
+            (item["unitPriceCents"] as Long) * (item["quantity"] as Long)
+          }
+  updateDocumentAsOwner("orders/$orderId", mapOf("agreedTerms" to mapOf("revision" to revision)))
+  createDocumentAsOwner(
+      "orderSettlements",
+      orderId,
+      mapOf(
+          "orderId" to orderId,
+          "requesterId" to requesterId,
+          "termsRevision" to revision,
+          "status" to settlementStatus,
+          "capturedCents" to total,
+          "refundedCents" to refundedCents,
+          "finalAmountCents" to total - refundedCents,
+      ),
+  )
+  createDocumentAsOwner(
+      "payments",
+      orderId,
+      mapOf(
+          "orderId" to orderId,
+          "requesterId" to requesterId,
+          "amountCents" to total,
+          "method" to "CARD",
+          "provider" to "stripe",
+          "status" to "CONFIRMED",
+      ),
+  )
 }
 
 /**

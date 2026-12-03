@@ -107,6 +107,7 @@ internal fun NavGraphBuilder.ordersRoutes(
           )
         }
     RefreshOrderAfterChat(entry, model)
+    if (model.usesProvider) RefreshOnResume(model, model::refreshProviderPayment)
     val negotiationModel: OrderNegotiationViewModel? = negotiation?.let { integration ->
       viewModel(viewModelStoreOwner = entry) {
         OrderNegotiationViewModel(
@@ -136,6 +137,7 @@ internal fun NavGraphBuilder.ordersRoutes(
         onMarkReadyForHandoff = model::markReadyForHandoff,
         onCancel = model::cancel,
         onRefundRefresh = model::refreshRefund,
+        onPaymentRefresh = if (model.usesProvider) model::refreshProviderPayment else null,
         onConfirmReceipt = model::confirmReceipt,
         onChat = {
           navController.navigate(CommandoScreens.orderChatRoute(orderId)) { launchSingleTop = true }
@@ -267,6 +269,10 @@ private fun NavGraphBuilder.checkoutRoute(
       }
     }
     negotiationModel?.let { RefreshOnResume(it, it::refresh) }
+    if (model.usesProvider) {
+      RefreshOnResume(model, model::refresh)
+      StripeCheckoutPresentationEffect(model)
+    }
     // A double tap must not pop Order Details as well.
     val leave = dropUnlessResumed {
       navController.previousBackStackEntry
@@ -285,6 +291,7 @@ private fun NavGraphBuilder.checkoutRoute(
         onBack = leave,
         onSelectMethod = model::selectMethod,
         onPay = model::pay,
+        onCancelAttempt = model::cancelAttempt.takeIf { model.usesProvider },
         onRefresh = {
           model.refresh()
           negotiationModel?.refresh()

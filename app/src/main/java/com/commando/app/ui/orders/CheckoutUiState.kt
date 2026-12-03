@@ -35,6 +35,9 @@ sealed interface CheckoutUiState {
        * READY_FOR_HANDOFF). The trip's original location may be wrong, so it is not shown.
        */
       val handoffUnverified: Boolean = false,
+      val providerMethods: Set<PaymentMethod>? = null,
+      val providerNeedsRefresh: Boolean = false,
+      val providerFailed: Boolean = false,
   ) : CheckoutUiState {
     val status: PaymentStatus?
       get() = payment?.status
@@ -52,13 +55,20 @@ sealed interface CheckoutUiState {
     val needsReconciliation: Boolean
       get() = error == PaymentError.UNKNOWN
 
+    /** Existing Stripe requests can reopen the same intent, including after a lost reply. */
+    val canResumeProvider: Boolean
+      get() = providerMethods != null && !providerNeedsRefresh && method in providerMethods
+
     /** Other errors (ineligible, denied, signed out) have their own states; retrying can't help. */
     val canPay: Boolean
       get() =
           !processing &&
               order.status == OrderStatus.ACCEPTED &&
               status != PaymentStatus.CONFIRMED &&
-              (error == null || error in RETRYABLE_ERRORS)
+              (providerMethods == null || method in providerMethods || providerNeedsRefresh) &&
+              (error == null ||
+                  error in RETRYABLE_ERRORS ||
+                  (error == PaymentError.UNKNOWN && canResumeProvider))
   }
 
   /** The viewer is not the requester, or the order can no longer be paid. */

@@ -3,7 +3,7 @@
 The S8 demo uses a Swiss connected account and a CHF card payment. The backend
 also accepts a TWINT intent for the same checkout contract, subject to Stripe
 activation. The sandbox script validates the card path. Android requester
-checkout and refunds are tracked as #486 and #505. Real transfers and bank
+checkout uses the Android and callable flow described below. Real transfers and bank
 payouts are tracked for S9.
 
 ## Callable contract
@@ -15,8 +15,15 @@ is verified. The app must keep each response bound to the account that started t
 | --- | --- | --- |
 | `startStripeOnboarding` | Empty | `started`, `detailsSubmitted`, `informationRequired`, `transfersEnabled`, `payoutsEnabled`, and a single-use `onboardingUrl` when Stripe needs information |
 | `getStripeOnboardingStatus` | Empty | The same five flags, fetched from Stripe when a connected account exists |
+| `proposeOrderTerms` / `respondToOrderTerms` | Order ID, operation ID, displayed revision and proposal or decision | Commits a versioned offer or freezes the accepted agreement |
+| `getStripeCheckoutOptions` | Empty | Sandbox publishable key and currently available methods |
 | `startStripePayment` | `{ orderId, method }` | `{ status, clientSecret }`. Only the requester receives a secret, and only while the existing intent needs customer action |
 | `getStripePaymentStatus` | `{ orderId }` | `{ status }` for the requester or trip owner. A null status means there is no provider payment |
+
+`prepareStripeHandoff({ orderId })` freezes the final amount and reconciles
+any partial refund. `cancelStripePayment({ orderId })` cancels the active
+customer-action Stripe intent when Stripe allows it. The order remains accepted
+and can start another attempt only after the old one is definitively cancelled.
 
 Acceptable methods are `CARD` and `TWINT`. The method is fixed once the
 operation reserves the order. Reopen the same intent after an interrupted
@@ -143,6 +150,27 @@ script at Functions on port `49101`, Auth on `49199` and Firestore on `49180`.
    Payouts rechecks Stripe when the screen resumes. Check that the state
    indicates verification or completion. A redirect by itself does not
    confirm the beneficiary's status.
+
+## Android requester checkout demo (#486)
+
+Set the matching `STRIPE_TEST_PUBLISHABLE_KEY` in the ignored `functions/.env.local`
+and use **Command’o Local**. TWINT appears only with an active Stripe configuration.
+With the local Firebase hosts and sandbox beneficiary configured as above, run
+`npm --prefix functions run demo -- --prepare-android`. The fixture accounts are
+`commando-demo-requester@epfl.ch` and `commando-demo-beneficiary@epfl.ch`, with
+`COMMANDO_DEMO_PASSWORD`. An emulator can reuse a ready test beneficiary via
+`COMMANDO_DEMO_BENEFICIARY`. Alternate ports use `-PcommandoLocalAuthPort`,
+`-PcommandoLocalFirestorePort` and `-PcommandoLocalFunctionsPort`.
+
+From **Orders**, open **Stripe Sandbox · Campus shop** as requester and resume
+or complete checkout using a [Stripe test card](https://docs.stripe.com/testing#cards).
+The accepted counteroffer is CHF 12.50. On the Commando account, open the same
+order to check its status. Use `--partial-handoff` for the CLI scenario with
+one CHF 2.50 Stripe refund and a CHF 10.00 final amount. A signed payment
+webhook confirms the capture.
+
+Deploy the callables, Firestore rules and APK together. Stripe checkout requires
+a persisted agreement. Existing direct acceptances may need migration.
 
 ## S9 activation requirements
 

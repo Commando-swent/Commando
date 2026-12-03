@@ -54,4 +54,17 @@
     <string name="payment_status_unavailable">Payment status unavailable</string>
     <string name="payment_open_checkout">Pay %1$s</string>
     <string name="payment_open_status">View payment</string>
+    <string name="payment_resume_provider">Resume payment</string>
+    <string name="payment_provider_failed">Stripe could not complete the payment. You can resume the same attempt.</string>
+    <string name="payment_provider_unavailable">No payment method is available in this sandbox.</string>
+    <string name="payment_sandbox_note">Stripe sandbox. Use test payment details only.</string>
+    <string name="payment_cancellation_wait">Wait for the payment to settle before cancelling this order.</string>
+    <string name="payment_provider_card_footer">Enter your test card in the Stripe payment sheet.</string>
+    <string name="handoff_replacement_pending">Wait for the requester to answer the replacement before handoff.</string>
+    <string name="handoff_refund_pending">The partial refund is still processing. Tap Mark ready for handoff to check again.</string>
+    <string name="handoff_refund_failed">The partial refund failed. Tap Mark ready for handoff to retry.</string>
+    <string name="payment_cancel_attempt">Cancel payment attempt</string>
+    <string name="payment_item_row">%1$d × %2$s</string>
+    <string name="payment_final_total">Final total · %1$s</string>
+    <string name="payment_partial_refunded">Partial refund confirmed · %1$s</string>
 </resources>

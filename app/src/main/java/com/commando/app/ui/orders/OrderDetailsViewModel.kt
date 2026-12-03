@@ -10,6 +10,7 @@ import com.commando.app.data.repository.OrderResult
 import com.commando.app.data.repository.PaymentError
 import com.commando.app.data.repository.PaymentRepository
 import com.commando.app.data.repository.PaymentResult
+import com.commando.app.data.repository.ProviderCheckout
 import com.commando.app.data.repository.RatingError
 import com.commando.app.data.repository.RatingRepository
 import com.commando.app.data.repository.RatingResult
@@ -96,6 +97,7 @@ sealed class OrderDetailsUiState {
       val live: Boolean = true,
       val cachedAt: Instant? = null,
       val refund: RefundUiState = RefundUiState.Hidden,
+      val providerCheckout: Boolean = false,
   ) : OrderDetailsUiState() {
     private val isEligibleOwner: Boolean
       get() =
@@ -136,7 +138,19 @@ sealed class OrderDetailsUiState {
 
     /** Loading or unreadable payments never enable handoff; the repository re-checks it (#420). */
     private val paymentAuthorizesHandoff: Boolean
-      get() = (payment as? PaymentResult.Success)?.data.authorizesHandoff(order)
+      get() {
+        val stored = (payment as? PaymentResult.Success)?.data
+        return (!providerCheckout || stored?.provider == "stripe") &&
+            stored.authorizesHandoff(order)
+      }
+
+    /** An unsettled payment must be resolved before cancellation. */
+    val paymentUnresolved: Boolean
+      get() =
+          providerCheckout &&
+              (payment as? PaymentResult.Success)?.data?.status.let {
+                it == PaymentStatus.PENDING || it == PaymentStatus.UNCERTAIN
+              }
 
     val canMarkReadyForHandoff: Boolean
       get() = isHandoffStage && paymentAuthorizesHandoff
@@ -196,7 +210,7 @@ sealed class OrderDetailsUiState {
      * [OrderRepository.cancelAcceptedOrder] enforces persisted ownership and status.
      */
     val canCancelAccepted: Boolean
-      get() = isEligibleOwner && order.status == OrderStatus.ACCEPTED
+      get() = isEligibleOwner && order.status == OrderStatus.ACCEPTED && !paymentUnresolved
 
     /** Editing is requester-only and additionally requires an open trip. */
     val canEdit: Boolean
@@ -259,6 +273,7 @@ class OrderDetailsViewModel(
   private val paymentRepository = paymentRepositoryFactory?.invoke {
     if (session.hasEnded()) null else session.initialUserId
   }
+  internal val usesProvider = paymentRepository is ProviderCheckout
   private val ratingRepository: RatingRepository by lazy {
     checkNotNull(ratingRepositoryFactory) { "Rating repository factory is required" }
         .invoke { if (session.hasEnded()) null else session.initialUserId }
@@ -288,6 +303,9 @@ class OrderDetailsViewModel(
           mutableRating.value = RatingDialogState()
         }
       }
+    }
+    (paymentRepository as? ProviderCheckout)?.let { checkout ->
+      viewModelScope.launch { checkout.changes(orderId).collect { refreshProviderPayment() } }
     }
     online?.let {
       viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
@@ -406,8 +424,10 @@ class OrderDetailsViewModel(
       return
     }
     if (endSessionIfChanged() || paymentReadJob?.isActive == true) return
-    refunds?.cancelRead()
-    if (loadRefund) mutableState.value = content.copy(refund = RefundUiState.Loading)
+    if (loadRefund) {
+      refunds?.cancelRead()
+      mutableState.value = content.copy(refund = RefundUiState.Loading)
+    }
     paymentReadJob = viewModelScope.launch {
       val result = readPayment(repository)
       currentCoroutineContext().ensureActive()
@@ -416,6 +436,14 @@ class OrderDetailsViewModel(
       mutableState.value = current.copy(payment = result)
       if (loadRefund) refunds?.load(result, current.canCancel || current.canCancelAccepted)
     }
+  }
+
+  /** Reconciles the shared provider status without interrupting other order actions. */
+  internal fun refreshProviderPayment() {
+    if (!usesProvider || endSessionIfChanged() || isOffline) return
+    val content = mutableState.value as? OrderDetailsUiState.Content ?: return
+    if (content.live && !content.isSaving && content.order.status == OrderStatus.ACCEPTED)
+        loadPayment(loadRefund = false)
   }
 
   /** Re-reads payment and refund status without submitting a second operation. */
@@ -466,8 +494,13 @@ class OrderDetailsViewModel(
 
   /** Marks an accepted order ready, displaying only repository-confirmed status and feedback. */
   fun markReadyForHandoff() =
-      saveOrder(isAllowed = { it.canMarkReadyForHandoff }) {
-        orderRepository.markReadyForHandoff(orderId)
+      saveOrder(
+          isAllowed = { it.canMarkReadyForHandoff },
+          onSuccess = { if (usesProvider) loadPayment() },
+      ) {
+        val prepared = (paymentRepository as? ProviderCheckout)?.prepareHandoff(orderId)
+        if (prepared is OrderResult.Error) prepared
+        else orderRepository.markReadyForHandoff(orderId)
       }
 
   /**
@@ -729,6 +762,7 @@ class OrderDetailsViewModel(
               order,
               result.data,
               session.initialUserId,
+              providerCheckout = usesProvider,
           )
       is TripResult.Error -> OrderDetailsUiState.Error.TripFailure(result.error)
     }

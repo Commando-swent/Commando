@@ -14,17 +14,15 @@ class LocalFirebaseApplication : Application() {
   override fun onCreate() {
     super.onCreate()
     check(FirebaseApp.getInstance().options.projectId == PROJECT_ID)
-    FirebaseAuth.getInstance().useEmulator(HOST, AUTH_PORT)
-    FirebaseFirestore.getInstance().useEmulator(HOST, FIRESTORE_PORT)
-    FirebaseFunctions.getInstance(FUNCTIONS_REGION).useEmulator(HOST, FUNCTIONS_PORT)
+    FirebaseAuth.getInstance().useEmulator(HOST, BuildConfig.AUTH_EMULATOR_PORT)
+    FirebaseFirestore.getInstance().useEmulator(HOST, BuildConfig.FIRESTORE_EMULATOR_PORT)
+    FirebaseFunctions.getInstance(FUNCTIONS_REGION)
+        .useEmulator(HOST, BuildConfig.FUNCTIONS_EMULATOR_PORT)
   }
 
   private companion object {
     const val PROJECT_ID = "demo-commando"
     const val HOST = "10.0.2.2"
-    const val AUTH_PORT = 49199
-    const val FIRESTORE_PORT = 49180
-    const val FUNCTIONS_PORT = 49101
     const val FUNCTIONS_REGION = "europe-west6"
   }
 }

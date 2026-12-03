@@ -10,6 +10,7 @@ import com.commando.app.model.*
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.Source
+import io.mockk.mockk
 import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.async
@@ -24,6 +25,39 @@ import org.robolectric.RobolectricTestRunner
 /** Real order operations and canonical events against production Auth/Firestore rules. */
 @RunWith(RobolectricTestRunner::class)
 class NotificationOrderEventsEmulatorTest {
+  @Test
+  fun negotiationReadsOriginalAndCurrentTermsOnlyForParticipants() = runTest {
+    withClients("owner" to true, "requester" to true, "other" to true) { (owner, requester, other)
+      ->
+      val order = place(owner, requester)
+      fun negotiation(client: EmulatorClient) =
+          OrderNegotiationRepositoryFirestore(
+              { client.auth.currentUser?.uid },
+              client.firestore,
+              mockk(),
+          )
+      val initial = (negotiation(owner).get(order.id) as OrderResult.Success).data
+      assertEquals(order.requesterId, initial.offer.proposerId)
+      assertEquals(OfferStatus.OPEN, initial.status)
+      val handoff = Timestamp(initial.trip.scheduledAt)
+      createDocumentAsOwner(
+          "orderOffers",
+          order.id,
+          mapOf(
+              "revision" to order.revision,
+              "status" to "OPEN",
+              "feeCents" to 300,
+              "proposerId" to owner.auth.currentUser!!.uid,
+              "location" to "Campus",
+              "at" to handoff,
+          ),
+      )
+      val offer = (negotiation(requester).get(order.id) as OrderResult.Success).data.offer
+      assertEquals(OrderTerms(300, "Campus", initial.trip.scheduledAt), offer.terms)
+      assertEquals(OrderResult.Error(OrderError.PermissionDenied), negotiation(other).get(order.id))
+    }
+  }
+
   @Test
   fun creationAndBothDecisionsNotifyOnlyTheIntendedRecipientOnce() = runTest {
     withClients("owner" to true, "requester" to true, "other" to true) { (owner, requester, other)
@@ -61,7 +95,7 @@ class NotificationOrderEventsEmulatorTest {
       )
       val before = inbox(requester).single()
       assertEquals(NotificationEventType.ORDER_ACCEPTED, before.event.type)
-      payAsRequester(requester, order.id)
+      seedStripeHandoffPayment(requester, order.id)
       repeat(2) {
         val ready = orders(owner).markReadyForHandoff(order.id)
         assertTrue(ready is OrderResult.Success)
@@ -88,7 +122,7 @@ class NotificationOrderEventsEmulatorTest {
     withClients("owner" to true, "requester" to true) { (owner, requester) ->
       val order = place(owner, requester)
       orders(owner).decideOrder(order.id, OrderDecision.ACCEPT, order.revision)
-      payAsRequester(requester, order.id)
+      seedStripeHandoffPayment(requester, order.id)
       assertTrue(orders(owner).markReadyForHandoff(order.id) is OrderResult.Success)
       val placedInbox = inbox(owner)
       val placedEvents = rawEvents(owner)

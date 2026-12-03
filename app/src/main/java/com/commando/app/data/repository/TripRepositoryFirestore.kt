@@ -408,7 +408,7 @@ private fun Location.toFirestoreData(): Map<String, Any> =
         FIELD_LONGITUDE to longitude,
     )
 
-private fun TripFirestoreDocument.toTrip(): Trip? {
+internal fun TripFirestoreDocument.toTrip(): Trip? {
   val ownerId = data.field<String>(FIELD_OWNER_ID) ?: return null
   val store = data[FIELD_STORE].toLocation() ?: return null
   val scheduledAt = data[FIELD_SCHEDULED_AT].toInstant() ?: return null

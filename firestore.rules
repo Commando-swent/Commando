@@ -305,10 +305,8 @@ service cloud.firestore {
     function handoffPaymentConfirmed(orderId, order) {
       let path = /databases/$(database)/documents/payments/$(orderId);
       let settlement = /databases/$(database)/documents/orderSettlements/$(orderId);
-      return existsAfter(path) && (order.get("paymentProvider", "") == "stripe"
-        ? existsAfter(settlement)
-          && matchesHandoffSettlement(orderId, order, getAfter(path).data, getAfter(settlement).data)
-        : paymentMatchesOrder(orderId, getAfter(path).data, order));
+      return existsAfter(path) && existsAfter(settlement)
+        && matchesHandoffSettlement(orderId, order, getAfter(path).data, getAfter(settlement).data);
     }
 
     function hasNoPayment(orderId) {

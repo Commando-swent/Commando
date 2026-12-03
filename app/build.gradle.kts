@@ -53,6 +53,16 @@ android {
     create("local") {
       initWith(getByName("debug"))
       applicationIdSuffix = ".local"
+      listOf("auth" to 49199, "firestore" to 49180, "functions" to 49101).forEach { (service, port)
+        ->
+        val localPort =
+            providers
+                .gradleProperty("commandoLocal${service.replaceFirstChar(Char::uppercase)}Port")
+                .map(String::toInt)
+                .getOrElse(port)
+        require(localPort in 1..65535)
+        buildConfigField("int", "${service.uppercase()}_EMULATOR_PORT", localPort.toString())
+      }
       matchingFallbacks += "debug"
       enableUnitTestCoverage = false
       enableAndroidTestCoverage = false
@@ -61,7 +71,10 @@ android {
 
   testCoverage { jacocoVersion = "0.8.11" }
 
-  buildFeatures { compose = true }
+  buildFeatures {
+    compose = true
+    buildConfig = true
+  }
 
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_17
@@ -168,6 +181,7 @@ dependencies {
   implementation(libs.firebase.auth)
   implementation(libs.firebase.functions)
   implementation(libs.firebase.firestore)
+  implementation(libs.stripe.android)
 
   // Authentication and coroutines
   implementation(libs.androidx.credentials)

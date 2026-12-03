@@ -24,6 +24,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,8 +69,8 @@ object CheckoutTestTags {
 }
 
 /**
- * Simulated requester checkout. The amount shown is the persisted order total; the caller owns the
- * repository calls, and [onBack] also leaves the confirmed receipt.
+ * Requester checkout. The amount shown is the persisted order total; the caller owns the repository
+ * calls, and [onBack] also leaves the confirmed receipt.
  */
 @Composable
 fun CheckoutScreen(
@@ -79,6 +80,7 @@ fun CheckoutScreen(
     onPay: () -> Unit,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
+    onCancelAttempt: (() -> Unit)? = null,
 ) {
   Column(
       modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()
@@ -87,7 +89,7 @@ fun CheckoutScreen(
     when (state) {
       is CheckoutUiState.Content ->
           if (state.status == PaymentStatus.CONFIRMED) ConfirmedPayment(state, onBack)
-          else PaymentForm(state, onSelectMethod, onPay, onRefresh)
+          else PaymentForm(state, onSelectMethod, onPay, onRefresh, onCancelAttempt)
       CheckoutUiState.Loading -> CheckoutLoading()
       CheckoutUiState.LoadFailed -> CheckoutMessage(R.string.payment_load_failed, onRefresh)
       CheckoutUiState.NotFound -> CheckoutMessage(R.string.payment_not_found)
@@ -151,6 +153,7 @@ private fun ColumnScope.PaymentForm(
     onSelectMethod: (PaymentMethod) -> Unit,
     onPay: () -> Unit,
     onRefresh: () -> Unit,
+    onCancelAttempt: (() -> Unit)?,
 ) {
   val colors = MaterialTheme.colorScheme
   Column(
@@ -189,46 +192,80 @@ private fun ColumnScope.PaymentForm(
           )
       )
     }
+    if (state.providerMethods != null) {
+      PaymentCard {
+        state.order.items.forEach { item ->
+          AmountRow(
+              stringResource(R.string.payment_item_row, item.quantity, item.name),
+              money(item.unitPriceCents.toLong() * item.quantity),
+          )
+        }
+      }
+    }
     PaymentBreakdown(state.order, paid = false)
     Column(
         Modifier.selectableGroup(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
       SectionLabel(stringResource(R.string.payment_method))
-      PaymentMethod.entries.forEach { method ->
-        PaymentMethodRow(
-            method,
-            selected = state.method == method,
-            enabled = state.canPay && !state.methodLocked,
-            onClick = { onSelectMethod(method) },
-        )
-      }
+      PaymentMethod.entries
+          .filter { state.providerMethods?.contains(it) != false }
+          .forEach { method ->
+            PaymentMethodRow(
+                method,
+                selected = state.method == method,
+                enabled = state.canPay && !state.methodLocked && !state.needsReconciliation,
+                onClick = { onSelectMethod(method) },
+            )
+          }
+    }
+    if (state.providerMethods?.isEmpty() == true) {
+      SecondaryText(stringResource(R.string.payment_provider_unavailable))
+    }
+    if (state.canResumeProvider && state.methodLocked && !state.processing) {
+      Button(onClick = onRefresh) { Text(stringResource(R.string.payment_check_status)) }
     }
     SecondaryText(
         stringResource(
-            if (state.status == PaymentStatus.FAILED) R.string.payment_recovery
+            if (state.providerMethods != null) R.string.payment_sandbox_note
+            else if (state.status == PaymentStatus.FAILED) R.string.payment_recovery
             else R.string.payment_note
         )
     )
   }
   val total = money(state.order.totalCents)
+  if (state.methodLocked && onCancelAttempt != null && !state.providerNeedsRefresh) {
+    TextButton(
+        onClick = onCancelAttempt,
+        enabled = !state.processing,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+      Text(stringResource(R.string.payment_cancel_attempt))
+    }
+  }
+  val refreshOnly =
+      !state.canResumeProvider &&
+          (state.needsReconciliation || state.methodLocked || state.providerNeedsRefresh)
   PaymentBottomBar(
       label =
           when {
-            state.needsReconciliation || state.methodLocked ->
-                stringResource(R.string.payment_check_status)
+            refreshOnly -> stringResource(R.string.payment_check_status)
+            state.canResumeProvider && state.methodLocked ->
+                stringResource(R.string.payment_resume_provider)
             state.status == PaymentStatus.FAILED || state.error != null ->
                 stringResource(R.string.payment_try_again)
             else -> stringResource(R.string.payment_pay, total)
           },
-      // "Check payment status" only re-reads the stored payment; it never submits one.
-      onClick = if (state.needsReconciliation || state.methodLocked) onRefresh else onPay,
-      enabled = state.canPay || state.needsReconciliation,
+      onClick = if (refreshOnly) onRefresh else onPay,
+      enabled = !state.processing && (state.canPay || refreshOnly),
       processing = state.processing,
       footer =
           stringResource(
-              if (state.method == PaymentMethod.TWINT) R.string.payment_footer_twint
-              else R.string.payment_footer_card
+              when {
+                state.method == PaymentMethod.TWINT -> R.string.payment_footer_twint
+                state.providerMethods != null -> R.string.payment_provider_card_footer
+                else -> R.string.payment_footer_card
+              }
           ),
   )
 }
@@ -244,6 +281,8 @@ private fun paymentNotice(state: CheckoutUiState.Content): Notice? =
     when {
       state.error == PaymentError.UNKNOWN ->
           Notice(R.string.payment_uncertain_title, R.string.payment_connection_message, false)
+      state.providerFailed ->
+          Notice(R.string.payment_failed_title, R.string.payment_provider_failed, true)
       state.error != null ->
           Notice(R.string.payment_failed_title, R.string.payment_request_failed, true)
       state.status == PaymentStatus.FAILED ->

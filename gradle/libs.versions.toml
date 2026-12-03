@@ -1,4 +1,5 @@
 [versions]
+stripe = "23.26.0"
 agp = "9.3.0"
 kotlin = "2.3.0"
 coreKtx = "1.19.0"
@@ -24,6 +25,7 @@ navigation = "2.10.2"
 coil = "3.3.0"
 
 [libraries]
+stripe-android = { module = "com.stripe:stripe-android", version.ref = "stripe" }
 firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebaseBom" }
 firebase-functions = { module = "com.google.firebase:firebase-functions" }
 firebase-auth = { module = "com.google.firebase:firebase-auth" }

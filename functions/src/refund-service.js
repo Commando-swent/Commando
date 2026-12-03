@@ -71,14 +71,17 @@ function createRefundService({ db, provider, now }) {
     });
   }
 
-  async function reconcileRefund(result) {
+  async function reconcileRefund(result, expectedAttempt = null) {
     const id = result?.metadata?.commandoOrderId;
+    if (expectedAttempt && id !== expectedAttempt.orderId) return null;
     const intentId = typeof result?.payment_intent === "string" ? result.payment_intent : result?.payment_intent?.id;
     if (!validDocumentId(id) || !validDocumentId(result.id) || result.currency !== currency || result.livemode === true) return null;
     return db.runTransaction(async (tx) => {
       const docs = await tx.getAll(ref("stripeRefunds", id), ref("refunds", id),
         ref("stripePayments", id), ref("payments", id));
       const [operation, refund, paymentOperation, payment] = docs.map((doc) => doc.data());
+      if (expectedAttempt) requireCondition(operation?.operationId === expectedAttempt.operationId,
+        "aborted", "The refund attempt changed. Refresh its status.");
       if (!operation || !refund || refund.orderId !== id || refund.paymentId !== id ||
           refund.requesterId !== payment?.requesterId || payment?.provider !== "stripe" || payment.status !== "CONFIRMED" ||
           operation.operationId !== result.metadata.commandoOperationId ||
@@ -118,7 +121,7 @@ function createRefundService({ db, provider, now }) {
         requireCondition(status, "aborted", "The refund attempt changed. Refresh its status.");
         return { status };
       }
-      const status = await reconcileRefund(result);
+      const status = await reconcileRefund(result, { orderId: id, operationId: operation.operationId });
       requireCondition(status, "data-loss", "Stripe returned an unrecognized refund.");
       return { status };
     } catch (error) {

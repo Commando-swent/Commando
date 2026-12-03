@@ -447,7 +447,7 @@ function deferRefundLookup(provider) {
   const entered = Promise.withResolvers();
   const response = Promise.withResolvers();
   provider.findRefund = () => { entered.resolve(); return response.promise; };
-  return { entered: entered.promise, finish: () => response.resolve(null) };
+  return { entered: entered.promise, finish: (result = null) => response.resolve(result) };
 }
 
 for (const [providerStatus, status] of [["succeeded", "CONFIRMED"], ["failed", "FAILED"]]) {
@@ -472,27 +472,30 @@ for (const [providerStatus, status] of [["succeeded", "CONFIRMED"], ["failed", "
   });
 }
 
-test("a stale lookup cannot return or overwrite a replacement attempt's status", async () => {
-  const f = await capturedRefundFixture();
-  f.provider.refundStatus = "failed";
-  f.provider.cacheRefundError = true;
-  f.provider.hideRefunds = true;
-  await f.service.startRefund(f.owner, f.orderId);
-  const lookup = deferRefundLookup(f.provider);
-  const pending = f.service.getRefundStatus(f.owner, f.orderId);
-  await lookup.entered;
-  assert.equal(await f.service.reconcileRefund([...f.refunds.values()][0]), "FAILED");
-  f.provider.cacheRefundError = false;
-  f.provider.refundStatus = "pending";
-  assert.deepEqual(await f.service.startRefund(f.owner, f.orderId), { status: "PENDING" });
-  const replacement = (await f.refundOperation.get()).data();
-  const refund = (await f.refund.get()).data();
-  lookup.finish();
-  await assert.rejects(pending, { code: "aborted" });
-  assert.deepEqual((await f.refundOperation.get()).data(), replacement);
-  assert.deepEqual((await f.refund.get()).data(), refund);
-  assert.equal(f.refunds.size, 2);
-});
+for (const returnsOldRefund of [false, true]) {
+  test(`a stale lookup returning ${returnsOldRefund ? "the old refund" : "nothing"} aborts after replacement`, async () => {
+    const f = await capturedRefundFixture();
+    f.provider.refundStatus = "failed";
+    f.provider.cacheRefundError = true;
+    f.provider.hideRefunds = true;
+    await f.service.startRefund(f.owner, f.orderId);
+    const lookup = deferRefundLookup(f.provider);
+    const pending = f.service.getRefundStatus(f.owner, f.orderId);
+    await lookup.entered;
+    const oldRefund = structuredClone([...f.refunds.values()][0]);
+    assert.equal(await f.service.reconcileRefund(oldRefund), "FAILED");
+    f.provider.cacheRefundError = false;
+    f.provider.refundStatus = "pending";
+    assert.deepEqual(await f.service.startRefund(f.owner, f.orderId), { status: "PENDING" });
+    const replacement = (await f.refundOperation.get()).data();
+    const refund = (await f.refund.get()).data();
+    lookup.finish(returnsOldRefund ? oldRefund : null);
+    await assert.rejects(pending, { code: "aborted" });
+    assert.deepEqual((await f.refundOperation.get()).data(), replacement);
+    assert.deepEqual((await f.refund.get()).data(), refund);
+    assert.equal(f.refunds.size, 2);
+  });
+}
 
 test("a failed lookup after an ambiguous refund create preserves uncertainty", async () => {
   const f = await capturedRefundFixture();
@@ -505,19 +508,21 @@ test("a failed lookup after an ambiguous refund create preserves uncertainty", a
   assert.equal(f.refundAttempts.length, 1);
 });
 
-test("a mismatched lookup cannot confirm a cached-error refund", async () => {
-  const f = await capturedRefundFixture();
-  f.provider.cacheRefundError = true;
-  const findRefund = f.provider.findRefund.bind(f.provider);
-  f.provider.findRefund = async (...args) => {
-    const result = await findRefund(...args);
-    return { ...result, metadata: { ...result.metadata, commandoPaymentOperationId: "wrong-capture" } };
-  };
-  await assert.rejects(f.service.startRefund(f.owner, f.orderId), { code: "data-loss" });
-  assert.equal((await f.refund.get()).data().status, "UNCERTAIN");
-  assert.equal((await f.refundOperation.get()).data().refundId, undefined);
-  assert.equal(f.refunds.size, 1);
-});
+for (const field of ["commandoPaymentOperationId", "commandoOrderId", "commandoOperationId"]) {
+  test(`a mismatched lookup ${field} cannot confirm a cached-error refund`, async () => {
+    const f = await capturedRefundFixture();
+    f.provider.cacheRefundError = true;
+    const findRefund = f.provider.findRefund.bind(f.provider);
+    f.provider.findRefund = async (...args) => {
+      const result = await findRefund(...args);
+      return { ...result, metadata: { ...result.metadata, [field]: "wrong-capture" } };
+    };
+    await assert.rejects(f.service.startRefund(f.owner, f.orderId), { code: "data-loss" });
+    assert.equal((await f.refund.get()).data().status, "UNCERTAIN");
+    assert.equal((await f.refundOperation.get()).data().refundId, undefined);
+    assert.equal(f.refunds.size, 1);
+  });
+}
 
 test("expired refund idempotency keys use provider lookup without another creation", async () => {
   const f = await capturedRefundFixture();

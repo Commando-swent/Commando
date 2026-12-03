@@ -34,7 +34,6 @@
     <string name="payment_failed_title">Payment couldn’t be completed</string>
     <string name="payment_failed_message">We couldn’t confirm your payment. Check your payment method and try again.</string>
     <string name="payment_recovery">You can try again or choose another payment method. Your order is still saved.</string>
-    <string name="payment_pending_title">Payment in progress</string>
     <string name="payment_pending_message">Your payment is still being processed. Check its status before paying again; you won’t be charged twice.</string>
     <string name="payment_uncertain_title">Payment not confirmed yet</string>
     <string name="payment_uncertain_message">We don’t know yet whether this payment went through. Check its status; you won’t be charged twice.</string>

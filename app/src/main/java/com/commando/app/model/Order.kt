@@ -59,6 +59,10 @@ data class Order(
 val Order.itemCount: Long
   get() = items.sumOf { it.quantity.toLong() }
 
+/** Snapshot product total before commission, in CHF cents. */
+val Order.productsTotalCents: Long
+  get() = items.sumOf { it.unitPriceCents.toLong() * it.quantity }
+
 /** Products plus commission, in CHF cents; Long, so the sum cannot overflow. */
 val Order.totalCents: Long
-  get() = items.sumOf { it.unitPriceCents.toLong() * it.quantity } + commissionCents
+  get() = productsTotalCents + commissionCents

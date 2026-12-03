@@ -647,6 +647,38 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
       }
 
   @Test
+  fun providerSettlementExposesTheNetAmountOnlyWithConfirmedMatchingEvidence() =
+      withOrder(OrderStatus.ACCEPTED) {
+        updateDocumentAsOwner("payments/${order.id}", mapOf("provider" to "stripe"))
+        assertEquals(
+            null,
+            (repo().getPayment(order.id) as PaymentResult.Success).data!!.finalAmountCents,
+        )
+        createDocumentAsOwner(
+            "orderSettlements",
+            order.id,
+            mapOf(
+                "status" to "PENDING",
+                "orderId" to order.id,
+                "requesterId" to order.requesterId,
+                "termsRevision" to order.revision.toLong(),
+                "capturedCents" to order.totalCents,
+                "finalAmountCents" to order.totalCents - 25,
+                "refundedCents" to 25L,
+            ),
+        )
+        assertEquals(
+            null,
+            (repo(owner).getPayment(order.id) as PaymentResult.Success).data!!.finalAmountCents,
+        )
+        updateDocumentAsOwner("orderSettlements/${order.id}", mapOf("status" to "CONFIRMED"))
+        val paid = (repo(owner).getPayment(order.id) as PaymentResult.Success).data!!
+        assertEquals(order.totalCents - 25, paid.finalAmountCents)
+        updateDocumentAsOwner("orderSettlements/${order.id}", mapOf("refundedCents" to 26L))
+        assertEquals(failure(INVALID_DATA), repo().getPayment(order.id))
+      }
+
+  @Test
   fun directUnpaidHandoffIsDenied() =
       withOrder(OrderStatus.ACCEPTED, captured = false) {
         assertPermissionDenied { handOffDirectly() }

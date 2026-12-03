@@ -4,11 +4,12 @@ const { HttpsError } = require("firebase-functions/v2/https");
 const { currency } = require("./payment-contract");
 
 /** Keeps all Stripe credentials and account/intent operations in the trusted backend. */
-function createStripeProvider(secretKey, onboardingUrls, paymentConfiguration = () => null) {
+function createStripeProvider(secretKey, onboardingUrls, paymentConfiguration = () => null,
+  createClient = (key) => new Stripe(key, { maxNetworkRetries: 2 })) {
   if (!/^(sk|rk)_test_/.test(secretKey ?? "")) {
     throw new HttpsError("failed-precondition", "A Stripe sandbox key is required.");
   }
-  const stripe = new Stripe(secretKey, { maxNetworkRetries: 2 });
+  const stripe = createClient(secretKey);
 
   async function createBeneficiary(operationId, contactEmail) {
     const account = await stripe.v2.core.accounts.create({

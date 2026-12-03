@@ -77,9 +77,10 @@ lifecycle and the payment states. Data contracts are in [`ORDERS_FIRESTORE.md`](
 
 ## Getting started
 
-Requirements: Android Studio, JDK 17, Android SDK 37, and an emulator or device on Android 9
-(API 28) or later. `app/google-services.json` is in the repository, so the debug build connects to the
-team's Firebase project `command-o`; you need a verified `@epfl.ch` account to sign in.
+Requirements: Android Studio, JDK 21 (the code targets Java 17, but the Firebase emulators need
+Java 21), Android SDK 37, Node 22 with npm for the emulator checks, and an emulator or device on
+Android 9 (API 28) or later. `app/google-services.json` is in the repository, so the debug build
+connects to the team's Firebase project `command-o`; you need a verified `@epfl.ch` account to sign in.
 
 ```bash
 git clone https://github.com/Commando-swent/Commando.git
@@ -87,18 +88,29 @@ cd Commando
 ./gradlew installDebug
 ```
 
+A local `installDebug` is signed with your own debug key, which is not registered in Firebase, so
+Google Sign-In fails on it: sign in with email and password instead. For Google Sign-In, install the
+CI-signed APK from the [Releases](https://github.com/Commando-swent/Commando/wiki/Releases) page.
+
 Checks used by CI:
 
 ```bash
 ./gradlew ktfmtCheck
 ./gradlew check
 bash scripts/ci/run-firebase-emulator-tests.sh
-./gradlew connectedCheck
 ```
 
-The emulator script needs the Firebase CLI. The Stripe functions have their own setup in
-[`functions/README.md`](functions/README.md) (Node 22). Ready-made APKs are listed on the
-[Releases](https://github.com/Commando-swent/Commando/wiki/Releases) page.
+The emulator script runs `firebase-tools` through `npx`, so no global Firebase CLI is needed. A plain
+`./gradlew connectedCheck` skips the emulator-backed Android journeys (order persistence, order
+lifecycle, account isolation). With an Android emulator running, use the same command as CI:
+
+```bash
+npx --yes firebase-tools@15.32.1 emulators:exec --non-interactive --project demo-commando \
+  --config firebase.json --only auth,firestore \
+  './gradlew connectedCheck -Pandroid.testInstrumentationRunnerArguments.firebaseEmulatorHost=10.0.2.2'
+```
+
+The Stripe functions have their own setup in [`functions/README.md`](functions/README.md).
 
 ## Contributing
 

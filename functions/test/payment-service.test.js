@@ -718,3 +718,52 @@ test("only the requester can abandon a resumable payment and releases it after S
   await f.start();
   assert.equal(f.intents.size, 2);
 });
+
+test("declining the current offer closes the order and decrements the trip counter once", async () => {
+  const f = await fixture();
+  await f.order.update({ status: "PENDING", agreedTerms: FieldValue.delete() });
+  const input = { orderId: f.orderId, operationId: randomUUID(), expectedRevision: 0, decision: "REJECT" };
+  await negotiateOrder(db, f.owner, input, "respond");
+  await negotiateOrder(db, f.owner, input, "respond");
+  const order = (await f.order.get()).data();
+  assert.equal(order.status, "REJECTED");
+  assert.equal((await db.collection("trips").doc(order.tripId).get()).data().openOrderCount, 0);
+});
+
+test("ambiguous partial refunds block handoff and recover the original provider attempt", async () => {
+  const f = await capturedRefundFixture();
+  const key = createHash("sha256").update("apple").digest("hex");
+  await f.order.collection("replacementProposals").doc(key).set({
+    productId: "apple", unitPriceCents: 350, response: "DECLINED", proposedAt: Timestamp.now(),
+  });
+  f.dropRefundReply();
+  f.provider.hideRefunds = true;
+  const prepare = () => f.service.prepareHandoff(f.owner, f.orderId);
+  assert.deepEqual(await prepare(), { status: "UNCERTAIN" });
+  await assert.rejects(f.service.startRefund(f.owner, f.orderId), { code: "failed-precondition" });
+  f.advance(24);
+  f.provider.hideRefunds = false;
+  assert.deepEqual(await prepare(), { status: "CONFIRMED" });
+  assert.equal(f.refundAttempts.length, 1);
+  assert.equal([...f.refunds.values()][0].amount, 1000);
+});
+
+test("a definitive failure starts another partial-refund attempt while processing payments stay active", async () => {
+  const f = await fixture();
+  await f.service.startOnboarding(f.owner, "commando@example.test");
+  await f.start();
+  const uid = f.requester.localId;
+  f.getIntent().status = "processing";
+  assert.deepEqual(await f.service.cancelPayment(uid, f.orderId), { status: "PENDING" });
+  Object.assign(f.getIntent(), { status: "succeeded", amount_received: f.amount });
+  await f.service.reconcilePayment(f.getIntent());
+  const key = createHash("sha256").update("apple").digest("hex");
+  await f.order.collection("replacementProposals").doc(key).set({
+    productId: "apple", unitPriceCents: 350, response: "ACCEPTED", proposedAt: Timestamp.now(),
+  });
+  f.provider.refundStatus = "failed";
+  assert.deepEqual(await f.service.prepareHandoff(f.owner, f.orderId), { status: "FAILED" });
+  f.provider.refundStatus = "succeeded";
+  assert.deepEqual(await f.service.prepareHandoff(f.owner, f.orderId), { status: "CONFIRMED" });
+  assert.equal(new Set(f.refundAttempts).size, 2);
+});

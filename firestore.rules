@@ -662,9 +662,9 @@ service cloud.firestore {
       return isAuthenticated() && (order.requesterId == request.auth.uid || ownsOrderTrip(order));
     }
 
-    function substitutionRequester(orderId) {
+    function substitutionRequester(orderId, status) {
       let order = substitutionOrder(orderId);
-      return isCampusVerified() && order.requesterId == request.auth.uid && order.status == "PENDING";
+      return isCampusVerified() && order.requesterId == request.auth.uid && order.status == status;
     }
 
     // The Commando shops while the order is ACCEPTED, as SHOPPING_ELIGIBLE_STATUSES in the app.
@@ -699,9 +699,14 @@ service cloud.firestore {
         || get(/databases/$(database)/documents/orders/$(orderId)/substitutionPreferences/$(key)).data.preference == "ASK_ME";
     }
 
+    // Mirrors REPLACEMENT_ANSWER_WINDOW_MINUTES in model/Substitution.kt; change both together.
+    function replacementAnswerDeadline(proposal) {
+      return proposal.proposedAt + duration.value(5, 'm');
+    }
+
     match /orders/{orderId}/substitutionPreferences/{key} {
       allow get, list: if substitutionParticipant(orderId);
-      allow create, update: if substitutionRequester(orderId)
+      allow create, update: if substitutionRequester(orderId, "PENDING")
         && request.resource.data.keys().hasAll(["productId", "preference", "updatedAt"])
         && request.resource.data.keys().hasOnly(["productId", "preference", "updatedAt"])
         && isOrderedProduct(orderId, request.resource.data.productId)
@@ -719,7 +724,7 @@ service cloud.firestore {
       allow create, update: if request.resource.data.keys().hasAll(["productId", "photo", "updatedAt"])
         && request.resource.data.keys().hasOnly(["productId", "photo", "updatedAt"])
         && isOrderedProduct(orderId, request.resource.data.productId)
-        && ((substitutionRequester(orderId)
+        && ((substitutionRequester(orderId, "PENDING")
             && photoId == "REFERENCE_" + substitutionItemKey(request.resource.data.productId))
           || isNewReplacementPhoto(orderId, photoId, substitutionItemKey(request.resource.data.productId)))
         && request.resource.data.photo is bytes
@@ -731,7 +736,8 @@ service cloud.firestore {
 
     // One proposal per item, created with its REPLACEMENT_ photo in one batch. 100 mirrors
     // MAX_REPLACEMENT_NAME_LENGTH in UTF-16 code units (astral characters count twice, as in
-    // Kotlin). The requester's answer comes in #490 PR 1c; until then nobody edits or deletes it.
+    // Kotlin). Only the requester answers it, once, before the deadline by server time while
+    // the order is ACCEPTED; EXPIRED is never stored. Nobody deletes a proposal.
     match /orders/{orderId}/replacementProposals/{key} {
       allow get, list: if substitutionParticipant(orderId);
       allow create: if substitutionShopper(orderId)
@@ -749,7 +755,13 @@ service cloud.firestore {
         && request.resource.data.proposedAt == request.time
         && acceptsReplacement(orderId, key)
         && existsAfter(/databases/$(database)/documents/orders/$(orderId)/productPhotos/$("REPLACEMENT_" + key));
-      allow update, delete: if false;
+      allow update: if substitutionRequester(orderId, "ACCEPTED")
+        && resource.data.response == "PENDING"
+        && request.time < replacementAnswerDeadline(resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["response", "respondedAt"])
+        && request.resource.data.response in ["ACCEPTED", "DECLINED"]
+        && request.resource.data.respondedAt == request.time;
+      allow delete: if false;
     }
 
     // Every event and its order transition must commit together; neither side can be forged alone.

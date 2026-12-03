@@ -56,14 +56,56 @@ retry the same operation. Session changes discard private feedback; offline copi
 cannot initiate refunds from this flow. A trusted backend from #505 must explicitly enable
 commands before paid cancellation is activated. Existing confirmed refunds remain readable.
 
+## Stripe Connect sandbox (#484)
+
+Stripe Connect is the provider for the S8 sandbox. The platform creates a CHF
+PaymentIntent and binds the accepted order to the verified Swiss connected
+account of its trip owner. The funds flow uses separate charges and transfers.
+The S8 charge is on the platform test account. The backend records the intended
+beneficiary and transfer group for the S9 transfer and bank payout.
+
+The backend calculates the amount from the persisted accepted order items and
+commission in integer cents. If the negotiation work changes how its accepted
+revision is materialized, #487 and #484 must keep this calculation and the
+Firestore handoff rule aligned before exposing checkout.
+
+The existing `payments/{orderId}` document provides participant-only status.
+A Stripe reservation sets that record to `PENDING` before calling the provider.
+Stripe-owned records carry `provider: "stripe"` and cannot be overwritten by
+the simulated client. They also reject simulated refund writes. The old
+payment/refund paths support existing simulated orders during development.
+Use trusted confirmation for provider checkout and remove the simulated write
+path before making provider payments mandatory.
+
+Private `stripePayments/{orderId}` and `stripeBeneficiaries/{uid}` documents
+hold stable operation IDs and Stripe references. Firebase clients cannot read or
+write them. Stripe calls run outside Firestore transactions and use the
+persisted operation ID as their idempotency key. After an unresolved create
+passes the replay window, the operation requires reconciliation rather than a
+new Stripe charge. The app resets private checkout or onboarding state on
+session changes.
+
+A signed event or authenticated server retrieval can reconcile an intent only
+when it matches the reserved currency, amount, method, beneficiary and operation.
+`CONFIRMED` requires the full CHF amount to have been received and ends retries
+for that payment. A decline keeps the same intent available for retry. A canceled
+intent becomes `FAILED`. Retrying an accepted order after cancellation checks the
+order and beneficiary again before creating a replacement intent. Events for the
+canceled attempt cannot change its replacement.
+
+See [the payment backend setup](functions/README.md) for the callable contract,
+local test commands and live activation requirements.
+
 ## Trusted Stripe refunds (#505)
 
-AI assistance: OpenAI Codex for this section and the refund implementation/tests.
+AI assistance: OpenAI Codex for the refund implementation and tests.
 
 The shared Stripe backend exposes `startStripeRefund({orderId})` and
 `getStripeRefundStatus({orderId})` in `europe-west6`. Both require the existing verified
-EPFL session. Extra fields (including amounts/statuses) are rejected. Only the pending
-requester or accepted-order Commando can start/retry; either participant can reconcile.
+EPFL session. Extra fields (including amounts/statuses) are rejected. Only the
+accepted-order Commando can start/retry; either participant can reconcile. Stripe
+payments are created only for accepted orders, so pending requester orders cannot
+start a Stripe refund.
 The full amount comes from the captured Stripe payment. These calls return `{status}`
 using the four existing refund outcomes; status is null if no Stripe operation exists.
 Legacy simulated records remain the responsibility of the existing repository.

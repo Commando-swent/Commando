@@ -1,6 +1,6 @@
 package com.commando.app.emulator.firestore.security
 
-// AI assistance: Claude Code (#464, #542).
+// AI assistance: Claude Code (#464, #542, #549).
 import android.content.Context
 import com.commando.app.data.cache.FirestoreCachePurger
 import com.commando.app.data.cache.FirestoreWriteGate
@@ -51,9 +51,7 @@ class FirestoreCachePurgeEmulatorTest {
           RuntimeEnvironment.getApplication()
               .getSharedPreferences("purge", Context.MODE_PRIVATE)
               .also { FirestoreCachePurger.startTracking(it, freshInstall = true) },
-          destructivePurgeEnabled =
-              true, // Exercise dormant machinery explicitly, not production policy.
-          writes = writes,
+          writes = writes, // Destructive purging is the production default (#549).
       )
 
   @Before
@@ -108,7 +106,7 @@ class FirestoreCachePurgeEmulatorTest {
       )
 
   @Test
-  fun productionDefaultKeepsThePersistentCacheAndTheInstance() = runTest {
+  fun disabledPurgeKeepsThePersistentCacheAndTheInstance() = runTest {
     val alice = auth.signInNewUser()
     photo(alice).writePhoto().await()
     val previous = firestore()
@@ -116,7 +114,7 @@ class FirestoreCachePurgeEmulatorTest {
         RuntimeEnvironment.getApplication()
             .getSharedPreferences("production-purge", Context.MODE_PRIVATE)
     FirestoreCachePurger.startTracking(preferences, freshInstall = true)
-    val disabled = FirestoreCachePurger(::firestore, preferences)
+    val disabled = FirestoreCachePurger(::firestore, preferences, destructivePurgeEnabled = false)
     assertTrue(disabled.track(alice))
     assertTrue(
         disabled.signOut(alice) {

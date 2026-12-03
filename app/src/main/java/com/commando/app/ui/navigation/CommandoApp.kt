@@ -10,14 +10,21 @@ package com.commando.app.ui.navigation
 // extracted the profile and catalogue routes, and Claude Code rebased them onto the shared
 // helpers (#323), then moved the order destinations into their own file (#378) and Review
 // Order into the order-flow routes (#379).
+// AI assistance: Claude Code (#546); OpenAI Codex (review fixes).
 import android.content.Context
 import android.widget.Toast
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -30,8 +37,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.credentials.exceptions.ClearCredentialException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -83,15 +94,20 @@ import com.commando.app.ui.profile.AppLanguage
 import com.commando.app.ui.profile.ProfilePhotoSnackbarHost
 import com.commando.app.ui.profile.ProfileViewModel
 import com.commando.app.ui.profile.PublicNameWritesViewModel
+import com.commando.app.ui.profile.UsualDeliveryLocationViewModel
 import com.commando.app.ui.session.SessionRefreshDialog
 import com.commando.app.ui.session.SessionViewModel
 import com.commando.app.ui.trips.SavedTripSearchViewModel
 import com.commando.app.ui.trips.TripLocationFilterViewModel
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** The form and session share the same repository; tests can inject an in-memory implementation. */
 @Composable
@@ -185,16 +201,22 @@ fun CommandoApp(
         composable(route = CommandoScreens.App.name) {
           // Until the previous account's cache is purged, getInstance() returns the instance being
           // terminated, so the next account's repositories are created only afterwards (#464).
-          if (purging) {
-            val purgeLabel = stringResource(R.string.sign_out_cache_purge)
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-              CircularProgressIndicator(Modifier.semantics { contentDescription = purgeLabel })
-            }
+          // The account is durably recorded before its repositories exist, so none can write first
+          // (#549). The record is saved off the main thread.
+          val admitted by cachePurge.admitted.collectAsState()
+          // After every composition, not in a coroutine: a relaunched entry must never wait on an
+          // effect that was not started. admit ignores repeated calls.
+          SideEffect { if (!purging) cachePurge.admit(user.uid) }
+          if (purging || admitted != Admission.Admitted(user.uid)) {
+            AdmissionGate(
+                purging,
+                admitted == Admission.Failed(user.uid),
+                onRetry = { cachePurge.admit(user.uid, retry = true) },
+                // Auth sign-out queues no Firestore write, so it is safe before admission.
+                onSignOut = { sessionViewModel.signOut() },
+            )
             return@composable
           }
-          // Best-effort history only: destructive purging stays disabled until write admission
-          // requires durable tracking. In-flight writers are covered by the write gate (#542).
-          remember { cachePurge.track(user.uid) }
           val session =
               rememberSessionDependencies(
                   userId = user.uid,
@@ -295,6 +317,10 @@ private fun AuthenticatedApp(
   }
   val profileViewModel: ProfileViewModel = viewModel {
     ProfileViewModel(repository, photoRepository)
+  }
+  // Shared by Profile and the trip list; this entry is keyed by account (#546).
+  val usualLocation: UsualDeliveryLocationViewModel = viewModel {
+    UsualDeliveryLocationViewModel(session.usualLocation)
   }
   val appUiState by appViewModel.uiState.collectAsState()
   val photoSnackbarHost = remember { SnackbarHostState() }
@@ -411,6 +437,7 @@ private fun AuthenticatedApp(
           locationFilter = locationFilter,
           savedSearchViewModel = savedSearchViewModel,
           isOnline = connectivity.isOnline,
+          usualLocation = usualLocation,
       )
       ordersRoutes(
           online = connectivity.isOnline,
@@ -478,9 +505,10 @@ private fun AuthenticatedApp(
 
       profileRoutes(
           navController = navController,
-          profileViewModel = profileViewModel,
-          publicNameWrites = publicNameWrites,
+          models = ProfileRouteModels(profileViewModel, usualLocation, publicNameWrites),
           session = session,
+          userId = userId,
+          isCommandoMode = { appUiState.mode == AppMode.Commando },
           photoSnackbarHost = photoSnackbarHost,
           actions =
               ProfileRouteActions(
@@ -503,12 +531,41 @@ private class ConnectivityViewModel(context: Context) : ViewModel() {
  * Runs one sign-out at a time, with the cache purge that follows it, in a scope that outlives the
  * activity. [signingOut] is true from the tap until auth sign-out and the purge are done.
  */
-private class CachePurgeViewModel(private val purger: FirestoreCachePurger?) : ViewModel() {
+private class CachePurgeViewModel(
+    private val purger: FirestoreCachePurger?,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) : ViewModel() {
   private val running = MutableStateFlow(false)
   val signingOut: StateFlow<Boolean> = running.asStateFlow()
   val purging: StateFlow<Boolean> = purger?.purging ?: MutableStateFlow(false)
+  private val admittedUid = MutableStateFlow<Admission>(Admission.Recording)
+  private var admission: Job? = null
+  private var requested: String? = null
 
-  fun track(uid: String) = purger?.track(uid)
+  /** Whether the latest requested account is being recorded, admitted, or failed (#549). */
+  val admitted: StateFlow<Admission> = admittedUid.asStateFlow()
+
+  /**
+   * Records [uid] on the IO dispatcher before its session starts. Repeated calls are ignored while
+   * [uid] is admitted, being recorded, or failed; only an explicit [retry] records it again.
+   */
+  fun admit(uid: String, retry: Boolean = false) {
+    val current = admittedUid.value
+    if (current == Admission.Admitted(uid)) return
+    if (requested == uid && (current == Admission.Recording || !retry)) return
+    requested = uid
+    // Only the latest request publishes: a late result for another account must not replace it.
+    admission?.cancel()
+    admittedUid.value = Admission.Recording
+    if (purger == null) {
+      admittedUid.value = Admission.Admitted(uid)
+      return
+    }
+    admission = viewModelScope.launch {
+      val recorded = withContext(ioDispatcher) { purger.track(uid) }
+      admittedUid.value = if (recorded) Admission.Admitted(uid) else Admission.Failed(uid)
+    }
+  }
 
   fun signOut(uid: String, signOut: () -> Boolean, onSignedOut: suspend () -> Unit) {
     if (running.value) return
@@ -520,7 +577,12 @@ private class CachePurgeViewModel(private val purger: FirestoreCachePurger?) : V
           } finally {
             running.value = false
           }
-      if (signedOut) onSignedOut()
+      if (signedOut) {
+        // The sign-out removed the account from the record: its next session records it again.
+        admittedUid.value = Admission.Recording
+        requested = null
+        onSignedOut()
+      }
     }
   }
 }
@@ -535,3 +597,46 @@ internal fun chatDraftOwner(
       it.destination.route == CommandoScreens.OrderDetails.route &&
           it.arguments?.getString(CommandoScreens.ORDER_ID_ARGUMENT) == orderId
     } ?: entry
+
+/**
+ * An account's admission: typed so that no Firebase UID, which may be any string, can be mistaken
+ * for a failure (#549 review).
+ */
+private sealed interface Admission {
+  data object Recording : Admission
+
+  data class Admitted(val uid: String) : Admission
+
+  data class Failed(val uid: String) : Admission
+}
+
+/** Waits for the purge or the account record; offers a retry when the record failed (#549). */
+@Composable
+private fun AdmissionGate(
+    purging: Boolean,
+    failed: Boolean,
+    onRetry: () -> Unit,
+    onSignOut: () -> Unit,
+) {
+  // Draws its own themed background, so its text stays readable wherever it is shown.
+  Column(
+      Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(24.dp),
+      verticalArrangement = Arrangement.Center,
+      horizontalAlignment = Alignment.CenterHorizontally,
+  ) {
+    if (failed) {
+      Text(
+          stringResource(R.string.session_admission_failed),
+          Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+          color = MaterialTheme.colorScheme.onBackground,
+          textAlign = TextAlign.Center,
+      )
+      TextButton(onRetry) { Text(stringResource(R.string.session_admission_retry)) }
+      TextButton(onSignOut) { Text(stringResource(R.string.nav_sign_out)) }
+    } else {
+      val label =
+          stringResource(if (purging) R.string.sign_out_cache_purge else R.string.session_admission)
+      CircularProgressIndicator(Modifier.semantics { contentDescription = label })
+    }
+  }
+}

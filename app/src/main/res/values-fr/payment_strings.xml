@@ -35,7 +35,6 @@
     <string name="payment_failed_title">Le paiement n’a pas abouti</string>
     <string name="payment_failed_message">Nous n’avons pas pu confirmer votre paiement. Vérifiez votre moyen de paiement et réessayez.</string>
     <string name="payment_recovery">Vous pouvez réessayer ou choisir un autre moyen de paiement. Votre commande est toujours enregistrée.</string>
-    <string name="payment_pending_title">Paiement en cours</string>
     <string name="payment_pending_message">Votre paiement est encore en traitement. Vérifiez son statut avant de payer à nouveau ; vous ne serez pas débité deux fois.</string>
     <string name="payment_uncertain_title">Paiement pas encore confirmé</string>
     <string name="payment_uncertain_message">Nous ne savons pas encore si ce paiement a abouti. Vérifiez son statut ; vous ne serez pas débité deux fois.</string>

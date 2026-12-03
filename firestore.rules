@@ -650,6 +650,62 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time;
     }
 
+    // Grocery substitutions (#490), AI assistance: Claude Code. Only the order's requester and
+    // the owner of its trip read preferences and photos. Item documents are keyed by the SHA-256
+    // of an ordered product ID, as in the checklist (#193).
+    function substitutionOrder(orderId) {
+      return get(/databases/$(database)/documents/orders/$(orderId)).data;
+    }
+
+    function substitutionParticipant(orderId) {
+      let order = substitutionOrder(orderId);
+      return isAuthenticated() && (order.requesterId == request.auth.uid || ownsOrderTrip(order));
+    }
+
+    function substitutionRequester(orderId) {
+      let order = substitutionOrder(orderId);
+      return isCampusVerified() && order.requesterId == request.auth.uid && order.status == "PENDING";
+    }
+
+    function substitutionItemKey(productId) {
+      return hashing.sha256(productId).toHexString().lower();
+    }
+
+    // Max 5 items, as in the order rules, so these five lookups cover every ordered product.
+    function isOrderedProduct(orderId, productId) {
+      let items = substitutionOrder(orderId).items;
+      return productId is string && productId in [productAt(items, 0), productAt(items, 1),
+        productAt(items, 2), productAt(items, 3), productAt(items, 4)];
+    }
+
+    match /orders/{orderId}/substitutionPreferences/{key} {
+      allow get, list: if substitutionParticipant(orderId);
+      allow create, update: if substitutionRequester(orderId)
+        && request.resource.data.keys().hasAll(["productId", "preference", "updatedAt"])
+        && request.resource.data.keys().hasOnly(["productId", "preference", "updatedAt"])
+        && isOrderedProduct(orderId, request.resource.data.productId)
+        && key == substitutionItemKey(request.resource.data.productId)
+        && request.resource.data.preference in ["ASK_ME", "SKIP"]
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // REFERENCE_<key> is the requester's photo of the wanted item. 204800 mirrors
+    // MAX_PRODUCT_PHOTO_BYTES in model/Substitution.kt, as for profile photos.
+    match /orders/{orderId}/productPhotos/{photoId} {
+      allow get: if substitutionParticipant(orderId);
+      allow create, update: if substitutionRequester(orderId)
+        && request.resource.data.keys().hasAll(["productId", "photo", "updatedAt"])
+        && request.resource.data.keys().hasOnly(["productId", "photo", "updatedAt"])
+        && isOrderedProduct(orderId, request.resource.data.productId)
+        && photoId == "REFERENCE_" + substitutionItemKey(request.resource.data.productId)
+        && request.resource.data.photo is bytes
+        && request.resource.data.photo.size() > 0
+        && request.resource.data.photo.size() <= 204800
+        && request.resource.data.updatedAt == request.time;
+      allow list, delete: if false;
+    }
+
     // Every event and its order transition must commit together; neither side can be forged alone.
     function hasOrderEvent(orderId, type, recipient) {
       let eventId = orderId + "_" + type;

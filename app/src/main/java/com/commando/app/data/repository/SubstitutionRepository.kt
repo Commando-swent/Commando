@@ -1,13 +1,14 @@
 package com.commando.app.data.repository
 
 // AI assistance: Claude Code.
+import com.commando.app.model.ReplacementStatus
 import com.commando.app.model.SubstitutionPreference
 
 /**
  * Substitution data of one order (#490): per-item preferences, the requester's private reference
- * photos and the Commando's replacement proposals. Only the order's requester and the owner of its
- * trip may read them; results of an ended session are discarded with NotAuthenticated. Items are
- * identified by their ordered product ID.
+ * photos, the Commando's replacement proposals and the requester's answers. Only the order's
+ * requester and the owner of its trip may read them; results of an ended session are discarded with
+ * NotAuthenticated. Items are identified by their ordered product ID.
  */
 interface SubstitutionRepository {
   /** Saved preferences of [orderId] by product ID; an item without a saved one has no entry. */
@@ -51,4 +52,19 @@ interface SubstitutionRepository {
    * Participant read of the replacement photo of [productId]; Success(null) when none is stored.
    */
   suspend fun loadReplacementPhoto(orderId: String, productId: String): OrderResult<ByteArray?>
+
+  /**
+   * Requester only: accepts ([accept] true) or declines the proposal for [productId] while the
+   * order is ACCEPTED and before its answer deadline, and returns the resulting status. The first
+   * answer wins: a later call returns the stored answer, and an expired proposal returns EXPIRED;
+   * neither writes. This device's clock decides EXPIRED before any write; the server's clock still
+   * refuses a late write (PermissionDenied). Others get PermissionDenied (NotAuthenticated when
+   * signed out); a missing proposal NotFound, a malformed one InvalidData. The order itself, its
+   * items and totalCents included, never changes: the price difference is settled at checkout.
+   */
+  suspend fun respondToReplacement(
+      orderId: String,
+      productId: String,
+      accept: Boolean,
+  ): OrderResult<ReplacementStatus>
 }

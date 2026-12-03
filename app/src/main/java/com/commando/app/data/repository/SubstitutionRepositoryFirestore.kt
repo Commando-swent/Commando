@@ -2,22 +2,37 @@ package com.commando.app.data.repository
 
 // AI assistance: Claude Code.
 import com.commando.app.data.cache.FirestoreWriteGate
+import com.commando.app.model.ReplacementProposal
+import com.commando.app.model.ReplacementResponse
+import com.commando.app.model.ReplacementStatus
 import com.commando.app.model.SubstitutionPreference
 import com.commando.app.model.isValidProductPhoto
 import com.commando.app.model.isValidReplacement
+import com.commando.app.model.statusAt
+import com.google.firebase.Timestamp
 import com.google.firebase.firestore.Blob
+import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.google.firebase.firestore.Source
+import com.google.firebase.firestore.Transaction
+import java.time.Clock
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.tasks.await
 
-/** Firestore [SubstitutionRepository] under `orders/{orderId}`; see ORDERS_FIRESTORE.md (#490). */
+/**
+ * Firestore [SubstitutionRepository] under `orders/{orderId}`; see ORDERS_FIRESTORE.md (#490).
+ * [clock] decides when a proposal expires on this device.
+ */
 class SubstitutionRepositoryFirestore(
     private val currentUserId: () -> String?,
     private val firestore: FirebaseFirestore = FirebaseFirestore.getInstance(),
     private val writes: FirestoreWriteGate = FirestoreWriteGate.process,
+    private val clock: Clock = Clock.systemUTC(),
 ) : SubstitutionRepository {
   private fun order(orderId: String) = firestore.collection(ORDERS).document(orderId)
 
@@ -97,7 +112,7 @@ class SubstitutionRepositoryFirestore(
                 PRODUCT_ID to productId,
                 NAME to name.trim(),
                 UNIT_PRICE_CENTS to unitPriceCents,
-                RESPONSE to PENDING_RESPONSE,
+                RESPONSE to ReplacementResponse.PENDING.name,
                 PROPOSED_AT to FieldValue.serverTimestamp(),
             )
         // One batch: the rules accept the replacement photo and its proposal only together.
@@ -119,6 +134,60 @@ class SubstitutionRepositoryFirestore(
   override suspend fun loadReplacementPhoto(orderId: String, productId: String) =
       loadPhoto(orderId, REPLACEMENT_PHOTO_PREFIX, productId)
 
+  override suspend fun respondToReplacement(orderId: String, productId: String, accept: Boolean) =
+      session(orderId, productId) { uid ->
+        // requesterId never changes, so no transaction is needed. Denying here, outside the
+        // fallback below, keeps the Commando (who can read proposals) from getting Success.
+        if (order(orderId).get(Source.SERVER).await().get(REQUESTER_ID) != uid) {
+          throw FirebaseFirestoreException("Only the requester answers", Code.PERMISSION_DENIED)
+        }
+        val proposal = itemDocument(orderId, PROPOSALS, documentKey(productId))
+        try {
+          firestore.runTransaction { transaction -> answer(transaction, proposal, accept) }.await()
+        } catch (exception: FirebaseFirestoreException) {
+          storedStatusAfter(exception, proposal)
+        }
+      }
+
+  /** Writes the answer if [proposal] is still PENDING by [clock]; returns the resulting status. */
+  private fun answer(
+      transaction: Transaction,
+      proposal: DocumentReference,
+      accept: Boolean,
+  ): ReplacementStatus {
+    val snapshot = transaction.get(proposal)
+    if (!snapshot.exists()) throw FirebaseFirestoreException("No proposal", Code.NOT_FOUND)
+    val stored =
+        snapshot.toReplacementProposal()
+            ?: throw FirebaseFirestoreException("Malformed proposal", Code.INVALID_ARGUMENT)
+    val status = stored.statusAt(clock.instant())
+    if (status != ReplacementStatus.PENDING) return status
+    val (response, answered) =
+        if (accept) ReplacementResponse.ACCEPTED to ReplacementStatus.ACCEPTED
+        else ReplacementResponse.DECLINED to ReplacementStatus.DECLINED
+    transaction.update(
+        proposal,
+        mapOf(RESPONSE to response.name, RESPONDED_AT to FieldValue.serverTimestamp()),
+    )
+    return answered
+  }
+
+  /**
+   * After [failure], the status stored meanwhile: another answer won, or the deadline has passed on
+   * this clock too. Rethrows [failure] when it is not a refusal or the proposal still looks PENDING
+   * (the server found the answer late first).
+   */
+  private suspend fun storedStatusAfter(
+      failure: FirebaseFirestoreException,
+      proposal: DocumentReference,
+  ): ReplacementStatus {
+    if (failure.code !in ANSWER_REFUSAL_CODES) throw failure
+    val stored =
+        proposal.get(Source.SERVER).await().toReplacementProposal()?.statusAt(clock.instant())
+    if (stored == null || stored == ReplacementStatus.PENDING) throw failure
+    return stored
+  }
+
   /** Participant read of the [prefix] photo of [productId]; null when none is stored. */
   private suspend fun loadPhoto(orderId: String, prefix: String, productId: String) =
       session(orderId, productId) {
@@ -130,14 +199,14 @@ class SubstitutionRepositoryFirestore(
       }
 
   /**
-   * Validates the arguments, runs [operation] and discards its result if the session changed
-   * meanwhile. [valid] carries the method-specific argument checks.
+   * Validates the arguments, runs [operation] with the signed-in user ID and discards its result if
+   * the session changed meanwhile. [valid] carries the method-specific argument checks.
    */
   private suspend fun <T> session(
       orderId: String,
       productId: String? = null,
       valid: Boolean = true,
-      operation: suspend () -> T,
+      operation: suspend (uid: String) -> T,
   ): OrderResult<T> {
     currentCoroutineContext().ensureActive()
     val uid =
@@ -149,7 +218,7 @@ class SubstitutionRepositoryFirestore(
     val result =
         runFirestoreOperation(
             onFailure = { OrderResult.Error(it.toOrderError()) },
-            operation = { OrderResult.Success(operation()) },
+            operation = { OrderResult.Success(operation(uid)) },
         )
     currentCoroutineContext().ensureActive()
     return if (currentUserId() == uid) result else OrderResult.Error(OrderError.NotAuthenticated)
@@ -170,4 +239,29 @@ private const val NAME = "name"
 private const val UNIT_PRICE_CENTS = "unitPriceCents"
 private const val RESPONSE = "response"
 private const val PROPOSED_AT = "proposedAt"
-private const val PENDING_RESPONSE = "PENDING"
+private const val REQUESTER_ID = "requesterId"
+private const val RESPONDED_AT = "respondedAt"
+
+/** Codes of a refused or aborted answer, after which the stored status may already be final. */
+private val ANSWER_REFUSAL_CODES = setOf(Code.PERMISSION_DENIED, Code.ABORTED)
+
+/**
+ * Decodes a stored proposal from [DocumentSnapshot.getData], or null when the document is missing
+ * or any field is missing, mistyped or inconsistent (written outside the app, bypassing the rules).
+ */
+internal fun DocumentSnapshot.toReplacementProposal(): ReplacementProposal? {
+  val fields = data ?: return null
+  val productId = fields[PRODUCT_ID] as? String ?: return null
+  val name = fields[NAME] as? String ?: return null
+  val unitPriceCents =
+      (fields[UNIT_PRICE_CENTS] as? Long)?.takeIf { it in 0..Int.MAX_VALUE }?.toInt() ?: return null
+  val response =
+      ReplacementResponse.entries.firstOrNull { it.name == fields[RESPONSE] } ?: return null
+  val proposedAt = (fields[PROPOSED_AT] as? Timestamp)?.toInstant() ?: return null
+  val respondedAtField = fields[RESPONDED_AT]
+  val respondedAt = (respondedAtField as? Timestamp)?.toInstant()
+  // A settled proposal has a server answer time; a PENDING one has none.
+  if (respondedAtField != null && respondedAt == null) return null
+  if ((response == ReplacementResponse.PENDING) != (respondedAt == null)) return null
+  return ReplacementProposal(productId, name, unitPriceCents, response, proposedAt, respondedAt)
+}

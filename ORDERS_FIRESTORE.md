@@ -239,8 +239,16 @@ order status.
   (non-blank, at most 100 UTF-16 code units, `MAX_REPLACEMENT_NAME_LENGTH`), `unitPriceCents`
   (>= 0), `response: "PENDING"` and a server `proposedAt`. The trip owner writes it while the
   order is `ACCEPTED`, in one batch with `productPhotos/REPLACEMENT_{key}`, and only if the item is
-  not `SKIP` (no saved preference means "Ask me"). There is one proposal per item; it cannot be
-  changed or deleted yet.
+  not `SKIP` (no saved preference means "Ask me"). There is one proposal per item; nobody deletes
+  it.
+- Only the requester answers a proposal: `response` becomes `ACCEPTED` or `DECLINED` with a server
+  `respondedAt`, once, while the order is `ACCEPTED` and before `proposedAt` plus 5 minutes
+  (`REPLACEMENT_ANSWER_WINDOW_MINUTES`, mirrored in the rules). The first answer wins. `EXPIRED` is
+  never stored: the app derives it from `proposedAt`, and the rules refuse a late answer by server
+  time. Without an answer the item is skipped.
+- An answer never changes the order's `items` or `totalCents` (handoff needs
+  `payment.amountCents == totalCents`). The proposal keeps the replacement's `unitPriceCents`; the
+  price difference is paid or refunded at checkout, in a separate payment issue.
 
 Like the order itself, which clients cannot delete, preferences, photos and proposals are kept
 after the order ends. Deleting order data, photos included, belongs to a separate retention issue.

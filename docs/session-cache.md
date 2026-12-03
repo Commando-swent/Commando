@@ -58,8 +58,8 @@ error in its repository first.
 
 - Memory only: the cache is lost when Android stops the app, and nothing is written to disk.
 - It does not replace Firestore's own offline cache, which is shared by all accounts on the
-  device. Do not read private data from it without checking its owner against the session: destructive
-  purging is currently disabled (see below).
+  device. Do not read private data from it without checking its owner against the session: the
+  purge (see below) can be skipped.
 - Showing cached data never proves it is current; always mark it as stale with `confirmedAt`.
 
 ## Trip details reads
@@ -72,10 +72,10 @@ or `NotFound`. A successful read can populate the account-scoped session cache a
 checks its session. Retrying after reconnection must confirm the trip again before enabling live
 actions or updating the confirmation time.
 
-Future offline consumers may retain previously confirmed data on `NetworkError` (including an
+Trip Details retains previously confirmed data on `NetworkError` (including an
 unconfirmed pending-write snapshot) or `Unknown`, visibly stale and with its original timestamp.
 `NotFound`, `PermissionDenied` and `InvalidData` must invalidate that trip's entry. Cancellation
-propagates to the caller. This change does not implement screen caching. By-ID publication
+propagates to the caller. After a transient reconnect failure, the saved view offers Retry. Live actions require a confirmed server read. By-ID publication
 reconciliation and transition prechecks also require confirmation; they cannot report cached
 success while offline.
 
@@ -106,57 +106,41 @@ app never reads them from there, but anyone with access to the app's storage cou
 
 ## Firestore cache purge on sign-out
 
-<!-- AI assistance: Claude Code (#464); OpenAI Codex for the disabled production policy. -->
+<!-- AI assistance: Claude Code (#464, #542, #549); OpenAI Codex for the earlier disabled policy. -->
 
-**Destructive purging is disabled in production.** `FirestoreCachePurger` defaults
-`destructivePurgeEnabled` to false, including the process-wide instance used by `MainActivity`.
-The flag is an internal constructor seam for testing the dormant machinery, not a runtime setting.
+Sign-out deletes Firestore's disk cache when no account on the device may still have unconfirmed
+writes, so the next account never finds the previous one's documents on disk.
 
-Sign-out still freezes the session identity and the write gate, closes the in-memory
-session cache after successful authentication sign-out, and clears authenticated navigation.
-The production purger logs the skip and calls auth sign-out without resolving Firestore,
-waiting for pending writes, terminating its instance or clearing persistence. A failed sign-out
-restores the write guards. Offline sign-out does not wait for the network.
+Order:
+1. **Admission (#549).** Before an account's repositories exist, `CachePurgeViewModel.admit` adds
+   it to the `unconfirmed_uids` record with a synchronous `commit()`, on the IO dispatcher. If
+   that fails, the record is removed instead: an unknown history never purges, also after a
+   process death. If even that fails, the session does not start and offers a retry or sign-out;
+   a retry only passes once the disk has caught up. Meanwhile the App entry shows a progress
+   indicator. Only the latest request publishes its result, so an account switch is safe. The
+   record counts as known only with `tracking_started`, saved once with it on a fresh install:
+   records from earlier builds, whose tracking was best effort, never purge.
+2. **Freeze.** Sign-out ends the session identity and freezes `FirestoreWriteGate` (#542). Every
+   queued write (`set`, `delete`, batches) is handed to the SDK inside `enqueue`, under the same
+   lock as `freeze()`. The SDK queues the write and `waitForPendingWrites` on one serial worker,
+   so a write handed off before the freeze is counted by the check, and a later one is refused
+   with UNAUTHENTICATED. Transactions are not queued offline and need no gate.
+3. **Check.** `waitForPendingWrites`, bounded at 2 s, while still signed in. Then auth sign-out.
+4. **Purge.** Only if the check passed, the account's removal from the record reached the disk,
+   the record is now empty and known, and no record write failed in this process:
+   `terminate()` then `clearPersistence()`. The next session waits behind the progress
+   indicator until both finish.
 
-This policy intentionally retains Firestore's disk cache and queued writes. It survives process
-restarts even when an account-marker commit failed and the last persisted record lacks that
-account. It also prevents an already-admitted write from being erased after a pending-write
-snapshot: production never starts that snapshot or the destructive purge.
+Otherwise the cache and its queued writes stay, and the reason is logged. An updated install,
+whose history before #464 is unknown, never purges. `destructivePurgeEnabled = false` is a test
+seam that keeps the cache.
 
-Account tracking remains best-effort bookkeeping, not permission to admit a write safely.
-Synchronous `commit()` is retained because its Boolean result is needed; the KTX edit helper
-discards it. Reads of preference sets are copied into immutable snapshots. Unknown history on an
-updated install remains unknown, and the purger is shared across activity recreation.
+Limits: a sign-out triggered outside the app (for example a revoked token) does not purge; an
+account that never signs back in keeps purging disabled on that device; a device whose storage
+rejects every write cannot start a session until it accepts one.
 
-### Prerequisites before enabling destructive purging
+### Tests
 
-Both must land before the production default can change (the second has):
-
-1. Durable write admission: before an account can enqueue writes, persist its uncertainty marker
-   successfully or durably disable purging. An in-memory `trackingLost` flag alone cannot survive
-   a failed commit followed by process death.
-2. Done in #542: `FirestoreWriteGate`. Every queued write (`set`, `delete`, batches; transactions
-   are not queued offline) is handed to the SDK inside `enqueue`, under the same lock as `freeze()`.
-   The SDK queues the write and `waitForPendingWrites` on one serial worker before returning, so a
-   write handed off before the freeze is counted by the check, and one attempted after it is
-   refused with UNAUTHENTICATED. Repositories may check their session and suspend before
-   `enqueue`; admission is only final there. The gate is process-wide, like the cache it protects.
-
-Until then, #464's disk-erasure acceptance criterion is **not complete**. This PR is safe staging
-of the sign-out infrastructure, not completion of destructive cache cleanup. Existing ownership
-and server-read protections remain necessary; they do not erase cached documents from disk.
-
-### Dormant purge machinery and tests
-
-Tests explicitly opt in to exercise the bounded pending-write check, per-account history,
-termination/clear ordering, cancellation and the next-session gate. These opt-in tests are not
-proof that production purging can be enabled before the prerequisites above.
-
-The two-account emulator regression uses each actual Firebase UID for both `track()` and
-`signOut()`. Bob's marker is removed after his check; Alice's pending marker is therefore the
-reason her queued write survives. After Alice reconnects, the test verifies server persistence
-and a successful opt-in purge, demonstrating that no stale Bob marker masks the result.
-
-Separate production-default tests verify sign-out and the next session without destructive
-operations, restart after a failed marker commit from the last persisted state, a late admitted
-writer, and retention of the persistent Firestore cache on the emulator.
+The purger tests cover each step and failure above with virtual time. The two-account emulator
+regression uses each actual Firebase UID: Bob's sign-out does not purge while Alice's offline
+write is queued; once Alice is back and her write reached the server, the purge succeeds.

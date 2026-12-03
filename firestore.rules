@@ -408,9 +408,18 @@ service cloud.firestore {
       allow get: if paymentParticipant(orderId);
       allow create: if isCampusVerified() && validPayment(request.resource.data);
       allow update: if isCampusVerified() && validPayment(request.resource.data)
-        && resource.data.status == "FAILED"
+        && resource.data.status == "FAILED" && resource.data.get("provider", "") == ""
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["method", "status"]);
       allow list, delete: if false;
+    }
+
+    // Stripe operations and connected-account IDs are only accessible via the trusted backend.
+    match /stripePayments/{orderId} {
+      allow read, write: if false;
+    }
+
+    match /stripeBeneficiaries/{uid} {
+      allow read, write: if false;
     }
 
     match /refunds/{orderId} {
@@ -421,6 +430,7 @@ service cloud.firestore {
             "requestedBy", "amountCents", "status", "updatedAt"])
           && data.keys().hasOnly(["operationId", "orderId", "paymentId", "requesterId",
             "requestedBy", "amountCents", "status", "updatedAt"])
+          && payment.get("provider", "") == ""
           && refundMatchesPayment(orderId, data, payment, order)
           && data.requestedBy == request.auth.uid && data.updatedAt == request.time
           && data.status in ["PENDING", "CONFIRMED", "FAILED", "UNCERTAIN"]
@@ -638,6 +648,108 @@ service cloud.firestore {
         && request.resource.data.quantity is int
         && request.resource.data.quantity > 0
         && request.resource.data.updatedAt == request.time;
+    }
+
+    // Grocery substitutions (#490), AI assistance: Claude Code. Only the order's requester and
+    // the owner of its trip read preferences, photos and proposals. Item documents are keyed by
+    // the SHA-256 of an ordered product ID, as in the checklist (#193).
+    function substitutionOrder(orderId) {
+      return get(/databases/$(database)/documents/orders/$(orderId)).data;
+    }
+
+    function substitutionParticipant(orderId) {
+      let order = substitutionOrder(orderId);
+      return isAuthenticated() && (order.requesterId == request.auth.uid || ownsOrderTrip(order));
+    }
+
+    function substitutionRequester(orderId) {
+      let order = substitutionOrder(orderId);
+      return isCampusVerified() && order.requesterId == request.auth.uid && order.status == "PENDING";
+    }
+
+    // The Commando shops while the order is ACCEPTED, as SHOPPING_ELIGIBLE_STATUSES in the app.
+    function substitutionShopper(orderId) {
+      let order = substitutionOrder(orderId);
+      return isCampusVerified() && order.requesterId != request.auth.uid && ownsOrderTrip(order)
+        && order.status == "ACCEPTED";
+    }
+
+    function substitutionItemKey(productId) {
+      return hashing.sha256(productId).toHexString().lower();
+    }
+
+    // Max 5 items, as in the order rules, so these five lookups cover every ordered product.
+    function isOrderedProduct(orderId, productId) {
+      let items = substitutionOrder(orderId).items;
+      return productId is string && productId in [productAt(items, 0), productAt(items, 1),
+        productAt(items, 2), productAt(items, 3), productAt(items, 4)];
+    }
+
+    // REPLACEMENT_<key> is written only in the batch that creates the item's proposal, so it is
+    // never stored alone, for a "Skip it" item, or rewritten.
+    function isNewReplacementPhoto(orderId, photoId, key) {
+      return photoId == "REPLACEMENT_" + key && substitutionShopper(orderId)
+        && existsAfter(/databases/$(database)/documents/orders/$(orderId)/replacementProposals/$(key))
+        && !exists(/databases/$(database)/documents/orders/$(orderId)/replacementProposals/$(key));
+    }
+
+    // No saved preference means "Ask me", the app's default; a malformed one fails closed.
+    function acceptsReplacement(orderId, key) {
+      return !exists(/databases/$(database)/documents/orders/$(orderId)/substitutionPreferences/$(key))
+        || get(/databases/$(database)/documents/orders/$(orderId)/substitutionPreferences/$(key)).data.preference == "ASK_ME";
+    }
+
+    match /orders/{orderId}/substitutionPreferences/{key} {
+      allow get, list: if substitutionParticipant(orderId);
+      allow create, update: if substitutionRequester(orderId)
+        && request.resource.data.keys().hasAll(["productId", "preference", "updatedAt"])
+        && request.resource.data.keys().hasOnly(["productId", "preference", "updatedAt"])
+        && isOrderedProduct(orderId, request.resource.data.productId)
+        && key == substitutionItemKey(request.resource.data.productId)
+        && request.resource.data.preference in ["ASK_ME", "SKIP"]
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // REFERENCE_<key> is the requester's photo of the wanted item; REPLACEMENT_<key> is the
+    // Commando's photo of the proposed one. 204800 mirrors MAX_PRODUCT_PHOTO_BYTES in
+    // model/Substitution.kt, as for profile photos.
+    match /orders/{orderId}/productPhotos/{photoId} {
+      allow get: if substitutionParticipant(orderId);
+      allow create, update: if request.resource.data.keys().hasAll(["productId", "photo", "updatedAt"])
+        && request.resource.data.keys().hasOnly(["productId", "photo", "updatedAt"])
+        && isOrderedProduct(orderId, request.resource.data.productId)
+        && ((substitutionRequester(orderId)
+            && photoId == "REFERENCE_" + substitutionItemKey(request.resource.data.productId))
+          || isNewReplacementPhoto(orderId, photoId, substitutionItemKey(request.resource.data.productId)))
+        && request.resource.data.photo is bytes
+        && request.resource.data.photo.size() > 0
+        && request.resource.data.photo.size() <= 204800
+        && request.resource.data.updatedAt == request.time;
+      allow list, delete: if false;
+    }
+
+    // One proposal per item, created with its REPLACEMENT_ photo in one batch. 100 mirrors
+    // MAX_REPLACEMENT_NAME_LENGTH in UTF-16 code units (astral characters count twice, as in
+    // Kotlin). The requester's answer comes in #490 PR 1c; until then nobody edits or deletes it.
+    match /orders/{orderId}/replacementProposals/{key} {
+      allow get, list: if substitutionParticipant(orderId);
+      allow create: if substitutionShopper(orderId)
+        && request.resource.data.keys().hasAll(["productId", "name", "unitPriceCents", "response", "proposedAt"])
+        && request.resource.data.keys().hasOnly(["productId", "name", "unitPriceCents", "response", "proposedAt"])
+        && isOrderedProduct(orderId, request.resource.data.productId)
+        && key == substitutionItemKey(request.resource.data.productId)
+        && request.resource.data.name is string
+        && request.resource.data.name.matches('(?s).*[^\\s\\p{Z}\\x{001c}-\\x{001f}].*')
+        && request.resource.data.name.replace('[\\x{10000}-\\x{10ffff}]', 'xx').size() <= 100
+        && request.resource.data.unitPriceCents is int
+        && request.resource.data.unitPriceCents >= 0
+        && request.resource.data.unitPriceCents <= 2147483647
+        && request.resource.data.response == "PENDING"
+        && request.resource.data.proposedAt == request.time
+        && acceptsReplacement(orderId, key)
+        && existsAfter(/databases/$(database)/documents/orders/$(orderId)/productPhotos/$("REPLACEMENT_" + key));
+      allow update, delete: if false;
     }
 
     // Every event and its order transition must commit together; neither side can be forged alone.

@@ -632,9 +632,13 @@ internal class FirebaseOrderFirestoreDataSource(
   }
 
   /**
-   * A cancellation transport failure can follow a commit. Reauthorize through [readBack] without
-   * replaying the write. An unchanged order preserves the failure; changed states are classified by
-   * the existing repository. A denial still permits the server-validated late alternative.
+   * Runs only after the SDK transaction task fails. Firestore already retries transient errors
+   * within its bounded attempt budget; a successful SDK retry never reaches this recovery path. A
+   * final cancellation transport failure can still follow a commit, so reauthorize through the
+   * read-only [readBack] without replaying the write. If connectivity is still unavailable, that
+   * read fails too and its error propagates. An unchanged order preserves the original failure;
+   * changed states are classified by the existing repository. A denial still permits the
+   * server-validated late alternative.
    */
   private suspend fun reconcileFailedTransition(
       failure: FirebaseFirestoreException,

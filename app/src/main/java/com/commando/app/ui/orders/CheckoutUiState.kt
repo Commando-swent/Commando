@@ -44,7 +44,9 @@ sealed interface CheckoutUiState {
       get() = status == PaymentStatus.PENDING || status == PaymentStatus.UNCERTAIN
 
     val method: PaymentMethod
-      get() = payment?.takeIf { methodLocked }?.method ?: selectedMethod
+      get() =
+          payment?.takeIf { methodLocked || status == PaymentStatus.CONFIRMED }?.method
+              ?: selectedMethod
 
     /** An UNKNOWN failure may have committed server-side; re-read before offering another try. */
     val needsReconciliation: Boolean

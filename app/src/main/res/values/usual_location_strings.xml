@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="profile_delivery">Delivery</string>
+    <string name="usual_location_title">Usual delivery location</string>
+    <string name="usual_location_not_set">Not set</string>
+    <string name="usual_location_places">EPFL handoff places</string>
+    <string name="usual_location_current">Current</string>
+    <string name="usual_location_clear">Clear usual location</string>
+    <string name="usual_location_help">The trip list starts on this place. Saved for this account on this device; you can still pick another place when you search.</string>
+    <string name="usual_location_save_failed">Couldn\'t save your usual location. Try again.</string>
+</resources>

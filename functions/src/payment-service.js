@@ -1,0 +1,221 @@
+// AI assistance: OpenAI Codex. Provider payment orchestration for issue #484.
+const { randomUUID } = require("node:crypto");
+const { HttpsError } = require("firebase-functions/v2/https");
+
+const currency = "chf";
+const creationRetryWindowMs = 23 * 60 * 60 * 1000;
+const methods = {
+  CARD: { stripeType: "card", minimum: 50, maximum: 99_999_999 },
+  TWINT: { stripeType: "twint", minimum: 50, maximum: 500_000 },
+};
+
+function requireCondition(condition, code, message) {
+  if (!condition) throw new HttpsError(code, message);
+}
+
+function validDocumentId(id) {
+  return typeof id === "string" && id.trim() === id && id.length > 0 &&
+    Buffer.byteLength(id) <= 1500 && !id.includes("/") && id !== "." && id !== ".." &&
+    !(id.startsWith("__") && id.endsWith("__"));
+}
+
+function newReservation(now) {
+  return { operationId: randomUUID(), reservedAt: now() };
+}
+
+function requireSafeCreationRetry(reservation, now) {
+  requireCondition(now() - reservation.reservedAt < creationRetryWindowMs,
+    "failed-precondition", "Creation could not be reconciled. Contact support before retrying.");
+}
+
+function calculateAcceptedTotal(order, method) {
+  requireCondition(Array.isArray(order.items) && order.items.length > 0 && order.items.length <= 5 &&
+    Number.isSafeInteger(order.commissionCents) && order.commissionCents >= 0,
+    "failed-precondition", "The order has invalid accepted terms.");
+
+  const total = order.items.reduce((sum, item) => {
+    requireCondition(item && Number.isSafeInteger(item.unitPriceCents) && item.unitPriceCents >= 0 &&
+      Number.isSafeInteger(item.quantity) && item.quantity > 0,
+      "failed-precondition", "The order has invalid accepted items.");
+    return sum + item.unitPriceCents * item.quantity;
+  }, order.commissionCents);
+
+  requireCondition(Number.isSafeInteger(total) && total >= method.minimum && total <= method.maximum,
+    "failed-precondition", "The accepted total is outside the limits of this payment method.");
+  return total;
+}
+
+/** Coordinates Firebase transactions with Stripe calls outside retryable transaction callbacks. */
+function createPaymentService({ db, provider, now = Date.now }) {
+  const orderRef = (id) => db.collection("orders").doc(id);
+  const tripRef = (id) => db.collection("trips").doc(id);
+  const publicPaymentRef = (id) => db.collection("payments").doc(id);
+  const privatePaymentRef = (id) => db.collection("stripePayments").doc(id);
+  const beneficiaryRef = (uid) => db.collection("stripeBeneficiaries").doc(uid);
+
+  async function startOnboarding(uid, contactEmail) {
+    const ref = beneficiaryRef(uid);
+    const reservation = await db.runTransaction(async (tx) => {
+      const existing = (await tx.get(ref)).data();
+      if (existing?.accountId || existing?.contactEmail) return existing;
+      requireCondition(typeof contactEmail === "string" && contactEmail.includes("@"),
+        "failed-precondition", "Add an email address to your account before starting onboarding.");
+      const reservation = { ...(existing ?? newReservation(now)), contactEmail };
+      if (existing) tx.update(ref, { contactEmail });
+      else tx.create(ref, reservation);
+      return reservation;
+    });
+    let accountId = reservation.accountId;
+    if (!accountId) {
+      requireSafeCreationRetry(reservation, now);
+      accountId = await provider.createBeneficiary(reservation.operationId, reservation.contactEmail);
+      await db.runTransaction(async (tx) => {
+        const current = (await tx.get(ref)).data();
+        requireCondition(current?.operationId === reservation.operationId &&
+          (!current.accountId || current.accountId === accountId),
+          "internal", "The beneficiary operation could not be reconciled.");
+        tx.update(ref, { accountId, contactEmail: null });
+      });
+    }
+    const status = await provider.getBeneficiary(accountId);
+    return {
+      started: true,
+      ...status,
+      onboardingUrl: (!status.detailsSubmitted || status.informationRequired)
+        ? await provider.createOnboardingLink(accountId)
+        : null,
+    };
+  }
+
+  async function getOnboardingStatus(uid) {
+    const record = (await beneficiaryRef(uid).get()).data();
+    if (!record?.accountId) {
+      return { started: Boolean(record), detailsSubmitted: false, informationRequired: false, transfersEnabled: false, payoutsEnabled: false };
+    }
+    return { started: true, ...await provider.getBeneficiary(record.accountId) };
+  }
+
+  async function reservePayment(uid, orderId, method, verifiedAccountId, paymentConfiguration) {
+    return db.runTransaction(async (tx) => {
+      const order = (await tx.get(orderRef(orderId))).data();
+      requireCondition(order, "not-found", "Order not found.");
+      requireCondition(order.requesterId === uid, "permission-denied", "Only the requester can pay.");
+      const [previous, publicSnapshot] = await tx.getAll(privatePaymentRef(orderId), publicPaymentRef(orderId));
+      const payment = publicSnapshot.data();
+      const retryCanceled = previous.exists && payment?.provider === "stripe" && payment.status === "FAILED";
+      if (previous.exists && !retryCanceled) {
+        const reservation = previous.data();
+        requireCondition(payment?.provider === "stripe", "internal", "Payment state is inconsistent.");
+        if (payment.status === "CONFIRMED") {
+          return { terminalStatus: payment.status };
+        }
+        requireCondition(payment.method === method, "failed-precondition",
+          "This order already has a payment using a different method.");
+        requireCondition(order.status === "ACCEPTED", "failed-precondition", "The order is no longer payable.");
+        return reservation;
+      }
+
+      requireCondition(order.status === "ACCEPTED" && validDocumentId(order.tripId),
+        "failed-precondition", "The order must be accepted before payment.");
+      requireCondition(retryCanceled || !payment || (payment.status === "FAILED" && !payment.provider),
+        "failed-precondition", "The order already has a payment.");
+
+      const trip = (await tx.get(tripRef(order.tripId))).data();
+      requireCondition(validDocumentId(trip?.ownerId) && trip.ownerId !== uid,
+        "failed-precondition", "The order has no eligible Commando.");
+      const [beneficiary, refund] = await tx.getAll(beneficiaryRef(trip.ownerId), db.collection("refunds").doc(orderId));
+      requireCondition(!refund.exists, "failed-precondition", "The order already has a refund.");
+      const accountId = beneficiary.data()?.accountId;
+      requireCondition(accountId, "failed-precondition", "The Commando must start payout onboarding.");
+
+      const amountCents = calculateAcceptedTotal(order, methods[method]);
+      if (!verifiedAccountId) return { accountToVerify: accountId };
+      requireCondition(verifiedAccountId === accountId, "aborted", "The beneficiary changed. Try again.");
+      const reservation = { ...newReservation(now), accountId, amountCents, method };
+      if (paymentConfiguration) reservation.paymentConfiguration = paymentConfiguration;
+      tx.set(privatePaymentRef(orderId), reservation);
+      tx.set(publicPaymentRef(orderId), {
+        orderId, requesterId: uid, amountCents, method, provider: "stripe", status: "PENDING",
+      });
+      return reservation;
+    });
+  }
+
+  async function startPayment(uid, orderId, method) {
+    requireCondition(validDocumentId(orderId) && typeof method === "string" && Object.hasOwn(methods, method),
+      "invalid-argument", "A valid orderId and payment method (CARD or TWINT) are required.");
+    let reservation = await reservePayment(uid, orderId, method);
+    if (reservation.accountToVerify) {
+      const beneficiary = await provider.getBeneficiary(reservation.accountToVerify);
+      requireCondition(beneficiary.transfersEnabled && beneficiary.payoutsEnabled,
+        "failed-precondition", "The Commando must complete payout onboarding.");
+      const configuration = provider.getPaymentConfiguration?.(methods[method].stripeType);
+      reservation = await reservePayment(uid, orderId, method, reservation.accountToVerify, configuration);
+    }
+    if (reservation.terminalStatus) return { status: reservation.terminalStatus, clientSecret: null };
+
+    let intent;
+    if (reservation.intentId) {
+      intent = await provider.getPayment(reservation.intentId);
+    } else {
+      requireSafeCreationRetry(reservation, now);
+      intent = await provider.createPayment(orderId, reservation, methods[method].stripeType);
+    }
+    const matchesReservation = intent.metadata?.commandoOrderId === orderId &&
+      intent.metadata?.commandoOperationId === reservation.operationId;
+    const status = matchesReservation ? await reconcilePayment(intent) : null;
+    requireCondition(status, "internal", "Stripe returned an unrecognized payment.");
+    const actionable = ["requires_payment_method", "requires_confirmation", "requires_action"].includes(intent.status);
+    return { status, clientSecret: status === "PENDING" && actionable ? intent.client_secret : null };
+  }
+
+  async function reconcilePayment(intent) {
+    const orderId = intent.metadata?.commandoOrderId;
+    if (!validDocumentId(orderId) || intent.livemode !== false || intent.currency !== currency ||
+        !Array.isArray(intent.payment_method_types)) return null;
+    return db.runTransaction(async (tx) => {
+      const [privateSnapshot, publicSnapshot] = await tx.getAll(privatePaymentRef(orderId), publicPaymentRef(orderId));
+      const reservation = privateSnapshot.data();
+      const payment = publicSnapshot.data();
+      if (!reservation || payment?.provider !== "stripe" ||
+          intent.metadata.commandoOperationId !== reservation.operationId ||
+          intent.metadata.commandoAccountId !== reservation.accountId ||
+          (reservation.intentId && reservation.intentId !== intent.id) ||
+          intent.amount !== reservation.amountCents || payment.amountCents !== reservation.amountCents ||
+          payment.method !== reservation.method ||
+          intent.payment_method_types.length !== 1 ||
+          intent.payment_method_types[0] !== methods[reservation.method].stripeType) return null;
+
+      if (payment.status === "CONFIRMED" || payment.status === "FAILED") return payment.status;
+      let status = "PENDING";
+      if (intent.status === "succeeded" && intent.amount_received === reservation.amountCents) status = "CONFIRMED";
+      if (intent.status === "canceled") status = "FAILED";
+      if (!reservation.intentId) tx.update(privateSnapshot.ref, { intentId: intent.id });
+      if (status !== payment.status) tx.update(publicSnapshot.ref, { status });
+      return status;
+    });
+  }
+
+  async function getPaymentStatus(uid, orderId) {
+    requireCondition(validDocumentId(orderId), "invalid-argument", "A valid orderId is required.");
+    const order = (await orderRef(orderId).get()).data();
+    requireCondition(order, "not-found", "Order not found.");
+    const ownsTrip = order.requesterId !== uid && validDocumentId(order.tripId) &&
+      (await tripRef(order.tripId).get()).data()?.ownerId === uid;
+    requireCondition(order.requesterId === uid || ownsTrip, "permission-denied", "Only participants can read payment status.");
+
+    const payment = (await publicPaymentRef(orderId).get()).data();
+    if (!payment || payment.provider !== "stripe") return { status: null };
+    if (payment.status !== "PENDING") return { status: payment.status };
+    const operation = (await privatePaymentRef(orderId).get()).data();
+    if (!operation?.intentId) return { status: "PENDING" };
+    const intent = await provider.getPayment(operation.intentId);
+    const status = intent.metadata?.commandoOrderId === orderId ? await reconcilePayment(intent) : null;
+    requireCondition(status, "internal", "Stripe returned an unrecognized payment.");
+    return { status };
+  }
+
+  return { startOnboarding, getOnboardingStatus, startPayment, getPaymentStatus, reconcilePayment };
+}
+
+module.exports = { createPaymentService, currency };

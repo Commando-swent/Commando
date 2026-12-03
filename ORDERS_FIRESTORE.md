@@ -234,3 +234,26 @@ and this version cannot under the old ones):
 ## Meetup proposals (#389)
 
 A chat message may carry `meetup: {location, at, response}` instead of `delayMinutes`, with readable fallback text. The Firestore adapter normalizes `at` to microsecond precision before writing and comparing retries. The trip owner creates a future PENDING proposal on an active trip and order. Only the requester can finalize it as ACCEPTED or DECLINED; rules preserve the location/time and require server `respondedAt`. Concurrent replies cannot overwrite the first decision. Identical creation/response retries are read-only, including after expiry or delivery. History remains participant-only and permanent; this does not change the trip’s configured handoff point.
+
+## Grocery substitutions (#490)
+
+Three subcollections under `orders/{orderId}` hold the data; the order document is unchanged. Each
+item document is keyed by `documentKey(productId)`, the SHA-256 of the ordered product ID (as in the
+shopping checklist). Only the requester and the owner of the order's trip can read them, in any
+order status.
+
+- `substitutionPreferences/{key}`: `ASK_ME` or `SKIP`, written by the requester while the order is `PENDING`.
+- `productPhotos/REFERENCE_{key}`: the requester's private photo of the wanted item (1..204800
+  bytes, `MAX_PRODUCT_PHOTO_BYTES`), written while the order is `PENDING`. Photos cannot be listed
+  or deleted.
+- `replacementProposals/{key}`: the Commando's replacement for an unavailable item, with `name`
+  (non-blank, at most 100 UTF-16 code units, `MAX_REPLACEMENT_NAME_LENGTH`), `unitPriceCents`
+  (>= 0), `response: "PENDING"` and a server `proposedAt`. The trip owner writes it while the
+  order is `ACCEPTED`, in one batch with `productPhotos/REPLACEMENT_{key}`, and only if the item is
+  not `SKIP` (no saved preference means "Ask me"). There is one proposal per item; it cannot be
+  changed or deleted yet.
+
+Like the order itself, which clients cannot delete, preferences, photos and proposals are kept
+after the order ends. Deleting order data, photos included, belongs to a separate retention issue.
+
+The rules are not live until they are deployed.

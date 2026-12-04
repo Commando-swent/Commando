@@ -4,6 +4,7 @@ const { requireCondition, validDocumentId } = require("./payment-contract");
 const states = ["SHOPPING", "ON_THE_WAY", "ARRIVED", "DELAYED"];
 
 async function updateDeliveryProgress(db, uid, input) {
+  requireCondition(validDocumentId(uid), "unauthenticated", "Sign in to update delivery progress.");
   const { orderId, state } = input ?? {};
   requireCondition(validDocumentId(orderId) && states.includes(state), "invalid-argument", "Invalid delivery state.");
   return db.runTransaction(async (tx) => {

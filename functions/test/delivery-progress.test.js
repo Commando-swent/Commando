@@ -71,3 +71,7 @@ test("rules deny direct client delivery writes including the owner", async () =>
   await db.doc("trips/" + order.tripId).update({ ownerId: owner.localId });
   assert.equal((await request("deliveryProgress/" + f.id, owner.idToken, "PATCH")).status, 403);
 });
+
+test("signed-out callers cannot update delivery", async () => {
+  await assert.rejects(updateDeliveryProgress(db, null, { orderId: randomUUID(), state: "ARRIVED" }), { code: "unauthenticated" });
+});

@@ -3,7 +3,9 @@ package com.commando.app.ui.navigation
 // AI assistance: OpenAI Codex; verified campus accounts (#529): Claude Code.
 import androidx.test.platform.app.InstrumentationRegistry
 import com.commando.app.data.repository.productSearchTerms
+import com.commando.app.model.Order
 import com.commando.app.model.Product
+import com.commando.app.model.totalCents
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
@@ -91,59 +93,109 @@ internal const val ORDER_JOURNEY_FIRESTORE_PORT = 8080
 internal const val ORDER_JOURNEY_WAIT_MILLIS = 15_000L
 private const val CURRENCY_SCALE = 2
 
-/** Admin access is restricted to importer fixtures on the explicitly opted-in demo emulator. */
+/** Seeds importer-owned catalogue data on the explicitly opted-in demo emulator. */
 internal fun catalogueFixture(host: String, storeId: String, id: String, product: Product?) {
+  val fields = product?.let {
+    JSONObject()
+        .put("id", stringField(it.id))
+        .put("name", stringField(it.name))
+        .put(
+            "price",
+            JSONObject()
+                .put(
+                    "doubleValue",
+                    it.priceCents.toBigDecimal().movePointLeft(CURRENCY_SCALE).toDouble(),
+                ),
+        )
+        .put("removed_at", JSONObject().put("nullValue", JSONObject.NULL))
+        .put(
+            "search_prefixes",
+            JSONObject()
+                .put(
+                    "mapValue",
+                    JSONObject()
+                        .put(
+                            "fields",
+                            JSONObject().apply {
+                              requireNotNull(productSearchTerms(it.name)).forEach { term ->
+                                put(term, JSONObject().put("booleanValue", true))
+                              }
+                            },
+                        ),
+                ),
+        )
+  }
+  firestoreFixture(host, "stores/$storeId/products/$id", fields)
+}
+
+/** Supplies the state normally written by the agreement, Stripe webhook and settlement backend. */
+internal fun stripeHandoffFixture(host: String, order: Order) {
+  val orderId = order.id
+  val amount = order.totalCents
+  val revision = integerField(order.revision.toLong())
+  fun confirmedFields() =
+      JSONObject()
+          .put("orderId", stringField(orderId))
+          .put("requesterId", stringField(order.requesterId))
+          .put("status", stringField("CONFIRMED"))
+
+  firestoreFixture(
+      host,
+      "orders/$orderId?updateMask.fieldPaths=agreedTerms",
+      JSONObject()
+          .put(
+              "agreedTerms",
+              JSONObject()
+                  .put(
+                      "mapValue",
+                      JSONObject().put("fields", JSONObject().put("revision", revision)),
+                  ),
+          ),
+  )
+  firestoreFixture(
+      host,
+      "orderSettlements/$orderId",
+      confirmedFields()
+          .put("termsRevision", revision)
+          .put("capturedCents", integerField(amount))
+          .put("refundedCents", integerField(0))
+          .put("finalAmountCents", integerField(amount)),
+  )
+  firestoreFixture(
+      host,
+      "payments/$orderId",
+      confirmedFields()
+          .put("amountCents", integerField(amount))
+          .put("method", stringField("CARD"))
+          .put("provider", stringField("stripe")),
+  )
+}
+
+private fun stringField(value: String) = JSONObject().put("stringValue", value)
+
+private fun integerField(value: Long) = JSONObject().put("integerValue", value.toString())
+
+/** Admin fixture writes are confined to the demo emulator. */
+private fun firestoreFixture(host: String, document: String, fields: JSONObject?) {
   val url =
       URL(
-          "http://$host:$ORDER_JOURNEY_FIRESTORE_PORT/v1/projects/$ORDER_JOURNEY_PROJECT/databases/(default)/documents/stores/$storeId/products/$id"
+          "http://$host:$ORDER_JOURNEY_FIRESTORE_PORT/v1/projects/$ORDER_JOURNEY_PROJECT/databases/(default)/documents/$document"
       )
   val connection = url.openConnection() as HttpURLConnection
   try {
-    connection.requestMethod = if (product == null) "DELETE" else "PATCH"
+    connection.requestMethod = if (fields == null) "DELETE" else "PATCH"
     connection.setRequestProperty("Authorization", "Bearer owner")
     connection.connectTimeout = ORDER_JOURNEY_WAIT_MILLIS.toInt()
     connection.readTimeout = ORDER_JOURNEY_WAIT_MILLIS.toInt()
-    if (product != null) {
+    if (fields != null) {
       connection.doOutput = true
       connection.setRequestProperty("Content-Type", "application/json")
-      val fields =
-          JSONObject()
-              .put("id", JSONObject().put("stringValue", product.id))
-              .put("name", JSONObject().put("stringValue", product.name))
-              .put(
-                  "price",
-                  JSONObject()
-                      .put(
-                          "doubleValue",
-                          product.priceCents
-                              .toBigDecimal()
-                              .movePointLeft(CURRENCY_SCALE)
-                              .toDouble(),
-                      ),
-              )
-              .put("removed_at", JSONObject().put("nullValue", JSONObject.NULL))
-              .put(
-                  "search_prefixes",
-                  JSONObject()
-                      .put(
-                          "mapValue",
-                          JSONObject()
-                              .put(
-                                  "fields",
-                                  JSONObject().apply {
-                                    requireNotNull(productSearchTerms(product.name)).forEach {
-                                      put(it, JSONObject().put("booleanValue", true))
-                                    }
-                                  },
-                              ),
-                      ),
-              )
       connection.outputStream.use {
         it.write(JSONObject().put("fields", fields).toString().toByteArray())
       }
     }
     assertTrue(
-        "Catalogue fixture request failed: ${connection.responseCode}",
+        "Firestore fixture request for $document failed: ${connection.responseCode}",
         connection.responseCode in 200..299,
     )
   } finally {

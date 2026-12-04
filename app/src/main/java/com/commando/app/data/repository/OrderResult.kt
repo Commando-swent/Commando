@@ -23,10 +23,13 @@ sealed class OrderError {
   /** Handoff needs a confirmed, unrefunded payment matching the stored order and total (#420). */
   data object PaymentNotConfirmed : OrderError()
 
+  /** A replacement still awaits the requester’s answer. */
   data object HandoffReplacementPending : OrderError()
 
+  /** Stripe has yet to confirm the refund of the difference. */
   data object HandoffRefundPending : OrderError()
 
+  /** Stripe reported a definitive failure for the refund of the difference. */
   data object HandoffRefundFailed : OrderError()
 
   /** The requester history could not be confirmed by the server. */

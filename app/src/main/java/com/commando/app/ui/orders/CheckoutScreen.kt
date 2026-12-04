@@ -245,7 +245,16 @@ private fun paymentNotice(state: CheckoutUiState.Content): Notice? =
       state.error == PaymentError.UNKNOWN ->
           Notice(R.string.payment_uncertain_title, R.string.payment_connection_message, false)
       state.error != null ->
-          Notice(R.string.payment_failed_title, R.string.payment_request_failed, true)
+          Notice(
+              R.string.payment_failed_title,
+              when (state.error) {
+                PaymentError.CHECKOUT_UNAVAILABLE -> R.string.payment_checkout_unavailable
+                PaymentError.PAYMENT_METHOD_LIMIT -> R.string.payment_method_limit
+                PaymentError.PAYOUT_SETUP_REQUIRED -> R.string.payment_payout_setup_required
+                else -> R.string.payment_request_failed
+              },
+              true,
+          )
       state.status == PaymentStatus.FAILED ->
           Notice(R.string.payment_failed_title, R.string.payment_failed_message, true)
       state.status == PaymentStatus.PENDING ->

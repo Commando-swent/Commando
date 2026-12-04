@@ -23,7 +23,8 @@ internal interface ProviderCheckout {
 
   suspend fun start(orderId: String, method: PaymentMethod): PaymentResult<StripeCheckoutAttempt>
 
-  suspend fun prepareHandoff(orderId: String): OrderResult<Unit> = OrderResult.Success(Unit)
+  suspend fun prepareHandoff(orderId: String): OrderResult<Unit> =
+      OrderResult.Error(OrderError.PaymentNotConfirmed)
 
   fun changes(orderId: String): Flow<Unit> = emptyFlow()
 
@@ -150,13 +151,11 @@ internal class StripeCheckoutPaymentRepository(
   override suspend fun getPayment(orderId: String): PaymentResult<Payment?> {
     val result = stored.getPayment(orderId)
     val paid = (result as? PaymentResult.Success)?.data
-    if (paid != null && paid.provider != "stripe") return PaymentResult.Success(null)
-    if (
-        (result as? PaymentResult.Success)?.data?.let {
-          it.provider == "stripe" && it.status in unresolvedStatuses
-        } != true
-    )
-        return result
+    if (paid == null) return result
+    if (paid.provider != "stripe") {
+      return if (paid.status == PaymentStatus.CONFIRMED) result else PaymentResult.Success(null)
+    }
+    if (paid.status !in unresolvedStatuses) return result
     return when (
         val reconciled = guarded { call("getStripePaymentStatus", mapOf("orderId" to orderId)) }
     ) {
@@ -195,7 +194,12 @@ internal class StripeCheckoutPaymentRepository(
                         FirebaseFunctionsException.Code.INVALID_ARGUMENT ->
                             PaymentError.INVALID_DATA
                         FirebaseFunctionsException.Code.FAILED_PRECONDITION ->
-                            PaymentError.NOT_CAPTURED
+                            when ((failure.details as? Map<*, *>)?.get("reason")) {
+                              "CHECKOUT_UNAVAILABLE" -> PaymentError.CHECKOUT_UNAVAILABLE
+                              "PAYMENT_METHOD_LIMIT" -> PaymentError.PAYMENT_METHOD_LIMIT
+                              "PAYOUT_SETUP_REQUIRED" -> PaymentError.PAYOUT_SETUP_REQUIRED
+                              else -> PaymentError.INELIGIBLE
+                            }
                         else -> PaymentError.UNKNOWN
                       }
                   else -> PaymentError.UNKNOWN

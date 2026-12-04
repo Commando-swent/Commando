@@ -3,7 +3,7 @@ const { FieldValue } = require("firebase-admin/firestore");
 const { currency, creationRetryWindowMs, requireCondition, validDocumentId, newReservation } = require("./payment-contract");
 
 /** Reserves a full captured-payment refund before calling Stripe outside transactions. */
-function createRefundService({ db, provider, now }) {
+function createRefundService({ db, provider, now, recoverHandoff }) {
   const ref = (collection, id) => db.collection(collection).doc(id);
 
   async function context(tx, uid, id) {
@@ -153,7 +153,15 @@ function createRefundService({ db, provider, now }) {
 
   async function getRefundStatus(uid, id) {
     const c = await db.runTransaction((tx) => context(tx, uid, id));
-    if (!c.operation && !c.refund) return { status: null };
+    if (!c.operation && !c.refund) {
+      // Order Details already refreshes the cancellation refund for both participants.
+      // Recover the existing handoff attempt without presenting it as a cancellation refund.
+      if (uid === c.order.requesterId && c.order.status === "ACCEPTED" &&
+          ["PENDING", "UNCERTAIN", "FAILED"].includes(c.settlement?.status)) {
+        await recoverHandoff(uid, id);
+      }
+      return { status: null };
+    }
     if (!c.operation && c.payment?.provider !== "stripe") return { status: null };
     capturedPayment(c, id);
     requireCondition(matchingRefund(c, id), "data-loss", "The refund operation is inconsistent.");

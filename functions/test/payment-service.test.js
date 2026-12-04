@@ -172,7 +172,14 @@ test("a Stripe-only order refuses a simulated payment written by its verified re
       amountCents: { integerValue: f.amount }, method: { stringValue: "CARD" }, status: { stringValue: "CONFIRMED" } } }),
   });
   assert.equal((await write()).status, 403);
-  await f.order.update({ paymentProvider: "legacy-fixture" });
+  await f.order.update({ paymentProvider: FieldValue.delete() });
+  const config = db.doc("paymentConfig/checkout");
+  await config.set({ stripeRequired: true });
+  try {
+    assert.equal((await write()).status, 403);
+  } finally {
+    await config.delete();
+  }
   assert.equal((await write()).status, 200);
 });
 
@@ -254,7 +261,7 @@ test("duplicates and delayed failure events cannot regress a confirmed payment",
   const stale = structuredClone(f.getIntent());
   const success = { ...stale, status: "succeeded", amount_received: f.amount };
   for (const event of [success, success, stale]) {
-    assert.equal(await f.service.reconcilePayment(event), "CONFIRMED");
+    assert.equal(await f.service.reconcilePayment(event, true), "CONFIRMED");
   }
   assert.deepEqual(await f.start(), { status: "CONFIRMED", clientSecret: null });
 });
@@ -265,7 +272,8 @@ test("participants can recover provider status while provider-only documents sta
   await f.start();
   Object.assign(f.getIntent(), { status: "succeeded", amount_received: f.amount });
   assert.deepEqual(await f.service.getPaymentStatus(f.owner, f.orderId), { status: "PENDING" });
-  await f.service.reconcilePayment(f.getIntent());
+  assert.equal(await f.service.reconcilePayment(f.getIntent()), "PENDING");
+  await f.service.reconcilePayment(f.getIntent(), true);
   assert.deepEqual(await f.service.getPaymentStatus(f.owner, f.orderId), { status: "CONFIRMED" });
   assert.deepEqual(await f.service.getPaymentStatus(f.requester.localId, f.orderId), { status: "CONFIRMED" });
   await assert.rejects(f.service.getPaymentStatus(f.outsider, f.orderId), { code: "permission-denied" });
@@ -300,7 +308,7 @@ test("a canceled Stripe attempt permits one new intent and still blocks simulate
   assert.notEqual(replacement.intentId, canceled.id);
   assert.equal(await f.service.reconcilePayment(canceled), null);
   const paid = { ...f.intents.get(replacement.operationId), status: "succeeded", amount_received: f.amount };
-  assert.equal(await f.service.reconcilePayment(paid), "CONFIRMED");
+  assert.equal(await f.service.reconcilePayment(paid, true), "CONFIRMED");
 });
 
 const functionsHost = process.env.FUNCTIONS_EMULATOR_HOST;
@@ -379,7 +387,7 @@ async function capturedRefundFixture() {
   await f.service.startOnboarding(f.owner, "commando@example.test");
   await f.start();
   Object.assign(f.getIntent(), { status: "succeeded", amount_received: f.amount });
-  await f.service.reconcilePayment(f.getIntent());
+  await f.service.reconcilePayment(f.getIntent(), true);
   f.refund = db.collection("refunds").doc(f.orderId);
   f.refundOperation = db.collection("stripeRefunds").doc(f.orderId);
   return f;
@@ -742,13 +750,17 @@ test("ambiguous partial refunds block handoff and recover the original provider 
   assert.deepEqual(await prepare(), { status: "UNCERTAIN" });
   await assert.rejects(f.service.startRefund(f.owner, f.orderId), { code: "failed-precondition" });
   f.advance(24);
+  const refresh = () => f.service.getRefundStatus(f.requester.localId, f.orderId);
+  assert.deepEqual(await refresh(), { status: null });
+  assert.equal((await db.doc("orderSettlements/" + f.orderId).get()).data().status, "UNCERTAIN");
   f.provider.hideRefunds = false;
-  assert.deepEqual(await prepare(), { status: "CONFIRMED" });
+  assert.deepEqual(await refresh(), { status: null });
+  assert.equal((await db.doc("orderSettlements/" + f.orderId).get()).data().status, "CONFIRMED");
   assert.equal(f.refundAttempts.length, 1);
   assert.equal([...f.refunds.values()][0].amount, 1000);
 });
 
-test("a definitive failure starts another partial-refund attempt while processing payments stay active", async () => {
+test("the requester recovers a failed handoff refund without the owner retrying", async () => {
   const f = await fixture();
   await f.service.startOnboarding(f.owner, "commando@example.test");
   await f.start();
@@ -756,14 +768,32 @@ test("a definitive failure starts another partial-refund attempt while processin
   f.getIntent().status = "processing";
   assert.deepEqual(await f.service.cancelPayment(uid, f.orderId), { status: "PENDING" });
   Object.assign(f.getIntent(), { status: "succeeded", amount_received: f.amount });
-  await f.service.reconcilePayment(f.getIntent());
+  await f.service.reconcilePayment(f.getIntent(), true);
   const key = createHash("sha256").update("apple").digest("hex");
   await f.order.collection("replacementProposals").doc(key).set({
     productId: "apple", unitPriceCents: 350, response: "ACCEPTED", proposedAt: Timestamp.now(),
   });
+  const refresh = () => f.service.getRefundStatus(uid, f.orderId);
+  assert.deepEqual(await refresh(), { status: null });
+  assert.equal(f.refunds.size, 0);
+
   f.provider.refundStatus = "failed";
   assert.deepEqual(await f.service.prepareHandoff(f.owner, f.orderId), { status: "FAILED" });
+  await assert.rejects(f.service.getRefundStatus(f.outsider, f.orderId), { code: "permission-denied" });
+  // A failed lookup never permits a replacement attempt.
+  const getRefund = f.provider.getRefund;
+  f.provider.getRefund = async () => { throw new Error("Provider unavailable"); };
+  assert.deepEqual(await refresh(), { status: null });
+  assert.equal(f.refundAttempts.length, 1);
+  f.provider.getRefund = getRefund;
+
   f.provider.refundStatus = "succeeded";
-  assert.deepEqual(await f.service.prepareHandoff(f.owner, f.orderId), { status: "CONFIRMED" });
+  assert.deepEqual(await refresh(), { status: null });
+  assert.deepEqual(await refresh(), { status: null });
   assert.equal(new Set(f.refundAttempts).size, 2);
+  const settlement = (await db.doc("orderSettlements/" + f.orderId).get()).data();
+  assert.equal(settlement.status, "CONFIRMED");
+  assert.equal(settlement.refundedCents, 300);
+  assert.equal((await db.doc("refunds/" + f.orderId).get()).exists, false);
+  assert.equal((await f.order.get()).data().status, "ACCEPTED");
 });

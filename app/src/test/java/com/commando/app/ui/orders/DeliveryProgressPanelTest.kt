@@ -76,4 +76,18 @@ class DeliveryProgressPanelTest {
           .compress(Bitmap.CompressFormat.PNG, 100, it)
     }
   }
+
+  @Test
+  fun ownerSelectsArrival() {
+    var selected: DeliveryStage? = null
+    compose.setContent {
+      DeliveryProgressPanel(
+          DeliveryProgressState(confirmed = true, online = true),
+          true,
+          onUpdate = { selected = it },
+      )
+    }
+    compose.onNodeWithTag(DeliveryProgressTestTags.stage(DeliveryStage.ARRIVED)).performClick()
+    org.junit.Assert.assertEquals(DeliveryStage.ARRIVED, selected)
+  }
 }

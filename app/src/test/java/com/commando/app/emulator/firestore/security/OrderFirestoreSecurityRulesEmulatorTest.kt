@@ -74,6 +74,31 @@ class OrderFirestoreSecurityRulesEmulatorTest {
   }
 
   @Test
+  fun stripeCutoverRequiresCallableAcceptanceAndKeepsLegacyRejection() = runTest {
+    withClients("owner" to true, "requester" to true) { (owner, requester) ->
+      val tripId = publish(owner)
+      val acceptedBeforeCutover = createOrder(requester, tripId)
+      writeDecision(owner, acceptedBeforeCutover.id, "ACCEPTED")
+      payAsRequester(requester, acceptedBeforeCutover.id)
+      val pending = createOrder(requester, tripId)
+
+      createDocumentAsOwner("paymentConfig", "checkout", mapOf("stripeRequired" to true))
+      try {
+        assertPermissionDenied {
+          owner.firestore.collection("paymentConfig").document("checkout").delete().await()
+        }
+        assertPermissionDenied { writeDecision(owner, pending.id, "ACCEPTED") }
+        assertPermissionDenied {
+          writeDecision(owner, acceptedBeforeCutover.id, "READY_FOR_HANDOFF")
+        }
+        writeDecision(owner, pending.id, "REJECTED")
+      } finally {
+        deleteDocumentAsOwner("paymentConfig/checkout")
+      }
+    }
+  }
+
+  @Test
   fun requesterEditsAreAtomicValidatedAndDoNotChangeIdentity() = runTest {
     withClients("owner" to true, "requester" to true, "outsider" to true, "anonymous" to false) {
         (owner, requester, outsider, anonymous) ->

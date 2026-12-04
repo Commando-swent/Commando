@@ -4,11 +4,12 @@ const { HttpsError } = require("firebase-functions/v2/https");
 const { currency } = require("./payment-contract");
 
 /** Keeps all Stripe credentials and account/intent operations in the trusted backend. */
-function createStripeProvider(secretKey, onboardingUrls, paymentConfiguration = () => null) {
+function createStripeProvider(secretKey, onboardingUrls, paymentConfiguration = () => null,
+  createClient = (key) => new Stripe(key, { maxNetworkRetries: 2 })) {
   if (!/^(sk|rk)_test_/.test(secretKey ?? "")) {
     throw new HttpsError("failed-precondition", "A Stripe sandbox key is required.");
   }
-  const stripe = new Stripe(secretKey, { maxNetworkRetries: 2 });
+  const stripe = createClient(secretKey);
 
   async function createBeneficiary(operationId, contactEmail) {
     const account = await stripe.v2.core.accounts.create({
@@ -64,6 +65,13 @@ function createStripeProvider(secretKey, onboardingUrls, paymentConfiguration = 
     return configurationId;
   }
 
+  async function isPaymentMethodEnabled(stripeType) {
+    const id = paymentConfiguration(stripeType);
+    if (!/^pmc_[A-Za-z0-9]+$/.test(id ?? "")) return false;
+    const config = await stripe.paymentMethodConfigurations.retrieve(id);
+    return config.active === true && config[stripeType]?.available === true;
+  }
+
   function createPayment(orderId, reservation, stripeType) {
     return stripe.paymentIntents.create({
       amount: reservation.amountCents,
@@ -95,8 +103,10 @@ function createStripeProvider(secretKey, onboardingUrls, paymentConfiguration = 
 
   return {
     createRefund, findRefund, getRefund: (id) => stripe.refunds.retrieve(id),
-    createBeneficiary, getBeneficiary, createOnboardingLink, getPaymentConfiguration, createPayment,
+    createBeneficiary, getBeneficiary, createOnboardingLink, getPaymentConfiguration, isPaymentMethodEnabled, createPayment,
     getPayment: (id) => stripe.paymentIntents.retrieve(id),
+    cancelPayment: (id, operationId) => stripe.paymentIntents.cancel(id, {},
+      { idempotencyKey: "commando-cancel-payment-" + operationId }),
   };
 }
 

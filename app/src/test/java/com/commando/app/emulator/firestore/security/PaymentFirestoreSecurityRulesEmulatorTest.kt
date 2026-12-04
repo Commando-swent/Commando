@@ -621,6 +621,59 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
       }
 
   @Test
+  fun providerSettlementExposesTheNetAmountOnlyWithConfirmedMatchingEvidence() =
+      withOrder(OrderStatus.ACCEPTED) {
+        updateDocumentAsOwner(
+            "payments/${order.id}",
+            mapOf("provider" to "stripe", "status" to "PENDING"),
+        )
+        assertEquals(
+            PaymentStatus.PENDING,
+            (repo().getPayment(order.id) as PaymentResult.Success).data!!.status,
+        )
+        updateDocumentAsOwner("payments/${order.id}", mapOf("status" to "CONFIRMED"))
+        assertEquals(
+            null,
+            (repo().getPayment(order.id) as PaymentResult.Success).data!!.finalAmountCents,
+        )
+        createDocumentAsOwner(
+            "orderSettlements",
+            order.id,
+            mapOf(
+                "status" to "PENDING",
+                "orderId" to order.id,
+                "requesterId" to order.requesterId,
+                "termsRevision" to order.revision.toLong(),
+                "capturedCents" to order.totalCents,
+                "finalAmountCents" to order.totalCents - 25,
+                "refundedCents" to 25L,
+            ),
+        )
+        assertEquals(
+            null,
+            (repo(owner).getPayment(order.id) as PaymentResult.Success).data!!.finalAmountCents,
+        )
+        updateDocumentAsOwner("orderSettlements/${order.id}", mapOf("status" to "CONFIRMED"))
+        val paid = (repo(owner).getPayment(order.id) as PaymentResult.Success).data!!
+        assertEquals(order.totalCents - 25, paid.finalAmountCents)
+        val settlementPath = "orderSettlements/${order.id}"
+        for ((field, valid, invalid) in
+            listOf(
+                Triple("orderId", order.id, "different-order"),
+                Triple("requesterId", order.requesterId, "different-requester"),
+                Triple("termsRevision", order.revision.toLong(), order.revision.toLong() + 1L),
+                Triple("capturedCents", order.totalCents, order.totalCents + 1L),
+                Triple("finalAmountCents", order.totalCents - 25L, -1L),
+                Triple("finalAmountCents", order.totalCents - 25L, order.totalCents + 1L),
+                Triple("refundedCents", 25L, 26L),
+            )) {
+          updateDocumentAsOwner(settlementPath, mapOf(field to invalid))
+          assertEquals(field, failure(INVALID_DATA), repo().getPayment(order.id))
+          updateDocumentAsOwner(settlementPath, mapOf(field to valid))
+        }
+      }
+
+  @Test
   fun directUnpaidHandoffIsDenied() =
       withOrder(OrderStatus.ACCEPTED, captured = false) {
         assertPermissionDenied { handOffDirectly() }

@@ -72,4 +72,5 @@ sealed interface CheckoutUiState {
 }
 
 /** Rejections a new attempt may fix; UNKNOWN is reconciled by a status read instead. */
-private val RETRYABLE_ERRORS = setOf(PaymentError.INVALID_DATA, PaymentError.NOT_CAPTURED)
+private val RETRYABLE_ERRORS =
+    setOf(PaymentError.INVALID_DATA, PaymentError.NOT_CAPTURED, PaymentError.PAYMENT_METHOD_LIMIT)

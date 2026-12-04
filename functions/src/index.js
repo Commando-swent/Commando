@@ -4,6 +4,7 @@ const { getFirestore } = require("firebase-admin/firestore");
 const { defineSecret, defineString } = require("firebase-functions/params");
 const { HttpsError, onCall, onRequest } = require("firebase-functions/v2/https");
 const logger = require("firebase-functions/logger");
+const { negotiateOrder } = require("./order-negotiation");
 const { createPaymentService } = require("./payment-service");
 const { createStripeProvider, verifyStripeEvent } = require("./stripe-provider");
 
@@ -15,6 +16,7 @@ const onboardingReturn = defineString("STRIPE_ONBOARDING_RETURN_URL", { default:
 const onboardingRefresh = defineString("STRIPE_ONBOARDING_REFRESH_URL", { default: "" });
 const cardConfiguration = defineString("STRIPE_CARD_PAYMENT_CONFIGURATION", { default: "" });
 const twintConfiguration = defineString("STRIPE_TWINT_PAYMENT_CONFIGURATION", { default: "" });
+const publishableKey = defineString("STRIPE_TEST_PUBLISHABLE_KEY", { default: "" });
 const region = "europe-west6";
 
 function service() {
@@ -27,8 +29,8 @@ function service() {
   });
 }
 
-function endpoint(handler) {
-  return onCall({ region, secrets: [stripeKey] }, async (request) => {
+function endpoint(handler, dependsOnStripe = true) {
+  return onCall({ region, secrets: dependsOnStripe ? [stripeKey] : [] }, async (request) => {
     if (!request.auth?.uid) throw new HttpsError("unauthenticated", "Sign in to continue.");
     const { email, email_verified: emailVerified } = request.auth.token;
     // Match the campus eligibility rule used by the app and Firestore (#529).
@@ -36,7 +38,7 @@ function endpoint(handler) {
       throw new HttpsError("permission-denied", "Verify your EPFL email to continue.");
     }
     try {
-      return await handler(service(), request.auth.uid, request.data, email);
+      return await handler(dependsOnStripe ? service() : null, request.auth.uid, request.data, email);
     } catch (error) {
       if (error instanceof HttpsError) throw error;
       logger.warn("Stripe payment operation failed", { type: error.type, code: error.code });
@@ -45,19 +47,30 @@ function endpoint(handler) {
   });
 }
 
+exports.proposeOrderTerms = endpoint((_payments, uid, data) => negotiateOrder(getFirestore(), uid, data, "propose"), false);
+exports.respondToOrderTerms = endpoint((_payments, uid, data) => negotiateOrder(getFirestore(), uid, data, "respond"), false);
 exports.startStripeOnboarding = endpoint((payments, uid, _data, email) => payments.startOnboarding(uid, email));
 exports.getStripeOnboardingStatus = endpoint((payments, uid) => payments.getOnboardingStatus(uid));
+exports.getStripeCheckoutOptions = endpoint(async (payments) => {
+  const key = publishableKey.value();
+  if (!/^pk_test_[A-Za-z0-9]+$/.test(key)) {
+    throw new HttpsError("failed-precondition", "Stripe sandbox checkout is not configured.", { reason: "CHECKOUT_UNAVAILABLE" });
+  }
+  return { publishableKey: key, methods: await payments.getCheckoutMethods() };
+});
 exports.startStripePayment = endpoint((payments, uid, data) => payments.startPayment(uid, data?.orderId, data?.method));
+exports.cancelStripePayment = endpoint((payments, uid, data) => payments.cancelPayment(uid, onlyOrderId(data)));
 exports.getStripePaymentStatus = endpoint((payments, uid, data) => payments.getPaymentStatus(uid, data?.orderId));
 
-function refundOrderId(data) {
+function onlyOrderId(data) {
   if (!data || Object.keys(data).length !== 1 || !Object.hasOwn(data, "orderId")) {
-    throw new HttpsError("invalid-argument", "Only orderId is accepted for refunds.");
+    throw new HttpsError("invalid-argument", "Only orderId is accepted for this operation.");
   }
   return data.orderId;
 }
-exports.startStripeRefund = endpoint((payments, uid, data) => payments.startRefund(uid, refundOrderId(data)));
-exports.getStripeRefundStatus = endpoint((payments, uid, data) => payments.getRefundStatus(uid, refundOrderId(data)));
+exports.prepareStripeHandoff = endpoint((payments, uid, data) => payments.prepareHandoff(uid, onlyOrderId(data)));
+exports.startStripeRefund = endpoint((payments, uid, data) => payments.startRefund(uid, onlyOrderId(data)));
+exports.getStripeRefundStatus = endpoint((payments, uid, data) => payments.getRefundStatus(uid, onlyOrderId(data)));
 const refundEvents = new Set(["refund.created", "refund.updated", "refund.failed"]);
 
 const paymentEvents = new Set([
@@ -80,8 +93,10 @@ exports.stripePaymentWebhook = onRequest({ region, secrets: [stripeKey, signingS
   }
   try {
     const payments = service();
-    if (refundEvents.has(event.type)) await payments.reconcileRefund(event.data.object);
-    else await payments.reconcilePayment(event.data.object);
+    if (refundEvents.has(event.type)) {
+      await payments.reconcileRefund(event.data.object);
+      await payments.reconcileHandoffRefund(event.data.object);
+    } else await payments.reconcilePayment(event.data.object, true);
     return response.sendStatus(204);
   } catch (error) {
     logger.warn("Stripe webhook reconciliation failed", { eventId: event.id, code: error.code });

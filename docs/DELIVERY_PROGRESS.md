@@ -14,3 +14,5 @@ Android displays confirmed server snapshots and disables writes offline.
 Before release: deploy the callable and rules together, then verify arrival on two
 verified campus accounts with the CI APK in EN/FR. Local tests do not prove that
 production journey. Later problem reports and payout integration build on this PR.
+
+Implemented Compose captures: [English](screenshots/delivery-progress/en.png), [French](screenshots/delivery-progress/fr.png).

@@ -52,7 +52,8 @@ class DeliveryProgressRepositoryFirestore(
             snapshot != null &&
                 !snapshot.metadata.isFromCache &&
                 !snapshot.metadata.hasPendingWrites() -> {
-              val stage = DeliveryStage.entries.find { it.name == snapshot.getString("state") }
+              val stage =
+                  DeliveryStage.entries.find { it.name == (snapshot.get("state") as? String) }
               trySend(
                   if (snapshot.exists() && stage == null) OrderResult.Error(OrderError.InvalidData)
                   else OrderResult.Success(stage)

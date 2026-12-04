@@ -1,12 +1,14 @@
 package com.commando.app.ui.orders
 
 // AI assistance: Claude Code (#419).
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.commando.app.R
 import com.commando.app.data.repository.FakeOrderRepository
 import com.commando.app.data.repository.FakePaymentRepository
 import com.commando.app.data.repository.FakeTripRepository
+import com.commando.app.data.repository.OrderError
 import com.commando.app.data.repository.OrderRepository
 import com.commando.app.data.repository.OrderResult
 import com.commando.app.data.repository.PaymentError
@@ -26,6 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -143,12 +146,52 @@ class OrderDetailsPaymentTest {
       }
 
   @Test
+  fun providerRefreshCannotReadWhileLoadingOfflineOrSignedOut() = runTest {
+    val online = MutableStateFlow(true)
+    val provider =
+        object : PaymentRepository by countingReads(), ProviderCheckout {
+          override suspend fun options(): PaymentResult<StripeCheckoutOptions> =
+              error("Order Details does not open checkout")
+
+          override suspend fun start(
+              orderId: String,
+              method: PaymentMethod,
+          ): PaymentResult<StripeCheckoutAttempt> = error("Order Details cannot start checkout")
+        }
+    val vm =
+        OrderDetailsViewModel(
+            order.id,
+            orders(),
+            FakeTripRepository(trip.ownerId, initialTrips = listOf(trip)),
+            { user },
+            paymentRepositoryFactory = { provider },
+            online = online,
+        )
+    vm.refreshProviderPayment()
+    assertEquals(0, reads)
+    advanceUntilIdle()
+    assertEquals(1, reads)
+
+    online.value = false
+    vm.refreshProviderPayment()
+    advanceUntilIdle()
+    assertEquals(1, reads)
+
+    user = null
+    vm.refreshProviderPayment()
+    advanceUntilIdle()
+    assertEquals(OrderDetailsUiState.SessionEnded, vm.uiState.value)
+    assertEquals(1, reads)
+  }
+
+  @Test
   fun providerUpdatesUnlockHandoffOnlyAfterTrustedPreparation() = runTest {
     user = trip.ownerId
     var payment = payment(PaymentStatus.PENDING, PaymentMethod.CARD).copy(provider = "stripe")
     var preparation: OrderResult<Unit> =
         OrderResult.Error(com.commando.app.data.repository.OrderError.HandoffRefundPending)
     var transitions = 0
+    var preparationGate: CompletableDeferred<Unit>? = null
     val updates = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val provider =
         object : PaymentRepository by fake(), ProviderCheckout {
@@ -164,7 +207,10 @@ class OrderDetailsPaymentTest {
               method: PaymentMethod,
           ): PaymentResult<StripeCheckoutAttempt> = error("Owner cannot start payment")
 
-          override suspend fun prepareHandoff(orderId: String) = preparation
+          override suspend fun prepareHandoff(orderId: String): OrderResult<Unit> {
+            preparationGate?.await()
+            return preparation
+          }
         }
     val repository =
         object : OrderRepository by orders() {
@@ -186,7 +232,17 @@ class OrderDetailsPaymentTest {
     vm.markReadyForHandoff()
     advanceUntilIdle()
     assertEquals(0, transitions)
-    payment = payment.copy(status = PaymentStatus.CONFIRMED)
+    payment = payment.copy(status = PaymentStatus.UNCERTAIN)
+    updates.tryEmit(Unit)
+    advanceUntilIdle()
+    assertTrue((vm.uiState.value as OrderDetailsUiState.Content).paymentUnresolved)
+
+    payment = payment.copy(status = PaymentStatus.CONFIRMED, provider = null)
+    updates.tryEmit(Unit)
+    advanceUntilIdle()
+    assertFalse((vm.uiState.value as OrderDetailsUiState.Content).canMarkReadyForHandoff)
+
+    payment = payment.copy(provider = "stripe")
     updates.tryEmit(Unit)
     advanceUntilIdle()
     vm.markReadyForHandoff()
@@ -197,13 +253,20 @@ class OrderDetailsPaymentTest {
         (vm.uiState.value as OrderDetailsUiState.Content).mutation,
     )
     preparation = OrderResult.Success(Unit)
+    val gate = CompletableDeferred<Unit>().also { preparationGate = it }
     vm.markReadyForHandoff()
+    runCurrent()
+    vm.refreshProviderPayment()
+    gate.complete(Unit)
     advanceUntilIdle()
     assertEquals(1, transitions)
     assertEquals(
         OrderStatus.READY_FOR_HANDOFF,
         (vm.uiState.value as OrderDetailsUiState.Content).order.status,
     )
+    vm.refreshProviderPayment()
+    advanceUntilIdle()
+    assertFalse((vm.uiState.value as OrderDetailsUiState.Content).canMarkReadyForHandoff)
   }
 
   @Test
@@ -499,6 +562,121 @@ class OrderDetailsPaymentScreenTest {
         .performScrollTo()
         .performClick()
     assertEquals(listOf("refresh"), events)
+  }
+
+  @Test
+  fun providerStatusRefreshIsDisabledWhileChangingTheOrder() {
+    render(
+        requesterView.copy(
+            viewerId = trip.ownerId,
+            providerCheckout = true,
+            mutation = OrderMutationState.Saving,
+            payment = PaymentResult.Success(null),
+        ),
+        onPaymentRefresh = { events += "refresh" },
+    )
+    val resources = RuntimeEnvironment.getApplication().resources
+    compose
+        .onNodeWithText(resources.getString(R.string.payment_check_status))
+        .performScrollTo()
+        .assertIsNotEnabled()
+  }
+
+  @Test
+  fun deliveredOrderDoesNotOfferPaymentRefresh() {
+    render(
+        requesterView.copy(
+            order = order.copy(status = OrderStatus.DELIVERED),
+            providerCheckout = true,
+            payment = PaymentResult.Success(null),
+        ),
+        onPaymentRefresh = { events += "refresh" },
+    )
+    val resources = RuntimeEnvironment.getApplication().resources
+    compose.onNodeWithText(resources.getString(R.string.payment_check_status)).assertDoesNotExist()
+  }
+
+  @Test
+  fun refundCardShowsTheAmountAtRiskOrAlreadyRefunded() {
+    val paid = payment(PaymentStatus.CONFIRMED, PaymentMethod.CARD).copy(provider = "stripe")
+    val refund =
+        Refund(
+            "refund",
+            order.id,
+            paid.id,
+            order.requesterId,
+            trip.ownerId,
+            300,
+            RefundStatus.CONFIRMED,
+        )
+    val state = MutableStateFlow<RefundUiState>(RefundUiState.Loading)
+    compose.setContent {
+      val current = state.collectAsState().value
+      SampleAppTheme { OrderDetailsScreen(requesterView.copy(refund = current), {}, {}) }
+    }
+    compose.onNodeWithTag(OrderRefundTestTags.PROGRESS).assertExists()
+    listOf(
+            RefundUiState.Content(paid, null) to "CHF 8.40",
+            RefundUiState.Content(paid.copy(finalAmountCents = 700), null) to "CHF 7.00",
+            RefundUiState.Content(paid.copy(finalAmountCents = 700), refund) to "CHF 3.00",
+        )
+        .forEach { (value, amount) ->
+          compose.runOnIdle { state.value = value }
+          compose
+              .onNode(hasAnyAncestor(hasTestTag(OrderRefundTestTags.STATUS)) and hasText(amount))
+              .performScrollTo()
+              .assertExists()
+        }
+  }
+
+  @Test
+  fun paymentRefreshStaysHiddenForAnOfflineOrderOrConfirmedCapture() {
+    val payment =
+        payment(PaymentStatus.CONFIRMED, PaymentMethod.CARD)
+            .copy(provider = "stripe", finalAmountCents = 840)
+    val current =
+        MutableStateFlow(
+            requesterView.copy(
+                providerCheckout = true,
+                live = false,
+                payment = PaymentResult.Success(null),
+            )
+        )
+    compose.setContent {
+      val content = current.collectAsState().value
+      SampleAppTheme { OrderDetailsScreen(content, {}, {}, onPaymentRefresh = {}) }
+    }
+    val resources = RuntimeEnvironment.getApplication().resources
+    val refresh = compose.onNodeWithText(resources.getString(R.string.payment_check_status))
+    refresh.assertDoesNotExist()
+    compose.runOnIdle {
+      current.value = current.value.copy(live = true, payment = PaymentResult.Success(payment))
+    }
+    refresh.assertDoesNotExist()
+  }
+
+  @Test
+  fun handoffPreparationReportsTheReasonItIsBlocked() {
+    val mutation =
+        MutableStateFlow<OrderMutationState>(
+            OrderMutationState.Failed(OrderError.HandoffReplacementPending)
+        )
+    compose.setContent {
+      val state = mutation.collectAsState().value
+      SampleAppTheme {
+        OrderDetailsScreen(requesterView.copy(viewerId = trip.ownerId, mutation = state), {}, {})
+      }
+    }
+    val resources = RuntimeEnvironment.getApplication().resources
+    listOf(
+            OrderError.HandoffReplacementPending to R.string.handoff_replacement_pending,
+            OrderError.HandoffRefundPending to R.string.handoff_refund_pending,
+            OrderError.HandoffRefundFailed to R.string.handoff_refund_failed,
+        )
+        .forEach { (error, message) ->
+          compose.runOnIdle { mutation.value = OrderMutationState.Failed(error) }
+          compose.onNodeWithText(resources.getString(message)).performScrollTo().assertExists()
+        }
   }
 
   @Test

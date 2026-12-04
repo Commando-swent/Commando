@@ -105,6 +105,40 @@ class CheckoutScreenTest {
   }
 
   @Test
+  fun recoveringProviderOnlyOffersAStatusRead() {
+    show(
+        CheckoutUiState.Content(
+            order,
+            trip,
+            payment(PaymentStatus.PENDING, PaymentMethod.CARD),
+            providerMethods = setOf(PaymentMethod.CARD),
+            providerNeedsRefresh = true,
+        )
+    )
+    compose.onNodeWithText("Cancel payment attempt").assertDoesNotExist()
+    compose
+        .onNodeWithTag(CheckoutTestTags.PRIMARY)
+        .assertTextEquals("Check payment status")
+        .performClick()
+    assertEquals(listOf("refresh"), events)
+  }
+
+  @Test
+  fun providerAttemptCannotBeReleasedWhileItIsStarting() {
+    show(
+        CheckoutUiState.Content(
+            order,
+            trip,
+            payment(PaymentStatus.PENDING, PaymentMethod.CARD),
+            providerMethods = setOf(PaymentMethod.CARD),
+            processing = true,
+        )
+    )
+    compose.onNodeWithText("Cancel payment attempt").assertIsNotEnabled()
+    compose.onNodeWithTag(CheckoutTestTags.PRIMARY).assertIsNotEnabled()
+  }
+
+  @Test
   fun unavailableSandboxMethodsLeaveCheckoutDisabled() {
     show(
         CheckoutUiState.Content(order, trip, null, PaymentMethod.CARD, providerMethods = emptySet())

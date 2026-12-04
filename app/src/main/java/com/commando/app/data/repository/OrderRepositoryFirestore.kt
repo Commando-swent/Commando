@@ -11,7 +11,7 @@ import com.commando.app.model.OrderDecision
 import com.commando.app.model.OrderDraft
 import com.commando.app.model.OrderStatus
 import com.commando.app.model.Payment
-import com.commando.app.model.PaymentStatus
+import com.commando.app.model.authorizesHandoff
 import com.commando.app.model.blocksTripCompletion
 import com.google.firebase.FirebaseApp
 import com.google.firebase.Timestamp
@@ -630,24 +630,12 @@ internal class FirebaseOrderFirestoreDataSource(
       order: Order,
       settlement: DocumentSnapshot,
   ): Boolean {
-    if (
-        payment == null ||
-            payment.provider != "stripe" ||
-            payment.status != PaymentStatus.CONFIRMED ||
-            payment.amountCents <= 0 ||
-            payment.orderId != order.id ||
-            payment.requesterId != order.requesterId
-    )
-        return false
-
-    val refunded = settlement.getLong("refundedCents") ?: return false
-    return settlement.getString("status") == "CONFIRMED" &&
-        settlement.getString("orderId") == order.id &&
-        settlement.getString("requesterId") == order.requesterId &&
-        settlement.getLong("termsRevision") == order.revision.toLong() &&
-        settlement.getLong("capturedCents") == payment.amountCents &&
-        refunded in 0..payment.amountCents &&
-        settlement.getLong("finalAmountCents") == payment.amountCents - refunded
+    if (payment?.provider != "stripe" || !payment.authorizesHandoff(order)) return false
+    return try {
+      payment.withSettlement(order, settlement.toFirestoreDocument()).finalAmountCents != null
+    } catch (_: PaymentFailure) {
+      false
+    }
   }
 
   /**

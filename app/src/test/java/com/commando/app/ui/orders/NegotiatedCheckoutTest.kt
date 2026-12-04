@@ -91,6 +91,32 @@ class NegotiatedCheckoutTest {
   }
 
   @Test
+  fun stripeReceiptShowsOnlyTheMatchingAgreedRevisionAfterHandoff() {
+    val handoff = snapshot.order.copy(status = OrderStatus.READY_FOR_HANDOFF)
+    val paid =
+        paidCheckout.copy(
+            order = handoff,
+            payment = paidCheckout.payment!!.copy(provider = "stripe"),
+        )
+    val persisted = offer.copy(snapshot = snapshot.copy(order = handoff))
+    assertEquals(paid.copy(agreedTerms = snapshot.offer.terms), paid.withNegotiation(persisted))
+
+    val changed = handoff.copy(revision = handoff.revision + 1)
+    assertEquals(
+        paid.copy(handoffUnverified = true),
+        paid.withNegotiation(persisted.copy(snapshot = snapshot.copy(order = changed))),
+    )
+    assertEquals(
+        paid.copy(handoffUnverified = true),
+        paid.withNegotiation(
+            persisted.copy(
+                snapshot = snapshot.copy(order = handoff.copy(status = OrderStatus.DELIVERED))
+            )
+        ),
+    )
+  }
+
+  @Test
   fun confirmedReceiptDropsTheAgreedHandoffWhenItCannotBeVerified() {
     val paid = paidCheckout.copy(agreedTerms = snapshot.offer.terms)
     val handoff = snapshot.order.copy(status = OrderStatus.READY_FOR_HANDOFF)

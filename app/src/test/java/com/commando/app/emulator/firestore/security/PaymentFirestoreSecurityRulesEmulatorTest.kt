@@ -699,6 +699,18 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
       }
 
   @Test
+  fun malformedProviderSettlementCannotAuthorizeHandoff() =
+      withOrder(OrderStatus.ACCEPTED, captured = false) {
+        seedStripeHandoffPayment(requester, order.id)
+        updateDocumentAsOwner(
+            "orderSettlements/${order.id}",
+            mapOf("capturedCents" to order.totalCents + 1L),
+        )
+        assertHandoffBlocked(orders().markReadyForHandoff(order.id))
+        assertPermissionDenied { handOffDirectly() }
+      }
+
+  @Test
   fun directUnpaidHandoffIsDenied() =
       withOrder(OrderStatus.ACCEPTED, captured = false) {
         assertPermissionDenied { handOffDirectly() }

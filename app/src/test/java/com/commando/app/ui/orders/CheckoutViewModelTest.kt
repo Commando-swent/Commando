@@ -89,15 +89,23 @@ class CheckoutViewModelTest {
     var available: PaymentResult<StripeCheckoutOptions> =
         PaymentResult.Success(StripeCheckoutOptions("pk_test_fixture", setOf(PaymentMethod.CARD)))
     var startError: PaymentError? = null
+    var optionsUnavailable = false
+    var startThrows = false
+    var cancelGate: CompletableDeferred<Unit>? = null
+    var startGate: CompletableDeferred<Unit>? = null
     var actionable = true
     var cancelFailure: PaymentError? = null
 
-    override suspend fun options() = available
+    override suspend fun options(): PaymentResult<StripeCheckoutOptions> {
+      check(!optionsUnavailable)
+      return available
+    }
 
     override suspend fun getPayment(orderId: String) = PaymentResult.Success(storedPayment)
 
     override suspend fun cancelAttempt(orderId: String): PaymentResult<Unit> {
       cancellations++
+      cancelGate?.await()
       cancelFailure?.let {
         return PaymentResult.Error(it)
       }
@@ -110,6 +118,8 @@ class CheckoutViewModelTest {
         method: PaymentMethod,
     ): PaymentResult<StripeCheckoutAttempt> {
       attempts += orderId to method
+      check(!startThrows)
+      startGate?.await()
       startError?.let {
         return PaymentResult.Error(it)
       }
@@ -217,6 +227,10 @@ class CheckoutViewModelTest {
     advanceUntilIdle()
     assertTrue(vm.content().providerNeedsRefresh)
     assertFalse(vm.canPresentProvider())
+    val attempts = provider.attempts.size
+    vm.pay()
+    advanceUntilIdle()
+    assertEquals(attempts, provider.attempts.size)
     provider.cancelFailure = PaymentError.UNKNOWN
     vm.cancelAttempt()
     advanceUntilIdle()
@@ -226,6 +240,88 @@ class CheckoutViewModelTest {
     vm.refresh()
     advanceUntilIdle()
     vm.pay()
+    advanceUntilIdle()
+    assertEquals(CheckoutUiState.SessionEnded, vm.uiState.value)
+  }
+
+  @Test
+  fun unavailableProviderCannotStartAnAttempt() = runTest {
+    val provider = SandboxPayments(payments())
+    provider.available = PaymentResult.Success(StripeCheckoutOptions("pk_test_fixture", emptySet()))
+    val vm = viewModel(provider)
+    vm.cancelAttempt()
+    advanceUntilIdle()
+    assertEquals(emptySet<PaymentMethod>(), vm.content().providerMethods)
+    vm.cancelAttempt()
+    vm.pay()
+    advanceUntilIdle()
+    assertTrue(provider.attempts.isEmpty())
+    assertEquals(0, provider.cancellations)
+  }
+
+  @Test
+  fun unexpectedProviderErrorsLeaveCheckoutRecoverable() = runTest {
+    val provider = SandboxPayments(payments())
+    provider.optionsUnavailable = true
+    val vm = viewModel(provider)
+    advanceUntilIdle()
+    assertEquals(CheckoutUiState.LoadFailed, vm.uiState.value)
+    provider.optionsUnavailable = false
+    vm.refresh()
+    advanceUntilIdle()
+
+    provider.startThrows = true
+    vm.pay()
+    advanceUntilIdle()
+    assertEquals(PaymentError.UNKNOWN, vm.content().error)
+    assertFalse(vm.content().processing)
+  }
+
+  @Test
+  fun signingOutDuringProviderCancellationDiscardsItsResult() = runTest {
+    val provider = SandboxPayments(payments())
+    provider.storedPayment =
+        payment(PaymentStatus.PENDING, PaymentMethod.CARD).copy(provider = "stripe")
+    val cancelGate = CompletableDeferred<Unit>().also { provider.cancelGate = it }
+    val vm = viewModel(provider)
+    advanceUntilIdle()
+
+    vm.cancelAttempt()
+    runCurrent()
+    user = null
+    cancelGate.complete(Unit)
+    advanceUntilIdle()
+
+    assertEquals(CheckoutUiState.SessionEnded, vm.uiState.value)
+    assertEquals(1, provider.cancellations)
+  }
+
+  @Test
+  fun pendingStartCannotPresentAfterTheRequesterSignsOut() = runTest {
+    val provider = SandboxPayments(payments())
+    val gate = CompletableDeferred<Unit>().also { provider.startGate = it }
+    val vm = viewModel(provider)
+    assertFalse(vm.canPresentProvider())
+    advanceUntilIdle()
+    vm.pay()
+    runCurrent()
+    assertTrue(vm.canPresentProvider())
+
+    user = null
+    gate.complete(Unit)
+    advanceUntilIdle()
+    assertEquals(CheckoutUiState.SessionEnded, vm.uiState.value)
+  }
+
+  @Test
+  fun lateSheetResultAfterSignOutCannotReloadCheckout() = runTest {
+    val provider = SandboxPayments(payments())
+    val vm = viewModel(provider)
+    advanceUntilIdle()
+    user = null
+
+    assertFalse(vm.canPresentProvider())
+    vm.providerReturned(failed = false, completed = true)
     advanceUntilIdle()
     assertEquals(CheckoutUiState.SessionEnded, vm.uiState.value)
   }

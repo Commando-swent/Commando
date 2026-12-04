@@ -228,10 +228,7 @@ class CheckoutViewModel(
     val payment: Payment? =
         when (val result = guarded { payments.getPayment(orderId) }) {
           is PaymentResult.Success -> result.data
-          is PaymentResult.Error ->
-              return if (result.error == PaymentError.NOT_AUTHENTICATED)
-                  CheckoutUiState.SessionEnded
-              else CheckoutUiState.LoadFailed
+          is PaymentResult.Error -> return paymentLoadFailure(result.error)
           null -> return CheckoutUiState.LoadFailed
         }
     // A confirmed payment stays viewable as a receipt after the order moves on.
@@ -239,26 +236,37 @@ class CheckoutViewModel(
     if (!payable) return CheckoutUiState.Ineligible
     val content = CheckoutUiState.Content(order, trip, payment)
     if (provider == null || payment?.status == PaymentStatus.CONFIRMED) return content
+    return loadProviderOptions(content, provider)
+  }
+
+  private suspend fun loadProviderOptions(
+      content: CheckoutUiState.Content,
+      checkout: ProviderCheckout,
+  ): CheckoutUiState {
     val options =
         providerOptions
-            ?: when (val result = guarded { provider.options() }) {
+            ?: when (val result = guarded { checkout.options() }) {
               is PaymentResult.Success -> result.data.also { providerOptions = it }
-              is PaymentResult.Error ->
-                  return if (result.error == PaymentError.NOT_AUTHENTICATED)
-                      CheckoutUiState.SessionEnded
-                  else CheckoutUiState.LoadFailed
+              is PaymentResult.Error -> return paymentLoadFailure(result.error)
               null -> return CheckoutUiState.LoadFailed
             }
+    val available = options.methods
+    val previous = content.payment?.method
     return content.copy(
         selectedMethod =
-            payment?.method?.takeIf { it in options.methods }
-                ?: options.methods.firstOrNull { it == PaymentMethod.CARD }
-                ?: options.methods.firstOrNull()
-                ?: PaymentMethod.CARD,
-        providerMethods = options.methods,
+            when {
+              previous != null && previous in available -> previous
+              PaymentMethod.CARD in available -> PaymentMethod.CARD
+              else -> available.firstOrNull() ?: PaymentMethod.CARD
+            },
+        providerMethods = available,
         providerFailed = providerFailed,
     )
   }
+
+  private fun paymentLoadFailure(error: PaymentError): CheckoutUiState =
+      if (error == PaymentError.NOT_AUTHENTICATED) CheckoutUiState.SessionEnded
+      else CheckoutUiState.LoadFailed
 
   /**
    * Converts unexpected repository exceptions to null without swallowing cancellation. Kept local:

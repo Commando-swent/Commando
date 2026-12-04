@@ -103,7 +103,8 @@ internal fun FirestoreDocument.toPayment() =
         data.field<String>("provider"),
     )
 
-private fun Payment.withSettlement(order: Order, settlement: FirestoreDocument?): Payment {
+/** Adds a confirmed settlement only after validating the capture, revision and refund balance. */
+internal fun Payment.withSettlement(order: Order, settlement: FirestoreDocument?): Payment {
   val fields = settlement?.data ?: return this
   if (fields.field<String>("status") != "CONFIRMED") return this
   val final = fields.paymentField<Long>("finalAmountCents")

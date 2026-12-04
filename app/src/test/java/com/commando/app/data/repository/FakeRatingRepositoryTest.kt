@@ -249,6 +249,22 @@ class FakeRatingRepositoryTest {
   }
 
   @Test
+  fun handoffErrorsFromTheOrderSourcePreventRating() = runTest {
+    val f = Fixture()
+    for (error in
+        listOf(
+            OrderError.HandoffReplacementPending,
+            OrderError.HandoffRefundPending,
+            OrderError.HandoffRefundFailed,
+        )) {
+      f.orderResult = OrderResult.Error(error)
+      assertEquals(failure(RatingError.InvalidData), f.submit())
+    }
+    f.orderResult = null
+    assertEquals(RatingResult.Success(null), f.read())
+  }
+
+  @Test
   fun unexpectedLookupExceptionsReleaseStorageLock() = runTest {
     for (atTrip in listOf(false, true)) {
       val f = Fixture()

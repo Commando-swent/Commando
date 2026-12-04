@@ -122,7 +122,10 @@ internal suspend fun seedStripeHandoffPayment(
             val item = line as Map<*, *>
             (item["unitPriceCents"] as Long) * (item["quantity"] as Long)
           }
-  updateDocumentAsOwner("orders/$orderId", mapOf("agreedTerms" to mapOf("revision" to revision)))
+  updateDocumentAsOwner(
+      "orders/$orderId",
+      mapOf("paymentProvider" to "stripe", "agreedTerms" to mapOf("revision" to revision)),
+  )
   createDocumentAsOwner(
       "orderSettlements",
       orderId,

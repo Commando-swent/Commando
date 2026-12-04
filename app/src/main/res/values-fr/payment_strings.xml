@@ -40,6 +40,9 @@
     <string name="payment_uncertain_message">Nous ne savons pas encore si ce paiement a abouti. Vérifiez son statut ; vous ne serez pas débité deux fois.</string>
     <string name="payment_connection_message">Le service de paiement est injoignable. Vérifiez le statut du paiement avant de réessayer.</string>
     <string name="payment_ineligible_message">Cette commande ne peut pas être payée. Seul le demandeur d’une commande acceptée peut la payer.</string>
+    <string name="payment_checkout_unavailable">Le paiement Stripe est actuellement indisponible.</string>
+    <string name="payment_method_limit">Le total est hors des limites de ce moyen de paiement. Choisissez un autre moyen si possible.</string>
+    <string name="payment_payout_setup_required">Le Commando doit terminer la configuration des versements avant que vous puissiez payer.</string>
     <string name="payment_request_failed">Ce paiement n’a pas pu être traité. Réessayez plus tard.</string>
     <string name="payment_load_failed">Impossible de charger ce paiement. Réessayez.</string>
     <string name="payment_not_found">Cette commande n’est plus disponible.</string>

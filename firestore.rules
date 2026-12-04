@@ -302,11 +302,18 @@ service cloud.firestore {
         && payment.amountCents - settlement.refundedCents == settlement.finalAmountCents;
     }
 
+    function stripeCheckoutRequired() {
+      let config = /databases/$(database)/documents/paymentConfig/checkout;
+      return exists(config) && get(config).data.get("stripeRequired", false) == true;
+    }
+
     function handoffPaymentConfirmed(orderId, order) {
       let path = /databases/$(database)/documents/payments/$(orderId);
       let settlement = /databases/$(database)/documents/orderSettlements/$(orderId);
-      return existsAfter(path) && existsAfter(settlement)
-        && matchesHandoffSettlement(orderId, order, getAfter(path).data, getAfter(settlement).data);
+      return existsAfter(path) && (order.get("paymentProvider", "") == "stripe"
+        ? existsAfter(settlement)
+          && matchesHandoffSettlement(orderId, order, getAfter(path).data, getAfter(settlement).data)
+        : paymentMatchesOrder(orderId, getAfter(path).data, order));
     }
 
     function hasNoPayment(orderId) {
@@ -418,6 +425,7 @@ service cloud.firestore {
         let order = get(/databases/$(database)/documents/orders/$(orderId)).data;
         return isAuthenticated() && order.status == "ACCEPTED"
           && order.get("paymentProvider", "") != "stripe"
+          && !stripeCheckoutRequired()
           && order.requesterId == request.auth.uid
           && data.keys().hasAll(["orderId", "requesterId", "amountCents", "method", "status"])
           && data.keys().hasOnly(["orderId", "requesterId", "amountCents", "method", "status"])
@@ -524,7 +532,8 @@ service cloud.firestore {
       allow update: if isCampusVerified()
         && (request.resource.data.status != "REJECTED" || hasNoPayment(orderId))
         && (request.resource.data.status != "READY_FOR_HANDOFF"
-          || handoffPaymentConfirmed(orderId, resource.data))
+          || ((!stripeCheckoutRequired() || resource.data.get("paymentProvider", "") == "stripe")
+            && handoffPaymentConfirmed(orderId, resource.data)))
         && (request.resource.data.status == "CANCELLED"
           ? paidCancellationAllowed(orderId, resource.data)
             && hasCancellationEvents(orderId, resource.data)
@@ -535,7 +544,8 @@ service cloud.firestore {
         && ((ownsOrderTrip(resource.data)
               && resource.data.requesterId != request.auth.uid
               && ((resource.data.status == "PENDING"
-                    && request.resource.data.status in ["ACCEPTED", "REJECTED"]
+                    && (request.resource.data.status == "REJECTED"
+                      || (request.resource.data.status == "ACCEPTED" && !stripeCheckoutRequired()))
                     && !exists(/databases/$(database)/documents/orderOffers/$(orderId))
                     && hasOrderEvent(orderId, "ORDER_" + request.resource.data.status, resource.data.requesterId))
                   || (resource.data.status == "ACCEPTED"

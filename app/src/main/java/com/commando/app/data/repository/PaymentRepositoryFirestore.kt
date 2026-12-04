@@ -109,8 +109,7 @@ private fun Payment.withSettlement(order: Order, settlement: FirestoreDocument?)
   val final = fields.paymentField<Long>("finalAmountCents")
   val refunded = fields.paymentField<Long>("refundedCents")
   requirePayment(
-      settlement.id == orderId &&
-          fields.paymentField<String>("orderId") == orderId &&
+      fields.paymentField<String>("orderId") == orderId &&
           fields.paymentField<String>("requesterId") == requesterId &&
           fields.paymentField<Long>("termsRevision") == order.revision.toLong() &&
           fields.paymentField<Long>("capturedCents") == amountCents &&

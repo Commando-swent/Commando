@@ -11,6 +11,7 @@ const methods = {
 
 /** Coordinates Firebase transactions with Stripe calls outside retryable transaction callbacks. */
 function createPaymentService({ db, provider, now = Date.now }) {
+  const { prepareHandoff, recoverHandoff, reconcileHandoffRefund } = createHandoffSettlement({ db, provider, now });
   const orderRef = (id) => db.collection("orders").doc(id);
   const tripRef = (id) => db.collection("trips").doc(id);
   const publicPaymentRef = (id) => db.collection("payments").doc(id);
@@ -93,12 +94,12 @@ function createPaymentService({ db, provider, now = Date.now }) {
       const [beneficiary, refund] = await tx.getAll(beneficiaryRef(trip.ownerId), db.collection("refunds").doc(orderId));
       requireCondition(!refund.exists, "failed-precondition", "The order already has a refund.");
       const accountId = beneficiary.data()?.accountId;
-      requireCondition(accountId, "failed-precondition", "The Commando must start payout onboarding.");
+      requireCondition(accountId, "failed-precondition", "The Commando must start payout onboarding.", { reason: "PAYOUT_SETUP_REQUIRED" });
 
       const agreement = frozenAgreement(order, trip.ownerId);
       const amountCents = agreement.totalCents;
       requireCondition(amountCents >= methods[method].minimum && amountCents <= methods[method].maximum,
-        "failed-precondition", "The accepted total is outside the limits of this payment method.");
+        "failed-precondition", "The accepted total is outside the limits of this payment method.", { reason: "PAYMENT_METHOD_LIMIT" });
       if (!verifiedAccountId) return { accountToVerify: accountId };
       requireCondition(verifiedAccountId === accountId, "aborted", "The beneficiary changed. Try again.");
       const reservation = { ...newReservation(now), accountId, amountCents, method, termsRevision: agreement.revision };
@@ -118,7 +119,7 @@ function createPaymentService({ db, provider, now = Date.now }) {
     if (reservation.accountToVerify) {
       const beneficiary = await provider.getBeneficiary(reservation.accountToVerify);
       requireCondition(beneficiary.transfersEnabled && beneficiary.payoutsEnabled,
-        "failed-precondition", "The Commando must complete payout onboarding.");
+        "failed-precondition", "The Commando must complete payout onboarding.", { reason: "PAYOUT_SETUP_REQUIRED" });
       const configuration = provider.getPaymentConfiguration?.(methods[method].stripeType);
       reservation = await reservePayment(uid, orderId, method, reservation.accountToVerify, configuration);
     }
@@ -133,13 +134,13 @@ function createPaymentService({ db, provider, now = Date.now }) {
     }
     const matchesReservation = intent.metadata?.commandoOrderId === orderId &&
       intent.metadata?.commandoOperationId === reservation.operationId;
-    const status = matchesReservation ? await reconcilePayment(intent, false) : null;
+    const status = matchesReservation ? await reconcilePayment(intent) : null;
     requireCondition(status, "internal", "Stripe returned an unrecognized payment.");
     const actionable = ["requires_payment_method", "requires_confirmation", "requires_action"].includes(intent.status);
     return { status, clientSecret: status === "PENDING" && actionable ? intent.client_secret : null };
   }
 
-  async function reconcilePayment(intent, verifiedEvent = true) {
+  async function reconcilePayment(intent, verifiedEvent = false) {
     const orderId = intent.metadata?.commandoOrderId;
     if (!validDocumentId(orderId) || intent.livemode !== false || intent.currency !== currency ||
         !Array.isArray(intent.payment_method_types)) return null;
@@ -180,7 +181,7 @@ function createPaymentService({ db, provider, now = Date.now }) {
     const operation = (await privatePaymentRef(orderId).get()).data();
     if (!operation?.intentId) return { status: "PENDING" };
     const intent = await provider.getPayment(operation.intentId);
-    const status = intent.metadata?.commandoOrderId === orderId ? await reconcilePayment(intent, false) : null;
+    const status = intent.metadata?.commandoOrderId === orderId ? await reconcilePayment(intent) : null;
     requireCondition(status, "internal", "Stripe returned an unrecognized payment.");
     return { status };
   }
@@ -198,10 +199,10 @@ function createPaymentService({ db, provider, now = Date.now }) {
     requireCondition(validDocumentId(operation.intentId), "unavailable", "Resume the payment before cancelling the attempt.");
     const intent = await provider.getPayment(operation.intentId);
     if (["succeeded", "processing", "canceled"].includes(intent.status)) {
-      return { status: await reconcilePayment(intent, false) };
+      return { status: await reconcilePayment(intent) };
     }
     const canceled = await provider.cancelPayment(operation.intentId, operation.operationId);
-    const status = await reconcilePayment(canceled, false);
+    const status = await reconcilePayment(canceled);
     requireCondition(status, "aborted", "The payment attempt changed. Refresh its status.");
     return { status };
   }
@@ -214,7 +215,7 @@ function createPaymentService({ db, provider, now = Date.now }) {
 
   return { startOnboarding, getOnboardingStatus, startPayment, getPaymentStatus, reconcilePayment,
     getCheckoutMethods, cancelPayment,
-    ...createRefundService({ db, provider, now }), ...createHandoffSettlement({ db, provider, now }) };
+    ...createRefundService({ db, provider, now, recoverHandoff }), prepareHandoff, reconcileHandoffRefund };
 }
 
 module.exports = { createPaymentService, currency };

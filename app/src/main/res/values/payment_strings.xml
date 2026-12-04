@@ -39,6 +39,9 @@
     <string name="payment_uncertain_message">We don’t know yet whether this payment went through. Check its status; you won’t be charged twice.</string>
     <string name="payment_connection_message">We couldn’t reach the payment service. Check the payment status before trying again.</string>
     <string name="payment_ineligible_message">This order can’t be paid. Only an accepted order can be paid by its requester.</string>
+    <string name="payment_checkout_unavailable">Stripe checkout is currently unavailable.</string>
+    <string name="payment_method_limit">The total is outside the limits of this payment method. Choose another method if available.</string>
+    <string name="payment_payout_setup_required">The Commando must finish setting up payouts before you can pay.</string>
     <string name="payment_request_failed">This payment couldn’t be processed. Try again later.</string>
     <string name="payment_load_failed">We couldn’t load this payment. Try again.</string>
     <string name="payment_not_found">This order is no longer available.</string>

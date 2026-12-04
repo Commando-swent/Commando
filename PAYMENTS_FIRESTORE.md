@@ -193,4 +193,27 @@ expired proposals count as skipped. Settling closes the proposal set.
 A positive difference reserves one private `stripeHandoffRefunds/{orderId}`
 attempt. Firebase rules require a Stripe-confirmed payment and a confirmed
 settlement with captured − refunded = final. A cancellation after a confirmed
-partial refund reserves only the remaining capture.
+partial refund reserves only the remaining capture. The requester can refresh
+Order Details to reconcile an existing difference refund through
+`getStripeRefundStatus`. The backend retries the frozen difference only after
+Stripe reports a definitive failure. A lookup with an uncertain outcome reuses
+the original reservation. Only the Commando can create the initial settlement or
+cancel an accepted order. The partial refund stays in `orderSettlements` and is
+never returned as a cancellation refund.
+
+### Sandbox checkout cutover
+
+1. Deploy the backend and its Firestore rules first. With
+   `paymentConfig/checkout.stripeRequired` unset, older builds may still use
+   SDK acceptance and simulated checkout for legacy orders. Negotiated Stripe
+   orders already reject simulated writes.
+2. Coordinate a checkout pause with sandbox testers before enabling the Android
+   checkout from #587. Finish or close outstanding accepted legacy orders with
+   the old build before switching off the legacy acceptance and payment paths. Completed simulated payments remain readable as historical
+   receipts. This rollout does not migrate legacy payments into Stripe.
+3. At the coordinated cutover, set `stripeRequired: true` on
+   `paymentConfig/checkout` using trusted administrator access. The rules then
+   deny SDK acceptance, simulated payment writes and simulated handoff, including
+   from older builds. Order rejection remains available. The updated Android
+   build uses the negotiation callable for acceptance and Stripe for checkout.
+   Do not enable #587 while the compatibility window is still open.

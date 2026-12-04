@@ -42,8 +42,9 @@ class CheckoutScreenTest {
   @get:Rule val compose = createComposeRule()
   private val events = mutableListOf<String>()
 
-  private fun show(state: CheckoutUiState) {
-    val current = mutableStateOf(state)
+  private fun show(state: CheckoutUiState) = show(mutableStateOf(state))
+
+  private fun show(current: androidx.compose.runtime.State<CheckoutUiState>) {
     compose.setContent {
       SampleAppTheme {
         CheckoutScreen(
@@ -306,6 +307,27 @@ class CheckoutScreenTest {
     show(CheckoutUiState.Content(order, trip, null, error = PaymentError.INVALID_DATA))
     compose.onNodeWithText("This payment couldn’t be processed. Try again later.").assertExists()
     compose.onNodeWithTag(CheckoutTestTags.PRIMARY).assertTextEquals("Try again").assertIsEnabled()
+  }
+
+  @Test
+  fun stripePreconditionsExplainWhatPreventsCheckout() {
+    val content = CheckoutUiState.Content(order, trip, null)
+    val state = mutableStateOf<CheckoutUiState>(content)
+    show(state)
+    for ((error, message) in
+        mapOf(
+            PaymentError.CHECKOUT_UNAVAILABLE to "Stripe checkout is currently unavailable.",
+            PaymentError.PAYOUT_SETUP_REQUIRED to
+                "The Commando must finish setting up payouts before you can pay.",
+            PaymentError.PAYMENT_METHOD_LIMIT to
+                "The total is outside the limits of this payment method. Choose another method if available.",
+        )) {
+      compose.runOnIdle { state.value = content.copy(error = error) }
+      compose.onNodeWithText(message).assertExists()
+      val card = compose.onNodeWithTag(CheckoutTestTags.METHOD_CARD)
+      if (error == PaymentError.PAYMENT_METHOD_LIMIT) card.assertIsEnabled()
+      else card.assertIsNotEnabled()
+    }
   }
 
   @Test

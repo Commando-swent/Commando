@@ -26,7 +26,7 @@ function finalAmount(order, proposals, at) {
 function createHandoffSettlement({ db, provider, now = Date.now }) {
   const ref = (collection, id) => db.collection(collection).doc(id);
 
-  async function reserve(uid, orderId, retryOf) {
+  async function reserve(uid, orderId, existingOnly, retryOf) {
     return db.runTransaction(async (tx) => {
       const orderRef = ref("orders", orderId);
       const order = (await tx.get(orderRef)).data();
@@ -35,8 +35,11 @@ function createHandoffSettlement({ db, provider, now = Date.now }) {
         ref("trips", order.tripId), ref("payments", orderId), ref("stripePayments", orderId),
         ref("refunds", orderId), ref("orderSettlements", orderId), ref("stripeHandoffRefunds", orderId));
       const owner = trip.data()?.ownerId;
-      requireCondition(owner === uid && order.requesterId !== uid, "permission-denied", "Only the Commando can prepare handoff.");
+      const isOwner = owner === uid && order.requesterId !== uid;
+      requireCondition(existingOnly ? order.requesterId === uid : isOwner,
+        "permission-denied", existingOnly ? "Only the requester can recover this settlement." : "Only the Commando can prepare handoff.");
       const summary = summaryDoc.data();
+      if (existingOnly && (!summary || summary.status === "CONFIRMED")) return { summary };
       if (summary && ["READY_FOR_HANDOFF", "DELIVERED"].includes(order.status)) return { summary };
       requireCondition(order.status === "ACCEPTED" && !cancelRefund.exists,
         "failed-precondition", "This order is no longer eligible for handoff.");
@@ -117,9 +120,9 @@ function createHandoffSettlement({ db, provider, now = Date.now }) {
     if (refund) {
       const status = await reconcileHandoffRefund(refund, { orderId, operationId: operation.operationId });
       requireCondition(status, "aborted", "The refund attempt changed. Refresh its status.");
-      return status;
+      return { status, retryable: ["failed", "canceled"].includes(refund.status) };
     }
-    return db.runTransaction(async (tx) => {
+    const status = await db.runTransaction(async (tx) => {
       const [operationDoc, summary] = await tx.getAll(ref("stripeHandoffRefunds", orderId), ref("orderSettlements", orderId));
       requireCondition(operationDoc.data()?.operationId === operation.operationId,
         "aborted", "The refund attempt changed. Refresh its status.");
@@ -128,21 +131,26 @@ function createHandoffSettlement({ db, provider, now = Date.now }) {
       tx.update(summary.ref, { status: "UNCERTAIN", updatedAt: FieldValue.serverTimestamp() });
       return "UNCERTAIN";
     });
+    return { status, retryable: false };
   }
 
-  async function prepareHandoff(uid, orderId) {
+  async function settle(uid, orderId, existingOnly) {
     requireCondition(validDocumentId(orderId), "invalid-argument", "A valid orderId is required.");
-    let { summary, operation } = await reserve(uid, orderId);
-    if (!operation) return { status: summary.status };
-    let status = await resolve(orderId, operation);
-    if (status === "FAILED" && summary.status === "FAILED") {
-      ({ summary, operation } = await reserve(uid, orderId, operation.operationId));
-      status = operation ? await resolve(orderId, operation) : summary.status;
+    let { summary, operation } = await reserve(uid, orderId, existingOnly);
+    if (!operation) return { status: summary?.status ?? null };
+    let { status, retryable } = await resolve(orderId, operation);
+    if (status === "FAILED" && retryable && summary.status === "FAILED") {
+      ({ summary, operation } = await reserve(uid, orderId, existingOnly, operation.operationId));
+      status = operation ? (await resolve(orderId, operation)).status : summary.status;
     }
     return { status };
   }
 
-  return { prepareHandoff, reconcileHandoffRefund };
+  return {
+    prepareHandoff: (uid, orderId) => settle(uid, orderId, false),
+    recoverHandoff: (uid, orderId) => settle(uid, orderId, true),
+    reconcileHandoffRefund,
+  };
 }
 
 module.exports = { createHandoffSettlement, finalAmount };

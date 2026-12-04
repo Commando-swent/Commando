@@ -141,8 +141,9 @@ internal fun stripeHandoffFixture(host: String, order: Order) {
 
   firestoreFixture(
       host,
-      "orders/$orderId?updateMask.fieldPaths=agreedTerms",
+      "orders/$orderId?updateMask.fieldPaths=agreedTerms&updateMask.fieldPaths=paymentProvider",
       JSONObject()
+          .put("paymentProvider", stringField("stripe"))
           .put(
               "agreedTerms",
               JSONObject()

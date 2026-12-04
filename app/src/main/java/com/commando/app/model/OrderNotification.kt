@@ -11,7 +11,8 @@ enum class NotificationEventType {
   ORDER_READY_FOR_HANDOFF,
   /** A committed cancellation; owner cancellations also provide the trusted cancellation time. */
   ORDER_CANCELLED,
-  COMMANDO_ARRIVED;
+  COMMANDO_ARRIVED,
+  ORDER_PROBLEM;
 
   /** Legacy ID, or the additional cancellation recipient's ID; acceptance IDs never change. */
   fun eventId(orderId: String, additionalRecipientId: String? = null): String {
@@ -56,6 +57,7 @@ data class NotificationPreferences(
         NotificationEventType.ORDER_ACCEPTED,
         NotificationEventType.ORDER_REJECTED,
         NotificationEventType.ORDER_READY_FOR_HANDOFF,
+        NotificationEventType.ORDER_PROBLEM,
         NotificationEventType.COMMANDO_ARRIVED,
         NotificationEventType.ORDER_CANCELLED -> orderDecisions
       }

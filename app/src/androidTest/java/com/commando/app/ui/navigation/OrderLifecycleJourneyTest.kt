@@ -48,8 +48,9 @@ import org.junit.runner.RunWith
 
 /**
  * Two real emulator accounts drive the production graph/repositories from publication to receipt.
- * Only accounts and importer-owned catalogue data are fixtures; no trip/order transition is seeded.
- * Opt in through firebaseEmulatorHost as in CI. This is not a production Google-login/device trial.
+ * Accounts, catalogue data and verified Stripe records are fixtures. All trip and order status
+ * transitions go through the app or its repositories. Opt in through firebaseEmulatorHost as in CI.
+ * This is not a production Google-login/device trial.
  */
 @RunWith(AndroidJUnit4::class)
 class OrderLifecycleJourneyTest {
@@ -226,7 +227,6 @@ class OrderLifecycleJourneyTest {
           orders.markReadyForHandoff(pending.id),
       )
       assertDeniedStatusWrite(client, pending.id, OrderStatus.READY_FOR_HANDOFF)
-      payAsRequester(host, requesterEmail, password, pending.id).also(clients::add)
       back() // Incoming Orders owns the shopping-checklist entry point.
       click(IncomingOrdersTestTags.OPEN_CHECKLIST)
       val purchasedTag = ShoppingChecklistTestTags.ITEM_PREFIX + product.id
@@ -243,6 +243,26 @@ class OrderLifecycleJourneyTest {
       )
       back()
       click(incoming)
+      // The provider settles while Order Details is open. Refresh if its first read was earlier.
+      stripeHandoffFixture(host, pending)
+      val paid =
+          PaymentRepositoryFirestore({ client.auth.currentUser?.uid }, client.firestore)
+              .getPayment(pending.id)
+      assertTrue("Commando could not read the Stripe fixture: $paid", paid is PaymentResult.Success)
+      assertEquals(PaymentStatus.CONFIRMED, (paid as PaymentResult.Success).data?.status)
+      if (
+          compose.onAllNodesWithTag(OrderRefundTestTags.REFRESH).fetchSemanticsNodes().isNotEmpty()
+      ) {
+        click(OrderRefundTestTags.REFRESH)
+      } else if (
+          compose
+              .onAllNodesWithTag(OrderDetailsTestTags.HANDOFF_PAYMENT_REFRESH)
+              .fetchSemanticsNodes()
+              .isNotEmpty()
+      ) {
+        click(OrderDetailsTestTags.HANDOFF_PAYMENT_REFRESH)
+      }
+      assertActions(OrderDetailsTestTags.MARK_READY_FOR_HANDOFF, OrderDetailsTestTags.CANCEL)
       click(OrderDetailsTestTags.MARK_READY_FOR_HANDOFF)
       assertStatus(OrderStatus.READY_FOR_HANDOFF)
       assertActions()
@@ -325,28 +345,12 @@ class OrderLifecycleJourneyTest {
     for (tag in actions) {
       val node = compose.onNodeWithTag(tag)
       if (tag in allowed) {
-        compose.waitUntil(ORDER_JOURNEY_WAIT_MILLIS) {
+        compose.waitUntil("Enabled order action $tag", ORDER_JOURNEY_WAIT_MILLIS) {
           compose.onAllNodes(hasTestTag(tag) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
         }
         node.assertIsEnabled()
       } else node.assertDoesNotExist()
     }
-  }
-
-  /** The requester pays from a second signed-in client while the owner stays signed in here. */
-  private suspend fun payAsRequester(
-      host: String,
-      email: String,
-      password: String,
-      orderId: String,
-  ): OrderJourneyFirebaseClient {
-    val payer = orderJourneyClient(host)
-    payer.auth.signInWithEmailAndPassword(email, password).await()
-    val payment =
-        PaymentRepositoryFirestore({ payer.auth.currentUser?.uid }, payer.firestore)
-            .processPayment(orderId, PaymentMethod.TWINT)
-    assertEquals(PaymentStatus.CONFIRMED, (payment as PaymentResult.Success).data.status)
-    return payer
   }
 
   /** A forged SDK write must also be rejected by the checked-in Firestore rules. */

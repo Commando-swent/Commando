@@ -37,7 +37,10 @@ class OrderFirestoreSecurityRulesEmulatorTest {
   @Test
   fun deliverySummaryAndWitnessRequireCampusEligibility() =
       withReliability { owner, requester, order ->
-        payAsRequester(requester, order.id) // Handoff requires a confirmed payment (#420).
+        seedStripeHandoffPayment(
+            requester,
+            order.id,
+        ) // Handoff requires a confirmed payment (#420).
         assertTrue(orders(owner).markReadyForHandoff(order.id) is OrderResult.Success)
         assertCampusWriteRequiresEligibility(requester) { actor ->
           actor.firestore
@@ -79,7 +82,10 @@ class OrderFirestoreSecurityRulesEmulatorTest {
       val tripId = publish(owner)
       val acceptedBeforeCutover = createOrder(requester, tripId)
       writeDecision(owner, acceptedBeforeCutover.id, "ACCEPTED")
-      payAsRequester(requester, acceptedBeforeCutover.id)
+      val payment =
+          PaymentRepositoryFirestore({ requester.auth.currentUser?.uid }, requester.firestore)
+              .processPayment(acceptedBeforeCutover.id, PaymentMethod.CARD)
+      assertEquals(PaymentStatus.CONFIRMED, (payment as PaymentResult.Success).data.status)
       val pending = createOrder(requester, tripId)
 
       createDocumentAsOwner("paymentConfig", "checkout", mapOf("stripeRequired" to true))
@@ -569,7 +575,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
           ref.update("status", status.name).await()
         }
         if (decision == ACCEPT) {
-          payAsRequester(requester, saved.id)
+          seedStripeHandoffPayment(requester, saved.id)
           val ready = saved.copy(status = OrderStatus.READY_FOR_HANDOFF)
           repeat(2) {
             assertEquals(OrderResult.Success(ready), orders(owner).markReadyForHandoff(saved.id))
@@ -887,7 +893,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
             saved =
                 (orders(owner).decideOrder(saved.id, ACCEPT, saved.revision) as OrderResult.Success)
                     .data
-            payAsRequester(requester, saved.id)
+            seedStripeHandoffPayment(requester, saved.id)
           }
           val gate = CompletableDeferred<Unit>()
           val calls = decisions.map { decision ->
@@ -954,7 +960,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
       }
       val saved = createOrder(requester, publish(owner))
       orders(owner).decideOrder(saved.id, ACCEPT, saved.revision)
-      payAsRequester(requester, saved.id)
+      seedStripeHandoffPayment(requester, saved.id)
       orders(owner).markReadyForHandoff(saved.id)
       val ref = requester.firestore.collection("orders").document(saved.id)
       val original = ref.get(Source.SERVER).await().data!!
@@ -1012,7 +1018,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
       )
       val direct = createOrder(requester, publish(owner))
       orders(owner).decideOrder(direct.id, ACCEPT, 0)
-      payAsRequester(requester, direct.id)
+      seedStripeHandoffPayment(requester, direct.id)
       orders(owner).markReadyForHandoff(direct.id)
       requester.firestore
           .runBatch {
@@ -1128,7 +1134,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
       assertPermissionDenied("event for another recipient") {
         writeDecision(owner, order.id, "CANCELLED", owner.auth.currentUser!!.uid)
       }
-      payAsRequester(requester, order.id)
+      seedStripeHandoffPayment(requester, order.id)
       orders(owner).markReadyForHandoff(order.id)
       assertPermissionDenied("cancellation when ready") {
         writeDecision(owner, order.id, "CANCELLED")
@@ -1283,7 +1289,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
         val another = createOrder(requester, order.tripId)
         orders(owner).decideOrder(another.id, ACCEPT, 0)
         for (id in listOf(order.id, another.id)) {
-          payAsRequester(requester, id)
+          seedStripeHandoffPayment(requester, id)
           orders(owner).markReadyForHandoff(id)
         }
         val gate = CompletableDeferred<Unit>()
@@ -1438,7 +1444,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
 
   @Test
   fun missingOrForgedDeliveryCountersCannotCommit() = withReliability { owner, requester, order ->
-    payAsRequester(requester, order.id)
+    seedStripeHandoffPayment(requester, order.id)
     orders(owner).markReadyForHandoff(order.id)
     val summary = reliability(owner)
     val witness = requester.firestore.collection("reliabilitySummaryWrites").document(summary.id)
@@ -1487,7 +1493,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
 
   @Test
   fun deliveryRequiresItsMatchingWitness() = withReliability { owner, requester, order ->
-    payAsRequester(requester, order.id)
+    seedStripeHandoffPayment(requester, order.id)
     orders(owner).markReadyForHandoff(order.id)
     for (id in listOf<String?>(null, "another-order")) assertPermissionDenied {
       requester.firestore
@@ -1607,7 +1613,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
   @Test
   fun wrongOwnerAndUnauthorizedDeliveryCountersAreDenied() =
       withReliability { owner, requester, order ->
-        payAsRequester(requester, order.id)
+        seedStripeHandoffPayment(requester, order.id)
         orders(owner).markReadyForHandoff(order.id)
         withClients("outsider" to true, "signedOut" to false) { clients ->
           for (client in listOf(owner) + clients) assertPermissionDenied {
@@ -1631,7 +1637,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
     val another = createOrder(requester, order.tripId)
     orders(owner).decideOrder(another.id, ACCEPT, 0)
     for (id in listOf(order.id, another.id)) {
-      payAsRequester(requester, id)
+      seedStripeHandoffPayment(requester, id)
       orders(owner).markReadyForHandoff(id)
     }
     assertPermissionDenied {
@@ -1652,7 +1658,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
   @Test
   fun invalidAndOverflowingCountersRejectTheEntireDelivery() =
       withReliability { owner, requester, order ->
-        payAsRequester(requester, order.id)
+        seedStripeHandoffPayment(requester, order.id)
         orders(owner).markReadyForHandoff(order.id)
         for (field in listOf("completedCount", "lateCancellationCount")) {
           for (value in

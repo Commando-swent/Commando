@@ -152,7 +152,7 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
           "accept",
           orders(owner).decideOrder(a.id, ACCEPT, a.revision) is OrderResult.Success,
       )
-      payAsRequester(requester, a.id)
+      seedStripeHandoffPayment(requester, a.id)
       assertTrue("ready", orders(owner).markReadyForHandoff(a.id) is OrderResult.Success)
       assertTrue("receipt", orders(requester).confirmReceipt(a.id) is OrderResult.Success)
       assertTrue(
@@ -200,7 +200,7 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
               {}, // PENDING
               { orders(owner).decideOrder(order.id, ACCEPT, order.revision) },
               {
-                payAsRequester(requester, order.id)
+                seedStripeHandoffPayment(requester, order.id)
                 orders(owner).markReadyForHandoff(order.id)
               },
           )

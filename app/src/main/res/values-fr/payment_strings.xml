@@ -58,4 +58,17 @@
     <string name="payment_status_unavailable">Statut du paiement indisponible</string>
     <string name="payment_open_checkout">Payer %1$s</string>
     <string name="payment_open_status">Voir le paiement</string>
+    <string name="payment_resume_provider">Reprendre le paiement</string>
+    <string name="payment_provider_failed">Stripe n’a pas pu terminer le paiement. Vous pouvez reprendre la même tentative.</string>
+    <string name="payment_provider_unavailable">Aucun moyen de paiement n’est disponible dans cet environnement de test.</string>
+    <string name="payment_sandbox_note">Environnement de test Stripe. Utilisez uniquement des données de test.</string>
+    <string name="payment_cancellation_wait">Vous pourrez annuler cette commande une fois le paiement résolu. Vérifiez son statut ou demandez à la personne qui a commandé de reprendre ou d’annuler le paiement.</string>
+    <string name="payment_provider_card_footer">Saisissez votre carte de test dans le formulaire Stripe.</string>
+    <string name="handoff_replacement_pending">Attendez la réponse à la proposition de remplacement avant la remise.</string>
+    <string name="handoff_refund_pending">Le remboursement partiel est en cours. Appuyez sur le bouton de remise pour vérifier son état.</string>
+    <string name="handoff_refund_failed">Le remboursement partiel a échoué. Appuyez sur le bouton de remise pour réessayer.</string>
+    <string name="payment_cancel_attempt">Annuler la tentative de paiement</string>
+    <string name="payment_item_row">%1$d × %2$s</string>
+    <string name="payment_final_total">Total final · %1$s</string>
+    <string name="payment_partial_refunded">Remboursement partiel confirmé · %1$s</string>
 </resources>

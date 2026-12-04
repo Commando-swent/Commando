@@ -523,7 +523,36 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
 
   @Test fun uncertainPaymentBlocksHandoff() = handoff(PaymentStatus.UNCERTAIN)
 
-  @Test fun confirmedPaymentAllowsHandoff() = handoff(PaymentStatus.CONFIRMED)
+  @Test
+  fun confirmedPaymentAllowsHandoff() =
+      withOrder(OrderStatus.ACCEPTED, captured = false) {
+        seedStripeHandoffPayment(requester, order.id)
+        val result = orders().markReadyForHandoff(order.id)
+        assertTrue(result is OrderResult.Success)
+        assertEquals(OrderResult.Success(result.data()), orders().markReadyForHandoff(order.id))
+        assertTrue(readyEvent())
+      }
+
+  @Test
+  fun confirmedPartialRefundAuthorizesHandoffAtTheFinalAmount() =
+      withOrder(OrderStatus.ACCEPTED, captured = false) {
+        seedStripeHandoffPayment(requester, order.id, refundedCents = 25)
+        assertTrue(orders().markReadyForHandoff(order.id) is OrderResult.Success)
+        assertTrue(readyEvent())
+      }
+
+  @Test
+  fun unsettledPartialRefundBlocksHandoff() =
+      withOrder(OrderStatus.ACCEPTED, captured = false) {
+        seedStripeHandoffPayment(
+            requester,
+            order.id,
+            refundedCents = 25,
+            settlementStatus = "PENDING",
+        )
+        assertHandoffBlocked(orders().markReadyForHandoff(order.id))
+        assertPermissionDenied { handOffDirectly() }
+      }
 
   @Test
   fun reservedRefundWinsBeforeHandoffWithoutPublishingCancellation() =
@@ -540,7 +569,8 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
 
   @Test
   fun committedHandoffMakesRefundIneligibleAndKeepsCancellationUnfinished() =
-      withOrder(OrderStatus.ACCEPTED) {
+      withOrder(OrderStatus.ACCEPTED, captured = false) {
+        seedStripeHandoffPayment(requester, order.id)
         assertTrue(orders().markReadyForHandoff(order.id) is OrderResult.Success)
 
         assertEquals(failure(INELIGIBLE), repo(owner).refundForCancellation(order.id))
@@ -557,11 +587,7 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
       withOrder(OrderStatus.ACCEPTED) {
         updateDocumentAsOwner("payments/${order.id}", mapOf("status" to status.name))
         val result = orders().markReadyForHandoff(order.id)
-        if (status == PaymentStatus.CONFIRMED) {
-          assertTrue(result is OrderResult.Success)
-          assertEquals(OrderResult.Success(result.data()), orders().markReadyForHandoff(order.id))
-          assertTrue(readyEvent())
-        } else assertHandoffBlocked(result)
+        assertHandoffBlocked(result)
       }
 
   @Test
@@ -584,12 +610,11 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
   }
 
   @Test
-  fun paymentConfirmedBeforeHandoffAllowsIt() =
+  fun androidHandoffRequiresStripeConfirmation() =
       withOrder(OrderStatus.ACCEPTED, captured = false) {
         assertHandoffBlocked(orders().markReadyForHandoff(order.id))
         assertTrue(repo().processPayment(order.id, PaymentMethod.CARD) is PaymentResult.Success)
-        assertTrue(orders().markReadyForHandoff(order.id) is OrderResult.Success)
-        assertTrue(readyEvent())
+        assertHandoffBlocked(orders().markReadyForHandoff(order.id))
       }
 
   @Test
@@ -674,6 +699,18 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
       }
 
   @Test
+  fun malformedProviderSettlementCannotAuthorizeHandoff() =
+      withOrder(OrderStatus.ACCEPTED, captured = false) {
+        seedStripeHandoffPayment(requester, order.id)
+        updateDocumentAsOwner(
+            "orderSettlements/${order.id}",
+            mapOf("capturedCents" to order.totalCents + 1L),
+        )
+        assertHandoffBlocked(orders().markReadyForHandoff(order.id))
+        assertPermissionDenied { handOffDirectly() }
+      }
+
+  @Test
   fun directUnpaidHandoffIsDenied() =
       withOrder(OrderStatus.ACCEPTED, captured = false) {
         assertPermissionDenied { handOffDirectly() }
@@ -695,7 +732,8 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
 
   @Test
   fun directHandoffWithAConfirmedPaymentCommits() =
-      withOrder(OrderStatus.ACCEPTED) {
+      withOrder(OrderStatus.ACCEPTED, captured = false) {
+        seedStripeHandoffPayment(requester, order.id)
         handOffDirectly()
         assertEquals(
             "READY_FOR_HANDOFF",

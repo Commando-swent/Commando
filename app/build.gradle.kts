@@ -168,6 +168,7 @@ dependencies {
   implementation(libs.firebase.auth)
   implementation(libs.firebase.functions)
   implementation(libs.firebase.firestore)
+  implementation(libs.stripe.android)
 
   // Authentication and coroutines
   implementation(libs.androidx.credentials)

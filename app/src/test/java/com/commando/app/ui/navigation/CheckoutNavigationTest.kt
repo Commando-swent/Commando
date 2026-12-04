@@ -1,6 +1,7 @@
 package com.commando.app.ui.navigation
 
 // AI assistance: Claude Code (#419).
+import android.app.Activity
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -14,6 +15,10 @@ import com.commando.app.data.repository.FakeCommandoPositionRepository
 import com.commando.app.data.repository.FakeOrderRepository
 import com.commando.app.data.repository.FakeTripRepository
 import com.commando.app.data.repository.PaymentRepository
+import com.commando.app.data.repository.PaymentResult
+import com.commando.app.data.repository.ProviderCheckout
+import com.commando.app.data.repository.StripeCheckoutAttempt
+import com.commando.app.data.repository.StripeCheckoutOptions
 import com.commando.app.model.*
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.auth.GoogleCredentialClient
@@ -30,6 +35,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -140,6 +146,48 @@ class CheckoutNavigationTest {
         )
     compose.onNodeWithTag(OrderDetailsTestTags.PAY).assertDoesNotExist()
     assertEquals(listOf(PaymentMethod.CARD), payments.calls)
+  }
+
+  @Test
+  fun providerCheckoutLaunchesPaymentSheetAndReconcilesAClosedSheet() {
+    val provider =
+        object : PaymentRepository by payments, ProviderCheckout {
+          override suspend fun options() =
+              PaymentResult.Success(
+                  StripeCheckoutOptions("pk_test_fixture", setOf(PaymentMethod.CARD))
+              )
+
+          override suspend fun start(
+              orderId: String,
+              method: PaymentMethod,
+          ): PaymentResult<StripeCheckoutAttempt> {
+            assertEquals(order.id, orderId)
+            assertEquals(PaymentMethod.CARD, method)
+            payments.outcome = { payments.stored(it, PaymentStatus.PENDING) }
+            payments.processPayment(orderId, method)
+            return PaymentResult.Success(StripeCheckoutAttempt("pi_fixture_secret_value"))
+          }
+        }
+    show { provider }
+    openOrderDetails()
+    compose.onNodeWithTag(OrderDetailsTestTags.PAY).performScrollTo().performClick()
+    waitForTag(CheckoutTestTags.PRIMARY)
+    compose.onNodeWithTag(CheckoutTestTags.PRIMARY).performClick()
+    compose.waitUntil(5_000) {
+      shadowOf(compose.activity).peekNextStartedActivityForResult() != null
+    }
+    val intent = shadowOf(compose.activity).nextStartedActivityForResult.intent
+    assertEquals(
+        "com.stripe.android.paymentsheet.PaymentSheetActivity",
+        intent.component?.className,
+    )
+    compose.runOnIdle {
+      shadowOf(compose.activity).receiveResult(intent, Activity.RESULT_CANCELED, null)
+    }
+    compose.waitUntil(5_000) {
+      compose.onAllNodesWithText("Resume payment").fetchSemanticsNodes().isNotEmpty()
+    }
+    compose.onNodeWithTag(CheckoutTestTags.CONFIRMED).assertDoesNotExist()
   }
 
   @Test

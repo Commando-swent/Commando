@@ -1,6 +1,6 @@
 package com.commando.app.ui.orders
 
-// AI assistance: Claude Code (checkout UI, #419).
+// AI assistance: Claude Code (checkout UI, #419), OpenAI Codex (Stripe checkout).
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.commando.app.data.repository.OrderError
@@ -9,6 +9,8 @@ import com.commando.app.data.repository.OrderResult
 import com.commando.app.data.repository.PaymentError
 import com.commando.app.data.repository.PaymentRepository
 import com.commando.app.data.repository.PaymentResult
+import com.commando.app.data.repository.ProviderCheckout
+import com.commando.app.data.repository.StripeCheckoutOptions
 import com.commando.app.data.repository.TripRepository
 import com.commando.app.data.repository.TripResult
 import com.commando.app.model.OrderStatus
@@ -16,6 +18,7 @@ import com.commando.app.model.Payment
 import com.commando.app.model.PaymentMethod
 import com.commando.app.model.PaymentStatus
 import com.commando.app.ui.session.SessionGuard
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -23,14 +26,18 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
 /** Payment rejections that mean the stored order changed; checkout re-reads it. */
 private val STALE_ORDER =
     setOf(PaymentError.INELIGIBLE, PaymentError.PERMISSION_DENIED, PaymentError.NOT_FOUND)
 
+/** Credentials passed in memory to the Stripe SDK for one presentation. */
+internal class StripeCheckoutPresentation(val publishableKey: String, val clientSecret: String)
+
 /**
- * Loads the persisted order total and payment for its requester and submits simulated payments.
+ * Loads the persisted order total and payment for its requester and opens checkout.
  *
  * Amount, identity and eligibility are re-derived by the repository; this ViewModel only prevents
  * duplicate submissions while one is in flight and discards results once the session changes.
@@ -50,13 +57,18 @@ class CheckoutViewModel(
   private val payments = paymentRepositoryFactory {
     if (session.hasEnded()) null else session.initialUserId
   }
+  private val provider = payments as? ProviderCheckout
+  private var providerOptions: StripeCheckoutOptions? = null
+  private val presentations = Channel<StripeCheckoutPresentation>(Channel.CONFLATED)
+  internal val providerPresentations = presentations.receiveAsFlow()
+  internal val usesProvider = provider != null
+  private var providerFailed = false
   private var loading = false
 
   init {
-    viewModelScope.launch {
-      sessionChanges.collect {
-        if (session.hasEnded(it)) mutableState.value = CheckoutUiState.SessionEnded
-      }
+    viewModelScope.launch { sessionChanges.collect { if (session.hasEnded(it)) endSession() } }
+    provider?.let { checkout ->
+      viewModelScope.launch { checkout.changes(orderId).collect { refresh() } }
     }
     load()
   }
@@ -74,7 +86,12 @@ class CheckoutViewModel(
   fun selectMethod(method: PaymentMethod) {
     if (endIfChanged()) return
     val content = mutableState.value as? CheckoutUiState.Content ?: return
-    if (content.canPay && !content.methodLocked)
+    if (
+        content.canPay &&
+            !content.methodLocked &&
+            !(usesProvider && content.needsReconciliation) &&
+            (content.providerMethods == null || method in content.providerMethods)
+    )
         mutableState.value = content.copy(selectedMethod = method, error = null)
   }
 
@@ -86,6 +103,9 @@ class CheckoutViewModel(
     if (endIfChanged()) return
     val content = mutableState.value as? CheckoutUiState.Content ?: return
     if (!content.canPay) return
+    provider?.let {
+      return payWithProvider(content, it)
+    }
     if (content.methodLocked) return load()
     mutableState.value = content.copy(processing = true, error = null)
     viewModelScope.launch {
@@ -111,7 +131,62 @@ class CheckoutViewModel(
     }
   }
 
-  private fun load() {
+  /** Releases only the current Stripe attempt, then reads its authoritative status. */
+  internal fun cancelAttempt() {
+    val checkout = provider ?: return
+    val content = mutableState.value as? CheckoutUiState.Content ?: return
+    if (endIfChanged() || content.processing || !content.methodLocked) return
+    mutableState.value = content.copy(processing = true, error = null)
+    viewModelScope.launch {
+      val result = guarded { checkout.cancelAttempt(orderId) }
+      if (endIfChanged()) return@launch
+      if (result is PaymentResult.Success) load()
+      else mutableState.value = content.copy(error = PaymentError.UNKNOWN, processing = false)
+    }
+  }
+
+  private fun payWithProvider(content: CheckoutUiState.Content, provider: ProviderCheckout) {
+    val options = providerOptions ?: return
+    if (!content.canResumeProvider) return
+    providerFailed = false
+    mutableState.value = content.copy(processing = true, error = null, providerFailed = false)
+    viewModelScope.launch {
+      val result =
+          guarded { provider.start(orderId, content.method) }
+              ?: PaymentResult.Error(PaymentError.UNKNOWN)
+      currentCoroutineContext().ensureActive()
+      if (endIfChanged()) return@launch
+      when (result) {
+        is PaymentResult.Success -> {
+          val secret = result.data.clientSecret
+          if (secret == null) {
+            load(waitingForProvider = true)
+          } else {
+            presentations.trySend(StripeCheckoutPresentation(options.publishableKey, secret))
+          }
+        }
+        is PaymentResult.Error ->
+            when (result.error) {
+              PaymentError.NOT_AUTHENTICATED -> endSession()
+              in STALE_ORDER -> load()
+              else -> mutableState.value = content.copy(processing = false, error = result.error)
+            }
+      }
+    }
+  }
+
+  /** The payment sheet only prompts a server read. It never declares an order paid. */
+  internal fun providerReturned(failed: Boolean, completed: Boolean = false) {
+    if (endIfChanged()) return
+    providerFailed = failed
+    load(waitingForProvider = completed)
+  }
+
+  /** Reject a queued presentation after sign-out or after the active checkout was cleared. */
+  internal fun canPresentProvider(): Boolean =
+      !endIfChanged() && (mutableState.value as? CheckoutUiState.Content)?.processing == true
+
+  private fun load(waitingForProvider: Boolean = false) {
     if (loading || endIfChanged()) return
     loading = true
     mutableState.value = CheckoutUiState.Loading
@@ -119,7 +194,11 @@ class CheckoutViewModel(
       try {
         val state = fetch()
         currentCoroutineContext().ensureActive()
-        if (!endIfChanged()) mutableState.value = state
+        if (!endIfChanged())
+            mutableState.value =
+                if (state is CheckoutUiState.Content && waitingForProvider && state.methodLocked)
+                    state.copy(providerNeedsRefresh = true)
+                else state
       } finally {
         loading = false
       }
@@ -149,17 +228,45 @@ class CheckoutViewModel(
     val payment: Payment? =
         when (val result = guarded { payments.getPayment(orderId) }) {
           is PaymentResult.Success -> result.data
-          is PaymentResult.Error ->
-              return if (result.error == PaymentError.NOT_AUTHENTICATED)
-                  CheckoutUiState.SessionEnded
-              else CheckoutUiState.LoadFailed
+          is PaymentResult.Error -> return paymentLoadFailure(result.error)
           null -> return CheckoutUiState.LoadFailed
         }
     // A confirmed payment stays viewable as a receipt after the order moves on.
     val payable = order.status == OrderStatus.ACCEPTED || payment?.status == PaymentStatus.CONFIRMED
-    return if (payable) CheckoutUiState.Content(order, trip, payment)
-    else CheckoutUiState.Ineligible
+    if (!payable) return CheckoutUiState.Ineligible
+    val content = CheckoutUiState.Content(order, trip, payment)
+    if (provider == null || payment?.status == PaymentStatus.CONFIRMED) return content
+    return loadProviderOptions(content, provider)
   }
+
+  private suspend fun loadProviderOptions(
+      content: CheckoutUiState.Content,
+      checkout: ProviderCheckout,
+  ): CheckoutUiState {
+    val options =
+        providerOptions
+            ?: when (val result = guarded { checkout.options() }) {
+              is PaymentResult.Success -> result.data.also { providerOptions = it }
+              is PaymentResult.Error -> return paymentLoadFailure(result.error)
+              null -> return CheckoutUiState.LoadFailed
+            }
+    val available = options.methods
+    val previous = content.payment?.method
+    return content.copy(
+        selectedMethod =
+            when {
+              previous != null && previous in available -> previous
+              PaymentMethod.CARD in available -> PaymentMethod.CARD
+              else -> available.firstOrNull() ?: PaymentMethod.CARD
+            },
+        providerMethods = available,
+        providerFailed = providerFailed,
+    )
+  }
+
+  private fun paymentLoadFailure(error: PaymentError): CheckoutUiState =
+      if (error == PaymentError.NOT_AUTHENTICATED) CheckoutUiState.SessionEnded
+      else CheckoutUiState.LoadFailed
 
   /**
    * Converts unexpected repository exceptions to null without swallowing cancellation. Kept local:
@@ -176,7 +283,13 @@ class CheckoutViewModel(
 
   private fun endIfChanged(): Boolean {
     if (!session.hasEnded()) return false
-    mutableState.value = CheckoutUiState.SessionEnded
+    endSession()
     return true
+  }
+
+  private fun endSession() {
+    presentations.tryReceive()
+    providerOptions = null
+    mutableState.value = CheckoutUiState.SessionEnded
   }
 }

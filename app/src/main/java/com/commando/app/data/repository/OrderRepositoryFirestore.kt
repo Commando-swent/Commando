@@ -10,12 +10,14 @@ import com.commando.app.model.Order
 import com.commando.app.model.OrderDecision
 import com.commando.app.model.OrderDraft
 import com.commando.app.model.OrderStatus
+import com.commando.app.model.Payment
 import com.commando.app.model.authorizesHandoff
 import com.commando.app.model.blocksTripCompletion
 import com.google.firebase.FirebaseApp
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -615,8 +617,25 @@ internal class FirebaseOrderFirestoreDataSource(
         } catch (_: PaymentFailure) {
           null
         }
-    val authorized = document.toOrder()?.let { payment.authorizesHandoff(it) } == true
-    if (read("refunds").exists() || !authorized) throw HandoffPaymentNotConfirmed()
+    val order = document.toOrder() ?: throw HandoffPaymentNotConfirmed()
+    val settlement = read("orderSettlements")
+    if (read("refunds").exists() || !settlementAuthorizesHandoff(payment, order, settlement)) {
+      throw HandoffPaymentNotConfirmed()
+    }
+  }
+
+  /** Mirrors matchesHandoffSettlement in firestore.rules for the transaction's persisted reads. */
+  private fun settlementAuthorizesHandoff(
+      payment: Payment?,
+      order: Order,
+      settlement: DocumentSnapshot,
+  ): Boolean {
+    if (payment?.provider != "stripe" || !payment.authorizesHandoff(order)) return false
+    return try {
+      payment.withSettlement(order, settlement.toFirestoreDocument()).finalAmountCents != null
+    } catch (_: PaymentFailure) {
+      false
+    }
   }
 
   /**

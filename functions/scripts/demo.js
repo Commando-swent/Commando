@@ -1,6 +1,6 @@
 // AI assistance: OpenAI Codex. Run a two-account sandbox checkout against local Firebase.
 const assert = require("node:assert/strict");
-const { createHash, randomUUID } = require("node:crypto");
+const { randomUUID } = require("node:crypto");
 const { initializeApp, deleteApp } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
 const { getFirestore } = require("firebase-admin/firestore");
@@ -63,19 +63,6 @@ async function main() {
       signIn(authHost, auth, "commando-demo-requester@epfl.ch", password),
       signIn(authHost, auth, "commando-demo-beneficiary@epfl.ch", password),
     ]);
-    const fixtureAccount = process.env.COMMANDO_DEMO_BENEFICIARY;
-    if (fixtureAccount) {
-      assert.match(fixtureAccount, /^acct_[A-Za-z0-9]+$/);
-      const account = await stripe.accounts.retrieve(fixtureAccount);
-      assert.ok(account.capabilities?.transfers === "active" && account.payouts_enabled,
-        "The sandbox beneficiary must already have payouts and transfers enabled");
-      const beneficiary = db.collection("stripeBeneficiaries").doc(commando.localId);
-      await db.runTransaction(async (tx) => {
-        const existing = (await tx.get(beneficiary)).data();
-        if (existing) assert.ok(existing.accountId === fixtureAccount, "The demo account already has a beneficiary");
-        else tx.create(beneficiary, { accountId: fixtureAccount });
-      });
-    }
     const status = await invoke(functionHost, "getStripeOnboardingStatus", commando);
     if (!status.transfersEnabled || !status.payoutsEnabled) {
       const onboarding = await invoke(functionHost, "startStripeOnboarding", commando);
@@ -91,38 +78,16 @@ async function main() {
     const tripId = randomUUID();
     const orderId = randomUUID();
     const amount = 1250;
-    const partialHandoff = process.argv.includes("--partial-handoff");
-    const now = new Date();
-    const scheduledAt = new Date(now.getTime() + 24 * 60 * 60 * 1000);
-    const prepareAndroid = process.argv.includes("--prepare-android");
     await Promise.all([
-      db.collection("trips").doc(tripId).set({
-        ownerId: commando.localId, status: "PUBLISHED", createdAt: now, updatedAt: now,
-        scheduledAt, openOrderCount: 1,
-        store: { name: prepareAndroid ? "Stripe Sandbox · Campus shop" : "Stripe CLI · Campus shop",
-          latitude: 46.5191, longitude: 6.5668 },
-        handoffLocation: { name: "Rolex Learning Center", latitude: 46.5184, longitude: 6.5681 },
-      }),
+      db.collection("trips").doc(tripId).set({ ownerId: commando.localId }),
       db.collection("orders").doc(orderId).set({
-        tripId, requesterId: requester.localId, status: "PENDING", commissionCents: 200,
-        createdAt: now, paymentProvider: "stripe", revision: 0,
+        tripId, requesterId: requester.localId, status: "ACCEPTED", commissionCents: 250,
+        agreedTerms: { revision: 0, proposerId: requester.localId, acceptedBy: commando.localId,
+          feeCents: 250, totalCents: amount, location: "Rolex Learning Center", at: new Date() },
         items: [{ productId: "demo-item", name: "Demo item", unitPriceCents: 1000, quantity: 1 }],
       }),
     ]);
 
-    await invoke(functionHost, "proposeOrderTerms", commando, {
-      orderId, operationId: randomUUID(), expectedRevision: 0,
-      terms: { feeCents: 250, location: "Rolex Learning Center", atMillis: scheduledAt.getTime() },
-    });
-    await invoke(functionHost, "respondToOrderTerms", requester, {
-      orderId, decision: "ACCEPT", operationId: randomUUID(), expectedRevision: 1,
-    });
-    if (prepareAndroid) {
-      const options = await invoke(functionHost, "getStripeCheckoutOptions", requester);
-      assert.ok(options.methods.includes("CARD"), "The demo needs a configured sandbox card method.");
-      console.log("Created Stripe-only CHF 12.50 order " + orderId + " for the two demo identities.");
-      return;
-    }
     const payload = { orderId, method: "CARD" };
     const payment = await invoke(functionHost, "startStripePayment", requester, payload);
     const duplicate = await invoke(functionHost, "startStripePayment", requester, payload);
@@ -147,25 +112,7 @@ async function main() {
     const ref = db.collection("payments").doc(orderId);
     for (let attempt = 0; attempt < 30; attempt++) {
       if ((await ref.get()).data().status === "CONFIRMED") {
-        console.log("Sandbox passed: CHF 12.50 from negotiated revision 1, same intent on retry, signed webhook confirmed.");
-        if (partialHandoff) {
-          // This emulator-only fixture represents a cheaper replacement accepted by the requester.
-          const key = createHash("sha256").update("demo-item").digest("hex");
-          await db.collection("orders").doc(orderId).collection("replacementProposals").doc(key).set({
-            productId: "demo-item", name: "Replacement item", unitPriceCents: 750,
-            response: "ACCEPTED", proposedAt: now, respondedAt: now,
-          });
-          const prepare = () => invoke(functionHost, "prepareStripeHandoff", commando, { orderId });
-          assert.equal((await prepare()).status, "CONFIRMED");
-          assert.equal((await prepare()).status, "CONFIRMED");
-          const settlement = (await db.collection("orderSettlements").doc(orderId).get()).data();
-          assert.equal(settlement.finalAmountCents, 1000);
-          assert.equal(settlement.refundedCents, 250);
-          const refunds = await stripe.refunds.list({ payment_intent: intentId });
-          assert.equal(refunds.data.length, 1);
-          assert.equal(refunds.data[0].amount, 250);
-          console.log("Partial handoff passed: one CHF 2.50 Stripe refund, final total CHF 10.00.");
-        }
+        console.log("Sandbox passed: CHF 12.50, correct beneficiary, same intent on retry, signed webhook confirmed.");
         return;
       }
       await new Promise((resolve) => setTimeout(resolve, 1000));

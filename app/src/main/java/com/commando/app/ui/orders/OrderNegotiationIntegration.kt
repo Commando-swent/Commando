@@ -6,7 +6,7 @@ import com.commando.app.model.OfferStatus
 import com.commando.app.model.PaymentStatus
 import com.commando.app.model.totalCents
 
-/** Opt-in until #487 supplies persistence. Uses the existing payment route when configured. */
+/** Connects the existing negotiation UI and checkout to the repository supplied by #551. */
 data class OrderNegotiationIntegration(
     val repositoryFactory: (() -> String?) -> OrderNegotiationRepository,
 )

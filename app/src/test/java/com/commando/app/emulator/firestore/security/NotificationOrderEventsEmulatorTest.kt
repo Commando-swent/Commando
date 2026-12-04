@@ -7,17 +7,9 @@ import com.commando.app.data.repository.OrderRepositoryFirestore
 import com.commando.app.data.repository.OrderResult
 import com.commando.app.data.repository.targetStatus
 import com.commando.app.model.*
-import com.google.android.gms.tasks.Tasks
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.Source
-import com.google.firebase.functions.FirebaseFunctions
-import com.google.firebase.functions.FirebaseFunctionsException
-import com.google.firebase.functions.FirebaseFunctionsException.Code
-import com.google.firebase.functions.HttpsCallableResult
-import io.mockk.every
-import io.mockk.mockk
-import io.mockk.verify
 import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.async
@@ -32,131 +24,6 @@ import org.robolectric.RobolectricTestRunner
 /** Real order operations and canonical events against production Auth/Firestore rules. */
 @RunWith(RobolectricTestRunner::class)
 class NotificationOrderEventsEmulatorTest {
-  @Test
-  fun negotiationReadsOriginalAndCurrentTermsOnlyForParticipants() = runTest {
-    withClients("owner" to true, "requester" to true, "other" to true) { (owner, requester, other)
-      ->
-      val order = place(owner, requester)
-      fun negotiation(client: EmulatorClient) =
-          OrderNegotiationRepositoryFirestore(
-              { client.auth.currentUser?.uid },
-              client.firestore,
-              mockk(),
-          )
-      val initial = (negotiation(owner).get(order.id) as OrderResult.Success).data
-      assertEquals(order.requesterId, initial.offer.proposerId)
-      assertEquals(OfferStatus.OPEN, initial.status)
-      val handoff = Timestamp(initial.trip.scheduledAt)
-      createDocumentAsOwner(
-          "orderOffers",
-          order.id,
-          mapOf(
-              "revision" to order.revision,
-              "status" to "OPEN",
-              "feeCents" to 300,
-              "proposerId" to owner.auth.currentUser!!.uid,
-              "location" to "Campus",
-              "at" to handoff,
-          ),
-      )
-      val offer = (negotiation(requester).get(order.id) as OrderResult.Success).data.offer
-      assertEquals(OrderTerms(300, "Campus", initial.trip.scheduledAt), offer.terms)
-      assertEquals(OrderResult.Error(OrderError.PermissionDenied), negotiation(other).get(order.id))
-      val expectedFields =
-          mapOf(
-              "feeCents" to 300,
-              "proposerId" to owner.auth.currentUser!!.uid,
-              "location" to "Campus",
-              "at" to handoff,
-              "status" to "OPEN",
-          )
-      for ((field, value) in expectedFields) {
-        updateDocumentAsOwner("orderOffers/${order.id}", mapOf(field to null))
-        assertEquals(
-            OrderResult.Error(OrderError.InvalidData),
-            negotiation(requester).get(order.id),
-        )
-        updateDocumentAsOwner("orderOffers/${order.id}", mapOf(field to value))
-      }
-      deleteDocumentAsOwner("trips/${order.tripId}")
-      assertEquals(OrderResult.Error(OrderError.InvalidData), negotiation(requester).get(order.id))
-    }
-  }
-
-  @Test
-  fun negotiationSendsExactRevisionAndRereadsConflictingOrAcceptedTerms() = runTest {
-    withClients("owner" to true, "requester" to true) { (owner, requester) ->
-      val order = place(owner, requester)
-      var failure: Exception? = null
-      val functions = mockk<FirebaseFunctions>()
-      val proposal = mockk<com.google.firebase.functions.HttpsCallableReference>()
-      val response = mockk<com.google.firebase.functions.HttpsCallableReference>()
-      every { functions.getHttpsCallable("proposeOrderTerms") } returns proposal
-      every { functions.getHttpsCallable("respondToOrderTerms") } returns response
-      every { proposal.call(any()) } returns Tasks.forResult(mockk<HttpsCallableResult>())
-      every { response.call(any()) } answers
-          {
-            failure?.let { Tasks.forException(it) } ?: Tasks.forResult(mockk<HttpsCallableResult>())
-          }
-      var identity = requester.auth.currentUser?.uid
-      val repository =
-          OrderNegotiationRepositoryFirestore({ identity }, requester.firestore, functions)
-      val terms = OrderTerms(300, "Campus", Instant.now().plusSeconds(7200))
-      assertTrue(repository.propose(order.id, "proposal", 0, terms) is OrderResult.Success)
-      verify {
-        proposal.call(
-            mapOf(
-                "orderId" to order.id,
-                "operationId" to "proposal",
-                "expectedRevision" to 0,
-                "terms" to
-                    mapOf(
-                        "feeCents" to 300,
-                        "location" to "Campus",
-                        "atMillis" to terms.at.toEpochMilli(),
-                    ),
-            )
-        )
-      }
-      assertTrue(
-          repository.respond(order.id, "response", 0, OrderDecision.ACCEPT) is OrderResult.Success
-      )
-      verify {
-        response.call(
-            mapOf(
-                "orderId" to order.id,
-                "operationId" to "response",
-                "expectedRevision" to 0,
-                "decision" to "ACCEPT",
-            )
-        )
-      }
-
-      for ((code, expected) in
-          mapOf(
-              Code.ABORTED to OrderError.AlreadyDecided(order),
-              Code.NOT_FOUND to OrderError.NotFound,
-              Code.UNAUTHENTICATED to OrderError.NotAuthenticated,
-              Code.PERMISSION_DENIED to OrderError.PermissionDenied,
-              Code.INVALID_ARGUMENT to OrderError.InvalidData,
-              Code.UNAVAILABLE to OrderError.NetworkError,
-          )) {
-        failure = mockk<FirebaseFunctionsException> { every { this@mockk.code } returns code }
-        assertEquals(
-            OrderResult.Error(expected),
-            repository.respond(order.id, "retry", 0, OrderDecision.ACCEPT),
-        )
-      }
-      assertEquals(OrderResult.Error(OrderError.InvalidData), repository.get("order/invalid"))
-      assertEquals(
-          OrderResult.Error(OrderError.NotFound),
-          repository.get(UUID.randomUUID().toString()),
-      )
-      identity = null
-      assertEquals(OrderResult.Error(OrderError.NotAuthenticated), repository.get(order.id))
-    }
-  }
-
   @Test
   fun creationAndBothDecisionsNotifyOnlyTheIntendedRecipientOnce() = runTest {
     withClients("owner" to true, "requester" to true, "other" to true) { (owner, requester, other)

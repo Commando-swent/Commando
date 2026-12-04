@@ -151,27 +151,6 @@ script at Functions on port `49101`, Auth on `49199` and Firestore on `49180`.
    indicates verification or completion. A redirect by itself does not
    confirm the beneficiary's status.
 
-## Android requester checkout demo (#486)
-
-Set the matching `STRIPE_TEST_PUBLISHABLE_KEY` in the ignored `functions/.env.local`
-and use **Command’o Local**. TWINT appears only with an active Stripe configuration.
-With the local Firebase hosts and sandbox beneficiary configured as above, run
-`npm --prefix functions run demo -- --prepare-android`. The fixture accounts are
-`commando-demo-requester@epfl.ch` and `commando-demo-beneficiary@epfl.ch`, with
-`COMMANDO_DEMO_PASSWORD`. An emulator can reuse a ready test beneficiary via
-`COMMANDO_DEMO_BENEFICIARY`. Alternate ports use `-PcommandoLocalAuthPort`,
-`-PcommandoLocalFirestorePort` and `-PcommandoLocalFunctionsPort`.
-
-From **Orders**, open **Stripe Sandbox · Campus shop** as requester and resume
-or complete checkout using a [Stripe test card](https://docs.stripe.com/testing#cards).
-The accepted counteroffer is CHF 12.50. On the Commando account, open the same
-order to check its status. Use `--partial-handoff` for the CLI scenario with
-one CHF 2.50 Stripe refund and a CHF 10.00 final amount. A signed payment
-webhook confirms the capture.
-
-Deploy the callables, Firestore rules and APK together. Stripe checkout requires
-a persisted agreement. Existing direct acceptances may need migration.
-
 ## S9 activation requirements
 
 - Verify the team or organization operating the Swiss platform with Stripe.

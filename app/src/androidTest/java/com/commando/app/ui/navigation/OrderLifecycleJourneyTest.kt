@@ -227,7 +227,6 @@ class OrderLifecycleJourneyTest {
           orders.markReadyForHandoff(pending.id),
       )
       assertDeniedStatusWrite(client, pending.id, OrderStatus.READY_FOR_HANDOFF)
-      stripeHandoffFixture(host, pending)
       back() // Incoming Orders owns the shopping-checklist entry point.
       click(IncomingOrdersTestTags.OPEN_CHECKLIST)
       val purchasedTag = ShoppingChecklistTestTags.ITEM_PREFIX + product.id
@@ -244,6 +243,25 @@ class OrderLifecycleJourneyTest {
       )
       back()
       click(incoming)
+      // The provider settles while Order Details is open. Refresh if its first read was earlier.
+      stripeHandoffFixture(host, pending)
+      val paid =
+          PaymentRepositoryFirestore({ client.auth.currentUser?.uid }, client.firestore)
+              .getPayment(pending.id)
+      assertTrue("Commando could not read the Stripe fixture: $paid", paid is PaymentResult.Success)
+      assertEquals(PaymentStatus.CONFIRMED, (paid as PaymentResult.Success).data?.status)
+      if (
+          compose.onAllNodesWithTag(OrderRefundTestTags.REFRESH).fetchSemanticsNodes().isNotEmpty()
+      ) {
+        click(OrderRefundTestTags.REFRESH)
+      } else if (
+          compose
+              .onAllNodesWithTag(OrderDetailsTestTags.HANDOFF_PAYMENT_REFRESH)
+              .fetchSemanticsNodes()
+              .isNotEmpty()
+      ) {
+        click(OrderDetailsTestTags.HANDOFF_PAYMENT_REFRESH)
+      }
       assertActions(OrderDetailsTestTags.MARK_READY_FOR_HANDOFF, OrderDetailsTestTags.CANCEL)
       click(OrderDetailsTestTags.MARK_READY_FOR_HANDOFF)
       assertStatus(OrderStatus.READY_FOR_HANDOFF)
@@ -327,7 +345,7 @@ class OrderLifecycleJourneyTest {
     for (tag in actions) {
       val node = compose.onNodeWithTag(tag)
       if (tag in allowed) {
-        compose.waitUntil(ORDER_JOURNEY_WAIT_MILLIS) {
+        compose.waitUntil("Enabled order action $tag", ORDER_JOURNEY_WAIT_MILLIS) {
           compose.onAllNodes(hasTestTag(tag) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
         }
         node.assertIsEnabled()

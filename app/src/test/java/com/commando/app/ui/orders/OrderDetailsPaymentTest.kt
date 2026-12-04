@@ -3,6 +3,7 @@ package com.commando.app.ui.orders
 // AI assistance: Claude Code (#419).
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import com.commando.app.R
 import com.commando.app.data.repository.FakeOrderRepository
 import com.commando.app.data.repository.FakePaymentRepository
 import com.commando.app.data.repository.FakeTripRepository
@@ -43,6 +44,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /** One requester's accepted order: 3 × CHF 2.30 + CHF 1.50 commission = CHF 8.40. */
@@ -487,11 +489,15 @@ class OrderDetailsPaymentScreenTest {
         ),
         onPaymentRefresh = { events += "refresh" },
     )
+    val resources = RuntimeEnvironment.getApplication().resources
     compose
-        .onNodeWithText("Wait for the payment to settle before cancelling this order.")
+        .onNodeWithText(resources.getString(R.string.payment_cancellation_wait))
         .performScrollTo()
         .assertExists()
-    compose.onNodeWithText("Check payment status").performScrollTo().performClick()
+    compose
+        .onNodeWithText(resources.getString(R.string.payment_check_status))
+        .performScrollTo()
+        .performClick()
     assertEquals(listOf("refresh"), events)
   }
 

@@ -4,9 +4,11 @@ package com.commando.app.ui.navigation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.commando.app.R
 import com.commando.app.ui.orders.CheckoutViewModel
 import com.stripe.android.PaymentConfiguration
 import com.stripe.android.paymentsheet.PaymentSheet
@@ -16,6 +18,7 @@ import com.stripe.android.paymentsheet.PaymentSheetResult
 @Composable
 internal fun StripeCheckoutPresentationEffect(model: CheckoutViewModel) {
   val context = LocalContext.current
+  val merchantName = stringResource(R.string.app_name)
   val lifecycle = LocalLifecycleOwner.current.lifecycle
   val paymentSheet =
       PaymentSheet.Builder { result ->
@@ -25,14 +28,14 @@ internal fun StripeCheckoutPresentationEffect(model: CheckoutViewModel) {
             )
           }
           .build()
-  LaunchedEffect(model, lifecycle, context) {
+  LaunchedEffect(model, lifecycle, context, merchantName) {
     lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
       model.providerPresentations.collect { presentation ->
         if (model.canPresentProvider()) {
           PaymentConfiguration.init(context.applicationContext, presentation.publishableKey)
           paymentSheet.presentWithPaymentIntent(
               presentation.clientSecret,
-              PaymentSheet.Configuration.Builder("Command’o")
+              PaymentSheet.Configuration.Builder(merchantName)
                   .allowsDelayedPaymentMethods(false)
                   .build(),
           )

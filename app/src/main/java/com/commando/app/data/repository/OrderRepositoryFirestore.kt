@@ -10,12 +10,14 @@ import com.commando.app.model.Order
 import com.commando.app.model.OrderDecision
 import com.commando.app.model.OrderDraft
 import com.commando.app.model.OrderStatus
+import com.commando.app.model.Payment
 import com.commando.app.model.PaymentStatus
 import com.commando.app.model.blocksTripCompletion
 import com.google.firebase.FirebaseApp
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -617,24 +619,35 @@ internal class FirebaseOrderFirestoreDataSource(
         }
     val order = document.toOrder() ?: throw HandoffPaymentNotConfirmed()
     val settlement = read("orderSettlements")
-    val captured = settlement.getLong("capturedCents")
-    val refunded = settlement.getLong("refundedCents")
-    val final = settlement.getLong("finalAmountCents")
-    val authorized =
-        payment != null &&
-            payment.provider == "stripe" &&
-            payment.status == PaymentStatus.CONFIRMED &&
-            payment.orderId == order.id &&
-            payment.requesterId == order.requesterId &&
-            captured == payment.amountCents &&
-            refunded != null &&
-            refunded in 0..payment.amountCents &&
-            final == payment.amountCents - refunded &&
-            settlement.getString("orderId") == order.id &&
-            settlement.getString("requesterId") == order.requesterId &&
-            settlement.getLong("termsRevision") == order.revision.toLong() &&
-            settlement.getString("status") == "CONFIRMED"
-    if (read("refunds").exists() || !authorized) throw HandoffPaymentNotConfirmed()
+    if (read("refunds").exists() || !settlementAuthorizesHandoff(payment, order, settlement)) {
+      throw HandoffPaymentNotConfirmed()
+    }
+  }
+
+  /** Mirrors matchesHandoffSettlement in firestore.rules for the transaction's persisted reads. */
+  private fun settlementAuthorizesHandoff(
+      payment: Payment?,
+      order: Order,
+      settlement: DocumentSnapshot,
+  ): Boolean {
+    if (
+        payment == null ||
+            payment.provider != "stripe" ||
+            payment.status != PaymentStatus.CONFIRMED ||
+            payment.amountCents <= 0 ||
+            payment.orderId != order.id ||
+            payment.requesterId != order.requesterId
+    )
+        return false
+
+    val refunded = settlement.getLong("refundedCents") ?: return false
+    return settlement.getString("status") == "CONFIRMED" &&
+        settlement.getString("orderId") == order.id &&
+        settlement.getString("requesterId") == order.requesterId &&
+        settlement.getLong("termsRevision") == order.revision.toLong() &&
+        settlement.getLong("capturedCents") == payment.amountCents &&
+        refunded in 0..payment.amountCents &&
+        settlement.getLong("finalAmountCents") == payment.amountCents - refunded
   }
 
   /**

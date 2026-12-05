@@ -21,10 +21,14 @@ import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
+import com.commando.app.data.repository.DeliveryProgressRepository
 import com.commando.app.data.repository.PaymentRepository
 import com.commando.app.data.repository.RatingRepository
+import com.commando.app.model.OrderStatus
 import com.commando.app.ui.orders.CheckoutScreen
 import com.commando.app.ui.orders.CheckoutViewModel
+import com.commando.app.ui.orders.DeliveryProgressPanel
+import com.commando.app.ui.orders.DeliveryProgressViewModel
 import com.commando.app.ui.orders.IncomingOrdersScreen
 import com.commando.app.ui.orders.IncomingOrdersViewModel
 import com.commando.app.ui.orders.MyOrdersScreen
@@ -61,6 +65,7 @@ internal fun NavGraphBuilder.ordersRoutes(
     online: StateFlow<Boolean>,
     onBrowseTrips: () -> Unit,
     negotiation: OrderNegotiationIntegration? = null,
+    deliveryFactory: ((() -> String?) -> DeliveryProgressRepository)? = null,
 ) {
   val orders = session.orders
   val tripRepository = session.trips
@@ -122,9 +127,37 @@ internal fun NavGraphBuilder.ordersRoutes(
       }
     }
     negotiationModel?.let { RefreshOnResume(it, it::refresh) }
+    val progress: DeliveryProgressViewModel? = deliveryFactory?.let { factory ->
+      viewModel(viewModelStoreOwner = entry) {
+        DeliveryProgressViewModel(
+            orderId,
+            factory(orders::currentUserId),
+            orders::currentUserId,
+            orders.sessionChanges,
+            online,
+        )
+      }
+    }
     val state by model.uiState.collectAsState()
     val ratingState by model.ratingState.collectAsState()
     OrderDetailsScreen(
+        delivery =
+            progress?.let { controller ->
+              {
+                val deliveryState by controller.state.collectAsState()
+                val content = state as? OrderDetailsUiState.Content
+                if (
+                    content?.order?.status in
+                        listOf(OrderStatus.ACCEPTED, OrderStatus.READY_FOR_HANDOFF)
+                )
+                    DeliveryProgressPanel(
+                        deliveryState,
+                        content?.trip?.ownerId == userId,
+                        controller::update,
+                        controller::retry,
+                    )
+              }
+            },
         state = state,
         ratingState = ratingState,
         onRatingScore = model::selectScore,

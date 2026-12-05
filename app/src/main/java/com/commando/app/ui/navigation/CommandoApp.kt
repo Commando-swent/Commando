@@ -61,6 +61,7 @@ import com.commando.app.data.connectivity.AndroidConnectivityMonitor
 import com.commando.app.data.connectivity.ConnectivityMonitor
 import com.commando.app.data.location.DeviceLocationProvider
 import com.commando.app.data.repository.CommandoPositionRepository
+import com.commando.app.data.repository.DeliveryProgressRepository
 import com.commando.app.data.repository.NotificationRepository
 import com.commando.app.data.repository.OrderChatRepository
 import com.commando.app.data.repository.OrderChatRepositoryFirestore
@@ -132,6 +133,7 @@ fun CommandoApp(
     tripRepositoryFactory: ((() -> String?) -> TripRepository)? = null,
     cachePurger: FirestoreCachePurger? = null,
     negotiation: OrderNegotiationIntegration? = null,
+    deliveryFactory: ((() -> String?) -> DeliveryProgressRepository)? = null,
 ) {
   val context = LocalContext.current
   val clearSessionError = stringResource(R.string.auth_google_clear_error)
@@ -240,6 +242,7 @@ fun CommandoApp(
                   ratingRepositoryFactory ?: { identity -> RatingRepositoryFirestore(identity) },
               paymentRepositoryFactory = paymentRepositoryFactory,
               negotiation = negotiation,
+              deliveryFactory = deliveryFactory,
               chatRepositoryFactory = chatRepositoryFactory,
               savedSearches = session.savedSearches,
               userId = user.uid,
@@ -293,6 +296,7 @@ private fun AuthenticatedApp(
     ratingRepositoryFactory: (() -> String?) -> RatingRepository,
     paymentRepositoryFactory: ((() -> String?) -> PaymentRepository)?,
     negotiation: OrderNegotiationIntegration?,
+    deliveryFactory: ((() -> String?) -> DeliveryProgressRepository)?,
     chatRepositoryFactory: ((() -> String?) -> OrderChatRepository)?,
     savedSearches: SavedTripSearchRepository,
     userId: String,
@@ -447,6 +451,7 @@ private fun AuthenticatedApp(
           ratingRepositoryFactory = ratingRepositoryFactory,
           paymentRepositoryFactory = paymentRepositoryFactory,
           negotiation = negotiation,
+          deliveryFactory = deliveryFactory,
           onBrowseTrips = {
             appViewModel.switchMode(AppMode.Requester)
             navController.openScreen(CommandoScreens.AvailableTrips)

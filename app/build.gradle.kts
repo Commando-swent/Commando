@@ -120,10 +120,16 @@ sonar {
     property("sonar.organization", "commando-swent")
     property("sonar.host.url", "https://sonarcloud.io")
 
+    // Resolve LCOV paths from the checkout and keep the scanner's Android sources.
+    property("sonar.projectBaseDir", rootProject.projectDir)
+    val androidSources = (properties["sonar.sources"] as? Collection<*>).orEmpty()
+    property("sonar.sources", androidSources + rootProject.file("functions/src"))
+    property("sonar.javascript.lcov.reportPaths", "functions-lcov.info")
+
     // Previews are IDE-only fixtures compiled in debug, not release application code.
     property(
         "sonar.coverage.exclusions",
-        "src/debug/java/**/MainActivityPreviews.kt,src/debug/java/**/CheckoutPreviews.kt",
+        "app/src/debug/java/**/MainActivityPreviews.kt,app/src/debug/java/**/CheckoutPreviews.kt",
     )
 
     property(

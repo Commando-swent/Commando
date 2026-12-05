@@ -155,7 +155,7 @@
     <string name="category_toys_gifts">Jeux &amp; cadeaux</string>
     <string name="category_other">Autres</string>
     <string name="create_trip_store_label">Magasins</string>
-    <string name="create_trip_store_placeholder">Choisissez un ou plusieurs magasins</string>
+    <string name="create_trip_store_placeholder">Choisissez un magasin</string>
     <string name="create_trip_store_helper">Les magasins du catalogue visités pendant ce trajet.</string>
     <string name="create_trip_date_label">Date</string>
     <string name="create_trip_date_placeholder">Choisissez une date</string>

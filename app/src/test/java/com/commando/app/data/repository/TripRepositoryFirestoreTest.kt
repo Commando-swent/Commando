@@ -144,7 +144,7 @@ class TripRepositoryFirestoreTest {
   fun publishTrip_acceptsCoordinateBoundaries() = runTest {
     val dataSource = InMemoryTripFirestoreDataSource()
     val repository = createRepository(dataSource)
-    val minimum = Location("Southwest", latitude = -90.0, longitude = -180.0)
+    val minimum = Location("Migros Southwest", latitude = -90.0, longitude = -180.0)
     val maximum = Location("Northeast", latitude = 90.0, longitude = 180.0)
 
     assertTrue(
@@ -316,7 +316,13 @@ class TripRepositoryFirestoreTest {
     val truncated = Timestamp(departure.epochSecond, 123_456_000)
     val dataSource =
         InMemoryTripFirestoreDataSource().apply {
-          documents[TRIP_ID] = validStoredTrip() + ("scheduledAt" to truncated)
+          documents[TRIP_ID] =
+              validStoredTrip() +
+                  mapOf(
+                      "scheduledAt" to truncated,
+                      "returnAt" to
+                          Timestamp(departure.plusSeconds(3_600).epochSecond, 123_456_000),
+                  )
         }
     val repository = createRepository(dataSource)
 
@@ -419,7 +425,7 @@ class TripRepositoryFirestoreTest {
   fun getTripById_acceptsFirestoreIntegerCoordinates() = runTest {
     val dataSource = InMemoryTripFirestoreDataSource()
     val integerLocation =
-        mapOf("name" to "Integer coordinates", "latitude" to 46L, "longitude" to 6L)
+        mapOf("name" to "Migros integer coordinates", "latitude" to 46L, "longitude" to 6L)
     dataSource.documents["integer-coordinates"] =
         validStoredTrip() +
             mapOf(
@@ -429,8 +435,8 @@ class TripRepositoryFirestoreTest {
 
     val trip = createRepository(dataSource).getTripById("integer-coordinates").successData()
 
-    assertEquals(Location("Integer coordinates", 46.0, 6.0), trip.store)
-    assertEquals(Location("Integer coordinates", 46.0, 6.0), trip.handoffLocation)
+    assertEquals(Location("Migros integer coordinates", 46.0, 6.0), trip.store)
+    assertEquals(Location("Migros integer coordinates", 46.0, 6.0), trip.handoffLocation)
   }
 
   @Test

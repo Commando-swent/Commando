@@ -55,6 +55,9 @@ class CreateTripComponentsTest {
             CreateTripError.DATE_IN_PAST to "Choose today or a later date.",
             CreateTripError.TIME_REQUIRED to "Choose a time.",
             CreateTripError.TIME_IN_PAST to "That time has already passed.",
+            CreateTripError.RETURN_TIME_REQUIRED to "Choose a return time.",
+            CreateTripError.RETURN_NOT_AFTER_DEPARTURE to "Return must be after the shopping time.",
+            CreateTripError.CAPACITY_INVALID to "Enter a capacity of at least one order.",
             CreateTripError.HANDOFF_LOCATION_REQUIRED to
                 "Choose where you will hand over the groceries.",
         )

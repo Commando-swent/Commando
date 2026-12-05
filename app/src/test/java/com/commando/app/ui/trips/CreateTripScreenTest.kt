@@ -191,6 +191,8 @@ class CreateTripScreenTest {
       viewModel.setStore(STORE)
       viewModel.setDate(TODAY.plusDays(1))
       viewModel.setTime(LocalTime.of(18, 30))
+      viewModel.setReturnTime(LocalTime.of(19, 30))
+      viewModel.setCapacity("1")
       viewModel.setHandoffLocation(HANDOFF)
     }
 
@@ -223,6 +225,8 @@ class CreateTripScreenTest {
       setStore(STORE)
       setDate(TODAY.plusDays(1))
       setTime(LocalTime.of(18, 30))
+      setReturnTime(LocalTime.of(19, 30))
+      setCapacity("1")
       setHandoffLocation(HANDOFF)
       publish()
     }

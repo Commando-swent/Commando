@@ -508,10 +508,17 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
 
   /** Publishes a trip through the repository, then seeds [status] as the admin (clients cannot). */
   private suspend fun publish(owner: EmulatorClient, status: String): String {
-    val place = Location("EPFL", 46.5, 6.5)
+    val place = Location("Migros EPFL", 46.5, 6.5)
     val id =
         trips(owner)
-            .publishTrip(NewTrip(place, Instant.now().plusSeconds(TRIP_LEAD_SECONDS), place))
+            .publishTrip(
+                NewTrip(
+                    place,
+                    Instant.now().plusSeconds(TRIP_LEAD_SECONDS),
+                    place,
+                    capacity = 10,
+                )
+            )
             .successData()
             .id
     if (status != "PUBLISHED") updateDocumentAsOwner("trips/$id", mapOf("status" to status))

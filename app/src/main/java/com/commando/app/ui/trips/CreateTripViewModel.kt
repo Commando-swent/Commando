@@ -111,7 +111,8 @@ class CreateTripViewModel(
 
   fun setDate(date: LocalDate) = edit(Field.DATE) { copy(date = date) }
 
-  fun setTime(time: LocalTime) = edit(Field.TIME) { copy(time = time) }
+  fun setTime(time: LocalTime) =
+      edit(Field.TIME) { copy(time = time, returnTime = returnTime ?: time.plusHours(1)) }
 
   fun setReturnTime(time: LocalTime) = edit(Field.RETURN_TIME) { copy(returnTime = time) }
 

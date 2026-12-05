@@ -24,13 +24,14 @@ data class Trip(
    */
   fun isPublicationOf(intent: NewTrip): Boolean =
       store == intent.store &&
-          storeIds == intent.storeIds &&
           handoffLocation == intent.handoffLocation &&
-          capacity == intent.capacity &&
-          returnAt?.truncatedTo(ChronoUnit.MICROS) ==
-              intent.returnAt?.truncatedTo(ChronoUnit.MICROS) &&
           scheduledAt.truncatedTo(ChronoUnit.MICROS) ==
-              intent.scheduledAt.truncatedTo(ChronoUnit.MICROS)
+              intent.scheduledAt.truncatedTo(ChronoUnit.MICROS) &&
+          (capacity == null ||
+              (storeIds == intent.storeIds &&
+                  capacity == intent.capacity &&
+                  returnAt?.truncatedTo(ChronoUnit.MICROS) ==
+                      intent.returnAt.truncatedTo(ChronoUnit.MICROS)))
 }
 
 data class NewTrip(

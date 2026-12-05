@@ -101,8 +101,8 @@ class FakeTripRepositoryTest {
     val repository = createRepository()
     val boundaryLocations =
         listOf(
-            Location(name = "Southwest boundary", latitude = -90.0, longitude = -180.0),
-            Location(name = "Northeast boundary", latitude = 90.0, longitude = 180.0),
+            Location(name = "Migros southwest boundary", latitude = -90.0, longitude = -180.0),
+            Location(name = "Migros northeast boundary", latitude = 90.0, longitude = 180.0),
         )
 
     boundaryLocations.forEach { boundaryLocation ->

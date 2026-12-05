@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="create_trip_store_label">Stores</string>
-    <string name="create_trip_store_placeholder">Select one or more stores</string>
+    <string name="create_trip_store_placeholder">Select a store</string>
     <string name="create_trip_store_helper">Catalogue stores visited on this run.</string>
     <string name="create_trip_date_label">Date</string>
     <string name="create_trip_date_placeholder">Select date</string>

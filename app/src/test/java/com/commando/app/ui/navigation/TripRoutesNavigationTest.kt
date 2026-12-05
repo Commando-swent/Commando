@@ -9,6 +9,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.credentials.Credential
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.espresso.Espresso
 import com.commando.app.R
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
 import com.commando.app.data.repository.FakeOrderRepository
@@ -452,7 +453,8 @@ class TripRoutesNavigationTest {
     click(HomeTestTags.TRIP_ACTION)
     click(CreateTripScreenTestTags.STORE_FIELD)
     click(CreateTripScreenTestTags.locationOption("Coop Ecublens"))
-    click(CreateTripScreenTestTags.HANDOFF_LOCATION_FIELD)
+    Espresso.pressBack()
+    scrollAndClick(CreateTripScreenTestTags.HANDOFF_LOCATION_FIELD)
     click(CreateTripScreenTestTags.locationOption("CE building"))
     click(CreateTripScreenTestTags.DATE_FIELD)
     // Any day of next month is in the future; the default 12:00 time is then valid too.
@@ -461,6 +463,7 @@ class TripRoutesNavigationTest {
     confirmDialog()
     click(CreateTripScreenTestTags.TIME_FIELD)
     confirmDialog()
+    compose.onNodeWithTag(CreateTripScreenTestTags.CAPACITY_FIELD).performTextInput("1")
     click(CreateTripScreenTestTags.PUBLISH_BUTTON)
     compose.onNodeWithText(string(R.string.create_trip_published)).assertExists()
     // Virtual time: Home is reached once the short confirmation snackbar has timed out.

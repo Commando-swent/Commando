@@ -593,4 +593,6 @@
     <string name="delivery_waiting">En attente du suivi confirmé.</string>
     <string name="delivery_arrival_body">Votre Commando est sur place. Ouvrez la commande.</string>
     <string name="delivery_retry">Actualiser</string>
+    <string name="delivery_updating">Mise à jour du suivi…</string>
+    <string name="delivery_update_error">Suivi non mis à jour. Réessayez.</string>
 </resources>

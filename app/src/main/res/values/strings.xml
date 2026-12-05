@@ -71,4 +71,6 @@
     <string name="delivery_waiting">Waiting for confirmed progress.</string>
     <string name="delivery_arrival_body">Your Commando has arrived. Open the order.</string>
     <string name="delivery_retry">Refresh</string>
+    <string name="delivery_updating">Updating delivery progress…</string>
+    <string name="delivery_update_error">Progress not updated. Try again.</string>
 </resources>

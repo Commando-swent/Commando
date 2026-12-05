@@ -1,6 +1,6 @@
 package com.commando.app.ui.orders
 
-// AI assistance: OpenAI Codex.
+// AI assistance: OpenAI Codex. Claude Code reconciled callable and listener results after review.
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.commando.app.data.repository.DeliveryProgressRepository
@@ -22,6 +22,8 @@ class DeliveryProgressViewModel(
   private val user = currentUserId()
   private var ended = user == null
   private val mutable = MutableStateFlow(DeliveryProgressState())
+  /** The stage of an unresolved write; the listener confirming it settles the write. */
+  private var target: DeliveryStage? = null
   val state = mutable.asStateFlow()
 
   init {
@@ -48,6 +50,9 @@ class DeliveryProgressViewModel(
                                     stage = result.data,
                                     confirmed = true,
                                     failed = false,
+                                    // Server-confirmed target reconciles an uncertain write.
+                                    updateFailed =
+                                        mutable.value.updateFailed && result.data != target,
                                 )
                             is OrderResult.Error ->
                                 mutable.value.copy(stage = null, confirmed = false, failed = true)
@@ -69,7 +74,8 @@ class DeliveryProgressViewModel(
    */
   fun update(stage: DeliveryStage) {
     if (!validSession() || !online.value || !state.value.confirmed || state.value.busy) return
-    mutable.value = state.value.copy(busy = true, failed = false)
+    target = stage
+    mutable.value = state.value.copy(busy = true, updateFailed = false)
     viewModelScope.launch {
       val success =
           try {
@@ -79,16 +85,25 @@ class DeliveryProgressViewModel(
           } catch (_: Exception) {
             false
           }
-      if (validSession()) mutable.value = state.value.copy(busy = false, failed = !success)
+      if (!validSession()) return@launch
+      // Merge with the listener's newer state: keep its read failure, and treat a confirmed target
+      // as success even when the callable reply was lost.
+      val current = mutable.value
+      val reconciled = success || (current.confirmed && current.stage == stage)
+      mutable.value = current.copy(busy = false, updateFailed = !reconciled)
     }
   }
 }
 
-/** Read state never predicts success from the callable response. */
+/**
+ * Read state never predicts success from the callable response. [failed] is a listener (read)
+ * failure that needs a refresh; [updateFailed] is an unconfirmed write that keeps [stage].
+ */
 data class DeliveryProgressState(
     val stage: DeliveryStage? = null,
     val confirmed: Boolean = false,
     val busy: Boolean = false,
     val failed: Boolean = false,
     val online: Boolean = false,
+    val updateFailed: Boolean = false,
 )

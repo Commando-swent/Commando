@@ -127,6 +127,54 @@ class DeliveryProgressPanelTest {
   }
 
   @Test
+  fun failedUpdateKeepsTheConfirmedStageVisible() {
+    compose.setContent {
+      DeliveryProgressPanel(
+          DeliveryProgressState(
+              stage = DeliveryStage.SHOPPING,
+              confirmed = true,
+              online = true,
+              updateFailed = true,
+          ),
+          true,
+          {},
+      )
+    }
+    compose.onNodeWithTag(DeliveryProgressTestTags.STATUS).assertTextEquals("Shopping")
+    compose
+        .onNodeWithTag(DeliveryProgressTestTags.FEEDBACK)
+        .assertTextEquals("Progress not updated. Try again.")
+        .assertIsDisplayed()
+    compose.onNodeWithText("Refresh").assertDoesNotExist()
+  }
+
+  @Test
+  fun busyUpdateIsShownAndAnnouncedPolitely() {
+    compose.setContent {
+      DeliveryProgressPanel(
+          DeliveryProgressState(
+              stage = DeliveryStage.SHOPPING,
+              confirmed = true,
+              online = true,
+              busy = true,
+          ),
+          true,
+          {},
+      )
+    }
+    compose.onNodeWithTag(DeliveryProgressTestTags.STATUS).assertTextEquals("Shopping")
+    compose
+        .onNodeWithTag(DeliveryProgressTestTags.FEEDBACK)
+        .assertTextEquals("Updating delivery progress…")
+        .assert(
+            SemanticsMatcher.expectValue(
+                androidx.compose.ui.semantics.SemanticsProperties.LiveRegion,
+                androidx.compose.ui.semantics.LiveRegionMode.Polite,
+            )
+        )
+  }
+
+  @Test
   fun unconfirmedOwnerCannotMutateProgress() {
     compose.setContent { DeliveryProgressPanel(DeliveryProgressState(online = true), true, {}) }
     DeliveryStage.entries.forEach {

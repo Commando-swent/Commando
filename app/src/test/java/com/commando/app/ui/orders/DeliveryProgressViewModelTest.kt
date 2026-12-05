@@ -3,6 +3,7 @@ package com.commando.app.ui.orders
 // AI assistance: OpenAI Codex.
 import com.commando.app.MainDispatcherRule
 import com.commando.app.data.repository.*
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
@@ -104,7 +105,78 @@ class DeliveryProgressViewModelTest {
     vm.update(DeliveryStage.ARRIVED)
     advanceUntilIdle()
     assertEquals(DeliveryStage.SHOPPING, vm.state.value.stage)
+    assertTrue(vm.state.value.confirmed)
+    assertTrue(vm.state.value.updateFailed)
+    assertFalse(vm.state.value.failed)
+  }
+
+  @Test
+  fun listenerConfirmationBeforeLostReplyIsNotAnError() = runTest {
+    val vm = model()
+    updates.value = OrderResult.Success(DeliveryStage.SHOPPING)
+    advanceUntilIdle()
+    val reply = CompletableDeferred<OrderResult<Unit>>()
+    write = { reply.await() }
+    vm.update(DeliveryStage.ARRIVED)
+    advanceUntilIdle()
+    updates.value = OrderResult.Success(DeliveryStage.ARRIVED)
+    advanceUntilIdle()
+    reply.complete(OrderResult.Error(OrderError.Unknown))
+    advanceUntilIdle()
+    assertEquals(DeliveryStage.ARRIVED, vm.state.value.stage)
+    assertFalse(vm.state.value.updateFailed)
+    assertFalse(vm.state.value.busy)
+  }
+
+  @Test
+  fun listenerConfirmationAfterLostReplyClearsTheError() = runTest {
+    val vm = model()
+    updates.value = OrderResult.Success(DeliveryStage.SHOPPING)
+    advanceUntilIdle()
+    succeeds = false
+    vm.update(DeliveryStage.ARRIVED)
+    advanceUntilIdle()
+    assertTrue(vm.state.value.updateFailed)
+    updates.value = OrderResult.Success(DeliveryStage.ARRIVED)
+    advanceUntilIdle()
+    assertEquals(DeliveryStage.ARRIVED, vm.state.value.stage)
+    assertFalse(vm.state.value.updateFailed)
+  }
+
+  @Test
+  fun successfulReplyKeepsANewerListenerFailure() = runTest {
+    val vm = model()
+    updates.value = OrderResult.Success(DeliveryStage.SHOPPING)
+    advanceUntilIdle()
+    val reply = CompletableDeferred<OrderResult<Unit>>()
+    write = { reply.await() }
+    vm.update(DeliveryStage.ARRIVED)
+    advanceUntilIdle()
+    updates.value = OrderResult.Error(OrderError.Unknown)
+    advanceUntilIdle()
+    reply.complete(OrderResult.Success(Unit))
+    advanceUntilIdle()
     assertTrue(vm.state.value.failed)
+    assertFalse(vm.state.value.confirmed)
+    assertFalse(vm.state.value.updateFailed)
+    assertFalse(vm.state.value.busy)
+  }
+
+  @Test
+  fun listenerFailureBeforeFailedReplyKeepsBothSignals() = runTest {
+    val vm = model()
+    updates.value = OrderResult.Success(DeliveryStage.SHOPPING)
+    advanceUntilIdle()
+    val reply = CompletableDeferred<OrderResult<Unit>>()
+    write = { reply.await() }
+    vm.update(DeliveryStage.ARRIVED)
+    advanceUntilIdle()
+    updates.value = OrderResult.Error(OrderError.Unknown)
+    advanceUntilIdle()
+    reply.complete(OrderResult.Error(OrderError.Unknown))
+    advanceUntilIdle()
+    assertTrue(vm.state.value.failed)
+    assertTrue(vm.state.value.updateFailed)
   }
 
   @Test
@@ -164,14 +236,14 @@ class DeliveryProgressViewModelTest {
     write = { throw java.io.IOException("offline") }
     vm.update(DeliveryStage.ARRIVED)
     advanceUntilIdle()
-    assertTrue(vm.state.value.failed)
+    assertTrue(vm.state.value.updateFailed)
     assertFalse(vm.state.value.busy)
     assertEquals(DeliveryStage.SHOPPING, vm.state.value.stage)
     write = null
     vm.update(DeliveryStage.DELAYED)
     advanceUntilIdle()
     assertEquals(2, writes)
-    assertFalse(vm.state.value.failed)
+    assertFalse(vm.state.value.updateFailed)
   }
 
   @Test

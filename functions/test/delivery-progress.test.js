@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
 const { before, after, test } = require("node:test");
 const { initializeApp, deleteApp } = require("firebase-admin/app");
+const { getAuth } = require("firebase-admin/auth");
 const { getFirestore } = require("firebase-admin/firestore");
 const { updateDeliveryProgress } = require("../src/delivery-progress");
 let app, db;
@@ -74,4 +75,41 @@ test("rules deny direct client delivery writes including the owner", async () =>
 
 test("signed-out callers cannot update delivery", async () => {
   await assert.rejects(updateDeliveryProgress(db, null, { orderId: randomUUID(), state: "ARRIVED" }), { code: "unauthenticated" });
+});
+
+// Claude Code: the exported callable, not the helper, enforces the verified-campus boundary.
+test("callable requires a verified EPFL trip owner", async () => {
+  const functionsHost = process.env.FUNCTIONS_EMULATOR_HOST;
+  const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST;
+  assert.match(functionsHost ?? "", /^(127\.0\.0\.1|localhost):\d+$/);
+  assert.match(authHost ?? "", /^(127\.0\.0\.1|localhost):\d+$/);
+  const invoke = (token, data) => fetch(`http://${functionsHost}/demo-commando/europe-west6/updateDeliveryProgress`, {
+    method: "POST",
+    headers: { ...(token && { Authorization: "Bearer " + token }), "Content-Type": "application/json" },
+    body: JSON.stringify({ data }),
+  });
+  async function account(domain, emailVerified) {
+    const email = randomUUID() + "@" + domain, password = randomUUID();
+    const { uid } = await getAuth(app).createUser({ email, password, emailVerified });
+    const response = await fetch(`http://${authHost}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=local`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password, returnSecureToken: true }),
+    });
+    assert.equal(response.status, 200);
+    return { uid, idToken: (await response.json()).idToken };
+  }
+  const owner = await account("epfl.ch", true), requester = await account("epfl.ch", true);
+  const unverified = await account("epfl.ch", false), offCampus = await account("example.test", true);
+  const orderId = randomUUID(), tripId = randomUUID();
+  await db.doc("trips/" + tripId).set({ ownerId: owner.uid });
+  await db.doc("orders/" + orderId).set({ tripId, requesterId: requester.uid, status: "ACCEPTED" });
+  const data = { orderId, state: "ARRIVED" };
+  const progress = db.doc("deliveryProgress/" + orderId);
+  assert.equal((await invoke(undefined, data)).status, 401);
+  for (const caller of [unverified, offCampus, requester]) {
+    assert.equal((await invoke(caller.idToken, data)).status, 403);
+  }
+  assert.equal((await progress.get()).exists, false);
+  assert.equal((await invoke(owner.idToken, data)).status, 200);
+  assert.equal((await progress.get()).data().state, "ARRIVED");
 });

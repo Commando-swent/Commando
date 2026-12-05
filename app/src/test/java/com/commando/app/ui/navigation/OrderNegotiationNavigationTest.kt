@@ -18,6 +18,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.credentials.Credential
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
+import com.commando.app.data.repository.DeliveryProgressRepository
+import com.commando.app.data.repository.DeliveryStage
 import com.commando.app.data.repository.FakeCommandoPositionRepository
 import com.commando.app.data.repository.FakeOrderRepository
 import com.commando.app.data.repository.FakePaymentRepository
@@ -118,7 +120,11 @@ class OrderNegotiationNavigationTest {
         }
       }
 
-  private fun show(enabled: Boolean = true, payments: Boolean = true) = compose.setContent {
+  private fun show(
+      enabled: Boolean = true,
+      payments: Boolean = true,
+      delivery: DeliveryProgressRepository? = null,
+  ) = compose.setContent {
     SampleAppTheme {
       CommandoApp(
           auth,
@@ -138,6 +144,7 @@ class OrderNegotiationNavigationTest {
             FakeCommandoPositionRepository(MutableStateFlow(requester))
           },
           connectivityMonitor = FakeConnectivityMonitor(),
+          deliveryFactory = delivery?.let { repository -> { _ -> repository } },
           negotiation = if (!enabled) null else OrderNegotiationIntegration { negotiation },
           paymentRepositoryFactory =
               if (!payments) null
@@ -335,5 +342,28 @@ class OrderNegotiationNavigationTest {
     openOrder()
     tag(NegotiationTestTags.ACCEPT).performScrollTo().assertIsDisplayed()
     capture("requester-offer-fr")
+  }
+
+  @Test
+  fun requesterReadsDeliveryProgressWithoutOwnerControls() {
+    stored = counter.copy(order = counter.order.copy(status = OrderStatus.ACCEPTED))
+    val delivery =
+        object : DeliveryProgressRepository {
+          override fun observe(orderId: String) =
+              kotlinx.coroutines.flow.flowOf<OrderResult<DeliveryStage?>>(
+                  OrderResult.Success(DeliveryStage.ON_THE_WAY)
+              )
+
+          override suspend fun update(orderId: String, state: DeliveryStage): OrderResult<Unit> =
+              error("Requester must not write")
+        }
+    show(enabled = false, delivery = delivery)
+    openOrder()
+    compose.onNodeWithText("On the way").performScrollTo().assertIsDisplayed()
+    compose
+        .onNodeWithTag(
+            com.commando.app.ui.orders.DeliveryProgressTestTags.stage(DeliveryStage.ARRIVED)
+        )
+        .assertDoesNotExist()
   }
 }

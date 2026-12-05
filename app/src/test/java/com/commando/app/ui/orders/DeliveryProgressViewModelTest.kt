@@ -24,12 +24,20 @@ class DeliveryProgressViewModelTest {
   private val updates = MutableStateFlow<OrderResult<DeliveryStage?>>(OrderResult.Success(null))
   private var writes = 0
   private var succeeds = true
+  private var reads = 0
+  private var write: (suspend () -> OrderResult<Unit>)? = null
   private val repository =
       object : DeliveryProgressRepository {
-        override fun observe(orderId: String) = updates
+        override fun observe(orderId: String): Flow<OrderResult<DeliveryStage?>> {
+          reads++
+          return updates
+        }
 
         override suspend fun update(orderId: String, state: DeliveryStage): OrderResult<Unit> {
           writes++
+          write?.let {
+            return it()
+          }
           return if (succeeds) OrderResult.Success(Unit) else OrderResult.Error(OrderError.Unknown)
         }
       }
@@ -113,5 +121,85 @@ class DeliveryProgressViewModelTest {
     assertNull(vm.state.value.stage)
     vm.update(DeliveryStage.ARRIVED)
     assertEquals(0, writes)
+  }
+
+  @Test
+  fun failedReadClearsOldStateAndRetryReattachesWithoutWriting() = runTest {
+    val vm = model()
+    updates.value = OrderResult.Success(DeliveryStage.ARRIVED)
+    advanceUntilIdle()
+    updates.value = OrderResult.Error(OrderError.Unknown)
+    advanceUntilIdle()
+    assertNull(vm.state.value.stage)
+    assertFalse(vm.state.value.confirmed)
+    assertTrue(vm.state.value.failed)
+    vm.update(DeliveryStage.DELAYED)
+    vm.retry()
+    advanceUntilIdle()
+    assertEquals(2, reads)
+    assertEquals(0, writes)
+    updates.value = OrderResult.Success(DeliveryStage.DELAYED)
+    advanceUntilIdle()
+    assertFalse(vm.state.value.failed)
+    assertTrue(vm.state.value.confirmed)
+  }
+
+  @Test
+  fun signedOutModelCannotReadRetryOrWrite() = runTest {
+    user = null
+    val vm = model()
+    advanceUntilIdle()
+    vm.retry()
+    vm.update(DeliveryStage.ARRIVED)
+    advanceUntilIdle()
+    assertEquals(0, reads)
+    assertEquals(0, writes)
+  }
+
+  @Test
+  fun thrownWriteFailureKeepsConfirmedStageAndAllowsRetry() = runTest {
+    val vm = model()
+    updates.value = OrderResult.Success(DeliveryStage.SHOPPING)
+    advanceUntilIdle()
+    write = { throw java.io.IOException("offline") }
+    vm.update(DeliveryStage.ARRIVED)
+    advanceUntilIdle()
+    assertTrue(vm.state.value.failed)
+    assertFalse(vm.state.value.busy)
+    assertEquals(DeliveryStage.SHOPPING, vm.state.value.stage)
+    write = null
+    vm.update(DeliveryStage.DELAYED)
+    advanceUntilIdle()
+    assertEquals(2, writes)
+    assertFalse(vm.state.value.failed)
+  }
+
+  @Test
+  fun cancelledWriteIsNotReportedAsRepositoryFailure() = runTest {
+    val vm = model()
+    advanceUntilIdle()
+    write = { throw kotlinx.coroutines.CancellationException() }
+    vm.update(DeliveryStage.ARRIVED)
+    advanceUntilIdle()
+    assertFalse(vm.state.value.failed)
+  }
+
+  @Test
+  fun accountChangeDiscardsLateReadAndWriteResults() = runTest {
+    val vm = model()
+    advanceUntilIdle()
+    val pending = kotlinx.coroutines.CompletableDeferred<OrderResult<Unit>>()
+    write = { pending.await() }
+    vm.update(DeliveryStage.ARRIVED)
+    runCurrent()
+    user = "other"
+    updates.value = OrderResult.Success(DeliveryStage.ARRIVED)
+    pending.complete(OrderResult.Error(OrderError.Unknown))
+    advanceUntilIdle()
+    assertNull(vm.state.value.stage)
+    assertFalse(vm.state.value.failed)
+    vm.retry()
+    advanceUntilIdle()
+    assertEquals(1, reads)
   }
 }

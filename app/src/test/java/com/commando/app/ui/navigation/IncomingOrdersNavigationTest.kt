@@ -1,17 +1,22 @@
 package com.commando.app.ui.navigation
 
-// AI assistance: Claude Code (incoming orders #147, shopping checklist #193).
+// AI assistance: Claude Code (incoming orders #147, shopping checklist #193); OpenAI Codex
+// (delivery regressions).
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.credentials.Credential
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
+import com.commando.app.data.repository.DeliveryProgressRepository
+import com.commando.app.data.repository.DeliveryStage
 import com.commando.app.data.repository.FakeOrderRepository
 import com.commando.app.data.repository.FakeRatingRepository
 import com.commando.app.data.repository.FakeShoppingChecklistRepository
 import com.commando.app.data.repository.FakeTripRepository
+import com.commando.app.data.repository.OrderError
 import com.commando.app.data.repository.OrderRepository
+import com.commando.app.data.repository.OrderResult
 import com.commando.app.model.Location
 import com.commando.app.model.Order
 import com.commando.app.model.OrderItem
@@ -25,6 +30,7 @@ import com.commando.app.ui.orders.ShoppingChecklistTestTags
 import com.commando.app.ui.theme.SampleAppTheme
 import com.commando.app.ui.trips.MyTripsTestTags
 import java.time.Instant
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -70,11 +76,34 @@ class IncomingOrdersNavigationTest {
         override suspend fun clearSession() {}
       }
   private var sessions = 0
+  private var deliveryEnabled = false
+  private var status = OrderStatus.PENDING
+  private var progress =
+      MutableStateFlow<OrderResult<DeliveryStage?>>(OrderResult.Success(DeliveryStage.SHOPPING))
+  private var progressReads = 0
+  private var selected: DeliveryStage? = null
+  private val delivery =
+      object : DeliveryProgressRepository {
+        override fun observe(
+            orderId: String
+        ): kotlinx.coroutines.flow.Flow<OrderResult<DeliveryStage?>> {
+          assertEquals(order.id, orderId)
+          progressReads++
+          return progress
+        }
+
+        override suspend fun update(orderId: String, state: DeliveryStage): OrderResult<Unit> {
+          assertEquals(order.id, orderId)
+          selected = state
+          progress.value = OrderResult.Success(state)
+          return OrderResult.Success(Unit)
+        }
+      }
   // Each signed-in session gets its own store; only the first one holds bob's order.
   private val factory: (() -> String?) -> OrderRepository = { userId ->
     FakeOrderRepository(
         userId,
-        initialOrders = if (sessions++ == 0) listOf(order) else emptyList(),
+        initialOrders = if (sessions++ == 0) listOf(order.copy(status = status)) else emptyList(),
         tripRepository = trips,
     )
   }
@@ -87,6 +116,7 @@ class IncomingOrdersNavigationTest {
             trips,
             credentials,
             orderRepositoryFactory = factory,
+            deliveryFactory = if (deliveryEnabled) ({ _ -> delivery }) else null,
             ratingRepositoryFactory = { FakeRatingRepository(it, FakeOrderRepository(it), trips) },
             checklistRepositoryFactory = ::FakeShoppingChecklistRepository,
             connectivityMonitor = FakeConnectivityMonitor(),
@@ -175,5 +205,49 @@ class IncomingOrdersNavigationTest {
     compose.onNodeWithTag(NavigationTestTags.HOME_SCREEN).assertIsDisplayed()
     card().assertDoesNotExist()
     assertEquals(2, sessions)
+  }
+
+  @Test
+  fun acceptedOrderOwnerUpdatesConfirmedDeliveryProgress() {
+    deliveryEnabled = true
+    status = OrderStatus.ACCEPTED
+    openIncomingOrders()
+    card().performClick()
+    compose
+        .onNodeWithTag(
+            com.commando.app.ui.orders.DeliveryProgressTestTags.stage(DeliveryStage.ARRIVED)
+        )
+        .performScrollTo()
+        .performClick()
+    compose.runOnIdle { assertEquals(DeliveryStage.ARRIVED, selected) }
+    compose.onNode(hasText("Arrived") and !hasClickAction()).assertExists()
+  }
+
+  @Test
+  fun failedDeliveryReadRefreshesWithoutRepeatingMutation() {
+    deliveryEnabled = true
+    status = OrderStatus.READY_FOR_HANDOFF
+    progress.value = OrderResult.Error(OrderError.Unknown)
+    openIncomingOrders()
+    card().performClick()
+    compose.onNodeWithText("Refresh").performScrollTo().performClick()
+    compose.runOnIdle {
+      assertEquals(2, progressReads)
+      assertEquals(null, selected)
+      progress.value = OrderResult.Success(DeliveryStage.DELAYED)
+    }
+    compose.onNode(hasText("Delayed") and !hasClickAction()).assertExists()
+  }
+
+  @Test
+  fun pendingOrderDoesNotDisplayDeliveryControls() {
+    deliveryEnabled = true
+    openIncomingOrders()
+    card().performClick()
+    compose
+        .onNodeWithTag(
+            com.commando.app.ui.orders.DeliveryProgressTestTags.stage(DeliveryStage.ARRIVED)
+        )
+        .assertDoesNotExist()
   }
 }

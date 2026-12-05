@@ -90,4 +90,47 @@ class DeliveryProgressPanelTest {
     compose.onNodeWithTag(DeliveryProgressTestTags.stage(DeliveryStage.ARRIVED)).performClick()
     org.junit.Assert.assertEquals(DeliveryStage.ARRIVED, selected)
   }
+
+  @Test
+  fun failedReadShowsRetryAndInvokesItOnce() {
+    var retries = 0
+    compose.setContent {
+      DeliveryProgressPanel(
+          DeliveryProgressState(failed = true, online = true),
+          false,
+          {},
+          { retries++ },
+      )
+    }
+    compose.onNodeWithText("Refresh").performClick()
+    org.junit.Assert.assertEquals(1, retries)
+  }
+
+  @Test
+  fun offlineFailureCannotRetry() {
+    compose.setContent { DeliveryProgressPanel(DeliveryProgressState(failed = true), false, {}) }
+    compose.onNodeWithText("Refresh").assertIsNotEnabled()
+  }
+
+  @Test
+  fun busyOwnerCannotSendAnotherStage() {
+    compose.setContent {
+      DeliveryProgressPanel(
+          DeliveryProgressState(confirmed = true, online = true, busy = true),
+          true,
+          {},
+      )
+    }
+    DeliveryStage.entries.forEach {
+      compose.onNodeWithTag(DeliveryProgressTestTags.stage(it)).assertIsNotEnabled()
+    }
+  }
+
+  @Test
+  fun unconfirmedOwnerCannotMutateProgress() {
+    compose.setContent { DeliveryProgressPanel(DeliveryProgressState(online = true), true, {}) }
+    DeliveryStage.entries.forEach {
+      compose.onNodeWithTag(DeliveryProgressTestTags.stage(it)).assertIsNotEnabled()
+    }
+  }
 }

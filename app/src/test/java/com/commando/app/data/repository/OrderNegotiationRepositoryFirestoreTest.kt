@@ -452,6 +452,65 @@ class OrderNegotiationRepositoryFirestoreTest {
   }
 
   @Test
+  fun incoherentParticipantsOrRevisionFailClosed() {
+    for ((order, trip) in
+        listOf(
+            initial.order.copy(requesterId = " ") to initial.trip,
+            initial.order to initial.trip.copy(ownerId = " "),
+            initial.order.copy(revision = -1) to initial.trip,
+        )) {
+      assertNull(decodeNegotiation(order, trip, null, null))
+    }
+  }
+
+  @Test
+  fun outOfRangeRevisionIsMalformed() {
+    assertNull(
+        decodeNegotiation(
+            initial.order.copy(revision = 1),
+            initial.trip,
+            null,
+            offer(1L, initial.trip.ownerId) + ("revision" to Int.MAX_VALUE.toLong() + 1),
+        )
+    )
+  }
+
+  @Test
+  fun ownerCounterofferAcceptedByRequesterIsAgreed() {
+    val order = initial.order.copy(status = OrderStatus.ACCEPTED, revision = 1)
+    val agreed =
+        agreement() +
+            mapOf(
+                "revision" to 1L,
+                "proposerId" to initial.trip.ownerId,
+                "acceptedBy" to initial.order.requesterId,
+            )
+    val decoded = decodeNegotiation(order, initial.trip, agreed, null)!!
+    assertEquals(OfferStatus.AGREED, decoded.status)
+    assertEquals(initial.trip.ownerId, decoded.offer.proposerId)
+    assertNull(
+        decodeNegotiation(
+            order,
+            initial.trip,
+            agreed + ("acceptedBy" to initial.trip.ownerId),
+            null,
+        )
+    )
+  }
+
+  @Test
+  fun invalidInitialTripTermsFailClosed() {
+    val trip = initial.trip
+    for (invalid in
+        listOf(
+            trip.copy(handoffLocation = trip.handoffLocation.copy(name = " ")),
+            trip.copy(scheduledAt = Instant.EPOCH),
+        )) {
+      assertNull(decodeNegotiation(initial.order, invalid, null, null))
+    }
+  }
+
+  @Test
   fun terminalOrdersStayReadOnly() {
     for (status in listOf(OrderStatus.REJECTED, OrderStatus.CANCELLED)) {
       assertEquals(

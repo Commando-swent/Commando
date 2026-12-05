@@ -35,6 +35,56 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class OrderFirestoreSecurityRulesEmulatorTest {
   @Test
+  fun capacityReservesTheLastPlaceAtomicallyAndRejectsCounterBypass() = runTest {
+    withClients("owner" to true, "first" to true, "second" to true) { (owner, first, second) ->
+      val tripId = UUID.randomUUID().toString()
+      val now = Instant.now()
+      val location = mapOf("name" to "Migros", "latitude" to 46.5, "longitude" to 6.5)
+      createDocumentAsOwner(
+          "trips",
+          tripId,
+          mapOf(
+              "ownerId" to owner.auth.currentUser!!.uid,
+              "store" to location,
+              "storeIds" to listOf("migros"),
+              "capacity" to 1,
+              "acceptedOrderCount" to 0,
+              "scheduledAt" to Timestamp(now.epochSecond + 3600, 0),
+              "returnAt" to Timestamp(now.epochSecond + 7200, 0),
+              "handoffLocation" to location,
+              "status" to "PUBLISHED",
+              "createdAt" to Timestamp(now.epochSecond, 0),
+              "updatedAt" to Timestamp(now.epochSecond, 0),
+              "openOrderCount" to 0,
+          ),
+      )
+      val pending = listOf(createOrder(first, tripId), createOrder(second, tripId))
+      val gate = CompletableDeferred<Unit>()
+      val attempts = pending.map {
+        async(Dispatchers.Default) {
+          gate.await()
+          orders(owner).decideOrder(it.id, ACCEPT, it.revision)
+        }
+      }
+      gate.complete(Unit)
+
+      val outcomes = attempts.awaitAll()
+
+      assertEquals(1, outcomes.count { it is OrderResult.Success })
+      assertEquals(1, outcomes.count { it == OrderResult.Error(OrderError.TripFull) })
+      val trip = owner.firestore.collection("trips").document(tripId)
+      assertEquals(1L, trip.get(Source.SERVER).await().getLong("acceptedOrderCount"))
+      assertPermissionDenied { trip.update("acceptedOrderCount", 0).await() }
+      val winner = pending.single {
+        (orders(owner).getOrderById(it.id) as OrderResult.Success).data.status ==
+            OrderStatus.ACCEPTED
+      }
+      assertTrue(orders(owner).cancelAcceptedOrder(winner.id) is OrderResult.Success)
+      assertEquals(0L, trip.get(Source.SERVER).await().getLong("acceptedOrderCount"))
+    }
+  }
+
+  @Test
   fun deliverySummaryAndWitnessRequireCampusEligibility() =
       withReliability { owner, requester, order ->
         seedStripeHandoffPayment(
@@ -1772,21 +1822,21 @@ class OrderFirestoreSecurityRulesEmulatorTest {
   private suspend fun publish(owner: EmulatorClient): String {
     val time = Instant.now()
     val location = mapOf("name" to "EPFL", "latitude" to 46.5, "longitude" to 6.5)
-    return owner.firestore
-        .collection("trips")
-        .add(
-            mapOf(
-                "ownerId" to owner.auth.currentUser!!.uid,
-                "store" to location,
-                "handoffLocation" to location,
-                "status" to "PUBLISHED",
-                "scheduledAt" to Timestamp(time.epochSecond + 3600, 0),
-                "createdAt" to Timestamp(time.epochSecond, 0),
-                "updatedAt" to Timestamp(time.epochSecond, 0),
-                "openOrderCount" to 0,
-            )
-        )
-        .await()
-        .id
+    return UUID.randomUUID().toString().also {
+      createDocumentAsOwner(
+          "trips",
+          it,
+          mapOf(
+              "ownerId" to owner.auth.currentUser!!.uid,
+              "store" to location,
+              "handoffLocation" to location,
+              "status" to "PUBLISHED",
+              "scheduledAt" to Timestamp(time.epochSecond + 3600, 0),
+              "createdAt" to Timestamp(time.epochSecond, 0),
+              "updatedAt" to Timestamp(time.epochSecond, 0),
+              "openOrderCount" to 0,
+          ),
+      )
+    }
   }
 }

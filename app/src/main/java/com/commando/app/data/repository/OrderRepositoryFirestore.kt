@@ -11,6 +11,7 @@ import com.commando.app.model.OrderDecision
 import com.commando.app.model.OrderDraft
 import com.commando.app.model.OrderStatus
 import com.commando.app.model.Payment
+import com.commando.app.model.TripStatus
 import com.commando.app.model.authorizesHandoff
 import com.commando.app.model.blocksTripCompletion
 import com.google.firebase.FirebaseApp
@@ -246,6 +247,7 @@ internal constructor(
     } catch (exception: Exception) {
       currentCoroutineContext().ensureActive()
       if (!sameSession(uid)) return failure(OrderError.NotAuthenticated)
+      if (exception is TripFullException) return failure(OrderError.TripFull)
       if (exception is HandoffPaymentNotConfirmed) return failure(OrderError.PaymentNotConfirmed)
       val error = exception.toFirestoreFailure()
       failure(
@@ -533,6 +535,10 @@ internal class FirebaseOrderFirestoreDataSource(
       val ref = database.collection("orders").document(id)
       val document = transaction.readOrder(ref, uid, requester)
       val changesOrder = write && document.canTransition(from, expectedRevision)
+      val tracksCapacity =
+          changesOrder &&
+              ownerTransition != null &&
+              transaction.requireTripCapacity(document, ownerTransition)
       if (changesOrder && ownerTransition == OwnerOrderTransition.MARK_READY) {
         transaction.requireHandoffPayment(ref, document)
       }
@@ -552,6 +558,7 @@ internal class FirebaseOrderFirestoreDataSource(
             ownerId,
             ownerTransition,
             countLateCancellation,
+            tracksCapacity,
         )
       } else document
     }
@@ -578,6 +585,7 @@ internal class FirebaseOrderFirestoreDataSource(
       ownerId: String?,
       ownerTransition: OwnerOrderTransition?,
       countLateCancellation: Boolean,
+      tracksCapacity: Boolean,
   ): OrderFirestoreDocument {
     ownerId?.let {
       if (target == OrderStatus.DELIVERED || countLateCancellation) {
@@ -592,12 +600,48 @@ internal class FirebaseOrderFirestoreDataSource(
     if (target != OrderStatus.CANCELLED) {
       ownerTransition?.let { setDecisionEvent(ref, document, it) }
     }
-    if (!target.blocksTripCompletion()) {
-      val tripId = document.data.getValue("tripId") as String
-      update(tripReference(tripId), openOrderCountMove(-1))
+    val tripId = document.data.getValue("tripId") as String
+    val tripUpdates = mutableMapOf<String, Any>()
+    if (tracksCapacity) {
+      tripUpdates[FIELD_ACCEPTED_ORDER_COUNT] =
+          FieldValue.increment(if (target == OrderStatus.ACCEPTED) 1 else -1)
+    }
+    if (!target.blocksTripCompletion()) tripUpdates.putAll(openOrderCountMove(-1))
+    if (tripUpdates.isNotEmpty()) {
+      update(tripReference(tripId), tripUpdates)
       set(counterWitness(tripId), mapOf(FIELD_LAST_ORDER_ID to ref.id))
     }
     return document.copy(data = document.data + ("status" to status))
+  }
+
+  /** Legacy trips remain unlimited; capacity trips reserve/release in this order transaction. */
+  private fun Transaction.requireTripCapacity(
+      order: OrderFirestoreDocument,
+      transition: OwnerOrderTransition,
+  ): Boolean {
+    if (
+        transition != OwnerOrderTransition.ACCEPT &&
+            transition != OwnerOrderTransition.CANCEL_ACCEPTED
+    )
+        return false
+    val tripId =
+        order.data["tripId"] as? String
+            ?: throw transitionError(FirebaseFirestoreException.Code.INVALID_ARGUMENT)
+    val trip = get(tripReference(tripId))
+    val capacity = trip.getLong("capacity") ?: return false
+    val accepted =
+        trip.getLong(FIELD_ACCEPTED_ORDER_COUNT)
+            ?: throw transitionError(FirebaseFirestoreException.Code.INVALID_ARGUMENT)
+    if (capacity <= 0 || accepted < 0 || accepted > capacity) {
+      throw transitionError(FirebaseFirestoreException.Code.INVALID_ARGUMENT)
+    }
+    if (transition == OwnerOrderTransition.ACCEPT) {
+      if (trip.getString("status") != TripStatus.PUBLISHED.name) {
+        throw transitionError(FirebaseFirestoreException.Code.FAILED_PRECONDITION)
+      }
+      if (accepted == capacity) throw TripFullException()
+    }
+    return true
   }
 
   /**
@@ -826,6 +870,8 @@ internal class FirebaseOrderFirestoreDataSource(
  * [OrderError.PaymentNotConfirmed].
  */
 internal class HandoffPaymentNotConfirmed : RuntimeException()
+
+internal class TripFullException : RuntimeException()
 
 private fun failure(error: OrderError) = OrderResult.Error(error)
 

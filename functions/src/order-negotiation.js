@@ -68,7 +68,7 @@ async function negotiateOrder(db, uid, input, action) {
     const persisted = offerDoc.data();
     const offer = persisted?.revision === revision ? persisted : {
       revision, proposerId: order.requesterId, feeCents: order.commissionCents,
-      location: trip.handoffLocation?.name, at: trip.scheduledAt, status: "OPEN",
+      location: trip.handoffLocation?.name, at: trip.returnAt ?? trip.scheduledAt, status: "OPEN",
     };
     requireCondition(order.status === "PENDING" && trip.status === "PUBLISHED" &&
       !payment.exists && !refund.exists && offer.status === "OPEN" && revision === expectedRevision,
@@ -85,6 +85,14 @@ async function negotiateOrder(db, uid, input, action) {
       const accepted = decision === "ACCEPT";
       const type = accepted ? "ORDER_ACCEPTED" : "ORDER_REJECTED";
       if (accepted) {
+        if (trip.capacity !== undefined) {
+          requireCondition(Number.isSafeInteger(trip.capacity) && trip.capacity > 0 &&
+            Number.isSafeInteger(trip.acceptedOrderCount) && trip.acceptedOrderCount >= 0,
+          "failed-precondition", "Invalid trip capacity.");
+          requireCondition(trip.acceptedOrderCount < trip.capacity,
+            "resource-exhausted", "Trip is full.");
+          tx.update(tripDoc.ref, { acceptedOrderCount: FieldValue.increment(1) });
+        }
         requireCondition(offer.at?.toMillis() > Date.now() && typeof offer.location === "string" &&
           offer.location.trim().length > 0, "aborted", "The offer handoff has expired.");
         const agreement = { revision, proposerId: offer.proposerId, acceptedBy: uid,

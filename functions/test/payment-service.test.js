@@ -27,6 +27,7 @@ async function fixture() {
   const owner = randomUUID();
   const outsider = randomUUID();
   const tripId = randomUUID();
+  const trip = db.collection("trips").doc(tripId);
   const amount = 1275;
   const order = db.collection("orders").doc(orderId);
   const payment = db.collection("payments").doc(orderId);
@@ -38,7 +39,7 @@ async function fixture() {
         feeCents: 275, totalCents: 1275 },
       items: [{ productId: "apple", name: "Apple", unitPriceCents: 500, quantity: 2 }],
     }),
-    db.collection("trips").doc(tripId).set({ ownerId: owner, status: "PUBLISHED", openOrderCount: 1,
+    trip.set({ ownerId: owner, status: "PUBLISHED", openOrderCount: 1,
       scheduledAt: Timestamp.fromMillis(Date.now() + 3600_000), handoffLocation: { name: "EPFL" } }),
   ]);
   const intents = new Map();
@@ -114,7 +115,7 @@ async function fixture() {
   };
   const service = createPaymentService({ db, provider, now: () => time });
   return {
-    orderId, owner, requester, outsider, payment, operation, order, provider, service, amount, intents, accounts, attempts, refunds, refundAttempts,
+    orderId, owner, requester, outsider, tripId, trip, payment, operation, order, provider, service, amount, intents, accounts, attempts, refunds, refundAttempts,
     dropRefundReply() { loseRefundReply = true; },
     async start(method = "CARD") { return service.startPayment(requester.localId, orderId, method); },
     getIntent() { return [...intents.values()][0]; },
@@ -672,6 +673,31 @@ test("counteroffers freeze the exact revision and total before Stripe is called"
   const agreement = (await f.order.get()).data().agreedTerms;
   assert.equal(agreement.acceptedBy, f.requester.localId);
   assert.equal(agreement.location, "Rolex Learning Center");
+});
+
+test("the last trip place is reserved once using the default return handoff", async () => {
+  const first = await fixture();
+  const second = await fixture();
+  const returnAt = Timestamp.fromMillis(Date.now() + 7200_000);
+  await Promise.all([
+    first.trip.update({ capacity: 1, acceptedOrderCount: 0, returnAt,
+      handoffLocation: { name: "Rolex Learning Center" } }),
+    first.order.update({ status: "PENDING", agreedTerms: FieldValue.delete() }),
+    second.order.update({ tripId: first.tripId, status: "PENDING", agreedTerms: FieldValue.delete() }),
+  ]);
+  const accept = (f) => negotiateOrder(db, first.owner, {
+    orderId: f.orderId, operationId: randomUUID(), expectedRevision: 0, decision: "ACCEPT",
+  }, "respond");
+
+  const outcomes = await Promise.allSettled([accept(first), accept(second)]);
+
+  assert.equal(outcomes.filter((it) => it.status === "fulfilled").length, 1);
+  assert.equal(outcomes.filter((it) => it.reason?.code === "resource-exhausted").length, 1);
+  assert.equal((await first.trip.get()).data().acceptedOrderCount, 1);
+  const accepted = await Promise.all([first.order.get(), second.order.get()]);
+  const agreement = accepted.map((it) => it.data()).find((it) => it.status === "ACCEPTED").agreedTerms;
+  assert.equal(agreement.location, "Rolex Learning Center");
+  assert.equal(agreement.at.toMillis(), returnAt.toMillis());
 });
 
 test("an accepted order without a frozen agreement cannot start a Stripe attempt", async () => {

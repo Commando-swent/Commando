@@ -67,6 +67,46 @@ class TripRepositoryFirestoreTest {
     assertEquals(Timestamp(currentTime.epochSecond, currentTime.nano), storedData["createdAt"])
     assertEquals(storedData["createdAt"], storedData["updatedAt"])
     assertEquals(0L, storedData["openOrderCount"])
+    assertEquals(listOf("migros"), storedData["storeIds"])
+    assertEquals(1L, storedData["capacity"])
+    assertEquals(0L, storedData["acceptedOrderCount"])
+    assertEquals(
+        Timestamp(newTrip.returnAt.epochSecond, newTrip.returnAt.nano),
+        storedData["returnAt"],
+    )
+  }
+
+  @Test
+  fun publishTrip_withMultipleStoresCapacityAndReturn_persistsAndDecodes() = runTest {
+    val dataSource = InMemoryTripFirestoreDataSource()
+    val departure = currentTime.plusSeconds(3_600)
+    val returnAt = departure.plusSeconds(7_200)
+    val intent =
+        NewTrip(
+            store,
+            departure,
+            handoff,
+            storeIds = listOf("migros", "coop"),
+            capacity = 2,
+            returnAt = returnAt,
+        )
+
+    val trip = createRepository(dataSource).publishTrip("multi", intent).successData()
+
+    assertTrue(trip.isPublicationOf(intent))
+    val stored = checkNotNull(dataSource.documents[trip.id])
+    assertEquals(listOf("migros", "coop"), stored["storeIds"])
+    assertEquals(2L, stored["capacity"])
+  }
+
+  @Test
+  fun legacySingleStoreTrip_decodesAsUnlimited() {
+    val legacy = validStoredTrip() - setOf("storeIds", "capacity", "acceptedOrderCount", "returnAt")
+    val trip = storedDocument("legacy", legacy).toTrip()!!
+
+    assertEquals(listOf("migros"), trip.storeIds)
+    assertEquals(null, trip.capacity)
+    assertEquals(null, trip.returnAt)
   }
 
   @Test
@@ -83,6 +123,12 @@ class TripRepositoryFirestoreTest {
                 validTrip.copy(store = store.copy(longitude = -180.1)),
             "NaN handoff latitude" to
                 validTrip.copy(handoffLocation = handoff.copy(latitude = Double.NaN)),
+            "empty stores" to validTrip.copy(storeIds = emptyList()),
+            "unsupported store" to validTrip.copy(storeIds = listOf("other")),
+            "zero capacity" to
+                validTrip.copy(capacity = 0, returnAt = validTrip.scheduledAt.plusSeconds(1)),
+            "return before departure" to
+                validTrip.copy(capacity = 1, returnAt = validTrip.scheduledAt),
             "schedule equal to now" to validTrip.copy(scheduledAt = currentTime),
         )
 
@@ -810,7 +856,11 @@ class TripRepositoryFirestoreTest {
       mapOf(
           "ownerId" to ownerId,
           "store" to store.toStoredLocation(),
+          "storeIds" to listOf("migros"),
+          "capacity" to 1L,
+          "acceptedOrderCount" to 0L,
           "scheduledAt" to Timestamp(scheduledAt.epochSecond, scheduledAt.nano),
+          "returnAt" to Timestamp(scheduledAt.plusSeconds(3_600).epochSecond, scheduledAt.nano),
           "handoffLocation" to handoff.toStoredLocation(),
           "status" to status.name,
           "createdAt" to Timestamp(currentTime.minusSeconds(3_600).epochSecond, currentTime.nano),

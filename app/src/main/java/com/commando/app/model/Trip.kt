@@ -13,6 +13,10 @@ data class Trip(
     val status: TripStatus,
     val createdAt: Instant,
     val updatedAt: Instant,
+    val storeIds: List<String> = listOfNotNull(storeIdFor(store.name)),
+    val capacity: Int? = null,
+    val acceptedOrderCount: Int = 0,
+    val returnAt: Instant? = null,
 ) {
   /**
    * True when this stored trip is the publication of [intent]. Firestore keeps microseconds, so the
@@ -20,7 +24,11 @@ data class Trip(
    */
   fun isPublicationOf(intent: NewTrip): Boolean =
       store == intent.store &&
+          storeIds == intent.storeIds &&
           handoffLocation == intent.handoffLocation &&
+          capacity == intent.capacity &&
+          returnAt?.truncatedTo(ChronoUnit.MICROS) ==
+              intent.returnAt?.truncatedTo(ChronoUnit.MICROS) &&
           scheduledAt.truncatedTo(ChronoUnit.MICROS) ==
               intent.scheduledAt.truncatedTo(ChronoUnit.MICROS)
 }
@@ -29,6 +37,9 @@ data class NewTrip(
     val store: Location,
     val scheduledAt: Instant,
     val handoffLocation: Location,
+    val storeIds: List<String> = listOfNotNull(storeIdFor(store.name)),
+    val capacity: Int = 1,
+    val returnAt: Instant = scheduledAt.plusSeconds(3_600),
 )
 
 data class Location(val name: String, val latitude: Double, val longitude: Double)

@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.commando.app.R
 import com.commando.app.model.Location
+import com.commando.app.model.TripLocations
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -98,6 +99,10 @@ private val CreateTripError.message: Int
         CreateTripError.DATE_IN_PAST -> R.string.create_trip_error_date_in_past
         CreateTripError.TIME_REQUIRED -> R.string.create_trip_error_time_required
         CreateTripError.TIME_IN_PAST -> R.string.create_trip_error_time_in_past
+        CreateTripError.RETURN_TIME_REQUIRED -> R.string.create_trip_error_return_time_required
+        CreateTripError.RETURN_NOT_AFTER_DEPARTURE ->
+            R.string.create_trip_error_return_after_departure
+        CreateTripError.CAPACITY_INVALID -> R.string.create_trip_error_capacity
         CreateTripError.HANDOFF_LOCATION_REQUIRED -> R.string.create_trip_error_handoff_required
       }
 
@@ -176,6 +181,40 @@ internal fun LocationPickerField(
               expanded = false
               onSelected(location)
             },
+            modifier = Modifier.testTag(CreateTripScreenTestTags.locationOption(location.name)),
+        )
+      }
+    }
+  }
+}
+
+@Composable
+internal fun MultiLocationPickerField(
+    selected: List<Location>,
+    enabled: Boolean,
+    error: CreateTripError?,
+    onToggle: (Location) -> Unit,
+) {
+  var expanded by rememberSaveable { mutableStateOf(false) }
+  Box {
+    PickerField(
+        label = R.string.create_trip_store_label,
+        icon = R.drawable.ic_trip_shopping_bag,
+        value = selected.joinToString { it.name }.ifBlank { null },
+        placeholder = R.string.create_trip_store_placeholder,
+        helper = R.string.create_trip_store_helper,
+        error = error,
+        enabled = enabled,
+        onClick = { expanded = true },
+        tag = CreateTripScreenTestTags.STORE_FIELD,
+        errorTag = CreateTripScreenTestTags.STORE_ERROR,
+    )
+    DropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
+      TripLocations.stores.forEach { location ->
+        DropdownMenuItem(
+            text = { Text(location.name) },
+            leadingIcon = { Checkbox(checked = location in selected, onCheckedChange = null) },
+            onClick = { onToggle(location) },
             modifier = Modifier.testTag(CreateTripScreenTestTags.locationOption(location.name)),
         )
       }

@@ -63,6 +63,8 @@ class CreateTripViewModelTest {
     viewModel.setStore(STORE)
     viewModel.setDate(TOMORROW)
     viewModel.setTime(LocalTime.of(18, 30))
+    viewModel.setReturnTime(LocalTime.of(19, 30))
+    viewModel.setCapacity("2")
     assertEquals(
         VALID_STATE.copy(handoffLocation = null, canPublish = false),
         viewModel.uiState.value,
@@ -84,6 +86,8 @@ class CreateTripViewModelTest {
             storeError = CreateTripError.STORE_REQUIRED,
             dateError = CreateTripError.DATE_REQUIRED,
             timeError = CreateTripError.TIME_REQUIRED,
+            returnTimeError = CreateTripError.RETURN_TIME_REQUIRED,
+            capacityError = CreateTripError.CAPACITY_INVALID,
             handoffLocationError = CreateTripError.HANDOFF_LOCATION_REQUIRED,
         ),
         viewModel.uiState.value,
@@ -529,6 +533,8 @@ class CreateTripViewModelTest {
     setStore(STORE)
     setDate(date)
     setTime(time)
+    setReturnTime(time.plusHours(1))
+    setCapacity("2")
     setHandoffLocation(HANDOFF)
   }
 
@@ -596,15 +602,37 @@ class CreateTripViewModelTest {
             store = STORE,
             date = TOMORROW,
             time = LocalTime.of(18, 30),
+            returnTime = LocalTime.of(19, 30),
+            capacity = "2",
             handoffLocation = HANDOFF,
             canPublish = true,
         )
 
     // 18:30 on 6 October in Zurich.
-    val NEW_TRIP = NewTrip(STORE, Instant.parse("2026-10-06T16:30:00Z"), HANDOFF)
+    val NEW_TRIP =
+        NewTrip(
+            STORE,
+            Instant.parse("2026-10-06T16:30:00Z"),
+            HANDOFF,
+            listOf("migros"),
+            2,
+            Instant.parse("2026-10-06T17:30:00Z"),
+        )
 
     val PUBLISHED_TRIP = NEW_TRIP.run {
-      Trip("trip-1", "owner-1", store, scheduledAt, handoffLocation, PUBLISHED, NOW, NOW)
+      Trip(
+          "trip-1",
+          "owner-1",
+          store,
+          scheduledAt,
+          handoffLocation,
+          PUBLISHED,
+          NOW,
+          NOW,
+          storeIds,
+          capacity,
+          returnAt = returnAt,
+      )
     }
   }
 }

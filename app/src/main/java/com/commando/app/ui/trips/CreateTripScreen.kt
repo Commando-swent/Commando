@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -26,6 +27,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.commando.app.R
 import com.commando.app.data.repository.TripError
@@ -68,11 +70,13 @@ fun CreateTripScreen(
   CreateTripContent(
       state = state,
       onBack = onBack,
-      onStoreSelected = viewModel::setStore,
+      onStoreSelected = viewModel::toggleStore,
       onDateSelected = viewModel::setDate,
       onTimeSelected = viewModel::setTime,
       onHandoffLocationSelected = viewModel::setHandoffLocation,
       onPublish = viewModel::publish,
+      onReturnTimeSelected = viewModel::setReturnTime,
+      onCapacityChanged = viewModel::setCapacity,
       modifier = modifier,
       snackbarHostState = snackbarHostState,
   )
@@ -87,6 +91,8 @@ fun CreateTripContent(
     onTimeSelected: (LocalTime) -> Unit,
     onHandoffLocationSelected: (Location) -> Unit,
     onPublish: () -> Unit,
+    onReturnTimeSelected: (LocalTime) -> Unit = {},
+    onCapacityChanged: (String) -> Unit = {},
     modifier: Modifier = Modifier,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     today: LocalDate = LocalDate.now(),
@@ -95,6 +101,7 @@ fun CreateTripContent(
       !state.isPublishing && state.publishedTrip == null && !state.hasUncertainPublication
   var showDatePicker by rememberSaveable { mutableStateOf(false) }
   var showTimePicker by rememberSaveable { mutableStateOf(false) }
+  var showReturnTimePicker by rememberSaveable { mutableStateOf(false) }
 
   Scaffold(
       modifier = modifier,
@@ -140,18 +147,11 @@ fun CreateTripContent(
             )
         else -> state.publishError?.let { PublishErrorBanner(it) }
       }
-      LocationPickerField(
-          label = R.string.create_trip_store_label,
-          icon = R.drawable.ic_trip_shopping_bag,
-          selected = state.store,
-          options = TripLocations.stores,
-          placeholder = R.string.create_trip_store_placeholder,
-          helper = R.string.create_trip_store_helper,
+      MultiLocationPickerField(
+          selected = state.stores,
           error = state.storeError,
           enabled = editable,
-          onSelected = onStoreSelected,
-          tag = CreateTripScreenTestTags.STORE_FIELD,
-          errorTag = CreateTripScreenTestTags.STORE_ERROR,
+          onToggle = onStoreSelected,
       )
       Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         PickerField(
@@ -181,6 +181,33 @@ fun CreateTripContent(
             modifier = Modifier.weight(1f),
         )
       }
+      PickerField(
+          label = R.string.create_trip_return_time_label,
+          icon = R.drawable.ic_trip_clock,
+          value = state.returnTime?.format(TimeFormatter),
+          placeholder = R.string.create_trip_time_placeholder,
+          helper = R.string.create_trip_return_helper,
+          error = state.returnTimeError,
+          enabled = editable,
+          onClick = { showReturnTimePicker = true },
+          tag = CreateTripScreenTestTags.RETURN_TIME_FIELD,
+          errorTag = CreateTripScreenTestTags.RETURN_TIME_ERROR,
+      )
+      FormField(
+          label = R.string.create_trip_capacity_label,
+          helper = R.string.create_trip_capacity_helper,
+          error = state.capacityError,
+          errorTag = CreateTripScreenTestTags.CAPACITY_ERROR,
+      ) {
+        OutlinedTextField(
+            value = state.capacity,
+            onValueChange = onCapacityChanged,
+            enabled = editable,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.fillMaxWidth().testTag(CreateTripScreenTestTags.CAPACITY_FIELD),
+        )
+      }
       LocationPickerField(
           label = R.string.create_trip_handoff_label,
           icon = R.drawable.ic_trip_map_pin,
@@ -207,6 +234,12 @@ fun CreateTripContent(
     TripTimePickerDialog(state.time, onDismiss = { showTimePicker = false }) {
       showTimePicker = false
       onTimeSelected(it)
+    }
+  }
+  if (showReturnTimePicker) {
+    TripTimePickerDialog(state.returnTime, onDismiss = { showReturnTimePicker = false }) {
+      showReturnTimePicker = false
+      onReturnTimeSelected(it)
     }
   }
 }

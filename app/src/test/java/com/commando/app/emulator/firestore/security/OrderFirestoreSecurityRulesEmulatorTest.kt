@@ -105,6 +105,111 @@ class OrderFirestoreSecurityRulesEmulatorTest {
   }
 
   @Test
+  fun participantsCannotCreateOrReplaceNegotiationOffers() = runTest {
+    withClients("owner" to true, "requester" to true) { (owner, requester) ->
+      val order = createOrder(requester, publish(owner))
+      val terms =
+          mapOf(
+              "revision" to 0L,
+              "proposerId" to order.requesterId,
+              "feeCents" to order.commissionCents.toLong(),
+              "location" to "EPFL",
+              "at" to Timestamp(4102444800L, 0),
+              "status" to "OPEN",
+          )
+      val offer = requester.firestore.collection("orderOffers").document(order.id)
+      assertPermissionDenied { offer.set(terms).await() }
+      assertFalse(offer.get(Source.SERVER).await().exists())
+
+      createDocumentAsOwner("orderOffers", order.id, terms)
+      val ownerOffer = owner.firestore.collection("orderOffers").document(order.id)
+      assertPermissionDenied { ownerOffer.update("status", "AGREED").await() }
+      assertEquals(terms, ownerOffer.get(Source.SERVER).await().data)
+    }
+  }
+
+  @Test
+  fun participantsCannotForgeReadOrModifyNegotiationReceipts() = runTest {
+    withClients("owner" to true, "requester" to true) { (owner, requester) ->
+      val order = createOrder(requester, publish(owner))
+      val path = "orderOffers/${order.id}/operations"
+      val operation = "accept-operation"
+      val receipt = owner.firestore.collection(path).document(operation)
+      assertPermissionDenied { receipt.set(mapOf("signature" to "forged")).await() }
+      // A create-only admin seed also proves the denied SDK write left no receipt.
+      createDocumentAsOwner(path, operation, mapOf("signature" to "trusted"))
+      for (participant in listOf(owner, requester)) {
+        val ref = participant.firestore.collection(path).document(operation)
+        assertPermissionDenied { ref.get(Source.SERVER).await() }
+        assertPermissionDenied { ref.update("signature", "different").await() }
+        assertPermissionDenied { ref.delete().await() }
+      }
+    }
+  }
+
+  @Test
+  fun legacyDecisionBatchCannotForgeAcceptedTerms() = runTest {
+    withClients("owner" to true, "requester" to true) { (owner, requester) ->
+      val order = createOrder(requester, publish(owner))
+      val ref = requester.firestore.collection("orders").document(order.id)
+      val before = ref.get(Source.SERVER).await().data
+      assertPermissionDenied {
+        writeDecision(
+            owner,
+            order.id,
+            "ACCEPTED",
+            mutation = mapOf("agreedTerms" to agreement(order, owner.auth.currentUser!!.uid)),
+        )
+      }
+      assertEquals(before, ref.get(Source.SERVER).await().data)
+      // Creating the canonical event in this batch also checks that the rejected batch left it
+      // free.
+      writeDecision(owner, order.id, "ACCEPTED")
+      val accepted = ref.get(Source.SERVER).await()
+      assertEquals("ACCEPTED", accepted.getString("status"))
+      assertFalse(accepted.contains("agreedTerms"))
+    }
+  }
+
+  @Test
+  fun acceptedTermsAndCommissionSurviveReadinessAndDelivery() =
+      withReliability { owner, requester, order ->
+        seedStripeHandoffPayment(requester, order.id)
+        val ref = requester.firestore.collection("orders").document(order.id)
+        val payment = requester.firestore.collection("payments").document(order.id)
+        val terms = agreement(order, owner.auth.currentUser!!.uid)
+        updateDocumentAsOwner("orders/${order.id}", mapOf("agreedTerms" to terms))
+        val before = ref.get(Source.SERVER).await().data
+        assertPermissionDenied {
+          writeDecision(
+              owner,
+              order.id,
+              "READY_FOR_HANDOFF",
+              mutation = mapOf("agreedTerms.location" to "Elsewhere"),
+          )
+        }
+        assertEquals(before, ref.get(Source.SERVER).await().data)
+        assertTrue(orders(owner).markReadyForHandoff(order.id) is OrderResult.Success)
+        assertTrue(orders(requester).confirmReceipt(order.id) is OrderResult.Success)
+        val delivered = ref.get(Source.SERVER).await()
+        assertEquals("DELIVERED", delivered.getString("status"))
+        assertEquals(terms, delivered.get("agreedTerms"))
+        assertEquals(order.commissionCents.toLong(), delivered.getLong("commissionCents"))
+        assertEquals(order.totalCents, payment.get(Source.SERVER).await().getLong("amountCents"))
+      }
+
+  private fun agreement(order: Order, ownerId: String): Map<String, Any> =
+      mapOf(
+          "revision" to order.revision.toLong(),
+          "proposerId" to order.requesterId,
+          "acceptedBy" to ownerId,
+          "feeCents" to order.commissionCents.toLong(),
+          "location" to "EPFL",
+          "at" to Timestamp(4102444800L, 0),
+          "totalCents" to order.totalCents,
+      )
+
+  @Test
   fun requesterEditsAreAtomicValidatedAndDoNotChangeIdentity() = runTest {
     withClients("owner" to true, "requester" to true, "outsider" to true, "anonymous" to false) {
         (owner, requester, outsider, anonymous) ->

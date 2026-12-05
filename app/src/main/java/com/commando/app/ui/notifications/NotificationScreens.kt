@@ -304,7 +304,6 @@ private fun NotificationCard(
         NotificationEventType.ORDER_ACCEPTED -> R.string.notifications_accepted_body
         NotificationEventType.ORDER_REJECTED -> R.string.notifications_rejected_body
         NotificationEventType.ORDER_READY_FOR_HANDOFF -> R.string.notifications_ready_body
-        NotificationEventType.COMMANDO_ARRIVED -> R.string.delivery_arrived
         NotificationEventType.COMMANDO_ARRIVED -> R.string.delivery_arrival_body
         NotificationEventType.ORDER_CANCELLED -> R.string.notifications_cancelled_body
       }

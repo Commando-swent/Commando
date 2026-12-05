@@ -232,10 +232,13 @@ service cloud.firestore {
       return "capacity" in before
         && orderId is string && orderId.matches('[^/]+') && order.tripId == tripId
         && before.capacity == after.capacity
+        && before.acceptedOrderCount is int && after.acceptedOrderCount is int
+        && after.acceptedOrderCount >= 0 && after.acceptedOrderCount <= before.capacity
         && ((oldOrder.status == "PENDING" && order.status == "ACCEPTED"
-              && movesAcceptedOrderCount(tripId, orderId, 1))
+              && before.status == "PUBLISHED"
+              && after.acceptedOrderCount == before.acceptedOrderCount + 1)
           || (oldOrder.status == "ACCEPTED" && order.status == "CANCELLED"
-              && movesAcceptedOrderCount(tripId, orderId, -1)));
+              && after.acceptedOrderCount == before.acceptedOrderCount - 1));
     }
 
     match /tripOrderCounterWrites/{tripId} {

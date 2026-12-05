@@ -1,6 +1,7 @@
 package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex. Reuses the trusted #585 negotiation transactions.
+// Claude Code aligned decoding and callable errors with #594 after review.
 import com.commando.app.model.*
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FirebaseFirestore
@@ -122,7 +123,9 @@ internal class OrderNegotiationRepositoryFirestore(
                 FirebaseFunctionsException.Code.UNAUTHENTICATED -> OrderError.NotAuthenticated
                 FirebaseFunctionsException.Code.PERMISSION_DENIED -> OrderError.PermissionDenied
                 FirebaseFunctionsException.Code.NOT_FOUND -> OrderError.NotFound
-                FirebaseFunctionsException.Code.INVALID_ARGUMENT -> OrderError.InvalidData
+                // The server deterministically refused the write; nothing remains uncertain.
+                FirebaseFunctionsException.Code.INVALID_ARGUMENT,
+                FirebaseFunctionsException.Code.FAILED_PRECONDITION -> OrderError.InvalidData
                 else -> OrderError.Unknown
               }
           )
@@ -167,8 +170,29 @@ internal class FirebaseNegotiationSource(
   }
 }
 
+private val OFFER_FIELDS = setOf("revision", "proposerId", "feeCents", "location", "at", "status")
+private val AGREEMENT_FIELDS =
+    setOf("revision", "proposerId", "acceptedBy", "feeCents", "location", "at", "totalCents")
+
+/** Firestore stores integers as Long; a fractional Double revision is malformed, not truncated. */
+private fun Map<*, *>.revision(): Int? =
+    (this["revision"] as? Long)?.takeIf { it in 0..Int.MAX_VALUE }?.toInt()
+
+/** Mirrors the #594 backend `validTerms`: integral fee, bounded location, positive timestamp. */
+private fun Map<*, *>.terms(): OrderTerms? {
+  val fee = (this["feeCents"] as? Long)?.takeIf { it in 0..Int.MAX_VALUE } ?: return null
+  val location = (this["location"] as? String)?.takeIf { it.isValidChatText() } ?: return null
+  val at = (this["at"] as? Timestamp)?.toInstant()?.takeIf { it.toEpochMilli() > 0 } ?: return null
+  return OrderTerms(fee.toInt(), location, at)
+}
+
+/** Only the requester opens revision 0; afterwards either participant may propose. */
+private fun validProposer(proposer: Any?, revision: Int, order: Order, trip: Trip) =
+    proposer == order.requesterId || (revision > 0 && proposer == trip.ownerId)
+
 /**
  * Maps only persisted agreement evidence; a legacy accepted order never fabricates an agreement.
+ * Malformed offers or agreements are rejected rather than replaced by the initial order terms.
  */
 internal fun decodeNegotiation(
     order: Order,
@@ -176,54 +200,73 @@ internal fun decodeNegotiation(
     agreed: Map<*, *>?,
     stored: Map<*, *>?,
 ): OrderNegotiation? {
-  val matching = stored?.takeIf { (it["revision"] as? Number)?.toLong() == order.revision.toLong() }
-  val fields = agreed ?: matching
-  val terms =
-      if (fields == null)
-          OrderTerms(order.commissionCents, trip.handoffLocation.name, trip.scheduledAt)
-      else
-          OrderTerms(
-              (fields["feeCents"] as? Long)?.takeIf { it in 0..Int.MAX_VALUE }?.toInt()
-                  ?: return null,
-              fields["location"] as? String ?: return null,
-              (fields["at"] as? Timestamp)?.toInstant() ?: return null,
-          )
-  val proposer =
-      if (fields == null) order.requesterId else fields["proposerId"] as? String ?: return null
   if (
       order.tripId != trip.id ||
-          terms.location.isBlank() ||
-          terms.location.length > MAX_CHAT_TEXT_LENGTH ||
-          (order.revision == 0 && proposer != order.requesterId) ||
-          proposer !in listOf(order.requesterId, trip.ownerId) ||
-          order.requesterId == trip.ownerId
+          order.requesterId.isBlank() ||
+          trip.ownerId.isBlank() ||
+          order.requesterId == trip.ownerId ||
+          order.revision < 0
   )
       return null
-  val status =
-      when {
-        agreed != null -> {
-          val acceptedBy = agreed["acceptedBy"]
-          if (
-              (agreed["revision"] as? Long) != order.revision.toLong() ||
-                  acceptedBy !in listOf(order.requesterId, trip.ownerId) ||
-                  acceptedBy == proposer ||
-                  order.status !in
-                      listOf(
-                          OrderStatus.ACCEPTED,
-                          OrderStatus.READY_FOR_HANDOFF,
-                          OrderStatus.DELIVERED,
-                          OrderStatus.CANCELLED,
-                      ) ||
-                  terms.feeCents != order.commissionCents ||
-                  (agreed["totalCents"] as? Long) != order.totalCents
-          )
-              return null
-          OfferStatus.AGREED
-        }
-        order.status in listOf(OrderStatus.REJECTED, OrderStatus.CANCELLED) -> OfferStatus.DECLINED
-        order.status != OrderStatus.PENDING || (matching != null && matching["status"] != "OPEN") ->
+  val persisted = stored?.let {
+    val revision = it.revision() ?: return null
+    if (
+        it.keys != OFFER_FIELDS ||
+            revision > order.revision ||
+            it["status"] !in listOf("OPEN", "AGREED", "DECLINED") ||
+            !validProposer(it["proposerId"], revision, order, trip)
+    )
+        return null
+    val terms = it.terms() ?: return null
+    if (revision < order.revision) {
+      // An older offer is legitimate only while open: a requester edit superseded it, so the
+      // edited order terms apply again.
+      if (it["status"] != "OPEN") return null
+      null
+    } else OrderOffer(revision, it["proposerId"] as String, terms) to it["status"]
+  }
+  val (status, offer) =
+      if (agreed != null) {
+        val terms = agreed.terms() ?: return null
+        val proposer = agreed["proposerId"]
+        val acceptedBy = agreed["acceptedBy"]
+        if (
+            agreed.keys != AGREEMENT_FIELDS ||
+                agreed.revision() != order.revision ||
+                !validProposer(proposer, order.revision, order, trip) ||
+                acceptedBy !=
+                    (if (proposer == order.requesterId) trip.ownerId else order.requesterId) ||
+                order.status !in
+                    listOf(
+                        OrderStatus.ACCEPTED,
+                        OrderStatus.READY_FOR_HANDOFF,
+                        OrderStatus.DELIVERED,
+                        OrderStatus.CANCELLED,
+                    ) ||
+                terms.feeCents != order.commissionCents ||
+                (agreed["totalCents"] as? Long) != order.totalCents
+        )
             return null
-        else -> OfferStatus.OPEN
+        OfferStatus.AGREED to OrderOffer(order.revision, proposer as String, terms)
+      } else {
+        val status =
+            when {
+              order.status in listOf(OrderStatus.REJECTED, OrderStatus.CANCELLED) ->
+                  OfferStatus.DECLINED
+              order.status != OrderStatus.PENDING -> return null
+              persisted != null && persisted.second != "OPEN" -> return null
+              else -> OfferStatus.OPEN
+            }
+        val offer =
+            persisted?.first
+                ?: OrderOffer(
+                    order.revision,
+                    order.requesterId,
+                    OrderTerms(order.commissionCents, trip.handoffLocation.name, trip.scheduledAt),
+                )
+        if (!offer.terms.location.isValidChatText() || offer.terms.at.toEpochMilli() <= 0)
+            return null
+        status to offer
       }
-  return OrderNegotiation(order, trip, OrderOffer(order.revision, proposer, terms), status)
+  return OrderNegotiation(order, trip, offer, status)
 }

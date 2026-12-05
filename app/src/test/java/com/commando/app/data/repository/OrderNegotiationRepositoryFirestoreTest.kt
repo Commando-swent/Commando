@@ -160,8 +160,7 @@ class OrderNegotiationRepositoryFirestoreTest {
 
   @Test
   fun counterofferKeepsPersistedTerms() {
-    val offer =
-        terms() + mapOf("revision" to 1L, "proposerId" to initial.trip.ownerId, "status" to "OPEN")
+    val offer = offer(1L, initial.trip.ownerId)
     assertEquals(
         initial.trip.ownerId,
         decodeNegotiation(initial.order.copy(revision = 1), initial.trip, null, offer)
@@ -169,6 +168,9 @@ class OrderNegotiationRepositoryFirestoreTest {
             ?.proposerId,
     )
   }
+
+  private fun offer(revision: Long = 0L, proposer: String = initial.order.requesterId) =
+      terms() + mapOf("revision" to revision, "proposerId" to proposer, "status" to "OPEN")
 
   private fun agreement() =
       terms() +
@@ -267,6 +269,7 @@ class OrderNegotiationRepositoryFirestoreTest {
             FirebaseFunctionsException.Code.PERMISSION_DENIED to OrderError.PermissionDenied,
             FirebaseFunctionsException.Code.NOT_FOUND to OrderError.NotFound,
             FirebaseFunctionsException.Code.INVALID_ARGUMENT to OrderError.InvalidData,
+            FirebaseFunctionsException.Code.FAILED_PRECONDITION to OrderError.InvalidData,
         )
     for ((code, error) in cases) {
       response = { throw functionFailure(code) }
@@ -290,6 +293,17 @@ class OrderNegotiationRepositoryFirestoreTest {
   fun anotherOrderCannotBeAcknowledged() = runTest {
     snapshot = initial.copy(order = initial.order.copy(id = "other"))
     assertEquals(OrderResult.Error(OrderError.InvalidData), repository().get(initial.order.id))
+  }
+
+  @Test
+  fun failedPreconditionIsDefinitiveAndTheNextReadRecovers() = runTest {
+    val repo = repository()
+    response = { throw functionFailure(FirebaseFunctionsException.Code.FAILED_PRECONDITION) }
+    assertEquals(
+        OrderResult.Error(OrderError.InvalidData),
+        repo.respond(initial.order.id, "op", 0, OrderDecision.ACCEPT),
+    )
+    assertEquals(OrderResult.Success(initial), repo.get(initial.order.id))
   }
 
   @Test
@@ -321,6 +335,12 @@ class OrderNegotiationRepositoryFirestoreTest {
             "acceptedBy" to null,
             "acceptedBy" to "outsider",
             "totalCents" to null,
+            "revision" to 0.5,
+            "feeCents" to 300.0,
+            "at" to Timestamp(0, 0),
+            "at" to Timestamp(-1, 0),
+            "at" to initial.offer.terms.at.toEpochMilli(),
+            "extra" to true,
         )
     for ((field, value) in malformed) {
       assertNull(
@@ -332,6 +352,37 @@ class OrderNegotiationRepositoryFirestoreTest {
               null,
           ),
       )
+    }
+  }
+
+  @Test
+  fun agreementWithMissingFieldCannotEnableCheckout() {
+    for (field in agreement().keys) {
+      assertNull(
+          "Missing $field",
+          decodeNegotiation(
+              initial.order.copy(status = OrderStatus.ACCEPTED),
+              initial.trip,
+              agreement() - field,
+              null,
+          ),
+      )
+    }
+  }
+
+  @Test
+  fun historicalAgreementStaysReadableAfterItsHandoff() {
+    val past = Instant.parse("2024-01-01T12:00:00Z")
+    for (status in listOf(OrderStatus.ACCEPTED, OrderStatus.DELIVERED, OrderStatus.CANCELLED)) {
+      val decoded =
+          decodeNegotiation(
+              initial.order.copy(status = status),
+              initial.trip,
+              agreement() + ("at" to Timestamp(past)),
+              null,
+          )
+      assertEquals(status.name, OfferStatus.AGREED, decoded?.status)
+      assertEquals(past, decoded?.offer?.terms?.at)
     }
   }
 
@@ -358,18 +409,45 @@ class OrderNegotiationRepositoryFirestoreTest {
             initial.order.copy(revision = 1),
             initial.trip,
             null,
-            terms() + mapOf("revision" to 1L, "proposerId" to "outsider", "status" to "OPEN"),
+            offer(1L, "outsider"),
         )
     )
   }
 
   @Test
   fun staleOfferIsReplacedByEditedOrderTerms() {
-    for (revision in listOf(null, "invalid", 1L)) {
-      val decoded =
-          decodeNegotiation(initial.order, initial.trip, null, terms() + ("revision" to revision))!!
-      assertEquals(initial.order.commissionCents, decoded.offer.terms.feeCents)
-      assertEquals(initial.order.requesterId, decoded.offer.proposerId)
+    // A requester edit advanced the order to revision 2; the open revision-1 offer is superseded.
+    val edited = initial.order.copy(revision = 2, commissionCents = 200)
+    val decoded = decodeNegotiation(edited, initial.trip, null, offer(1L, initial.trip.ownerId))!!
+    assertEquals(OrderOffer(2, edited.requesterId, decoded.offer.terms), decoded.offer)
+    assertEquals(200, decoded.offer.terms.feeCents)
+    assertEquals(initial.trip.handoffLocation.name, decoded.offer.terms.location)
+    assertEquals(OfferStatus.OPEN, decoded.status)
+  }
+
+  @Test
+  fun malformedOrFutureOffersAreNotReplacedByInitialTerms() {
+    val edited = initial.order.copy(revision = 2)
+    val owner = initial.trip.ownerId
+    val malformed =
+        listOf(
+            offer(1L, owner) + ("revision" to null),
+            offer(1L, owner) + ("revision" to "1"),
+            offer(1L, owner) + ("revision" to 1.5),
+            offer(1L, owner) + ("revision" to -1L),
+            offer(3L, owner),
+            offer(1L, owner) + ("status" to "AGREED"),
+            offer(1L, owner) + ("status" to "UNKNOWN"),
+            offer(1L, owner) + ("feeCents" to 1.5),
+            offer(1L, owner) + ("location" to " "),
+            offer(1L, owner) + ("at" to Timestamp(0, 0)),
+            offer(1L, "outsider"),
+            offer(0L, owner),
+            offer(1L, owner) + ("extra" to true),
+            offer(1L, owner) - "status",
+        )
+    for (stored in malformed) {
+      assertNull("Invalid $stored", decodeNegotiation(edited, initial.trip, null, stored))
     }
   }
 
@@ -382,7 +460,7 @@ class OrderNegotiationRepositoryFirestoreTest {
       )
     }
     assertNull(
-        decodeNegotiation(initial.order, initial.trip, null, terms() + ("status" to "AGREED"))
+        decodeNegotiation(initial.order, initial.trip, null, offer() + ("status" to "AGREED"))
     )
   }
 

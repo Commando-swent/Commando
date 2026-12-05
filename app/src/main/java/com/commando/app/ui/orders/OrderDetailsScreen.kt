@@ -198,7 +198,8 @@ fun OrderDetailsScreen(
                 Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
           }
-          if (negotiation == null && state.canEdit && onEdit != null) {
+          // A requester edit advances the order revision and supersedes any open offer.
+          if (state.canEdit && onEdit != null) {
             OutlinedButton(
                 onClick = onEdit,
                 enabled = !state.isSaving,

@@ -18,6 +18,7 @@ import io.mockk.coVerify
 import io.mockk.confirmVerified
 import io.mockk.mockk
 import java.time.Instant
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -286,6 +287,28 @@ class SubstitutionChoicesViewModelTest {
         assertArrayEquals(jpeg, draft.photo?.bytes)
         vm.removePhoto()
         assertFalse(vm.uiState.value.sheet!!.photoFailed)
+      }
+
+  @Test
+  fun cancelledEncoding_isNotReportedAsAnUnusablePhoto() =
+      runTest(main.dispatcher) {
+        val vm = viewModel(encodePhoto = { throw CancellationException("Screen closed") })
+        vm.openSheet("milk")
+        vm.attachPhoto(source)
+        advanceUntilIdle()
+        val draft = vm.uiState.value.sheet!!
+        assertFalse(draft.photoFailed)
+        assertNull(draft.photo)
+      }
+
+  @Test
+  fun photoActions_withoutAnOpenSheet_changeNothing() =
+      runTest(main.dispatcher) {
+        val vm = viewModel()
+        vm.attachPhoto(source)
+        vm.removePhoto()
+        advanceUntilIdle()
+        assertEquals(SubstitutionChoicesUiState(), vm.uiState.value)
       }
 
   @Test

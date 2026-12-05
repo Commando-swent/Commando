@@ -39,7 +39,10 @@ fun DeliveryProgressPanel(
               else if (state.failed) R.string.delivery_error
               else state.stage?.let { labels[it.ordinal] } ?: R.string.delivery_waiting
           ),
-          Modifier.testTag(DeliveryProgressTestTags.STATUS),
+          // Remote stage changes (e.g. Shopping → Arrived) are announced to the requester too.
+          Modifier.testTag(DeliveryProgressTestTags.STATUS).semantics {
+            liveRegion = LiveRegionMode.Polite
+          },
       )
       val feedback =
           when {

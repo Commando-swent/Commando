@@ -2,6 +2,8 @@ package com.commando.app.ui.orders
 
 // AI assistance: OpenAI Codex.
 import android.graphics.Bitmap
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -166,6 +168,26 @@ class DeliveryProgressPanelTest {
     compose
         .onNodeWithTag(DeliveryProgressTestTags.FEEDBACK)
         .assertTextEquals("Updating delivery progress…")
+        .assert(
+            SemanticsMatcher.expectValue(
+                androidx.compose.ui.semantics.SemanticsProperties.LiveRegion,
+                androidx.compose.ui.semantics.LiveRegionMode.Polite,
+            )
+        )
+  }
+
+  @Test
+  fun requesterHearsRemoteStageChangesPolitely() {
+    var state by
+        androidx.compose.runtime.mutableStateOf(
+            DeliveryProgressState(stage = DeliveryStage.SHOPPING, confirmed = true, online = true)
+        )
+    compose.setContent { DeliveryProgressPanel(state, false, {}) }
+    compose.onNodeWithTag(DeliveryProgressTestTags.STATUS).assertTextEquals("Shopping")
+    state = state.copy(stage = DeliveryStage.ARRIVED)
+    compose
+        .onNodeWithTag(DeliveryProgressTestTags.STATUS)
+        .assertTextEquals("Arrived")
         .assert(
             SemanticsMatcher.expectValue(
                 androidx.compose.ui.semantics.SemanticsProperties.LiveRegion,

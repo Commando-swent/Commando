@@ -14,11 +14,13 @@ import androidx.compose.ui.semantics.testTag
 import androidx.core.os.LocaleListCompat
 import androidx.core.view.WindowCompat
 import com.commando.app.data.cache.FirestoreCachePurger
+import com.commando.app.data.repository.OrderNegotiationRepositoryFirestore
 import com.commando.app.data.repository.ProfilePhotoRepositoryFirestore
 import com.commando.app.data.repository.StripeCheckoutPaymentRepository
 import com.commando.app.model.authentication.AuthRepositoryProvider
 import com.commando.app.resources.C
 import com.commando.app.ui.navigation.CommandoApp
+import com.commando.app.ui.orders.OrderNegotiationIntegration
 import com.commando.app.ui.theme.SampleAppTheme
 
 /** Hosts Compose and Android's persisted, installation-wide language preference. */
@@ -46,6 +48,10 @@ class MainActivity : AppCompatActivity() {
               photoRepository = photos,
               paymentRepositoryFactory = { identity -> StripeCheckoutPaymentRepository(identity) },
               cachePurger = purger,
+              negotiation =
+                  OrderNegotiationIntegration { identity ->
+                    OrderNegotiationRepositoryFirestore(identity)
+                  },
               onLanguageSelected = { language ->
                 AppCompatDelegate.setApplicationLocales(
                     LocaleListCompat.forLanguageTags(language.tag)

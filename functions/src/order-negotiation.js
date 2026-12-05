@@ -85,7 +85,8 @@ async function negotiateOrder(db, uid, input, action) {
       const accepted = decision === "ACCEPT";
       const type = accepted ? "ORDER_ACCEPTED" : "ORDER_REJECTED";
       if (accepted) {
-        requireCondition(offer.at?.toMillis() > Date.now() && typeof offer.location === "string" &&
+        requireCondition(offer.at?.toMillis() > Date.now() && offer.at.toMillis() >= trip.scheduledAt?.toMillis() &&
+          typeof offer.location === "string" &&
           offer.location.trim().length > 0, "aborted", "The offer handoff has expired.");
         const agreement = { revision, proposerId: offer.proposerId, acceptedBy: uid,
           feeCents: offer.feeCents, location: offer.location, at: offer.at,

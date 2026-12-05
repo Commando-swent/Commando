@@ -3,8 +3,16 @@ package com.commando.app.data.repository
 // AI assistance: OpenAI Codex. Scripted transport; not a two-account device journey.
 import com.commando.app.model.*
 import com.commando.app.ui.orders.NegotiationFixture
+import com.google.android.gms.tasks.Tasks
 import com.google.firebase.Timestamp
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.functions.FirebaseFunctionsException
+import com.google.firebase.functions.HttpsCallableResult
+import io.mockk.every
+import io.mockk.mockk
+import java.io.IOException
+import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -219,6 +227,178 @@ class OrderNegotiationRepositoryFirestoreTest {
         )!!
     assertEquals(OfferStatus.AGREED, decoded.status)
     assertNull(decoded.checkoutOrder)
+  }
+
+  @Test
+  fun invalidProposalsNeverReachTheTransport() = runTest {
+    val terms = initial.offer.terms
+    for (invalid in
+        listOf(
+            terms.copy(feeCents = -1),
+            terms.copy(location = " "),
+            terms.copy(at = Instant.EPOCH),
+            terms.copy(at = Instant.MAX),
+            terms.copy(at = Instant.MIN),
+        )) {
+      assertEquals(
+          OrderResult.Error(OrderError.InvalidData),
+          repository().propose(initial.order.id, "op", 0, invalid),
+      )
+    }
+    assertTrue(calls.isEmpty())
+  }
+
+  @Test
+  fun invalidRevisionsNeverSubmit() = runTest {
+    for (revision in listOf(-1, Int.MAX_VALUE)) {
+      assertEquals(
+          OrderResult.Error(OrderError.InvalidData),
+          repository().respond(initial.order.id, "op", revision, OrderDecision.ACCEPT),
+      )
+    }
+    assertTrue(calls.isEmpty())
+  }
+
+  @Test
+  fun callableRejectionsPreserveTheirRecoveryMeaning() = runTest {
+    val cases =
+        mapOf(
+            FirebaseFunctionsException.Code.UNAUTHENTICATED to OrderError.NotAuthenticated,
+            FirebaseFunctionsException.Code.PERMISSION_DENIED to OrderError.PermissionDenied,
+            FirebaseFunctionsException.Code.NOT_FOUND to OrderError.NotFound,
+            FirebaseFunctionsException.Code.INVALID_ARGUMENT to OrderError.InvalidData,
+        )
+    for ((code, error) in cases) {
+      response = { throw functionFailure(code) }
+      assertEquals(
+          code.name,
+          OrderResult.Error(error),
+          repository().respond(initial.order.id, "op", 0, OrderDecision.ACCEPT),
+      )
+    }
+  }
+
+  @Test
+  fun endedSessionRejectsReadsBeforeTransport() = runTest {
+    val repo = repository()
+    user = "other"
+    assertEquals(OrderResult.Error(OrderError.NotAuthenticated), repo.get(initial.order.id))
+    assertEquals(0, reads)
+  }
+
+  @Test
+  fun anotherOrderCannotBeAcknowledged() = runTest {
+    snapshot = initial.copy(order = initial.order.copy(id = "other"))
+    assertEquals(OrderResult.Error(OrderError.InvalidData), repository().get(initial.order.id))
+  }
+
+  @Test
+  fun lostTransportReplyRemainsUncertain() = runTest {
+    response = { throw IOException("lost reply") }
+    assertEquals(
+        OrderResult.Error(OrderError.Unknown),
+        repository().respond(initial.order.id, "op", 0, OrderDecision.ACCEPT),
+    )
+  }
+
+  @Test
+  fun malformedAgreementFieldsCannotEnableCheckout() {
+    val malformed =
+        listOf(
+            "feeCents" to null,
+            "feeCents" to -1L,
+            "feeCents" to Int.MAX_VALUE.toLong() + 1,
+            "feeCents" to 301L,
+            "location" to null,
+            "location" to " ",
+            "location" to "x".repeat(MAX_CHAT_TEXT_LENGTH + 1),
+            "at" to null,
+            "proposerId" to null,
+            "proposerId" to "outsider",
+            "proposerId" to initial.trip.ownerId,
+            "revision" to null,
+            "revision" to 1L,
+            "acceptedBy" to null,
+            "acceptedBy" to "outsider",
+            "totalCents" to null,
+        )
+    for ((field, value) in malformed) {
+      assertNull(
+          "Invalid $field=$value",
+          decodeNegotiation(
+              initial.order.copy(status = OrderStatus.ACCEPTED),
+              initial.trip,
+              agreement() + (field to value),
+              null,
+          ),
+      )
+    }
+  }
+
+  @Test
+  fun agreementCannotChangeOrderOrParticipants() {
+    assertNull(
+        decodeNegotiation(initial.order.copy(tripId = "other"), initial.trip, agreement(), null)
+    )
+    assertNull(decodeNegotiation(initial.order, initial.trip, agreement(), null))
+    assertNull(
+        decodeNegotiation(
+            initial.order,
+            initial.trip.copy(ownerId = initial.order.requesterId),
+            null,
+            null,
+        )
+    )
+  }
+
+  @Test
+  fun counterofferCannotNameAnOutsider() {
+    assertNull(
+        decodeNegotiation(
+            initial.order.copy(revision = 1),
+            initial.trip,
+            null,
+            terms() + mapOf("revision" to 1L, "proposerId" to "outsider", "status" to "OPEN"),
+        )
+    )
+  }
+
+  @Test
+  fun staleOfferIsReplacedByEditedOrderTerms() {
+    for (revision in listOf(null, "invalid", 1L)) {
+      val decoded =
+          decodeNegotiation(initial.order, initial.trip, null, terms() + ("revision" to revision))!!
+      assertEquals(initial.order.commissionCents, decoded.offer.terms.feeCents)
+      assertEquals(initial.order.requesterId, decoded.offer.proposerId)
+    }
+  }
+
+  @Test
+  fun terminalOrdersStayReadOnly() {
+    for (status in listOf(OrderStatus.REJECTED, OrderStatus.CANCELLED)) {
+      assertEquals(
+          OfferStatus.DECLINED,
+          decodeNegotiation(initial.order.copy(status = status), initial.trip, null, null)?.status,
+      )
+    }
+    assertNull(
+        decodeNegotiation(initial.order, initial.trip, null, terms() + ("status" to "AGREED"))
+    )
+  }
+
+  @Test
+  fun callableTransportPreservesTheExactEndpointAndPayload() = runTest {
+    val functions = mockk<FirebaseFunctions>()
+    val payload =
+        mapOf<String, Any>(
+            "orderId" to initial.order.id,
+            "operationId" to "op",
+            "expectedRevision" to 0,
+        )
+    every { functions.getHttpsCallable("respondToOrderTerms").call(payload) } returns
+        Tasks.forResult(mockk<HttpsCallableResult>())
+    FirebaseNegotiationSource(mockk<FirebaseFirestore>(), functions)
+        .call("respondToOrderTerms", payload)
   }
 
   private fun functionFailure(code: FirebaseFunctionsException.Code): FirebaseFunctionsException {

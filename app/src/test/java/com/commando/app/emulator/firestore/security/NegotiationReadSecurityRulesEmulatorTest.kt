@@ -64,6 +64,27 @@ class NegotiationReadSecurityRulesEmulatorTest {
         assertEquals(OfferStatus.OPEN, first.data.status)
         assertEquals(first, repository(actor).get(id))
       }
+      updateDocumentAsOwner(
+          "orders/$id",
+          mapOf(
+              "status" to "ACCEPTED",
+              "agreedTerms" to
+                  mapOf(
+                      "revision" to 0L,
+                      "feeCents" to 300L,
+                      "proposerId" to requester.auth.currentUser!!.uid,
+                      "acceptedBy" to owner.auth.currentUser!!.uid,
+                      "location" to "EPFL",
+                      "at" to time,
+                      "totalCents" to
+                          base.items.sumOf { it.quantity.toLong() * it.unitPriceCents } + 300L,
+                  ),
+          ),
+      )
+      val accepted = repository(requester).get(id) as OrderResult.Success
+      assertEquals(OfferStatus.AGREED, accepted.data.status)
+      assertEquals(300, accepted.data.checkoutOrder?.commissionCents)
+      assertEquals(accepted, repository(owner).get(id))
       assertEquals(OrderResult.Error(OrderError.PermissionDenied), repository(clients[2]).get(id))
     }
   }

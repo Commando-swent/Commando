@@ -13,7 +13,10 @@ MAX_SONAR_COUNT = 2**31 - 1  # SonarJS parses hit counts as Java ints.
 
 
 def validate_report(report: Path, checkout: Path) -> int:
-    source_root = checkout / "functions/src"
+    checkout = checkout.resolve()
+    source_root = (checkout / "functions/src").resolve()
+    if not source_root.is_relative_to(checkout):
+        raise ValueError("functions/src must resolve within the checkout")
     sources = set()
     source_lines = None
     has_line_data = False

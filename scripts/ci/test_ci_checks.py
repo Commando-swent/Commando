@@ -3,6 +3,7 @@
 # AI assistance: OpenAI Codex.
 import os
 from pathlib import Path
+import runpy
 import shutil
 import subprocess
 import sys
@@ -134,6 +135,26 @@ end_of_record
         result = self.run_lcov_validation()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Invalid LCOV line data: DA:1,1,", result.stderr)
+
+    def test_lcov_keeps_resolved_sources_inside_the_checkout(self):
+        self.write("checkout/functions/src/handler.js", "exports.handler = () => 1;\n")
+        self.write("external/handler.js", "exports.handler = () => 1;\n")
+        report = self.write("lcov.info", "SF:functions/src/handler.js\nDA:1,1\nend_of_record\n")
+        link = self.root / "linked-checkout"
+        external_source_root = self.root / "other-checkout/functions/src"
+        external_source_root.parent.mkdir(parents=True)
+        try:
+            link.symlink_to(self.root / "checkout", target_is_directory=True)
+            external_source_root.symlink_to(self.root / "external", target_is_directory=True)
+        except OSError as error:
+            if getattr(error, "winerror", None) != 1314:
+                raise
+            self.skipTest("Creating symlinks requires Windows developer mode or elevated privileges")
+
+        validate = runpy.run_path(str(CI_SCRIPTS / "validate-lcov-report.py"))["validate_report"]
+        self.assertEqual(validate(report, link), 1)
+        with self.assertRaisesRegex(ValueError, "functions/src must resolve within the checkout"):
+            validate(report, self.root / "other-checkout")
 
     def test_lcov_rejects_malformed_line_and_branch_data(self):
         self.write("functions/src/handler.js", "exports.handler = () => 1;\n")

@@ -2,6 +2,8 @@ import org.gradle.api.tasks.testing.TestDescriptor
 import org.gradle.api.tasks.testing.TestListener
 import org.gradle.api.tasks.testing.TestResult
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.sonarqube.gradle.ResolutionSerializer
+import org.sonarqube.gradle.SonarTask
 
 plugins {
   alias(libs.plugins.androidApplication)
@@ -122,9 +124,17 @@ sonar {
 
     // Resolve LCOV paths from the checkout and keep the scanner's Android sources.
     property("sonar.projectBaseDir", rootProject.projectDir)
-    val androidSources = (properties["sonar.sources"] as? Collection<*>).orEmpty()
+    val androidSources = properties["sonar.sources"]
+    check(
+        androidSources is Collection<*> &&
+            androidSources.isNotEmpty() &&
+            androidSources.all { it is File }
+    ) {
+      "Expected SonarScanner to compute a non-empty collection of Android source paths as File objects."
+    }
     property("sonar.sources", androidSources + rootProject.file("functions/src"))
     property("sonar.javascript.lcov.reportPaths", "functions-lcov.info")
+    property("sonar.exclusions", "app/src/**/*.png,app/src/**/*.webp")
 
     // Previews are IDE-only fixtures compiled in debug, not release application code.
     property(
@@ -146,6 +156,33 @@ sonar {
         "sonar.coverage.jacoco.xmlReportPaths",
         "${project.layout.buildDirectory.get()}/reports/jacoco/jacocoTestReport/jacocoTestReport.xml",
     )
+  }
+}
+
+tasks.withType<SonarTask>().configureEach {
+  val productionRoot = layout.projectDirectory.dir("src/main").asFile
+  doFirst {
+    val scanner = this as SonarTask
+    val scannerProperties = scanner.getProperties().get()
+    if (scannerProperties.isEmpty() || scannerProperties["sonar.skip"] == "true") return@doFirst
+
+    // With AGP 9, SonarScanner adds Android sources from these resolver outputs during analysis.
+    val hasApplicationSource =
+        scanner.resolverFiles
+            .asSequence()
+            .mapNotNull { ResolutionSerializer.read(it).orElse(null) }
+            .filter { it.isRootProject }
+            .flatMap { it.androidSources.orEmpty().asSequence() }
+            .map(::File)
+            .filter { it.toPath().normalize().startsWith(productionRoot.toPath()) }
+            .any { root ->
+              root.walkTopDown().any {
+                it.isFile && (it.extension == "kt" || it.extension == "java")
+              }
+            }
+    check(hasApplicationSource) {
+      "SonarScanner resolved no Android application sources (.kt or .java) under app/src/main."
+    }
   }
 }
 

@@ -61,6 +61,26 @@ The Firebase tests use real Auth and Firestore emulators, including the
 production Firestore rules, and a deterministic fake Stripe provider. The
 signature test uses Stripe's SDK with a generated fixture event.
 
+## Coverage in SonarCloud
+
+CI runs `npm --prefix functions run test:coverage` inside the existing Firebase
+emulator command. To reproduce it locally, use that command in place of
+`npm --prefix functions test` in the block above, then run:
+
+```bash
+python3 scripts/ci/validate-lcov-report.py functions-lcov.info
+```
+
+Node 22 writes `functions-lcov.info` at the checkout root, with `SF:` paths
+relative to that root. The coverage job downloads the `functions-lcov` artifact
+there, validates its production source paths and line hits, and imports it
+alongside the Android JaCoCo report. SonarCloud uses the checkout as its base
+directory, so Android file paths in the dashboard start with `app/`.
+
+LCOV records JavaScript executed by Node's test runner. HTTP tests still cover
+the Firebase Functions emulator, whose separate worker process runs outside
+the test runner's coverage collection.
+
 ## End-to-end test with Stripe
 
 1. Create or open a Stripe account for the team. Enable Connect in a

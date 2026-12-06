@@ -384,6 +384,9 @@ internal suspend fun assertCampusWriteRequiresEligibility(
         val claims = actor.auth.currentUser!!.getIdToken(false).await().claims
         assertEquals(address, claims["email"])
         assertEquals(verified, claims["email_verified"])
+        // Bind the write stream to the token whose campus claims were just checked.
+        actor.firestore.disableNetwork().await()
+        actor.firestore.enableNetwork().await()
         if (index == 2) write(actor)
         else assertPermissionDenied("campus eligibility case $index") { write(actor) }
       }

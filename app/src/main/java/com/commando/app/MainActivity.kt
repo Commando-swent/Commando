@@ -14,6 +14,7 @@ import androidx.compose.ui.semantics.testTag
 import androidx.core.os.LocaleListCompat
 import androidx.core.view.WindowCompat
 import com.commando.app.data.cache.FirestoreCachePurger
+import com.commando.app.data.repository.DeliveryProgressRepositoryFirestore
 import com.commando.app.data.repository.OrderNegotiationRepositoryFirestore
 import com.commando.app.data.repository.ProfilePhotoRepositoryFirestore
 import com.commando.app.data.repository.StripeCheckoutPaymentRepository
@@ -46,6 +47,7 @@ class MainActivity : AppCompatActivity() {
           CommandoApp(
               repository = auth,
               photoRepository = photos,
+              deliveryFactory = { identity -> DeliveryProgressRepositoryFirestore(identity) },
               paymentRepositoryFactory = { identity -> StripeCheckoutPaymentRepository(identity) },
               cachePurger = purger,
               negotiation =

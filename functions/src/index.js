@@ -4,6 +4,7 @@ const { getFirestore } = require("firebase-admin/firestore");
 const { defineSecret, defineString } = require("firebase-functions/params");
 const { HttpsError, onCall, onRequest } = require("firebase-functions/v2/https");
 const logger = require("firebase-functions/logger");
+const { updateDeliveryProgress } = require("./delivery-progress");
 const { negotiateOrder } = require("./order-negotiation");
 const { createPaymentService } = require("./payment-service");
 const { createStripeProvider, verifyStripeEvent } = require("./stripe-provider");
@@ -47,6 +48,7 @@ function endpoint(handler, dependsOnStripe = true) {
   });
 }
 
+exports.updateDeliveryProgress = endpoint((_payments, uid, data) => updateDeliveryProgress(getFirestore(), uid, data), false);
 exports.proposeOrderTerms = endpoint((_payments, uid, data) => negotiateOrder(getFirestore(), uid, data, "propose"), false);
 exports.respondToOrderTerms = endpoint((_payments, uid, data) => negotiateOrder(getFirestore(), uid, data, "respond"), false);
 exports.startStripeOnboarding = endpoint((payments, uid, _data, email) => payments.startOnboarding(uid, email));

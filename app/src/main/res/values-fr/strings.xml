@@ -591,4 +591,16 @@
     <string name="session_admission">Préparation de votre compte sur cet appareil</string>
     <string name="session_admission_failed">Impossible de préparer votre compte sur cet appareil.</string>
     <string name="session_admission_retry">Réessayer</string>
+    <string name="delivery_title">Suivi de livraison</string>
+    <string name="delivery_shopping">Courses en cours</string>
+    <string name="delivery_on_the_way">En route</string>
+    <string name="delivery_arrived">Sur place</string>
+    <string name="delivery_delayed">En retard</string>
+    <string name="delivery_offline">Hors ligne — actualisez après reconnexion.</string>
+    <string name="delivery_error">Suivi non confirmé. Réessayez.</string>
+    <string name="delivery_waiting">En attente du suivi confirmé.</string>
+    <string name="delivery_arrival_body">Votre Commando est sur place. Ouvrez la commande.</string>
+    <string name="delivery_retry">Actualiser</string>
+    <string name="delivery_updating">Mise à jour du suivi…</string>
+    <string name="delivery_update_error">Suivi non mis à jour. Réessayez.</string>
 </resources>

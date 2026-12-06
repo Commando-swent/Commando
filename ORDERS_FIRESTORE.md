@@ -34,6 +34,34 @@ The automatic single-field index suffices; no composite Orders index is required
 Detail reads allow the requester or the associated trip's current owner. Deletes, and updates other
 than the lifecycle transitions below, remain denied.
 
+## Versioned negotiation and frozen terms (#550, C1)
+
+`orders/{id}.revision` is a nonnegative 32-bit integer. An absent revision means zero.
+`orderOffers/{id}` stores `revision`, `proposerId`, `feeCents`, `location`, `at` and `status`
+(`OPEN`, `AGREED` or `DECLINED`). The fee is nonnegative integer CHF cents, the location is
+nonblank and at most 1,000 characters, and `at` is a Firestore timestamp after the Unix epoch.
+Revision zero is requester-authored. Both actors must be distinct persisted order participants.
+
+Verified participants use `proposeOrderTerms` and `respondToOrderTerms`. The other participant acts
+on the current `OPEN` revision while the order is `PENDING`, the trip is `PUBLISHED` and there is
+no payment or refund document. A proposal advances the revision. A valid requester edit also
+advances it, so actions for the old revision abort. With an absent offer or a structurally valid
+older `OPEN` offer, the current implicit offer uses the requester, order fee and trip handoff.
+Malformed, future and incompatible stored offers fail closed.
+For #590, the Android mapper must apply these same fallback rules. Its server rescheduling guard
+must compare the validated offer timestamp with the current trip schedule before acceptance.
+
+`orderOffers/{id}/operations/{operationId}` is a server-only, create-once receipt containing
+`signature`, which binds the actor, action, expected revision and proposal fields or decision.
+After participant authorization, exact replay succeeds without writes even after revision advance.
+Conflicting reuse is rejected. Clients have participant-only offer reads and no receipt access.
+
+Acceptance freezes `orders/{id}.agreedTerms` with `revision`, `proposerId`, `acceptedBy`, `feeCents`,
+`location`, `at` and `totalCents` (items plus fee), and updates commission, provider and order
+status. Acceptance and decline each commit the offer, order, receipt and canonical decision event
+together. Decline also decrements the open-order count. Later lifecycle writes preserve the agreement.
+See [checkout and the legacy cutover](PAYMENTS_FIRESTORE.md#negotiated-stripe-checkout-and-handoff-486).
+
 ## Shared Sprint 4 lifecycle contract
 
 | Source | Action | Target | Actor |
@@ -183,7 +211,8 @@ Requester PENDING cancellation publishes the same two cancellation events. Owner
 trip read inside the order transaction, never caller input. ACCEPTED → READY_FOR_HANDOFF atomically
 publishes `{id}_ORDER_READY_FOR_HANDOFF` for the requester. All event times are server timestamps.
 Read-back and idempotent repeats publish nothing; refund confirmation alone publishes nothing.
-Acceptance/rejection IDs and semantics stay unchanged for negotiation integration (#487).
+Negotiated acceptance and rejection reuse `{id}_ORDER_ACCEPTED` and `{id}_ORDER_REJECTED`.
+The negotiated event goes to the offer proposer. Legacy decision events go to the requester.
 Historical events remain readable without migration or backfill; the additional owner cancellation ID
 is validated against its recipient during decoding and against trip ownership by rules.
 Both new events use `orderDecisions`; visibility is fixed at first materialization, including permanent

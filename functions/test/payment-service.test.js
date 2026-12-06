@@ -36,7 +36,7 @@ async function fixture() {
     order.set({
       requesterId: requester.localId, tripId, status: "ACCEPTED", commissionCents: 275,
       agreedTerms: { revision: 0, proposerId: requester.localId, acceptedBy: owner,
-        feeCents: 275, totalCents: 1275 },
+        feeCents: 275, location: "EPFL", at: Timestamp.now(), totalCents: 1275 },
       items: [{ productId: "apple", name: "Apple", unitPriceCents: 500, quantity: 2 }],
     }),
     trip.set({ ownerId: owner, status: "PUBLISHED", openOrderCount: 1,
@@ -215,8 +215,9 @@ test("a concurrent retry uses the accepted total and the trip owner's connected 
   await assert.rejects(f.start("CARD"), { code: "failed-precondition" });
 });
 
-test("a lost provider response reuses the existing intent with the original idempotency key", async () => {
+test("a lost provider response for a historical agreement reuses the original idempotency key", async () => {
   const f = await fixture();
+  await f.order.update({ "agreedTerms.at": Timestamp.fromMillis(1000) });
   await f.service.startOnboarding(f.owner, "commando@example.test");
   f.dropNextResponse();
   await assert.rejects(f.start(), /Connection closed/);
@@ -313,7 +314,7 @@ test("a canceled Stripe attempt permits one new intent and still blocks simulate
 });
 
 const functionsHost = process.env.FUNCTIONS_EMULATOR_HOST;
-test("the HTTP webhook rejects unsigned requests and confirms a signed test payment",
+test("the HTTP webhook rejects unsigned requests and reconciles a signed unversioned payment",
   async () => {
     assert.match(functionsHost, /^(127\.0\.0\.1|localhost):\d+$/);
     const signingSecret = process.env.STRIPE_WEBHOOK_SECRET;
@@ -321,6 +322,9 @@ test("the HTTP webhook rejects unsigned requests and confirms a signed test paym
     const f = await fixture();
     await f.service.startOnboarding(f.owner, "commando@example.test");
     await f.start();
+    const { operationId, intentId } = (await f.operation.get()).data();
+    await f.operation.update({ termsRevision: FieldValue.delete(), intentId: FieldValue.delete() });
+    await f.order.update({ agreedTerms: FieldValue.delete() });
     const payload = JSON.stringify({
       id: "evt_fixture", livemode: false, type: "payment_intent.succeeded",
       data: { object: { ...f.getIntent(), status: "succeeded", amount_received: f.amount } },
@@ -337,6 +341,12 @@ test("the HTTP webhook rejects unsigned requests and confirms a signed test paym
     assert.equal((await post(signature)).status, 204);
     assert.equal((await post(signature)).status, 204);
     assert.equal((await f.payment.get()).data().status, "CONFIRMED");
+    const recovered = (await f.operation.get()).data();
+    assert.equal(recovered.operationId, operationId);
+    assert.equal(recovered.intentId, intentId);
+    assert.deepEqual(await f.service.getPaymentStatus(f.owner, f.orderId), { status: "CONFIRMED" });
+    assert.deepEqual(await f.start(), { status: "CONFIRMED", clientSecret: null });
+    assert.deepEqual(f.attempts, [operationId]);
   });
 
 
@@ -653,26 +663,45 @@ test("the signed refund webhook confirms once and rejects unsigned delivery", as
   assert.deepEqual((await f.refund.get()).data().updatedAt, confirmed.updatedAt);
 });
 
-test("counteroffers freeze the exact revision and total before Stripe is called", async () => {
+async function pendingNegotiation() {
   const f = await fixture();
   await f.order.update({ status: "PENDING", agreedTerms: FieldValue.delete() });
-  await f.service.startOnboarding(f.owner, "commando@example.test");
-  await assert.rejects(f.start(), { code: "failed-precondition" });
-  const proposed = { orderId: f.orderId, operationId: randomUUID(), expectedRevision: 0,
+  const trip = db.collection("trips").doc((await f.order.get()).data().tripId);
+  const offer = db.collection("orderOffers").doc(f.orderId);
+  const event = (type) => db.collection("orderEvents").doc(f.orderId + "_" + type);
+  const accept = { orderId: f.orderId, operationId: randomUUID(), expectedRevision: 0, decision: "ACCEPT" };
+  const proposal = { orderId: f.orderId, operationId: randomUUID(), expectedRevision: 0,
     terms: { feeCents: 400, location: "Rolex Learning Center", atMillis: Date.now() + 7200_000 } };
-  await negotiateOrder(db, f.owner, proposed, "propose");
-  await negotiateOrder(db, f.owner, proposed, "propose");
-  const accept = { orderId: f.orderId, operationId: randomUUID(), expectedRevision: 1, decision: "ACCEPT" };
-  await assert.rejects(negotiateOrder(db, f.owner, accept, "respond"), { code: "permission-denied" });
-  await assert.rejects(negotiateOrder(db, f.requester.localId, { ...accept, expectedRevision: 0 }, "respond"),
-    { code: "aborted" });
-  await negotiateOrder(db, f.requester.localId, accept, "respond");
-  await f.start();
-  assert.equal((await f.operation.get()).data().termsRevision, 1);
-  assert.equal(f.getIntent().amount, 1400);
-  const agreement = (await f.order.get()).data().agreedTerms;
-  assert.equal(agreement.acceptedBy, f.requester.localId);
-  assert.equal(agreement.location, "Rolex Learning Center");
+  return { ...f, trip, offer, event, accept, proposal };
+}
+
+async function negotiationState(f) {
+  const docs = await db.getAll(f.order, f.offer, f.trip, f.payment, f.operation,
+    db.collection("refunds").doc(f.orderId), f.event("ORDER_ACCEPTED"), f.event("ORDER_REJECTED"));
+  const receipts = await f.offer.collection("operations").get();
+  return [...docs.map((doc) => doc.data()), receipts.docs.map((doc) => [doc.id, doc.data()])];
+}
+
+test("direct acceptance persists the same agreement, offer, commission, event and receipt", async () => {
+  const f = await pendingNegotiation();
+  const at = (await f.trip.get()).data().scheduledAt;
+  await negotiateOrder(db, f.owner, f.accept, "respond");
+  const [order, offer, trip, payment, operation, refund, event, rejected, receipts] =
+    await negotiationState(f);
+  const terms = { revision: 0, proposerId: f.requester.localId, feeCents: 275, location: "EPFL", at };
+  assert.deepEqual(order.agreedTerms, { ...terms, acceptedBy: f.owner, totalCents: 1275 });
+  assert.deepEqual(offer, { ...terms, status: "AGREED" });
+  assert.equal(order.commissionCents, 275);
+  assert.equal(order.status, "ACCEPTED");
+  assert.equal(order.paymentProvider, "stripe");
+  assert.equal(trip.openOrderCount, 1);
+  assert.ok(event.occurredAt instanceof Timestamp);
+  assert.deepEqual(event, { orderId: f.orderId, recipientId: f.requester.localId,
+    type: "ORDER_ACCEPTED", occurredAt: event.occurredAt });
+  assert.deepEqual(receipts, [[f.accept.operationId, {
+    signature: JSON.stringify([f.owner, "respond", 0, "ACCEPT"]),
+  }]]);
+  assert.deepEqual([payment, operation, refund, rejected], Array(4).fill(undefined));
 });
 
 test("the last trip place is reserved once using the default return handoff", async () => {
@@ -699,6 +728,232 @@ test("the last trip place is reserved once using the default return handoff", as
   assert.equal(agreement.location, "Rolex Learning Center");
   assert.equal(agreement.at.toMillis(), returnAt.toMillis());
 });
+
+for (const requesterCounters of [false, true]) {
+  test(`a ${requesterCounters ? "requester" : "Commando"} counteroffer can be accepted only by the other participant`, async () => {
+    const f = await pendingNegotiation();
+    await negotiateOrder(db, f.owner, f.proposal, "propose");
+    const requester = f.requester.localId;
+    if (requesterCounters) {
+      await negotiateOrder(db, requester, { ...f.proposal, expectedRevision: 1,
+        operationId: randomUUID(), terms: { ...f.proposal.terms, feeCents: 325 } }, "propose");
+    }
+    const [proposer, accepter, revision, fee] = requesterCounters
+      ? [requester, f.owner, 2, 325] : [f.owner, requester, 1, 400];
+    const accept = { ...f.accept, expectedRevision: revision };
+    const before = await negotiationState(f);
+    await assert.rejects(negotiateOrder(db, proposer, accept, "respond"), { code: "permission-denied" });
+    assert.deepEqual(await negotiationState(f), before);
+    await negotiateOrder(db, accepter, accept, "respond");
+    const order = (await f.order.get()).data();
+    assert.deepEqual(order.agreedTerms, { revision, proposerId: proposer, acceptedBy: accepter,
+      feeCents: fee, location: f.proposal.terms.location, at: Timestamp.fromMillis(f.proposal.terms.atMillis),
+      totalCents: 1000 + fee });
+    assert.equal(order.commissionCents, fee);
+    assert.equal((await f.event("ORDER_ACCEPTED").get()).data().recipientId, proposer);
+  });
+}
+
+test("a requester edit supersedes a valid older offer and fences its stale decision", async () => {
+  const f = await pendingNegotiation();
+  await negotiateOrder(db, f.owner, f.proposal, "propose");
+  await f.order.update({ revision: 2, commissionCents: 300 });
+  const before = await negotiationState(f);
+  await assert.rejects(negotiateOrder(db, f.requester.localId, { ...f.accept, expectedRevision: 1 },
+    "respond"), { code: "aborted" });
+  assert.deepEqual(await negotiationState(f), before);
+  await negotiateOrder(db, f.owner, { ...f.accept, expectedRevision: 2 }, "respond");
+  const { agreedTerms } = (await f.order.get()).data();
+  assert.deepEqual(agreedTerms, { revision: 2, proposerId: f.requester.localId, acceptedBy: f.owner,
+    feeCents: 300, totalCents: 1300, location: "EPFL", at: (await f.trip.get()).data().scheduledAt });
+});
+
+for (const [field, value] of [
+  ["proposerId", "outsider"], ["revision", "0"], ["revision", 1], ["status", "DECLINED"],
+  ["feeCents", 2_147_483_648], ["location", " "], ["at", "tomorrow"], ["extra", true],
+]) {
+  test(`a stored offer with ${field}=${JSON.stringify(value)} cannot be accepted`, async () => {
+    const f = await pendingNegotiation();
+    await f.offer.set({ revision: 0, proposerId: f.requester.localId, status: "OPEN",
+      feeCents: 275, location: "EPFL", at: (await f.trip.get()).data().scheduledAt, [field]: value });
+    const before = await negotiationState(f);
+    await assert.rejects(negotiateOrder(db, f.owner, f.accept, "respond"), { code: "failed-precondition" });
+    assert.deepEqual(await negotiationState(f), before);
+  });
+}
+
+test("a newer requester revision cannot hide a malformed older OPEN offer", async () => {
+  const f = await pendingNegotiation();
+  await negotiateOrder(db, f.owner, f.proposal, "propose");
+  await f.order.update({ revision: 2 });
+  await f.offer.update({ proposerId: f.outsider });
+  const before = await negotiationState(f);
+  await assert.rejects(negotiateOrder(db, f.owner, { ...f.accept, expectedRevision: 2 }, "respond"),
+    { code: "failed-precondition" });
+  assert.deepEqual(await negotiationState(f), before);
+});
+
+test("a counteroffer cannot schedule handoff before the trip", async () => {
+  const f = await pendingNegotiation();
+  const before = await negotiationState(f);
+  const atMillis = (await f.trip.get()).data().scheduledAt.toMillis() - 1;
+  await assert.rejects(negotiateOrder(db, f.owner, { ...f.proposal,
+    terms: { ...f.proposal.terms, atMillis } }, "propose"), { code: "invalid-argument" });
+  assert.deepEqual(await negotiationState(f), before);
+});
+
+for (const [name, orderPatch, code] of [
+  ["malformed order revision", { revision: null }, "failed-precondition"],
+  ["already frozen pending agreement", { agreedTerms: {} }, "failed-precondition"],
+  ["expired handoff", {}, "aborted"],
+]) {
+  test(`a pending order with ${name} rejects without a write`, async () => {
+    const f = await pendingNegotiation();
+    if (name === "expired handoff") await f.trip.update({ scheduledAt: Timestamp.fromMillis(1000) });
+    else await f.order.update(orderPatch);
+    const before = await negotiationState(f);
+    await assert.rejects(negotiateOrder(db, f.owner, f.accept, "respond"), { code });
+    assert.deepEqual(await negotiationState(f), before);
+  });
+}
+
+test("only a persisted participant can accept an offer", async () => {
+  const f = await pendingNegotiation();
+  const before = await negotiationState(f);
+  await assert.rejects(negotiateOrder(db, f.outsider, f.accept, "respond"), { code: "permission-denied" });
+  assert.deepEqual(await negotiationState(f), before);
+});
+
+test("exact proposal replay leaves the revision, offer and receipt unchanged", async () => {
+  const f = await pendingNegotiation();
+  const receipt = f.offer.collection("operations").doc(f.proposal.operationId);
+  await negotiateOrder(db, f.owner, f.proposal, "propose");
+  const before = await db.getAll(f.order, f.offer, receipt);
+  assert.ok(before.every((doc) => doc.exists));
+  assert.equal(before[0].data().revision, 1);
+  assert.deepEqual(await negotiateOrder(db, f.owner, f.proposal, "propose"), {});
+  const after = await db.getAll(f.order, f.offer, receipt);
+  assert.deepEqual(after.map((doc) => [doc.data(), doc.updateTime]),
+    before.map((doc) => [doc.data(), doc.updateTime]));
+});
+
+test("a completed acceptance replays exactly and rejects conflicting receipt reuse", async () => {
+  const f = await pendingNegotiation();
+  await negotiateOrder(db, f.owner, f.accept, "respond");
+  const accepted = await negotiationState(f);
+  assert.deepEqual(await negotiateOrder(db, f.owner, f.accept, "respond"), {});
+  assert.deepEqual(await negotiationState(f), accepted);
+  await assert.rejects(negotiateOrder(db, f.owner, { ...f.accept, decision: "REJECT" }, "respond"),
+    { code: "invalid-argument" });
+  assert.deepEqual(await negotiationState(f), accepted);
+});
+
+test("concurrent opposite decisions commit exactly one complete outcome", async () => {
+  const f = await pendingNegotiation();
+  const reject = { ...f.accept, operationId: randomUUID(), decision: "REJECT" };
+  const results = await Promise.allSettled([f.accept, reject].map((input) =>
+    negotiateOrder(db, f.owner, input, "respond")));
+  const [winner] = results.flatMap((result, index) => result.status === "fulfilled" ? [index] : []);
+  assert.ok(winner === 0 || winner === 1);
+  const loser = results[1 - winner];
+  assert.equal(loser.status, "rejected");
+  assert.equal(loser.reason.code, "aborted");
+  const [order, offer, trip, , , , accepted, rejected, receipts] = await negotiationState(f);
+  assert.equal(order.status, winner === 0 ? "ACCEPTED" : "REJECTED");
+  assert.equal(offer.status, winner === 0 ? "AGREED" : "DECLINED");
+  assert.equal(order.agreedTerms?.totalCents, winner === 0 ? 1275 : undefined);
+  assert.equal(trip.openOrderCount, winner === 0 ? 1 : 0);
+  assert.deepEqual([accepted?.type, rejected?.type],
+    winner === 0 ? ["ORDER_ACCEPTED", undefined] : [undefined, "ORDER_REJECTED"]);
+  assert.deepEqual(receipts.map(([id]) => id), [[f.accept, reject][winner].operationId]);
+});
+
+test("an existing decision event prevents all acceptance writes", async () => {
+  const f = await pendingNegotiation();
+  await f.event("ORDER_ACCEPTED").create({ sentinel: true });
+  const before = await negotiationState(f);
+  await assert.rejects(negotiateOrder(db, f.owner, f.accept, "respond"), { code: 6 });
+  assert.deepEqual(await negotiationState(f), before);
+});
+
+test("a versioned counteroffer payment resumes using its frozen total and original intent", async () => {
+  const f = await pendingNegotiation();
+  await f.service.startOnboarding(f.owner, "commando@example.test");
+  await negotiateOrder(db, f.owner, f.proposal, "propose");
+  await negotiateOrder(db, f.requester.localId, { ...f.accept, expectedRevision: 1 }, "respond");
+  const initial = await f.start();
+  const reservation = (await f.operation.get()).data();
+  assert.equal(reservation.termsRevision, 1);
+  assert.equal(reservation.amountCents, 1400);
+  assert.equal((await f.payment.get()).data().amountCents, 1400);
+  assert.deepEqual(await f.start(), initial);
+  assert.deepEqual((await f.operation.get()).data(), reservation);
+  assert.deepEqual(f.attempts, [reservation.operationId]);
+});
+
+for (const [status, knownIntent] of [["PENDING", true], ["PENDING", false], ["UNCERTAIN", false]]) {
+  test(`an unversioned ${status} reservation with ${knownIntent ? "a known" : "no"} intent blocks checkout`, async () => {
+    const f = await fixture();
+    await f.service.startOnboarding(f.owner, "commando@example.test");
+    await f.start();
+    await f.operation.update({ termsRevision: FieldValue.delete() });
+    if (!knownIntent) {
+      await f.operation.update({ intentId: FieldValue.delete() });
+      await f.order.update({ agreedTerms: FieldValue.delete() });
+    }
+    await f.payment.update({ status });
+    const refs = [f.order, f.payment, f.operation];
+    const before = (await db.getAll(...refs)).map((doc) => [doc.data(), doc.updateTime]);
+    f.provider.getPayment = async () => assert.fail("Blocked checkout looked up a provider intent");
+    f.provider.createPayment = async () => assert.fail("Blocked checkout created a provider intent");
+    f.provider.cancelPayment = async () => assert.fail("Unknown intent reached the provider");
+    await assert.rejects(f.start(), { code: "failed-precondition", message: /needs recovery/ });
+    if (!knownIntent) {
+      await assert.rejects(f.service.cancelPayment(f.requester.localId, f.orderId),
+        { code: "unavailable", message: /Contact support/ });
+      assert.deepEqual(await f.service.getPaymentStatus(f.owner, f.orderId), { status });
+    }
+    assert.deepEqual((await db.getAll(...refs)).map((doc) => [doc.data(), doc.updateTime]), before);
+  });
+}
+
+test("the requester can cancel an unversioned reservation with a known intent", async () => {
+  const f = await fixture();
+  await f.service.startOnboarding(f.owner, "commando@example.test");
+  await f.start();
+  await f.operation.update({ termsRevision: FieldValue.delete() });
+  await f.order.update({ agreedTerms: FieldValue.delete() });
+  const reservation = (await f.operation.get()).data();
+  assert.deepEqual(await f.service.cancelPayment(f.requester.localId, f.orderId), { status: "FAILED" });
+  assert.equal(f.getIntent().status, "canceled");
+  assert.deepEqual(await f.service.getPaymentStatus(f.owner, f.orderId), { status: "FAILED" });
+  await assert.rejects(f.start(), { code: "failed-precondition" });
+  assert.deepEqual((await f.operation.get()).data(), reservation);
+  assert.deepEqual(f.attempts, [reservation.operationId]);
+});
+
+for (const [document, field, value] of [
+  ["order", "tripId", "invalid/path"], ["order", "agreedTerms.proposerId", "outsider"],
+  ["order", "agreedTerms.acceptedBy", "outsider"], ["order", "agreedTerms.revision", 1],
+  ["order", "agreedTerms.feeCents", -1], ["order", "commissionCents", 276],
+  ["order", "agreedTerms.location", "x".repeat(1001)], ["order", "agreedTerms.at", Timestamp.fromMillis(0)],
+  ["order", "agreedTerms.totalCents", 1276], ["order", "agreedTerms.extra", true],
+  ["operation", "termsRevision", 1], ["operation", "amountCents", 1276],
+  ["payment", "amountCents", 1276], ["payment", "orderId", "other-order"],
+  ["payment", "requesterId", "outsider"], ["operation", "method", "TWINT"],
+]) {
+  test(`versioned Stripe resume rejects inconsistent ${document}.${field} before provider access`, async () => {
+    const f = await fixture();
+    await f.service.startOnboarding(f.owner, "commando@example.test");
+    await f.start();
+    await f[document].update({ [field]: value });
+    const before = (await db.getAll(f.order, f.operation, f.payment)).map((doc) => doc.data());
+    f.provider.getPayment = async () => assert.fail("Rejected resume looked up the provider intent");
+    await assert.rejects(f.start(), { code: "failed-precondition" });
+    assert.equal(f.attempts.length, 1);
+    assert.deepEqual((await db.getAll(f.order, f.operation, f.payment)).map((doc) => doc.data()), before);
+  });
+}
 
 test("an accepted order without a frozen agreement cannot start a Stripe attempt", async () => {
   const f = await fixture();

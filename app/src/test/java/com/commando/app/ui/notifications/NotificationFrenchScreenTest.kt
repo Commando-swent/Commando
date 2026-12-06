@@ -88,6 +88,14 @@ class NotificationFrenchScreenTest {
       )
 
   @Test
+  fun arrivalShowsFrenchMessage() =
+      showEvent(
+          NotificationEventType.COMMANDO_ARRIVED,
+          R.string.delivery_arrived,
+          R.string.delivery_arrival_body,
+      )
+
+  @Test
   fun historicalWordingAndNamedControlsRemainReachableWithLargeFonts() {
     val ready = notifications.single {
       it.event.type == NotificationEventType.ORDER_READY_FOR_HANDOFF

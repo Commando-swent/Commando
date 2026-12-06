@@ -535,10 +535,10 @@ internal class FirebaseOrderFirestoreDataSource(
       val ref = database.collection("orders").document(id)
       val document = transaction.readOrder(ref, uid, requester)
       val changesOrder = write && document.canTransition(from, expectedRevision)
-      val tracksCapacity =
-          changesOrder &&
-              ownerTransition != null &&
-              transaction.requireTripCapacity(document, ownerTransition)
+      val acceptedOrderCount =
+          if (changesOrder && ownerTransition != null) {
+            transaction.nextAcceptedOrderCount(document, ownerTransition)
+          } else null
       if (changesOrder && ownerTransition == OwnerOrderTransition.MARK_READY) {
         transaction.requireHandoffPayment(ref, document)
       }
@@ -558,7 +558,7 @@ internal class FirebaseOrderFirestoreDataSource(
             ownerId,
             ownerTransition,
             countLateCancellation,
-            tracksCapacity,
+            acceptedOrderCount,
         )
       } else document
     }
@@ -585,7 +585,7 @@ internal class FirebaseOrderFirestoreDataSource(
       ownerId: String?,
       ownerTransition: OwnerOrderTransition?,
       countLateCancellation: Boolean,
-      tracksCapacity: Boolean,
+      acceptedOrderCount: Long?,
   ): OrderFirestoreDocument {
     ownerId?.let {
       if (target == OrderStatus.DELIVERED || countLateCancellation) {
@@ -602,10 +602,7 @@ internal class FirebaseOrderFirestoreDataSource(
     }
     val tripId = document.data.getValue("tripId") as String
     val tripUpdates = mutableMapOf<String, Any>()
-    if (tracksCapacity) {
-      tripUpdates[FIELD_ACCEPTED_ORDER_COUNT] =
-          FieldValue.increment(if (target == OrderStatus.ACCEPTED) 1 else -1)
-    }
+    acceptedOrderCount?.let { tripUpdates[FIELD_ACCEPTED_ORDER_COUNT] = it }
     if (!target.blocksTripCompletion()) tripUpdates.putAll(openOrderCountMove(-1))
     if (tripUpdates.isNotEmpty()) {
       update(tripReference(tripId), tripUpdates)
@@ -615,20 +612,20 @@ internal class FirebaseOrderFirestoreDataSource(
   }
 
   /** Legacy trips remain unlimited; capacity trips reserve/release in this order transaction. */
-  private fun Transaction.requireTripCapacity(
+  private fun Transaction.nextAcceptedOrderCount(
       order: OrderFirestoreDocument,
       transition: OwnerOrderTransition,
-  ): Boolean {
+  ): Long? {
     if (
         transition != OwnerOrderTransition.ACCEPT &&
             transition != OwnerOrderTransition.CANCEL_ACCEPTED
     )
-        return false
+        return null
     val tripId =
         order.data["tripId"] as? String
             ?: throw transitionError(FirebaseFirestoreException.Code.INVALID_ARGUMENT)
     val trip = get(tripReference(tripId))
-    val capacity = trip.getLong("capacity") ?: return false
+    val capacity = trip.getLong("capacity") ?: return null
     val accepted =
         trip.getLong(FIELD_ACCEPTED_ORDER_COUNT)
             ?: throw transitionError(FirebaseFirestoreException.Code.INVALID_ARGUMENT)
@@ -641,7 +638,10 @@ internal class FirebaseOrderFirestoreDataSource(
       }
       if (accepted == capacity) throw TripFullException()
     }
-    return true
+    if (transition == OwnerOrderTransition.CANCEL_ACCEPTED && accepted == 0L) {
+      throw transitionError(FirebaseFirestoreException.Code.INVALID_ARGUMENT)
+    }
+    return accepted + if (transition == OwnerOrderTransition.ACCEPT) 1 else -1
   }
 
   /**

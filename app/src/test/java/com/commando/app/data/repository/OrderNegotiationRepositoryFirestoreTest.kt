@@ -25,11 +25,13 @@ class OrderNegotiationRepositoryFirestoreTest {
   private var reads = 0
   private val calls = mutableListOf<Pair<String, Map<String, Any>>>()
   private var response: suspend () -> Unit = {}
+  private var readAfterCall: (suspend () -> OrderNegotiation?)? = null
   private val source =
       object : NegotiationSource {
         override suspend fun read(orderId: String): OrderNegotiation? {
           reads++
-          return snapshot
+          val override = readAfterCall
+          return if (override != null && calls.isNotEmpty()) override() else snapshot
         }
 
         override suspend fun call(name: String, payload: Map<String, Any>) {
@@ -252,13 +254,45 @@ class OrderNegotiationRepositoryFirestoreTest {
 
   @Test
   fun invalidRevisionsNeverSubmit() = runTest {
+    assertEquals(
+        OrderResult.Error(OrderError.InvalidData),
+        repository().respond(initial.order.id, "op", -1, OrderDecision.ACCEPT),
+    )
     for (revision in listOf(-1, Int.MAX_VALUE)) {
       assertEquals(
           OrderResult.Error(OrderError.InvalidData),
-          repository().respond(initial.order.id, "op", revision, OrderDecision.ACCEPT),
+          repository().propose(initial.order.id, "op", revision, initial.offer.terms),
       )
     }
     assertTrue(calls.isEmpty())
+  }
+
+  @Test
+  fun lastRevisionCanStillBeAnswered() = runTest {
+    assertEquals(
+        OrderResult.Success(initial),
+        repository().respond(initial.order.id, "op", Int.MAX_VALUE, OrderDecision.REJECT),
+    )
+    assertEquals(Int.MAX_VALUE, calls.single().second["expectedRevision"])
+  }
+
+  @Test
+  fun failedReadAfterSuccessfulCallableStaysUncertain() = runTest {
+    val failures: List<suspend () -> OrderNegotiation?> =
+        listOf(
+            { initial.copy(order = initial.order.copy(id = "other")) }, // InvalidData
+            { null }, // NotFound
+            { throw IOException("offline") },
+        )
+    for (failure in failures) {
+      calls.clear()
+      readAfterCall = failure
+      assertEquals(
+          OrderResult.Error(OrderError.Unknown),
+          repository().respond(initial.order.id, "op", 0, OrderDecision.ACCEPT),
+      )
+      assertEquals(1, calls.size)
+    }
   }
 
   @Test
@@ -352,6 +386,18 @@ class OrderNegotiationRepositoryFirestoreTest {
               null,
           ),
       )
+    }
+  }
+
+  @Test
+  fun presentButMalformedAgreedTermsIsNotAnAbsentField() {
+    assertNull(mapOf("status" to "PENDING").agreedTermsField())
+    for (raw in listOf<Any?>(null, "garbage", 7L, listOf("terms"))) {
+      val field = mapOf("agreedTerms" to raw).agreedTermsField()
+      assertNotNull(field)
+      assertNull("Pending $raw", decodeNegotiation(initial.order, initial.trip, field, null))
+      val accepted = initial.order.copy(status = OrderStatus.ACCEPTED)
+      assertNull("Accepted $raw", decodeNegotiation(accepted, initial.trip, field, null))
     }
   }
 

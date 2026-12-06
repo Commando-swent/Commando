@@ -3,6 +3,7 @@ package com.commando.app.data.repository
 // AI assistance: OpenAI Codex.
 import com.commando.app.model.MAX_RATING_COMMENT_LENGTH
 import com.commando.app.model.NewRating
+import com.commando.app.model.RatingSummary
 import com.commando.app.model.ReliabilitySummary
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -147,6 +148,10 @@ class RatingRepositoryFirestoreTest {
     source.before = {}
     source.failRead = true
     assertEquals(RatingResult.Error(RatingError.Unknown), repository.submitRating(input))
+    assertEquals(
+        RatingResult.Success(RatingSummary("commando", 1, 4.0)),
+        repository.getRatingSummary("commando"),
+    )
     source.failRead = false
     val stored = repository.getRatingForOrder(input.orderId)
     assertTrue(stored is RatingResult.Success)

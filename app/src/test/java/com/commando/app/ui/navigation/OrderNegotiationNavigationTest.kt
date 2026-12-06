@@ -16,8 +16,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.credentials.Credential
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
+import com.commando.app.data.repository.DeliveryProgressRepository
+import com.commando.app.data.repository.DeliveryStage
 import com.commando.app.data.repository.FakeCommandoPositionRepository
 import com.commando.app.data.repository.FakeOrderRepository
 import com.commando.app.data.repository.FakePaymentRepository
@@ -27,14 +30,18 @@ import com.commando.app.data.repository.OrderNegotiationRepository
 import com.commando.app.data.repository.OrderRepository
 import com.commando.app.data.repository.OrderResult
 import com.commando.app.data.repository.PaymentRepository
+import com.commando.app.data.repository.ProductResult
 import com.commando.app.model.OfferStatus
 import com.commando.app.model.OrderDecision
 import com.commando.app.model.OrderNegotiation
 import com.commando.app.model.OrderOffer
 import com.commando.app.model.OrderStatus
 import com.commando.app.model.OrderTerms
+import com.commando.app.model.Product
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.auth.GoogleCredentialClient
+import com.commando.app.ui.catalogue.CatalogueTestTags
+import com.commando.app.ui.catalogue.StubProductRepository
 import com.commando.app.ui.orders.CheckoutTestTags
 import com.commando.app.ui.orders.MyOrdersTestTags
 import com.commando.app.ui.orders.NegotiationFixture
@@ -45,10 +52,12 @@ import com.commando.app.ui.orders.OrderDetailsUiState
 import com.commando.app.ui.orders.OrderNegotiationIntegration
 import com.commando.app.ui.orders.OrderNegotiationPanel
 import com.commando.app.ui.orders.OrderNegotiationState
+import com.commando.app.ui.orders.ReviewOrderTags
 import com.commando.app.ui.theme.SampleAppTheme
 import java.io.File
 import java.time.Instant
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -74,7 +83,13 @@ class OrderNegotiationNavigationTest {
   private var stored = counter
   private val requester = original.order.requesterId
   private val auth = FakeAuthRepository(FakeAuthRepository.campusUser(requester, "Requester"))
-  private val trips = FakeTripRepository(requester, initialTrips = listOf(original.trip))
+  // Order edits compare the departure with the real clock, so the stored trip stays upcoming.
+  private val trips =
+      FakeTripRepository(
+          requester,
+          initialTrips =
+              listOf(original.trip.copy(scheduledAt = Instant.now().plusSeconds(86_400))),
+      )
   private val orders =
       FakeOrderRepository({ requester }, listOf(original.order), tripRepository = trips)
   private var reads = 0
@@ -118,7 +133,11 @@ class OrderNegotiationNavigationTest {
         }
       }
 
-  private fun show(enabled: Boolean = true, payments: Boolean = true) = compose.setContent {
+  private fun show(
+      enabled: Boolean = true,
+      payments: Boolean = true,
+      delivery: DeliveryProgressRepository? = null,
+  ) = compose.setContent {
     SampleAppTheme {
       CommandoApp(
           auth,
@@ -138,6 +157,11 @@ class OrderNegotiationNavigationTest {
             FakeCommandoPositionRepository(MutableStateFlow(requester))
           },
           connectivityMonitor = FakeConnectivityMonitor(),
+          productRepository =
+              StubProductRepository(
+                  ProductResult.Success(listOf(Product("milk", "migros", "Milk", 230)))
+              ),
+          deliveryFactory = delivery?.let { repository -> { _ -> repository } },
           negotiation = if (!enabled) null else OrderNegotiationIntegration { negotiation },
           paymentRepositoryFactory =
               if (!payments) null
@@ -292,6 +316,34 @@ class OrderNegotiationNavigationTest {
   }
 
   @Test
+  fun requesterEditDuringNegotiationSupersedesTheOpenOffer() {
+    show()
+    openOrder()
+    tag(NegotiationTestTags.ACCEPT).performScrollTo().assertExists()
+    tag(OrderDetailsTestTags.EDIT).performScrollTo().performClick()
+    tag(CatalogueTestTags.CONTINUE).performClick()
+    tag(ReviewOrderTags.COMMISSION).performScrollTo().performTextReplacement("2.00")
+    tag(ReviewOrderTags.SUBMIT).performClick()
+    val edited = runBlocking {
+      (orders.getOrderById(original.order.id) as OrderResult.Success).data
+    }
+    assertEquals(original.order.revision + 1, edited.revision)
+    // The server ignores the superseded counteroffer and reopens the edited order terms.
+    compose.runOnIdle {
+      stored =
+          original.copy(
+              order = edited,
+              offer = OrderOffer(edited.revision, requester, terms.copy(feeCents = 200)),
+          )
+    }
+    val before = reads
+    tag(ReviewOrderTags.SUBMIT).assertTextContains("View saved order").performClick()
+    compose.onNodeWithText("CHF 2.00").assertExists()
+    tag(NegotiationTestTags.ACCEPT).assertDoesNotExist()
+    assertTrue(reads > before)
+  }
+
+  @Test
   fun missingAdapterPreservesTheExistingDetailsFlow() {
     show(enabled = false)
     openOrder()
@@ -335,5 +387,28 @@ class OrderNegotiationNavigationTest {
     openOrder()
     tag(NegotiationTestTags.ACCEPT).performScrollTo().assertIsDisplayed()
     capture("requester-offer-fr")
+  }
+
+  @Test
+  fun requesterReadsDeliveryProgressWithoutOwnerControls() {
+    stored = counter.copy(order = counter.order.copy(status = OrderStatus.ACCEPTED))
+    val delivery =
+        object : DeliveryProgressRepository {
+          override fun observe(orderId: String) =
+              kotlinx.coroutines.flow.flowOf<OrderResult<DeliveryStage?>>(
+                  OrderResult.Success(DeliveryStage.ON_THE_WAY)
+              )
+
+          override suspend fun update(orderId: String, state: DeliveryStage): OrderResult<Unit> =
+              error("Requester must not write")
+        }
+    show(enabled = false, delivery = delivery)
+    openOrder()
+    compose.onNodeWithText("On the way").performScrollTo().assertIsDisplayed()
+    compose
+        .onNodeWithTag(
+            com.commando.app.ui.orders.DeliveryProgressTestTags.stage(DeliveryStage.ARRIVED)
+        )
+        .assertDoesNotExist()
   }
 }

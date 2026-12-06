@@ -61,4 +61,16 @@
     <string name="session_admission">Preparing your account on this device</string>
     <string name="session_admission_failed">Couldn\'t prepare your account on this device.</string>
     <string name="session_admission_retry">Try again</string>
+    <string name="delivery_title">Delivery progress</string>
+    <string name="delivery_shopping">Shopping</string>
+    <string name="delivery_on_the_way">On the way</string>
+    <string name="delivery_arrived">Arrived</string>
+    <string name="delivery_delayed">Delayed</string>
+    <string name="delivery_offline">Offline — refresh when connected.</string>
+    <string name="delivery_error">Unable to confirm progress. Try again.</string>
+    <string name="delivery_waiting">Waiting for confirmed progress.</string>
+    <string name="delivery_arrival_body">Your Commando has arrived. Open the order.</string>
+    <string name="delivery_retry">Refresh</string>
+    <string name="delivery_updating">Updating delivery progress…</string>
+    <string name="delivery_update_error">Progress not updated. Try again.</string>
 </resources>

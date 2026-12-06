@@ -118,6 +118,7 @@ fun OrderDetailsScreen(
     onPay: (() -> Unit)? = null,
     onRefundRefresh: () -> Unit = {},
     negotiation: (@Composable () -> Unit)? = null,
+    delivery: (@Composable () -> Unit)? = null,
     onPaymentRefresh: (() -> Unit)? = null,
 ) {
   val colors = MaterialTheme.colorScheme
@@ -184,6 +185,7 @@ fun OrderDetailsScreen(
           state.cachedAt?.let { com.commando.app.ui.components.CachedDataLabel(it) }
           OrderDetailsContent(state.order, state.trip, termsInNegotiation = negotiation != null)
           negotiation?.invoke()
+          delivery?.invoke()
           state.payment?.let {
             OrderPaymentStatus(state, it, onPay.takeIf { negotiation == null }, onPaymentRefresh)
           }
@@ -198,7 +200,8 @@ fun OrderDetailsScreen(
                 Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
           }
-          if (negotiation == null && state.canEdit && onEdit != null) {
+          // A requester edit advances the order revision and supersedes any open offer.
+          if (state.canEdit && onEdit != null) {
             OutlinedButton(
                 onClick = onEdit,
                 enabled = !state.isSaving,

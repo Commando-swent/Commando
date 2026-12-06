@@ -4,13 +4,14 @@ package com.commando.app.ui.trips
 import androidx.annotation.MainThread
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.commando.app.data.repository.RatingError
-import com.commando.app.data.repository.RatingRepository
-import com.commando.app.data.repository.RatingResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.ratings.RatingError
+import com.commando.app.data.repository.ratings.RatingRepository
+import com.commando.app.data.repository.ratings.RatingResult
 import com.commando.app.model.RatingSummary
 import com.commando.app.model.ReliabilitySummary
+import com.commando.app.ui.common.runUiOperation
 import com.commando.app.ui.session.SessionGuard
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -77,7 +78,7 @@ class TripRatingViewModel(
     requestJob?.cancel()
     reliabilityJob?.cancel()
     mutableState.value = TripRatingUiState.Error(RatingError.NotAuthenticated)
-    mutableReliability.value = RatingResult.Error(RatingError.NotAuthenticated)
+    mutableReliability.value = RepositoryResult.Error(RatingError.NotAuthenticated)
   }
 
   private fun selectOwner(id: String): Boolean {
@@ -117,8 +118,8 @@ class TripRatingViewModel(
           if (session.hasEnded()) clearSession()
           else if (requested == reliabilityGeneration) {
             mutableReliability.value =
-                if (result is RatingResult.Success && result.data.commandoId != commandoId)
-                    RatingResult.Error(RatingError.InvalidData)
+                if (result is RepositoryResult.Success && result.data.commandoId != commandoId)
+                    RepositoryResult.Error(RatingError.InvalidData)
                 else result
           }
         }
@@ -132,13 +133,7 @@ class TripRatingViewModel(
   }
 
   private suspend fun <T> read(action: suspend () -> RatingResult<T>): RatingResult<T> =
-      try {
-        action()
-      } catch (cancelled: CancellationException) {
-        throw cancelled
-      } catch (_: Exception) {
-        RatingResult.Error(RatingError.Unknown)
-      }
+      runUiOperation(onFailure = { _ -> RepositoryResult.Error(RatingError.Unknown) }) { action() }
 
   /**
    * Loads the overall rating summary for [commandoId], which must be the trip owner's ID. Calls for
@@ -166,7 +161,7 @@ class TripRatingViewModel(
           if (requestGeneration != generation) return@launch
           mutableState.value =
               when (result) {
-                is RatingResult.Success -> {
+                is RepositoryResult.Success -> {
                   val summary = result.data
                   when {
                     summary.commandoId != commandoId ->
@@ -175,7 +170,7 @@ class TripRatingViewModel(
                     else -> TripRatingUiState.Content(summary)
                   }
                 }
-                is RatingResult.Error -> TripRatingUiState.Error(result.error)
+                is RepositoryResult.Error -> TripRatingUiState.Error(result.error)
               }
         }
     requestJob = job

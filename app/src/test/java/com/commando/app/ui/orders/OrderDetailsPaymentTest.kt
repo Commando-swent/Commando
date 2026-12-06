@@ -5,23 +5,24 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.commando.app.R
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.FakePaymentRepository
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderRepository
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.PaymentError
-import com.commando.app.data.repository.PaymentRepository
-import com.commando.app.data.repository.PaymentResult
-import com.commando.app.data.repository.ProviderCheckout
-import com.commando.app.data.repository.StripeCheckoutAttempt
-import com.commando.app.data.repository.StripeCheckoutOptions
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.payments.FakePaymentRepository
+import com.commando.app.data.repository.payments.PaymentError
+import com.commando.app.data.repository.payments.PaymentRepository
+import com.commando.app.data.repository.payments.PaymentResult
+import com.commando.app.data.repository.payments.ProviderCheckout
+import com.commando.app.data.repository.payments.StripeCheckoutAttempt
+import com.commando.app.data.repository.payments.StripeCheckoutOptions
+import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.*
 import com.commando.app.ui.orders.OrderPaymentFixture.order
 import com.commando.app.ui.orders.OrderPaymentFixture.payment
 import com.commando.app.ui.orders.OrderPaymentFixture.trip
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -135,14 +136,14 @@ class OrderDetailsPaymentTest {
       object : PaymentRepository by fake() {
         override suspend fun getPayment(orderId: String): PaymentResult<Payment?> {
           reads++
-          return PaymentResult.Success(null)
+          return RepositoryResult.Success(null)
         }
       }
 
   /** Even if an order read leaked to another viewer, Order Details must not query the payment. */
   private fun leakyOrders() =
       object : OrderRepository by orders() {
-        override suspend fun getOrderById(orderId: String) = OrderResult.Success(order)
+        override suspend fun getOrderById(orderId: String) = RepositoryResult.Success(order)
       }
 
   @Test
@@ -189,7 +190,9 @@ class OrderDetailsPaymentTest {
     user = trip.ownerId
     var payment = payment(PaymentStatus.PENDING, PaymentMethod.CARD).copy(provider = "stripe")
     var preparation: OrderResult<Unit> =
-        OrderResult.Error(com.commando.app.data.repository.OrderError.HandoffRefundPending)
+        RepositoryResult.Error(
+            com.commando.app.data.repository.orders.OrderError.HandoffRefundPending
+        )
     var transitions = 0
     var preparationGate: CompletableDeferred<Unit>? = null
     val updates = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -197,7 +200,7 @@ class OrderDetailsPaymentTest {
         object : PaymentRepository by fake(), ProviderCheckout {
           override fun changes(orderId: String) = updates
 
-          override suspend fun getPayment(orderId: String) = PaymentResult.Success(payment)
+          override suspend fun getPayment(orderId: String) = RepositoryResult.Success(payment)
 
           override suspend fun options(): PaymentResult<StripeCheckoutOptions> =
               error("Owner does not open checkout")
@@ -216,7 +219,7 @@ class OrderDetailsPaymentTest {
         object : OrderRepository by orders() {
           override suspend fun markReadyForHandoff(orderId: String): OrderResult<Order> {
             transitions++
-            return OrderResult.Success(order.copy(status = OrderStatus.READY_FOR_HANDOFF))
+            return RepositoryResult.Success(order.copy(status = OrderStatus.READY_FOR_HANDOFF))
           }
         }
     val vm =
@@ -249,10 +252,12 @@ class OrderDetailsPaymentTest {
     advanceUntilIdle()
     assertEquals(0, transitions)
     assertEquals(
-        OrderMutationState.Failed(com.commando.app.data.repository.OrderError.HandoffRefundPending),
+        OrderMutationState.Failed(
+            com.commando.app.data.repository.orders.OrderError.HandoffRefundPending
+        ),
         (vm.uiState.value as OrderDetailsUiState.Content).mutation,
     )
-    preparation = OrderResult.Success(Unit)
+    preparation = RepositoryResult.Success(Unit)
     val gate = CompletableDeferred<Unit>().also { preparationGate = it }
     vm.markReadyForHandoff()
     runCurrent()
@@ -271,7 +276,7 @@ class OrderDetailsPaymentTest {
 
   @Test
   fun requesterReadsAnUnpaidAcceptedOrderAsUnpaid() = runTest {
-    assertEquals(PaymentResult.Success(null), loaded(fake()).payment)
+    assertEquals(RepositoryResult.Success(null), loaded(fake()).payment)
   }
 
   @Test fun requesterCanPayAnUnpaidAcceptedOrder() = runTest { assertTrue(loaded(fake()).canPay) }
@@ -280,7 +285,7 @@ class OrderDetailsPaymentTest {
   fun everyPersistedPaymentStatusIsReloaded() = runTest {
     for (status in PaymentStatus.entries) {
       val stored = payment(status)
-      assertEquals(status.name, PaymentResult.Success(stored), loaded(fake(stored)).payment)
+      assertEquals(status.name, RepositoryResult.Success(stored), loaded(fake(stored)).payment)
     }
   }
 
@@ -299,7 +304,7 @@ class OrderDetailsPaymentTest {
           override suspend fun getPayment(orderId: String) = throw IllegalStateException("offline")
         }
     val content = loaded(throwing)
-    assertEquals(PaymentResult.Error(PaymentError.UNKNOWN), content.payment)
+    assertEquals(RepositoryResult.Error(PaymentError.UNKNOWN), content.payment)
     assertFalse(content.canPay)
   }
 
@@ -313,7 +318,7 @@ class OrderDetailsPaymentTest {
   @Test
   fun tripOwnerReadsThePaymentStatus() = runTest {
     user = trip.ownerId
-    assertEquals(PaymentResult.Success(null), loaded(fake()).payment)
+    assertEquals(RepositoryResult.Success(null), loaded(fake()).payment)
   }
 
   @Test
@@ -373,10 +378,10 @@ class OrderDetailsPaymentTest {
     assertTrue(content.canCancel)
     assertNull(content.payment)
 
-    gate.complete(PaymentResult.Success(null))
+    gate.complete(RepositoryResult.Success(null))
     advanceUntilIdle()
     assertEquals(
-        PaymentResult.Success(null),
+        RepositoryResult.Success(null),
         (vm.uiState.value as OrderDetailsUiState.Content).payment,
     )
   }
@@ -406,15 +411,17 @@ class OrderDetailsPaymentTest {
 
     vm.cancel()
     runCurrent()
-    paymentGate.complete(PaymentResult.Success(null))
+    paymentGate.complete(RepositoryResult.Success(null))
     runCurrent()
 
-    cancellationGate.complete(OrderResult.Success(pending.copy(status = OrderStatus.CANCELLED)))
+    cancellationGate.complete(
+        RepositoryResult.Success(pending.copy(status = OrderStatus.CANCELLED))
+    )
     advanceUntilIdle()
 
     val content = vm.uiState.value as OrderDetailsUiState.Content
     assertEquals(OrderStatus.CANCELLED, content.order.status)
-    assertEquals(PaymentResult.Success(null), content.payment)
+    assertEquals(RepositoryResult.Success(null), content.payment)
   }
 
   @Test
@@ -442,7 +449,7 @@ class OrderDetailsPaymentTest {
     runCurrent()
     assertEquals(OrderDetailsUiState.SessionEnded, vm.uiState.value)
 
-    gate.complete(PaymentResult.Success(payment(PaymentStatus.CONFIRMED)))
+    gate.complete(RepositoryResult.Success(payment(PaymentStatus.CONFIRMED)))
     advanceUntilIdle()
     assertEquals(OrderDetailsUiState.SessionEnded, vm.uiState.value)
   }
@@ -465,7 +472,7 @@ class OrderDetailsPaymentTest {
     runCurrent()
     // No session event yet: only the identity check after the read can notice the change.
     user = "other"
-    gate.complete(PaymentResult.Success(payment(PaymentStatus.CONFIRMED)))
+    gate.complete(RepositoryResult.Success(payment(PaymentStatus.CONFIRMED)))
     advanceUntilIdle()
     assertEquals(OrderDetailsUiState.SessionEnded, vm.uiState.value)
   }
@@ -484,7 +491,7 @@ class OrderDetailsPaymentTest {
             blank,
             trip,
             viewerId = "",
-            payment = PaymentResult.Success(null),
+            payment = RepositoryResult.Success(null),
         )
     assertFalse(content.canPay)
   }
@@ -496,7 +503,7 @@ class OrderDetailsPaymentTest {
             order.copy(tripId = "other-trip"),
             trip,
             order.requesterId,
-            payment = PaymentResult.Success(null),
+            payment = RepositoryResult.Success(null),
         )
     assertFalse(content.canPay)
   }
@@ -514,7 +521,7 @@ class OrderDetailsPaymentScreenTest {
       onPay: (() -> Unit)? = { events += "pay" },
       onPaymentRefresh: (() -> Unit)? = null,
   ) = compose.setContent {
-    SampleAppTheme {
+    CommandoTheme {
       OrderDetailsScreen(content, {}, {}, onPay = onPay, onPaymentRefresh = onPaymentRefresh)
     }
   }
@@ -529,7 +536,7 @@ class OrderDetailsPaymentScreenTest {
   @Test
   fun providerSettlementShowsFinalAmountAndPartialRefund() {
     renderPayment(
-        PaymentResult.Success(
+        RepositoryResult.Success(
             payment(PaymentStatus.CONFIRMED)
                 .copy(
                     provider = "stripe",
@@ -548,7 +555,7 @@ class OrderDetailsPaymentScreenTest {
             viewerId = trip.ownerId,
             providerCheckout = true,
             payment =
-                PaymentResult.Success(payment(PaymentStatus.PENDING).copy(provider = "stripe")),
+                RepositoryResult.Success(payment(PaymentStatus.PENDING).copy(provider = "stripe")),
         ),
         onPaymentRefresh = { events += "refresh" },
     )
@@ -571,7 +578,7 @@ class OrderDetailsPaymentScreenTest {
             viewerId = trip.ownerId,
             providerCheckout = true,
             mutation = OrderMutationState.Saving,
-            payment = PaymentResult.Success(null),
+            payment = RepositoryResult.Success(null),
         ),
         onPaymentRefresh = { events += "refresh" },
     )
@@ -588,7 +595,7 @@ class OrderDetailsPaymentScreenTest {
         requesterView.copy(
             order = order.copy(status = OrderStatus.DELIVERED),
             providerCheckout = true,
-            payment = PaymentResult.Success(null),
+            payment = RepositoryResult.Success(null),
         ),
         onPaymentRefresh = { events += "refresh" },
     )
@@ -612,7 +619,7 @@ class OrderDetailsPaymentScreenTest {
     val state = MutableStateFlow<RefundUiState>(RefundUiState.Loading)
     compose.setContent {
       val current = state.collectAsState().value
-      SampleAppTheme { OrderDetailsScreen(requesterView.copy(refund = current), {}, {}) }
+      CommandoTheme { OrderDetailsScreen(requesterView.copy(refund = current), {}, {}) }
     }
     compose.onNodeWithTag(OrderRefundTestTags.PROGRESS).assertExists()
     listOf(
@@ -639,18 +646,18 @@ class OrderDetailsPaymentScreenTest {
             requesterView.copy(
                 providerCheckout = true,
                 live = false,
-                payment = PaymentResult.Success(null),
+                payment = RepositoryResult.Success(null),
             )
         )
     compose.setContent {
       val content = current.collectAsState().value
-      SampleAppTheme { OrderDetailsScreen(content, {}, {}, onPaymentRefresh = {}) }
+      CommandoTheme { OrderDetailsScreen(content, {}, {}, onPaymentRefresh = {}) }
     }
     val resources = RuntimeEnvironment.getApplication().resources
     val refresh = compose.onNodeWithText(resources.getString(R.string.payment_check_status))
     refresh.assertDoesNotExist()
     compose.runOnIdle {
-      current.value = current.value.copy(live = true, payment = PaymentResult.Success(payment))
+      current.value = current.value.copy(live = true, payment = RepositoryResult.Success(payment))
     }
     refresh.assertDoesNotExist()
   }
@@ -663,7 +670,7 @@ class OrderDetailsPaymentScreenTest {
         )
     compose.setContent {
       val state = mutation.collectAsState().value
-      SampleAppTheme {
+      CommandoTheme {
         OrderDetailsScreen(requesterView.copy(viewerId = trip.ownerId, mutation = state), {}, {})
       }
     }
@@ -687,54 +694,54 @@ class OrderDetailsPaymentScreenTest {
 
   @Test
   fun unpaidOrderIsShownAsNotPaid() {
-    renderPayment(PaymentResult.Success(null))
+    renderPayment(RepositoryResult.Success(null))
     status().assertTextEquals("Not paid yet")
   }
 
   @Test
   fun unpaidOrderPayButtonShowsTheTotalAndOpensCheckout() {
-    renderPayment(PaymentResult.Success(null))
+    renderPayment(RepositoryResult.Success(null))
     pay().performScrollTo().assertTextEquals("Pay CHF 8.40").performClick()
     assertEquals(listOf("pay"), events)
   }
 
   @Test
   fun payEntryIsHiddenWithoutACheckoutDestination() {
-    render(requesterView.copy(payment = PaymentResult.Success(null)), onPay = null)
+    render(requesterView.copy(payment = RepositoryResult.Success(null)), onPay = null)
     status().assertTextEquals("Not paid yet")
     pay().assertDoesNotExist()
   }
 
   @Test
   fun pendingPaymentIsShownInProgress() {
-    renderPayment(PaymentResult.Success(payment(PaymentStatus.PENDING)))
+    renderPayment(RepositoryResult.Success(payment(PaymentStatus.PENDING)))
     status().assertTextEquals("Payment in progress")
   }
 
   @Test
   fun uncertainPaymentIsShownUnconfirmedWithViewPayment() {
-    renderPayment(PaymentResult.Success(payment(PaymentStatus.UNCERTAIN)))
+    renderPayment(RepositoryResult.Success(payment(PaymentStatus.UNCERTAIN)))
     status().assertTextEquals("Payment not confirmed yet")
     pay().assertTextEquals("View payment")
   }
 
   @Test
   fun failedPaymentIsShownUnsuccessfulAndCanBePaidAgain() {
-    renderPayment(PaymentResult.Success(payment(PaymentStatus.FAILED)))
+    renderPayment(RepositoryResult.Success(payment(PaymentStatus.FAILED)))
     status().assertTextEquals("Payment unsuccessful")
     pay().assertTextEquals("Pay CHF 8.40")
   }
 
   @Test
   fun confirmedPaymentNamesItsMethodAndHidesPay() {
-    renderPayment(PaymentResult.Success(payment(PaymentStatus.CONFIRMED)))
+    renderPayment(RepositoryResult.Success(payment(PaymentStatus.CONFIRMED)))
     status().assertTextEquals("Paid with TWINT")
     pay().assertDoesNotExist()
   }
 
   @Test
   fun confirmedCardPaymentNamesTheCard() {
-    renderPayment(PaymentResult.Success(payment(PaymentStatus.CONFIRMED, PaymentMethod.CARD)))
+    renderPayment(RepositoryResult.Success(payment(PaymentStatus.CONFIRMED, PaymentMethod.CARD)))
     status().assertTextEquals("Paid with Debit or credit card")
   }
 
@@ -742,7 +749,7 @@ class OrderDetailsPaymentScreenTest {
   fun payButtonIsDisabledWhileTheOrderIsSaving() {
     render(
         requesterView.copy(
-            payment = PaymentResult.Success(null),
+            payment = RepositoryResult.Success(null),
             mutation = OrderMutationState.Saving,
         )
     )
@@ -751,14 +758,14 @@ class OrderDetailsPaymentScreenTest {
 
   @Test
   fun paymentReadFailureIsShownUnavailableWithoutPay() {
-    renderPayment(PaymentResult.Error(PaymentError.UNKNOWN))
+    renderPayment(RepositoryResult.Error(PaymentError.UNKNOWN))
     status().assertTextEquals("Payment status unavailable")
     pay().assertDoesNotExist()
   }
 
   @Test
   fun tripOwnerSeesThePaymentStatusWithoutPay() {
-    render(requesterView.copy(viewerId = trip.ownerId, payment = PaymentResult.Success(null)))
+    render(requesterView.copy(viewerId = trip.ownerId, payment = RepositoryResult.Success(null)))
     status().assertExists()
     pay().assertDoesNotExist()
   }

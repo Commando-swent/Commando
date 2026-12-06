@@ -3,13 +3,14 @@ package com.commando.app.ui.orders
 // AI assistance: Claude Code.
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.SubstitutionRepository
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.orders.SubstitutionRepository
 import com.commando.app.model.Order
 import com.commando.app.model.SubstitutionPreference
 import com.commando.app.model.preferenceFor
-import kotlinx.coroutines.CancellationException
+import com.commando.app.ui.common.runUiOperation
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -118,8 +119,8 @@ class SubstitutionChoicesViewModel(
     val results = coroutineScope {
       pending.toList().map { id -> async { id to writeSkip(orderId, id) } }.awaitAll()
     }
-    results.forEach { (id, result) -> if (result is OrderResult.Success) pending.remove(id) }
-    val errors = results.mapNotNull { (it.second as? OrderResult.Error)?.error }
+    results.forEach { (id, result) -> if (result is RepositoryResult.Success) pending.remove(id) }
+    val errors = results.mapNotNull { (it.second as? RepositoryResult.Error)?.error }
     val status =
         when {
           OrderError.PermissionDenied in errors -> SubstitutionSaveStatus.LOCKED
@@ -130,11 +131,7 @@ class SubstitutionChoicesViewModel(
   }
 
   private suspend fun writeSkip(orderId: String, productId: String): OrderResult<Unit> =
-      try {
+      runUiOperation(onFailure = { _ -> RepositoryResult.Error(OrderError.Unknown) }) {
         repository.value.setPreference(orderId, productId, SubstitutionPreference.SKIP)
-      } catch (cancelled: CancellationException) {
-        throw cancelled
-      } catch (_: Exception) {
-        OrderResult.Error(OrderError.Unknown)
       }
 }

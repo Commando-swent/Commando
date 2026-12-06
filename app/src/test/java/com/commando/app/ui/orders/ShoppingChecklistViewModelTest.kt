@@ -3,12 +3,13 @@ package com.commando.app.ui.orders
 // AI assistance: Claude Code.
 import com.commando.app.MainDispatcherRule
 import com.commando.app.data.repository.*
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.FakeShoppingChecklistRepository
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.ShoppingChecklistRepository
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.FakeShoppingChecklistRepository
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.orders.ShoppingChecklistRepository
+import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.*
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
@@ -153,7 +154,7 @@ class ShoppingChecklistViewModelTest {
   fun saveFailingDuringARefreshIsShownAfterTheReload() = runTest {
     val saveResult = CompletableDeferred<OrderResult<Unit>?>()
     val viewModel = refreshDuringPendingSave(saveResult)
-    saveResult.complete(OrderResult.Error(OrderError.Unknown))
+    saveResult.complete(RepositoryResult.Error(OrderError.Unknown))
     advanceUntilIdle()
     val failed = content(item(bread), item(milk)).copy(saveError = OrderError.Unknown)
     assertEquals(failed, viewModel.uiState.value)

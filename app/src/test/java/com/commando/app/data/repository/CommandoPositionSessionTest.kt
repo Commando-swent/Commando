@@ -2,6 +2,8 @@ package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex.
 // AI assistance: Claude Code for the offline-safe position write test (#463).
+import com.commando.app.data.repository.location.CommandoPositionRepositoryFirestore
+import com.commando.app.data.repository.location.PositionUnavailableException
 import com.commando.app.model.CommandoPosition
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.auth.FirebaseAuth

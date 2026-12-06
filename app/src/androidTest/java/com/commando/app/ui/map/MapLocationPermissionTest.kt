@@ -1,7 +1,6 @@
 package com.commando.app.ui.map
 
 // AI assistance: OpenAI Codex.
-
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.SystemClock
@@ -16,7 +15,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.*
 import com.commando.app.data.location.*
 import com.commando.app.model.*
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.time.Instant
 import java.util.regex.Pattern
 import org.junit.Assert.*
@@ -74,7 +73,7 @@ class MapLocationPermissionTest {
       )
     }
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         MapLocationHost(false, provider) { location, locate ->
           TripMapScreen(
               TripMapUiState.Content(listOf(trip)),

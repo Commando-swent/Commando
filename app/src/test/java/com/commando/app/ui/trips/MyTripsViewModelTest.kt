@@ -1,10 +1,11 @@
 package com.commando.app.ui.trips
 
 // AI assistance: Claude Code.
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.TripError
-import com.commando.app.data.repository.TripRepository
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripRepository
+import com.commando.app.data.repository.trips.TripResult
 import com.commando.app.model.Location
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
@@ -74,7 +75,7 @@ class MyTripsViewModelTest {
 
   @Test
   fun tripsOwnedByOtherAccountsAreNeverDisplayed() = runTest {
-    repository.result = TripResult.Success(listOf(otherOwnersTrip, trip))
+    repository.result = RepositoryResult.Success(listOf(otherOwnersTrip, trip))
     val viewModel = MyTripsViewModel(repository, "owner")
     advanceUntilIdle()
     assertEquals(MyTripsUiState.Content(listOf(trip)), viewModel.uiState.value)
@@ -116,7 +117,7 @@ class MyTripsViewModelTest {
     val recentCancelled =
         trip.copy(id = "recent", status = TripStatus.CANCELLED, scheduledAt = now.minusSeconds(60))
     repository.result =
-        TripResult.Success(listOf(oldCompleted, later, recentCancelled, inProgress, trip))
+        RepositoryResult.Success(listOf(oldCompleted, later, recentCancelled, inProgress, trip))
     val viewModel = MyTripsViewModel(repository, "owner")
     advanceUntilIdle()
     assertEquals(

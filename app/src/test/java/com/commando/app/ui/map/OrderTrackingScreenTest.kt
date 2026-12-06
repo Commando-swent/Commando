@@ -8,7 +8,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import com.commando.app.R
 import com.commando.app.model.CommandoPosition
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -27,7 +27,7 @@ class OrderTrackingScreenTest {
     var state: OrderTrackingState by mutableStateOf(OrderTrackingState.Loading)
     var retries = 0
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         TripMapScreen(
             TripMapUiState.Content(emptyList()),
             { retries++ },

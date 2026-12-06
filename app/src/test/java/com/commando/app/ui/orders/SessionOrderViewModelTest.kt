@@ -4,12 +4,11 @@ package com.commando.app.ui.orders
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import com.commando.app.data.repository.*
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.ProductRepository
-import com.commando.app.data.repository.ProductResult
+import com.commando.app.data.repository.catalogue.ProductRepository
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.*
 import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository
@@ -43,7 +42,7 @@ class SessionOrderViewModelTest {
   private val products =
       object : ProductRepository {
         override suspend fun getProducts(storeId: String, limit: Int) =
-            ProductResult.Success(listOf(Product("milk", "migros", "Milk", 220)))
+            RepositoryResult.Success(listOf(Product("milk", "migros", "Milk", 220)))
 
         override suspend fun searchProducts(
             storeId: String,
@@ -51,16 +50,19 @@ class SessionOrderViewModelTest {
             cursor: String?,
             limit: Int,
             category: String?,
-        ) = ProductResult.Success(ProductPage(listOf(Product("milk", "migros", "Milk", 220)), null))
+        ) =
+            RepositoryResult.Success(
+                ProductPage(listOf(Product("milk", "migros", "Milk", 220)), null)
+            )
 
         override suspend fun getFavouriteProducts(storeId: String) =
-            ProductResult.Success(FavouriteProducts(emptyList(), emptyList()))
+            RepositoryResult.Success(FavouriteProducts(emptyList(), emptyList()))
 
         override suspend fun getCategories(storeId: String) =
-            ProductResult.Success(emptyList<String>())
+            RepositoryResult.Success(emptyList<String>())
 
         override suspend fun setFavourite(storeId: String, productId: String, favourite: Boolean) =
-            ProductResult.Success(Unit)
+            RepositoryResult.Success(Unit)
       }
 
   @Before
@@ -171,7 +173,7 @@ class SessionOrderViewModelTest {
     runCurrent()
     assertTrue(draft.draft.value.items.isEmpty())
     assertNull(review.uiState.value.order)
-    assertEquals(OrderResult.Success(emptyList<Order>()), session.repository.getMyOrders())
+    assertEquals(RepositoryResult.Success(emptyList<Order>()), session.repository.getMyOrders())
   }
 
   @Test
@@ -182,11 +184,14 @@ class SessionOrderViewModelTest {
     first.repository.createOrder(draft.draft.value)
     store.clear()
     assertTrue(draft.draft.value.items.isEmpty())
-    assertEquals(OrderResult.Error(OrderError.NotAuthenticated), first.repository.getMyOrders())
+    assertEquals(
+        RepositoryResult.Error(OrderError.NotAuthenticated),
+        first.repository.getMyOrders(),
+    )
     assertThrows(IllegalStateException::class.java) { first.draftFor(trip.id) }
     val next = session()
     assertNotSame(first.repository, next.repository)
-    assertEquals(OrderResult.Success(emptyList<Order>()), next.repository.getMyOrders())
+    assertEquals(RepositoryResult.Success(emptyList<Order>()), next.repository.getMyOrders())
   }
 
   @Test
@@ -194,7 +199,10 @@ class SessionOrderViewModelTest {
     val first = session()
     auth.signInWithEmailResult = Result.success(AuthUser("bob"))
     auth.signInWithEmail("", "")
-    assertEquals(OrderResult.Error(OrderError.NotAuthenticated), first.repository.getMyOrders())
+    assertEquals(
+        RepositoryResult.Error(OrderError.NotAuthenticated),
+        first.repository.getMyOrders(),
+    )
     assertThrows(IllegalStateException::class.java) { first.draftFor(trip.id) }
   }
 }

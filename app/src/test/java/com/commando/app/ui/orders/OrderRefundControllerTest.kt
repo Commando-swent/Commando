@@ -2,6 +2,12 @@ package com.commando.app.ui.orders
 
 // AI assistance: OpenAI Codex.
 import com.commando.app.data.repository.*
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.payments.FakePaymentRepository
+import com.commando.app.data.repository.payments.PaymentError
+import com.commando.app.data.repository.payments.PaymentRepository
+import com.commando.app.data.repository.payments.PaymentRepositoryFirestore
+import com.commando.app.data.repository.payments.PaymentResult
 import com.commando.app.model.*
 import com.commando.app.testing.PaymentFixtures
 import java.io.IOException
@@ -12,19 +18,19 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class OrderRefundControllerTest {
-  private val payment = PaymentResult.Success(PaymentFixtures.captured)
+  private val payment = RepositoryResult.Success(PaymentFixtures.captured)
 
   @Test
   fun unpaidCancellationRequiresNoRefund() = runTest {
     val f = Fixture(this)
-    assertTrue(f.controller.beforeCancellation(PaymentResult.Success(null)))
+    assertTrue(f.controller.beforeCancellation(RepositoryResult.Success(null)))
     assertEquals(0, f.reads + f.requests)
   }
 
   @Test
   fun failedPaymentRequiresNoRefund() = runTest {
     val failed = PaymentFixtures.captured.copy(status = PaymentStatus.FAILED)
-    assertTrue(Fixture(this).controller.beforeCancellation(PaymentResult.Success(failed)))
+    assertTrue(Fixture(this).controller.beforeCancellation(RepositoryResult.Success(failed)))
   }
 
   @Test
@@ -33,7 +39,7 @@ class OrderRefundControllerTest {
       val f = Fixture(this)
       assertFalse(
           f.controller.beforeCancellation(
-              PaymentResult.Success(PaymentFixtures.captured.copy(status = status))
+              RepositoryResult.Success(PaymentFixtures.captured.copy(status = status))
           )
       )
       assertEquals(0, f.requests)
@@ -76,7 +82,7 @@ class OrderRefundControllerTest {
     val f = Fixture(this)
     f.request = {
       f.backend.refundForCancellation("order")
-      PaymentResult.Error(PaymentError.UNKNOWN)
+      RepositoryResult.Error(PaymentError.UNKNOWN)
     }
     assertFalse(f.controller.beforeCancellation(payment))
     assertTrue(f.controller.beforeCancellation(payment))
@@ -95,14 +101,14 @@ class OrderRefundControllerTest {
   @Test
   fun unavailablePaymentNeverAuthorizesCancellation() = runTest {
     val f = Fixture(this)
-    assertFalse(f.controller.beforeCancellation(PaymentResult.Error(PaymentError.UNKNOWN)))
+    assertFalse(f.controller.beforeCancellation(RepositoryResult.Error(PaymentError.UNKNOWN)))
     assertEquals(0, f.requests)
   }
 
   @Test
   fun deniedRefundReadCannotAuthorizeCancellation() = runTest {
     val f = Fixture(this)
-    f.read = { PaymentResult.Error(PaymentError.PERMISSION_DENIED) }
+    f.read = { RepositoryResult.Error(PaymentError.PERMISSION_DENIED) }
     assertFalse(f.controller.beforeCancellation(payment))
     assertEquals(0, f.requests)
   }
@@ -141,7 +147,7 @@ class OrderRefundControllerTest {
     f.uid = "another-account"
     f.controller.endSession()
     f.uid = PaymentFixtures.order.requesterId
-    gate.complete(PaymentResult.Success(PaymentFixtures.refund()))
+    gate.complete(RepositoryResult.Success(PaymentFixtures.refund()))
     advanceUntilIdle()
     assertEquals(RefundUiState.Loading, f.state)
     assertFalse(f.controller.beforeCancellation(payment))
@@ -203,7 +209,7 @@ class OrderRefundControllerTest {
     val f = Fixture(this)
     f.read = {
       f.uid = "another-account"
-      PaymentResult.Success(null)
+      RepositoryResult.Success(null)
     }
     assertFalse(f.controller.beforeCancellation(payment))
     assertEquals(0, f.requests)
@@ -215,7 +221,7 @@ class OrderRefundControllerTest {
     val f = Fixture(this)
     f.request = {
       f.uid = "another-account"
-      PaymentResult.Success(PaymentFixtures.refund())
+      RepositoryResult.Success(PaymentFixtures.refund())
     }
     assertFalse(f.controller.beforeCancellation(payment))
     assertEquals(RefundUiState.Content(PaymentFixtures.captured, null, processing = true), f.state)
@@ -224,7 +230,7 @@ class OrderRefundControllerTest {
   @Test
   fun pendingCommandResultDoesNotAuthorizeCancellation() = runTest {
     val f = Fixture(this)
-    f.request = { PaymentResult.Success(PaymentFixtures.refund(RefundStatus.PENDING)) }
+    f.request = { RepositoryResult.Success(PaymentFixtures.refund(RefundStatus.PENDING)) }
     assertFalse(f.controller.beforeCancellation(payment))
     assertEquals(RefundStatus.PENDING, (f.state as RefundUiState.Content).refund?.status)
   }

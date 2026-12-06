@@ -2,9 +2,9 @@ package com.commando.app.ui.orders
 
 // AI assistance: Claude Code.
 import com.commando.app.MainDispatcherRule
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.SubstitutionRepository
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.SubstitutionRepository
 import com.commando.app.model.Order
 import com.commando.app.model.OrderItem
 import com.commando.app.model.OrderStatus
@@ -56,7 +56,7 @@ class SubstitutionChoicesViewModelTest {
     savePreference()
   }
 
-  private fun fail(error: OrderError) = OrderResult.Error(error)
+  private fun fail(error: OrderError) = RepositoryResult.Error(error)
 
   @Test
   fun sheetDraft_isCommittedOnlyOnSaveAndDiscardedOnDismiss() =
@@ -108,7 +108,7 @@ class SubstitutionChoicesViewModelTest {
             {
               started += secondArg<String>()
               gate.await()
-              OrderResult.Success(Unit)
+              RepositoryResult.Success(Unit)
             }
         val vm = viewModel()
         vm.choose("milk", SKIP)
@@ -144,9 +144,9 @@ class SubstitutionChoicesViewModelTest {
   fun failedWrite_failsThenRetryWritesOnlyThePendingOne() =
       runTest(main.dispatcher) {
         coEvery { repository.setPreference("order-1", "milk", SKIP) } returns
-            OrderResult.Success(Unit)
+            RepositoryResult.Success(Unit)
         coEvery { repository.setPreference("order-1", "eggs", SKIP) } returnsMany
-            listOf(fail(OrderError.NetworkError), OrderResult.Success(Unit))
+            listOf(fail(OrderError.NetworkError), RepositoryResult.Success(Unit))
         val vm = viewModel()
         vm.choose("milk", SKIP)
         vm.choose("eggs", SKIP)
@@ -164,7 +164,7 @@ class SubstitutionChoicesViewModelTest {
   fun notAuthenticated_isAFailureThatCanBeRetried() =
       runTest(main.dispatcher) {
         coEvery { repository.setPreference(any(), any(), any()) } returnsMany
-            listOf(fail(OrderError.NotAuthenticated), OrderResult.Success(Unit))
+            listOf(fail(OrderError.NotAuthenticated), RepositoryResult.Success(Unit))
         val vm = viewModel()
         vm.choose("milk", SKIP)
         placed.value = order
@@ -197,7 +197,8 @@ class SubstitutionChoicesViewModelTest {
   @Test
   fun repositoryThatCannotBeBuilt_failsThenRetryBuildsItAgain() =
       runTest(main.dispatcher) {
-        coEvery { repository.setPreference(any(), any(), any()) } returns OrderResult.Success(Unit)
+        coEvery { repository.setPreference(any(), any(), any()) } returns
+            RepositoryResult.Success(Unit)
         var builds = 0
         val vm =
             viewModel(

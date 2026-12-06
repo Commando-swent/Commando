@@ -3,12 +3,13 @@ package com.commando.app.ui.trips
 // AI assistance: Claude Code.
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.commando.app.data.repository.SavedTripSearchRepository
-import com.commando.app.data.repository.TripError
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.trips.SavedTripSearchRepository
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripResult
 import com.commando.app.model.SavedTripSearch
 import com.commando.app.model.TripSearchCriteria
-import kotlin.coroutines.cancellation.CancellationException
+import com.commando.app.ui.common.runUiOperation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,7 +40,7 @@ class SavedTripSearchViewModel(private val repository: SavedTripSearchRepository
     refresh()
   }
 
-  fun refresh() = change { TripResult.Success(Unit) }
+  fun refresh() = change { RepositoryResult.Success(Unit) }
 
   fun save(name: String, criteria: TripSearchCriteria) = change {
     repository.saveSearch(name, criteria)
@@ -61,21 +62,24 @@ class SavedTripSearchViewModel(private val repository: SavedTripSearchRepository
         var failure: TripError? = null
         var reloaded: TripResult<List<SavedTripSearch>>? = null
         try {
-          failure = (action() as? TripResult.Error)?.error
-          reloaded = repository.getSavedSearches()
-        } catch (e: CancellationException) {
-          throw e
-        } catch (_: Exception) {
-          // An unexpected repository exception is reported like any failure; the list is kept.
-          failure = failure ?: TripError.Unknown
+          runUiOperation(
+              onFailure = { _ ->
+                // An unexpected repository exception is reported like any failure; the list is
+                // kept.
+                failure = failure ?: TripError.Unknown
+              }
+          ) {
+            failure = (action() as? RepositoryResult.Error)?.error
+            reloaded = repository.getSavedSearches()
+          }
         } finally {
           // Always runs, so loading never stays on after an exception or a cancellation.
           pending--
           mutableState.update { state ->
             when (val result = reloaded) {
-              is TripResult.Success ->
+              is RepositoryResult.Success ->
                   state.copy(searches = result.data, isLoading = pending > 0, error = failure)
-              is TripResult.Error ->
+              is RepositoryResult.Error ->
                   state.copy(isLoading = pending > 0, error = failure ?: result.error)
               null -> state.copy(isLoading = pending > 0, error = failure ?: TripError.Unknown)
             }

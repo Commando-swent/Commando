@@ -21,9 +21,9 @@ import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
-import com.commando.app.data.repository.DeliveryProgressRepository
-import com.commando.app.data.repository.PaymentRepository
-import com.commando.app.data.repository.RatingRepository
+import com.commando.app.data.repository.orders.DeliveryProgressRepository
+import com.commando.app.data.repository.payments.PaymentRepository
+import com.commando.app.data.repository.ratings.RatingRepository
 import com.commando.app.model.OrderStatus
 import com.commando.app.ui.orders.CheckoutScreen
 import com.commando.app.ui.orders.CheckoutViewModel

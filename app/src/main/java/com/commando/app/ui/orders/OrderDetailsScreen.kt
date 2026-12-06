@@ -1,7 +1,6 @@
 package com.commando.app.ui.orders
 
 // AI assistance: OpenAI Codex (#407 refund feedback).
-
 // AI assistance: Claude Code (#147, Commando cancellation #402); OpenAI Codex (cancellation dialog
 // and KDoc).
 import androidx.annotation.StringRes
@@ -36,14 +35,15 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.commando.app.R
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.PaymentError
-import com.commando.app.data.repository.PaymentResult
-import com.commando.app.data.repository.RatingError
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.payments.PaymentError
+import com.commando.app.data.repository.payments.PaymentResult
+import com.commando.app.data.repository.ratings.RatingError
 import com.commando.app.model.*
 import com.commando.app.ui.chat.OrderChatEntry
+import com.commando.app.ui.theme.CommandoTheme
 import com.commando.app.ui.theme.RatingAmber
-import com.commando.app.ui.theme.SampleAppTheme
 import com.commando.app.ui.trips.formatTripDeparture
 import java.time.Instant
 
@@ -323,7 +323,7 @@ private fun OrderStatusActions(
   if (state.awaitsHandoffPayment) {
     // An unreadable payment may already be confirmed; its status card says so, so only offer
     // refresh.
-    if (state.payment !is PaymentResult.Error)
+    if (state.payment !is RepositoryResult.Error)
         Text(
             stringResource(R.string.order_handoff_awaits_payment),
             Modifier.testTag(OrderDetailsTestTags.HANDOFF_AWAITS_PAYMENT),
@@ -451,11 +451,11 @@ private fun OrderPaymentStatus(
     onPay: (() -> Unit)?,
     onPaymentRefresh: (() -> Unit)?,
 ) {
-  val stored = (payment as? PaymentResult.Success)?.data
+  val stored = (payment as? RepositoryResult.Success)?.data
   OrderDetailsCard {
     OrderDetailsSection(stringResource(R.string.payment_status_label))
     Text(
-        paymentStatusText(stored, readFailed = payment is PaymentResult.Error),
+        paymentStatusText(stored, readFailed = payment is RepositoryResult.Error),
         Modifier.testTag(OrderDetailsTestTags.PAYMENT_STATUS).semantics {
           liveRegion = LiveRegionMode.Polite
         },
@@ -857,7 +857,7 @@ private fun OrderDetailsErrorPreview() =
 @Composable
 private fun OrderDetailsPreview(state: OrderDetailsUiState) {
   var current by remember(state) { mutableStateOf(state) }
-  SampleAppTheme {
+  CommandoTheme {
     OrderDetailsScreen(
         state = current,
         onBack = {},

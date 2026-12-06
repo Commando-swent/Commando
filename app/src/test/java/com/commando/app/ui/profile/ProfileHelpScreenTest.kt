@@ -9,7 +9,7 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import com.commando.app.R
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,7 +24,7 @@ class ProfileHelpScreenTest {
 
   @Test
   fun supportShowsOnlyTheEmailAddressWithoutAQuestionForm() {
-    compose.setContent { SampleAppTheme { ProfileHelpScreen({}, Modifier.height(320.dp)) } }
+    compose.setContent { CommandoTheme { ProfileHelpScreen({}, Modifier.height(320.dp)) } }
     compose.onNodeWithText("Contact support").performScrollTo().assertIsDisplayed()
     compose.onNodeWithText("info.commando@gmail.com").performScrollTo().assertIsDisplayed()
     compose.onNode(hasSetTextAction()).assertDoesNotExist()
@@ -33,7 +33,7 @@ class ProfileHelpScreenTest {
 
   @Test
   fun questionsExpandAndCollapseWithoutPromisingUnavailablePayments() {
-    compose.setContent { SampleAppTheme { ProfileHelpScreen({}) } }
+    compose.setContent { CommandoTheme { ProfileHelpScreen({}) } }
     val answer = compose.activity.getString(R.string.profile_faq_payments_answer)
     val row = compose.onNodeWithTag("${ProfileTestTags.FAQ_QUESTION}_2")
     row.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Collapsed"))
@@ -49,7 +49,7 @@ class ProfileHelpScreenTest {
   @Test
   fun recreationRestoresTheExpandedAnswer() {
     val restoration = StateRestorationTester(compose)
-    restoration.setContent { SampleAppTheme { ProfileHelpScreen({}) } }
+    restoration.setContent { CommandoTheme { ProfileHelpScreen({}) } }
     compose.onNodeWithTag("${ProfileTestTags.FAQ_QUESTION}_0").performClick()
     restoration.emulateSavedInstanceStateRestore()
     compose

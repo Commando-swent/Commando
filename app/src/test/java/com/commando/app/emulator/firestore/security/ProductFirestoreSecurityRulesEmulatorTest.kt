@@ -1,9 +1,9 @@
 package com.commando.app.emulator.firestore.security
 
 // AI assistance: Claude Code.
-import com.commando.app.data.repository.ProductError
-import com.commando.app.data.repository.ProductRepositoryFirestore
-import com.commando.app.data.repository.ProductResult
+import com.commando.app.data.repository.catalogue.ProductError
+import com.commando.app.data.repository.catalogue.ProductRepositoryFirestore
+import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.productSearchPrefixes
 import com.commando.app.data.repository.successData
 import com.commando.app.model.Product
@@ -44,13 +44,13 @@ class ProductFirestoreSecurityRulesEmulatorTest {
         val aliceRepository = ProductRepositoryFirestore(alice.firestore)
         for (product in listOf(activeId, removedId, missingId, coopId)) {
           assertEquals(
-              ProductResult.Success(Unit),
+              RepositoryResult.Success(Unit),
               aliceRepository.setFavourite(product.substringBefore(':'), product, true),
           )
         }
         // Repeating an add updates the same reference, never a second favourite.
         assertEquals(
-            ProductResult.Success(Unit),
+            RepositoryResult.Success(Unit),
             aliceRepository.setFavourite("migros", activeId, true),
         )
         val migrosFavourites = aliceRepository.getFavouriteProducts("migros").successData()
@@ -63,7 +63,7 @@ class ProductFirestoreSecurityRulesEmulatorTest {
         )
         // Signed out, the production repository never queries anyone's favourites.
         assertEquals(
-            ProductResult.Error(ProductError.PermissionDenied),
+            RepositoryResult.Error(ProductError.PermissionDenied),
             ProductRepositoryFirestore(anonymous.firestore).getFavouriteProducts("migros"),
         )
 
@@ -92,7 +92,7 @@ class ProductFirestoreSecurityRulesEmulatorTest {
         }
         // A favourite stays removable once its product is unavailable.
         assertEquals(
-            ProductResult.Success(Unit),
+            RepositoryResult.Success(Unit),
             aliceRepository.setFavourite("migros", removedId, false),
         )
       } finally {
@@ -120,7 +120,7 @@ class ProductFirestoreSecurityRulesEmulatorTest {
         assertEquals(
             id,
             id in valid,
-            repository.setFavourite(storeId, id, true) is ProductResult.Success,
+            repository.setFavourite(storeId, id, true) is RepositoryResult.Success,
         )
         if (id in valid) write.set(data).await()
         else assertPermissionDenied("favourite '$id'") { write.set(data).await() }
@@ -136,11 +136,11 @@ class ProductFirestoreSecurityRulesEmulatorTest {
       createDocumentAsOwner("stores", "coop", mapOf("categories" to categories))
       try {
         assertEquals(
-            ProductResult.Success(categories),
+            RepositoryResult.Success(categories),
             ProductRepositoryFirestore(authenticated.firestore).getCategories("coop"),
         )
         assertEquals(
-            ProductResult.Error(ProductError.PermissionDenied),
+            RepositoryResult.Error(ProductError.PermissionDenied),
             ProductRepositoryFirestore(unauthenticated.firestore).getCategories("coop"),
         )
         val store = authenticated.firestore.document("stores/coop")
@@ -206,7 +206,7 @@ class ProductFirestoreSecurityRulesEmulatorTest {
               .isEmpty()
       )
       assertEquals(
-          ProductResult.Error(ProductError.PermissionDenied),
+          RepositoryResult.Error(ProductError.PermissionDenied),
           ProductRepositoryFirestore(unauthenticated.firestore).getProducts("migros"),
       )
     }
@@ -217,12 +217,12 @@ class ProductFirestoreSecurityRulesEmulatorTest {
     withClients("authenticated" to true, "unauthenticated" to false) {
         (authenticated, unauthenticated) ->
       assertEquals(
-          ProductResult.Success(ProductPage(emptyList(), null)),
+          RepositoryResult.Success(ProductPage(emptyList(), null)),
           ProductRepositoryFirestore(authenticated.firestore)
               .searchProducts("migros", "crème entière", cursor = "100014192", limit = 50),
       )
       assertEquals(
-          ProductResult.Error(ProductError.PermissionDenied),
+          RepositoryResult.Error(ProductError.PermissionDenied),
           ProductRepositoryFirestore(unauthenticated.firestore).searchProducts("migros", "lait"),
       )
       val search =
@@ -253,7 +253,7 @@ class ProductFirestoreSecurityRulesEmulatorTest {
       )
       try {
         assertEquals(
-            ProductResult.Success(
+            RepositoryResult.Success(
                 ProductPage(
                     listOf(Product("migros:100014100", "migros", "Crème entière", 250)),
                     null,

@@ -1,7 +1,6 @@
 package com.commando.app.ui.trips
 
 // AI assistance: Claude Code.
-
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import com.commando.app.model.DeparturePeriod

@@ -1,6 +1,9 @@
 package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex.
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepositoryFirestore
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
@@ -24,7 +27,7 @@ class OrderReadMetadataTest {
     every { doc.metadata.hasPendingWrites() } returns true
     val repository = OrderRepositoryFirestore({ "requester" }, firestore)
 
-    assertEquals(OrderResult.Error(OrderError.Unknown), repository.getOrderById("o"))
+    assertEquals(RepositoryResult.Error(OrderError.Unknown), repository.getOrderById("o"))
     verify(exactly = 0) { doc.exists() }
   }
 
@@ -39,13 +42,13 @@ class OrderReadMetadataTest {
     every { snapshot.metadata.hasPendingWrites() } returns true
     val repository = OrderRepositoryFirestore({ "requester" }, firestore)
 
-    assertEquals(OrderResult.Error(OrderError.NetworkError), repository.getMyOrders())
+    assertEquals(RepositoryResult.Error(OrderError.NetworkError), repository.getMyOrders())
     verify(exactly = 0) { snapshot.documents }
 
     // Server confirmation of an empty result is safe to cache for the requester.
     every { snapshot.metadata.hasPendingWrites() } returns false
     every { snapshot.documents } returns emptyList()
-    assertEquals(OrderResult.Success(emptyList<Any>()), repository.getMyOrders())
+    assertEquals(RepositoryResult.Success(emptyList<Any>()), repository.getMyOrders())
     verify(exactly = 1) { snapshot.documents }
   }
 
@@ -65,7 +68,7 @@ class OrderReadMetadataTest {
     every { snapshot.metadata.hasPendingWrites() } returns true
     val repository = OrderRepositoryFirestore({ "owner" }, firestore)
 
-    assertEquals(OrderResult.Error(OrderError.Unknown), repository.getOrdersForTrip("trip"))
+    assertEquals(RepositoryResult.Error(OrderError.Unknown), repository.getOrdersForTrip("trip"))
     verify(exactly = 0) { snapshot.documents }
   }
 }

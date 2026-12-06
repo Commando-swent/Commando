@@ -1,6 +1,13 @@
 package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex.
+import com.commando.app.data.repository.common.FirestoreDocument
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.ratings.RATING_SCORES
+import com.commando.app.data.repository.ratings.RatingError
+import com.commando.app.data.repository.ratings.RatingFirestoreDataSource
+import com.commando.app.data.repository.ratings.RatingRepositoryFirestore
+import com.commando.app.data.repository.ratings.RatingTransaction
 import com.commando.app.model.MAX_RATING_COMMENT_LENGTH
 import com.commando.app.model.NewRating
 import com.commando.app.model.ReliabilitySummary
@@ -22,7 +29,7 @@ class RatingRepositoryFirestoreTest {
   @Test
   fun absentReliabilityIsConfirmedZeroHistory() = runTest {
     assertEquals(
-        RatingResult.Success(ReliabilitySummary("owner", 0, 0)),
+        RepositoryResult.Success(ReliabilitySummary("owner", 0, 0)),
         repository.getReliabilitySummary("owner"),
     )
     assertEquals(0, source.transactions)
@@ -33,7 +40,7 @@ class RatingRepositoryFirestoreTest {
     source.documents["reliabilitySummaries/owner"] =
         mapOf("completedCount" to Int.MAX_VALUE, "lateCancellationCount" to Int.MAX_VALUE.toLong())
     assertEquals(
-        RatingResult.Success(ReliabilitySummary("owner", Int.MAX_VALUE, Int.MAX_VALUE)),
+        RepositoryResult.Success(ReliabilitySummary("owner", Int.MAX_VALUE, Int.MAX_VALUE)),
         repository.getReliabilitySummary("owner"),
     )
   }
@@ -52,7 +59,7 @@ class RatingRepositoryFirestoreTest {
       source.documents["reliabilitySummaries/owner"] = data
       assertEquals(
           data.toString(),
-          RatingResult.Error(RatingError.InvalidData),
+          RepositoryResult.Error(RatingError.InvalidData),
           repository.getReliabilitySummary("owner"),
       )
     }
@@ -61,18 +68,21 @@ class RatingRepositoryFirestoreTest {
   @Test
   fun unavailableReliabilityDoesNotFabricateHistory() = runTest {
     source.failRead = true
-    assertEquals(RatingResult.Error(RatingError.Unknown), repository.getReliabilitySummary("owner"))
+    assertEquals(
+        RepositoryResult.Error(RatingError.Unknown),
+        repository.getReliabilitySummary("owner"),
+    )
   }
 
   @Test
   fun reliabilityRequiresAuthenticationAndAValidOwner() = runTest {
     assertEquals(
-        RatingResult.Error(RatingError.InvalidData),
+        RepositoryResult.Error(RatingError.InvalidData),
         repository.getReliabilitySummary("owners/owner"),
     )
     uid = null
     assertEquals(
-        RatingResult.Error(RatingError.NotAuthenticated),
+        RepositoryResult.Error(RatingError.NotAuthenticated),
         repository.getReliabilitySummary("owner"),
     )
   }
@@ -90,7 +100,7 @@ class RatingRepositoryFirestoreTest {
         )) {
       assertEquals(
           invalid.toString(),
-          RatingResult.Error(RatingError.InvalidData),
+          RepositoryResult.Error(RatingError.InvalidData),
           repository.submitRating(invalid),
       )
       assertEquals(0, source.transactions)
@@ -118,7 +128,7 @@ class RatingRepositoryFirestoreTest {
             else initial.getValue(path) + (field to value)
         assertEquals(
             "$field=$value",
-            RatingResult.Error(RatingError.InvalidData),
+            RepositoryResult.Error(RatingError.InvalidData),
             repository.submitRating(input),
         )
         assertEquals(0, source.attemptedWrites)
@@ -137,7 +147,7 @@ class RatingRepositoryFirestoreTest {
         )) {
       source.before = { throw exception }
       val before = source.transactions
-      assertEquals(RatingResult.Error(error), repository.submitRating(input))
+      assertEquals(RepositoryResult.Error(error), repository.submitRating(input))
       assertEquals(
           if (error == RatingError.PermissionDenied) 2 else 1,
           source.transactions - before,
@@ -146,12 +156,12 @@ class RatingRepositoryFirestoreTest {
     }
     source.before = {}
     source.failRead = true
-    assertEquals(RatingResult.Error(RatingError.Unknown), repository.submitRating(input))
+    assertEquals(RepositoryResult.Error(RatingError.Unknown), repository.submitRating(input))
     source.failRead = false
     val stored = repository.getRatingForOrder(input.orderId)
-    assertTrue(stored is RatingResult.Success)
+    assertTrue(stored is RepositoryResult.Success)
     assertEquals(
-        RatingResult.Error(RatingError.AlreadyRated),
+        RepositoryResult.Error(RatingError.AlreadyRated),
         repository.submitRating(input.copy(score = 1)),
     )
     assertEquals(stored, repository.getRatingForOrder(input.orderId))
@@ -175,26 +185,26 @@ class RatingRepositoryFirestoreTest {
       } else {
         uid = null
         release.complete(Unit)
-        assertEquals(RatingResult.Error(RatingError.NotAuthenticated), pending.await())
+        assertEquals(RepositoryResult.Error(RatingError.NotAuthenticated), pending.await())
       }
       assertFalse(source.documents.containsKey("ratings/order"))
     }
     source.before = {}
     for (id in listOf(null, "other")) {
       uid = id
-      assertTrue(repository.getRatingForOrder("order") is RatingResult.Error)
+      assertTrue(repository.getRatingForOrder("order") is RepositoryResult.Error)
     }
   }
 
   @Test
   fun deniedCommitReconcilesOnlyValidMatchingFeedbackWithoutRetryingWrites() = runTest {
     denyCommit { pending -> source.documents.putAll(pending) }
-    assertEquals(RatingResult.Error(RatingError.AlreadyRated), repository.submitRating(input))
+    assertEquals(RepositoryResult.Error(RatingError.AlreadyRated), repository.submitRating(input))
     assertEquals(2, source.transactions)
     assertEquals(2, source.attemptedWrites)
     assertEquals(
         input.score,
-        (repository.getRatingForOrder(input.orderId) as RatingResult.Success).data!!.score,
+        (repository.getRatingForOrder(input.orderId) as RepositoryResult.Success).data!!.score,
     )
   }
 
@@ -220,7 +230,7 @@ class RatingRepositoryFirestoreTest {
       }
       assertEquals(
           change.toString(),
-          RatingResult.Error(RatingError.PermissionDenied),
+          RepositoryResult.Error(RatingError.PermissionDenied),
           repository.submitRating(input),
       )
     }
@@ -251,7 +261,10 @@ class RatingRepositoryFirestoreTest {
         source.documents.putAll(pending)
         change()
       }
-      assertEquals(RatingResult.Error(RatingError.PermissionDenied), repository.submitRating(input))
+      assertEquals(
+          RepositoryResult.Error(RatingError.PermissionDenied),
+          repository.submitRating(input),
+      )
     }
   }
 
@@ -277,7 +290,7 @@ class RatingRepositoryFirestoreTest {
       } else {
         uid = if (ending == "sign-out") null else "other"
         release.complete(Unit)
-        assertEquals(RatingResult.Error(RatingError.NotAuthenticated), submission.await())
+        assertEquals(RepositoryResult.Error(RatingError.NotAuthenticated), submission.await())
       }
       source.before = {}
     }

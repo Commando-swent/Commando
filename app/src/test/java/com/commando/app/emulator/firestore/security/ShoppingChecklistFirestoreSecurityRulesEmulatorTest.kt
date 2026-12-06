@@ -1,10 +1,10 @@
 package com.commando.app.emulator.firestore.security
 
 // AI assistance: Claude Code.
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.ShoppingChecklistRepositoryFirestore
-import com.commando.app.data.repository.documentKey
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.ShoppingChecklistRepositoryFirestore
+import com.commando.app.data.repository.orders.documentKey
 import com.commando.app.model.Order
 import com.commando.app.model.OrderItem
 import com.commando.app.model.OrderStatus
@@ -34,15 +34,15 @@ class ShoppingChecklistFirestoreSecurityRulesEmulatorTest {
       val trip = publish(owner)
       val uid = owner.auth.currentUser!!.uid
       val repository = ShoppingChecklistRepositoryFirestore({ uid }, owner.firestore)
-      assertEquals(OrderResult.Success(emptyMap<String, Long>()), get(repository, trip))
+      assertEquals(RepositoryResult.Success(emptyMap<String, Long>()), get(repository, trip))
 
-      assertEquals(OrderResult.Success(Unit), repository.setPurchased(trip, milk, true))
+      assertEquals(RepositoryResult.Success(Unit), repository.setPurchased(trip, milk, true))
       repository.setPurchased(trip, bread, true)
       repository.setPurchased(trip, milk, false)
 
       // A new repository with SERVER reads proves the progress is stored, not cached.
       val fresh = ShoppingChecklistRepositoryFirestore({ uid }, owner.firestore)
-      assertEquals(OrderResult.Success(mapOf("bread" to 1L)), get(fresh, trip))
+      assertEquals(RepositoryResult.Success(mapOf("bread" to 1L)), get(fresh, trip))
     }
   }
 
@@ -53,8 +53,8 @@ class ShoppingChecklistFirestoreSecurityRulesEmulatorTest {
       val uid = owner.auth.currentUser!!.uid
       val repository = ShoppingChecklistRepositoryFirestore({ uid }, owner.firestore)
       // Unchecking before any progress exists succeeds and stores nothing.
-      assertEquals(OrderResult.Success(Unit), repository.setPurchased(trip, milk, false))
-      assertEquals(OrderResult.Success(emptyMap<String, Long>()), get(repository, trip))
+      assertEquals(RepositoryResult.Success(Unit), repository.setPurchased(trip, milk, false))
+      assertEquals(RepositoryResult.Success(emptyMap<String, Long>()), get(repository, trip))
 
       // 21 valid accepted orders of five distinct products each aggregate to 105 products.
       val orders =
@@ -65,10 +65,10 @@ class ShoppingChecklistFirestoreSecurityRulesEmulatorTest {
       val items = buildShoppingChecklist(trip, orders, emptyMap())
       assertEquals(105, items.size)
       for (item in items) {
-        assertEquals(OrderResult.Success(Unit), repository.setPurchased(trip, item, true))
+        assertEquals(RepositoryResult.Success(Unit), repository.setPurchased(trip, item, true))
       }
       val all = items.associate { it.productId to 1L }
-      assertEquals(OrderResult.Success(all), get(repository, trip))
+      assertEquals(RepositoryResult.Success(all), get(repository, trip))
     }
   }
 
@@ -82,13 +82,13 @@ class ShoppingChecklistFirestoreSecurityRulesEmulatorTest {
       val ids = listOf("a/b", ".", "..", "__name__", "x".repeat(2000))
       val items = ids.map { ShoppingChecklistItem(it, "Product", 2, purchased = false) }
       for (item in items) {
-        assertEquals(OrderResult.Success(Unit), repository.setPurchased(trip, item, true))
+        assertEquals(RepositoryResult.Success(Unit), repository.setPurchased(trip, item, true))
       }
-      assertEquals(OrderResult.Success(ids.associateWith { 2L }), get(repository, trip))
+      assertEquals(RepositoryResult.Success(ids.associateWith { 2L }), get(repository, trip))
       for (item in items) {
-        assertEquals(OrderResult.Success(Unit), repository.setPurchased(trip, item, false))
+        assertEquals(RepositoryResult.Success(Unit), repository.setPurchased(trip, item, false))
       }
-      assertEquals(OrderResult.Success(emptyMap<String, Long>()), get(repository, trip))
+      assertEquals(RepositoryResult.Success(emptyMap<String, Long>()), get(repository, trip))
     }
   }
 
@@ -101,7 +101,7 @@ class ShoppingChecklistFirestoreSecurityRulesEmulatorTest {
       ShoppingChecklistRepositoryFirestore({ uid }, owner.firestore).setPurchased(trip, milk, true)
       val otherId = other.auth.currentUser!!.uid
       val otherRepository = ShoppingChecklistRepositoryFirestore({ otherId }, other.firestore)
-      val denied = OrderResult.Error(OrderError.PermissionDenied)
+      val denied = RepositoryResult.Error(OrderError.PermissionDenied)
       assertEquals(denied, get(otherRepository, trip))
       assertEquals(denied, otherRepository.setPurchased(trip, milk, false))
       val milkKey = documentKey("milk")
@@ -143,22 +143,22 @@ class ShoppingChecklistFirestoreSecurityRulesEmulatorTest {
 
       var uid: String? = owner.auth.currentUser!!.uid
       val repository = ShoppingChecklistRepositoryFirestore({ uid }, owner.firestore)
-      assertEquals(OrderResult.Error(OrderError.InvalidData), get(repository, "a/b"))
+      assertEquals(RepositoryResult.Error(OrderError.InvalidData), get(repository, "a/b"))
       // Documents written outside the rules are skipped when malformed.
       val itemsPath = "$COLLECTION/$trip/items"
       createDocumentAsOwner(itemsPath, "eggs", mapOf("productId" to "eggs", "quantity" to "two"))
       createDocumentAsOwner(itemsPath, "cheese", mapOf("quantity" to 1))
       createDocumentAsOwner(itemsPath, "bread", mapOf("productId" to "bread", "quantity" to 2))
-      assertEquals(OrderResult.Success(mapOf("bread" to 2L)), get(repository, trip))
+      assertEquals(RepositoryResult.Success(mapOf("bread" to 2L)), get(repository, trip))
       val invalidItems = listOf(milk.copy(requiredQuantity = 0), milk.copy(productId = " "))
       for (item in invalidItems) {
         assertEquals(
-            OrderResult.Error(OrderError.InvalidData),
+            RepositoryResult.Error(OrderError.InvalidData),
             repository.setPurchased(trip, item, true),
         )
       }
       uid = null
-      assertEquals(OrderResult.Error(OrderError.NotAuthenticated), get(repository, trip))
+      assertEquals(RepositoryResult.Error(OrderError.NotAuthenticated), get(repository, trip))
     }
   }
 

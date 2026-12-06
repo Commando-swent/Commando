@@ -1,6 +1,19 @@
 package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex.
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.ratings.FakeRatingRepository
+import com.commando.app.data.repository.ratings.RatingError
+import com.commando.app.data.repository.ratings.RatingResult
+import com.commando.app.data.repository.ratings.summary
+import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripRepository
+import com.commando.app.data.repository.trips.TripResult
 import com.commando.app.model.*
 import com.commando.app.model.OrderStatus.DELIVERED
 import com.commando.app.model.TripStatus.PUBLISHED
@@ -26,7 +39,7 @@ class FakeRatingRepositoryTest {
   fun seededReliabilityDoesNotDependOnCustomerStars() = runTest {
     val summary = ReliabilitySummary("commando", 4, 1)
     val f = Fixture(reliabilitySummaries = mapOf("commando" to summary))
-    assertEquals(RatingResult.Success(summary), f.rating.getReliabilitySummary("commando"))
+    assertEquals(RepositoryResult.Success(summary), f.rating.getReliabilitySummary("commando"))
   }
 
   @Test
@@ -49,8 +62,8 @@ class FakeRatingRepositoryTest {
       for (score in listOf(1, 5)) {
         val f = Fixture(trips = listOf(trip().copy(status = status)))
         val expected = Rating("order", "trip", "requester", "commando", score, " text ", time)
-        assertEquals(RatingResult.Success(expected), f.submit(score, " text "))
-        assertEquals(RatingResult.Success(expected), f.read())
+        assertEquals(RepositoryResult.Success(expected), f.submit(score, " text "))
+        assertEquals(RepositoryResult.Success(expected), f.read())
       }
     }
   }
@@ -64,7 +77,7 @@ class FakeRatingRepositoryTest {
     }
     val f = Fixture()
     assertEquals(failure(RatingError.InvalidData), f.submit(3, "x".repeat(251)))
-    assertEquals(RatingResult.Success(null), f.read())
+    assertEquals(RepositoryResult.Success(null), f.read())
   }
 
   @Test
@@ -81,9 +94,9 @@ class FakeRatingRepositoryTest {
     for (status in OrderStatus.entries - OrderStatus.DELIVERED) {
       val pending = Fixture(listOf(order().copy(status = status)))
       assertEquals(status.name, failure(RatingError.OrderNotDelivered), pending.submit(3))
-      assertEquals(RatingResult.Success(null), pending.read())
+      assertEquals(RepositoryResult.Success(null), pending.read())
     }
-    assertEquals(RatingResult.Success(null), f.read())
+    assertEquals(RepositoryResult.Success(null), f.read())
   }
 
   @Test
@@ -95,17 +108,17 @@ class FakeRatingRepositoryTest {
       assertEquals(failure(RatingError.NotAuthenticated), f.read())
       assertEquals(failure(RatingError.NotAuthenticated), f.rating.getRatingSummary("commando"))
     }
-    f.orderResult = OrderResult.Success(order())
-    f.tripResult = TripResult.Success(trip())
+    f.orderResult = RepositoryResult.Success(order())
+    f.tripResult = RepositoryResult.Success(trip())
     for (other in listOf("stranger", "commando")) {
       userId = other
       assertEquals(failure(RatingError.PermissionDenied), f.submit(3))
     }
     userId = "requester"
-    assertEquals(RatingResult.Success(null), f.read())
+    assertEquals(RepositoryResult.Success(null), f.read())
     val self = Fixture(trips = listOf(trip().copy(ownerId = "requester")))
     assertEquals(failure(RatingError.PermissionDenied), self.submit(3))
-    assertEquals(RatingResult.Success(null), self.read())
+    assertEquals(RepositoryResult.Success(null), self.read())
   }
 
   @Test
@@ -121,13 +134,13 @@ class FakeRatingRepositoryTest {
             order().copy(requesterId = " "),
         )) {
       val f = Fixture()
-      f.orderResult = OrderResult.Success(bad)
+      f.orderResult = RepositoryResult.Success(bad)
       assertEquals(failure(RatingError.InvalidData), f.submit(3))
       assertEquals(failure(RatingError.InvalidData), f.read())
     }
     for (bad in listOf(trip().copy(id = "wrong"), trip().copy(ownerId = " "))) {
       val f = Fixture()
-      f.tripResult = TripResult.Success(bad)
+      f.tripResult = RepositoryResult.Success(bad)
       assertEquals(failure(RatingError.InvalidData), f.submit(3))
       assertEquals(failure(RatingError.InvalidData), f.read())
     }
@@ -147,7 +160,7 @@ class FakeRatingRepositoryTest {
     assertEquals(failure(RatingError.PermissionDenied), f.submit(5))
     userId = "requester"
     assertEquals(1, clockReads)
-    assertEquals(RatingResult.Success(original), f.read())
+    assertEquals(RepositoryResult.Success(original), f.read())
     assertEquals(RatingSummary("commando", 1, 1.0), f.summary())
   }
 
@@ -169,9 +182,9 @@ class FakeRatingRepositoryTest {
         assertTrue(cancelled.isCancelled)
         release.complete(Unit)
         val results = listOf(first.await(), second.await())
-        val winner = results.filterIsInstance<RatingResult.Success<Rating>>().single().data
+        val winner = results.filterIsInstance<RepositoryResult.Success<Rating>>().single().data
         assertEquals(1, results.count { it == failure(RatingError.AlreadyRated) })
-        assertEquals(RatingResult.Success(winner), f.read())
+        assertEquals(RepositoryResult.Success(winner), f.read())
         assertEquals(RatingSummary("commando", 1, winner.score.toDouble()), f.summary())
       }
 
@@ -183,11 +196,11 @@ class FakeRatingRepositoryTest {
       val expected = if (rated) f.submit(4).data() else null
       for (participant in listOf("requester", "commando")) {
         userId = participant
-        assertEquals(RatingResult.Success(expected), f.read())
+        assertEquals(RepositoryResult.Success(expected), f.read())
       }
       userId = "stranger"
       // Bypass dependency authorization to exercise the rating repository's own read guard.
-      f.orderResult = OrderResult.Success(order())
+      f.orderResult = RepositoryResult.Success(order())
       assertEquals(failure(RatingError.PermissionDenied), f.read())
     }
   }
@@ -236,16 +249,16 @@ class FakeRatingRepositoryTest {
         )
     val f = Fixture()
     for ((error, expected) in orderErrors) {
-      f.orderResult = OrderResult.Error(error)
+      f.orderResult = RepositoryResult.Error(error)
       assertEquals(error.toString(), failure(expected), f.submit(3))
     }
     f.orderResult = null
     for ((error, expected) in tripErrors) {
-      f.tripResult = TripResult.Error(error)
+      f.tripResult = RepositoryResult.Error(error)
       assertEquals(error.toString(), failure(expected), f.submit(3))
     }
     f.tripResult = null
-    assertEquals(RatingResult.Success(null), f.read())
+    assertEquals(RepositoryResult.Success(null), f.read())
   }
 
   @Test
@@ -257,11 +270,11 @@ class FakeRatingRepositoryTest {
             OrderError.HandoffRefundPending,
             OrderError.HandoffRefundFailed,
         )) {
-      f.orderResult = OrderResult.Error(error)
+      f.orderResult = RepositoryResult.Error(error)
       assertEquals(failure(RatingError.InvalidData), f.submit())
     }
     f.orderResult = null
-    assertEquals(RatingResult.Success(null), f.read())
+    assertEquals(RepositoryResult.Success(null), f.read())
   }
 
   @Test
@@ -273,8 +286,8 @@ class FakeRatingRepositoryTest {
       assertEquals(failure(RatingError.Unknown), f.submit(3))
       f.beforeOrder = {}
       f.beforeTrip = {}
-      assertEquals(RatingResult.Success(null), f.read())
-      assertTrue(f.submit(3) is RatingResult.Success)
+      assertEquals(RepositoryResult.Success(null), f.read())
+      assertTrue(f.submit(3) is RepositoryResult.Success)
     }
   }
 
@@ -308,7 +321,7 @@ class FakeRatingRepositoryTest {
               userId = "requester"
               f.beforeOrder = {}
               f.beforeTrip = {}
-              assertEquals(RatingResult.Success(stored), f.read())
+              assertEquals(RepositoryResult.Success(stored), f.read())
               assertEquals(if (reading) 1 else 0, f.summary().ratingCount)
             }
           }
@@ -362,7 +375,7 @@ class FakeRatingRepositoryTest {
 
   private fun trip() = Trip("trip", "commando", place, scheduledAt, place, PUBLISHED, time, time)
 
-  private fun failure(error: RatingError) = RatingResult.Error(error)
+  private fun failure(error: RatingError) = RepositoryResult.Error(error)
 
-  private fun <T> RatingResult<T>.data(): T = (this as RatingResult.Success<T>).data
+  private fun <T> RatingResult<T>.data(): T = (this as RepositoryResult.Success<T>).data
 }

@@ -1,9 +1,10 @@
 package com.commando.app.ui.trips
 
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.TripError
-import com.commando.app.data.repository.TripRepository
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripRepository
+import com.commando.app.data.repository.trips.TripResult
 import com.commando.app.model.Location
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
@@ -136,7 +137,7 @@ class AvailableTripsViewModelTest {
             trip,
             trip,
         )
-    repository.result = TripResult.Success(returned)
+    repository.result = RepositoryResult.Success(returned)
     val viewModel = AvailableTripsViewModel(repository)
     advanceUntilIdle()
     val state = viewModel.uiState.value as AvailableTripsUiState.Content
@@ -187,7 +188,7 @@ class AvailableTripsViewModelTest {
   @Test
   fun selectionShowsOnlyServingTripsInRepositoryOrder() = runTest {
     val returned = listOf(edge, far, near)
-    repository.result = TripResult.Success(returned)
+    repository.result = RepositoryResult.Success(returned)
     val viewModel = AvailableTripsViewModel(repository, MutableStateFlow(point))
     advanceUntilIdle()
     assertEquals(listOf("edge", "near"), ids(viewModel))
@@ -196,7 +197,7 @@ class AvailableTripsViewModelTest {
 
   @Test
   fun selectionChangesRefilterLoadedTripsWithoutNewRequests() = runTest {
-    repository.result = TripResult.Success(listOf(near, far))
+    repository.result = RepositoryResult.Success(listOf(near, far))
     val selection = MutableStateFlow<Location?>(null)
     val viewModel = AvailableTripsViewModel(repository, selection)
     advanceUntilIdle()
@@ -216,15 +217,15 @@ class AvailableTripsViewModelTest {
   @Test
   fun emptyFeedNoMatchesAndErrorStayDistinctWithASelection() = runTest {
     val selection = MutableStateFlow<Location?>(farPoint)
-    repository.result = TripResult.Success(emptyList())
+    repository.result = RepositoryResult.Success(emptyList())
     val viewModel = AvailableTripsViewModel(repository, selection)
     advanceUntilIdle()
     assertEquals(AvailableTripsUiState.Empty, viewModel.uiState.value)
-    repository.result = TripResult.Success(listOf(near))
+    repository.result = RepositoryResult.Success(listOf(near))
     viewModel.retry()
     advanceUntilIdle()
     assertEquals(AvailableTripsUiState.NoMatches(farPoint), viewModel.uiState.value)
-    repository.result = TripResult.Error(TripError.NetworkError)
+    repository.result = RepositoryResult.Error(TripError.NetworkError)
     viewModel.retry()
     advanceUntilIdle()
     assertEquals(AvailableTripsUiState.Error(TripError.NetworkError), viewModel.uiState.value)
@@ -232,15 +233,15 @@ class AvailableTripsViewModelTest {
 
   @Test
   fun reloadKeepsSelectionAndReflectsAddedAndRemovedTrips() = runTest {
-    repository.result = TripResult.Success(listOf(near, far))
+    repository.result = RepositoryResult.Success(listOf(near, far))
     val viewModel = AvailableTripsViewModel(repository, MutableStateFlow(point))
     advanceUntilIdle()
     assertEquals(listOf("near"), ids(viewModel))
-    repository.result = TripResult.Success(listOf(near, far, edge))
+    repository.result = RepositoryResult.Success(listOf(near, far, edge))
     viewModel.retry()
     advanceUntilIdle()
     assertEquals(listOf("near", "edge"), ids(viewModel))
-    repository.result = TripResult.Success(listOf(far, edge))
+    repository.result = RepositoryResult.Success(listOf(far, edge))
     viewModel.retry()
     advanceUntilIdle()
     assertEquals(listOf("edge"), ids(viewModel))
@@ -249,11 +250,11 @@ class AvailableTripsViewModelTest {
 
   @Test
   fun retryAfterErrorAppliesTheSelection() = runTest {
-    repository.result = TripResult.Error(TripError.NetworkError)
+    repository.result = RepositoryResult.Error(TripError.NetworkError)
     val viewModel = AvailableTripsViewModel(repository, MutableStateFlow(point))
     advanceUntilIdle()
     assertEquals(AvailableTripsUiState.Error(TripError.NetworkError), viewModel.uiState.value)
-    repository.result = TripResult.Success(listOf(far, near))
+    repository.result = RepositoryResult.Success(listOf(far, near))
     viewModel.retry()
     advanceUntilIdle()
     assertEquals(listOf("near"), ids(viewModel))
@@ -261,7 +262,7 @@ class AvailableTripsViewModelTest {
 
   @Test
   fun selectionChangedDuringLoadIsAppliedToTheResult() = runTest {
-    repository.result = TripResult.Success(listOf(near, far))
+    repository.result = RepositoryResult.Success(listOf(near, far))
     repository.gate = CompletableDeferred()
     val selection = MutableStateFlow<Location?>(null)
     val viewModel = AvailableTripsViewModel(repository, selection)

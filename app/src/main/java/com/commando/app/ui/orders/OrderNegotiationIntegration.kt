@@ -1,7 +1,7 @@
 package com.commando.app.ui.orders
 
 // AI assistance: OpenAI Codex.
-import com.commando.app.data.repository.OrderNegotiationRepository
+import com.commando.app.data.repository.orders.OrderNegotiationRepository
 import com.commando.app.model.OfferStatus
 import com.commando.app.model.PaymentStatus
 import com.commando.app.model.totalCents

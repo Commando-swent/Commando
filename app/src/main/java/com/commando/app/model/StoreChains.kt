@@ -1,6 +1,7 @@
 package com.commando.app.model
 
 // AI assistance: Claude Code.
+
 import java.util.Locale
 
 /** Normalized supermarket chains that have a product catalogue. */

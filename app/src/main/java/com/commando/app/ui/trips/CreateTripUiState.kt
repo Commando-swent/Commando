@@ -2,7 +2,8 @@ package com.commando.app.ui.trips
 
 // AI assistance: Claude Code, including the uncertain publication lock (#394) and the
 // offline refusal (#429).
-import com.commando.app.data.repository.TripError
+
+import com.commando.app.data.repository.trips.TripError
 import com.commando.app.model.Location
 import com.commando.app.model.Trip
 import java.time.LocalDate

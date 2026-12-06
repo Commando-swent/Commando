@@ -2,7 +2,6 @@ package com.commando.app.emulator.firestore.security
 
 // AI assistance: Claude Code for updateDocumentAsOwner (#233), moveOpenOrderCount (#449) and
 // verified campus accounts (#529).
-
 import com.commando.app.data.repository.parseEmulatorHostAndPort
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions

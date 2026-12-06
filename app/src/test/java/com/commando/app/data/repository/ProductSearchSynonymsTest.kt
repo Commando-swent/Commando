@@ -1,7 +1,10 @@
 package com.commando.app.data.repository
 
 // AI assistance: Claude Code.
-
+import com.commando.app.data.repository.catalogue.ENGLISH_CATALOGUE_DESCRIPTORS
+import com.commando.app.data.repository.catalogue.ENGLISH_CATALOGUE_WORDS
+import com.commando.app.data.repository.catalogue.normalizeProductSearchText
+import com.commando.app.data.repository.catalogue.productSearchTerms
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

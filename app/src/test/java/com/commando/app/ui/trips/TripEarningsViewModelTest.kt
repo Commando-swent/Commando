@@ -1,11 +1,12 @@
 package com.commando.app.ui.trips
 
 // AI assistance: Claude Code.
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderRepository
-import com.commando.app.data.repository.OrderResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.Location
 import com.commando.app.model.Order
 import com.commando.app.model.OrderItem
@@ -124,10 +125,10 @@ class TripEarningsViewModelTest {
     runCurrent()
     viewModel.refresh()
     runCurrent()
-    gates[0].complete(OrderResult.Success(listOf(delivered, ready)))
+    gates[0].complete(RepositoryResult.Success(listOf(delivered, ready)))
     advanceUntilIdle()
     assertEquals(TripEarningsUiState.Loading, viewModel.uiState.value)
-    gates[1].complete(OrderResult.Success(emptyList()))
+    gates[1].complete(RepositoryResult.Success(emptyList()))
     advanceUntilIdle()
     assertEquals(content(TripEarnings(0L, 0)), viewModel.uiState.value)
   }

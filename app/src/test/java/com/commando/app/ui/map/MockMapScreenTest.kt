@@ -13,10 +13,10 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.commando.app.R
-import com.commando.app.data.repository.TripError
+import com.commando.app.data.repository.trips.TripError
 import com.commando.app.ui.map.MapTestTags as Tags
 import com.commando.app.ui.navigation.*
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.io.File
 import org.junit.Assert.*
 import org.junit.Rule
@@ -40,7 +40,7 @@ class MockMapScreenTest {
   ) {
     val viewModel = MockMapViewModel(samples, initialStatus, locationOff)
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         AppScaffold(CommandoScreens.AvailableTrips, AppMode.Requester, {}, {}, {}) { padding ->
           MockMapScreen(viewModel, details, Modifier.padding(padding))
         }
@@ -54,7 +54,7 @@ class MockMapScreenTest {
     assertFalse(trip.isSample)
     assertTrue(MockMapSamples.trips.all { it.isSample })
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         Column {
           MapMarker(trip, false, trip.time, 1, {})
           MapTripPreview(trip, listOf(trip), {}, {}, {})
@@ -74,7 +74,7 @@ class MockMapScreenTest {
   fun mapAndHomeUseTheSameNavigationGeometry() {
     var screen by mutableStateOf(CommandoScreens.Home)
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         AppScaffold(
             screen,
             AppMode.Requester,
@@ -97,7 +97,7 @@ class MockMapScreenTest {
     var refreshes = 0
     var locations = 0
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         Column {
           MapDiscoveryHeader("", { lists++ }, { refreshes++ }, true)
           MapLoadingPill()
@@ -123,7 +123,7 @@ class MockMapScreenTest {
   fun feedbackCardsDispatchRefreshAndRetry() {
     var state by mutableStateOf<TripMapUiState>(TripMapUiState.Empty)
     var calls = 0
-    compose.setContent { SampleAppTheme { MapFeedbackCard(state, { calls++ }) } }
+    compose.setContent { CommandoTheme { MapFeedbackCard(state, { calls++ }) } }
     tag(TripMapTestTags.EMPTY_REFRESH).performClick()
     compose.runOnIdle { state = TripMapUiState.Error(TripError.NetworkError) }
     tag(Tags.RETRY).performClick()
@@ -195,7 +195,7 @@ class MockMapScreenTest {
   @Test
   fun removedSampleDoesNotLeaveStaleDetailsVisible() {
     var state by mutableStateOf(MockMapUiState(selectedTripId = "sample-migros"))
-    compose.setContent { SampleAppTheme { MockMapScreen(state, {}, {}, {}) } }
+    compose.setContent { CommandoTheme { MockMapScreen(state, {}, {}, {}) } }
     text("Migros EPFL").assertIsDisplayed()
     compose.runOnIdle { state = state.copy(trips = emptyList()) }
     tag(Tags.SUMMARY).assertDoesNotExist()

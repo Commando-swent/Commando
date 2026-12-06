@@ -8,11 +8,11 @@ api=$("$adb" -s "$serial" shell getprop ro.build.version.sdk)
 for language in fr en; do
   output=$("$adb" -s "$serial" shell am instrument -w -e persistLanguage "$language" \
     -e class 'com.commando.app.MainActivityTest#frenchAndEnglishSurviveActivityRecreation' \
-    com.android.sample.test/androidx.test.runner.AndroidJUnitRunner)
+    com.commando.app.test/androidx.test.runner.AndroidJUnitRunner)
   printf '%s\n' "$output"
   [[ "$output" == *"OK (1 test)"* ]]
-  "$adb" -s "$serial" shell am force-stop com.android.sample
-  "$adb" -s "$serial" shell am start -W -n com.android.sample/com.commando.app.MainActivity >/dev/null
+  "$adb" -s "$serial" shell am force-stop com.commando.app
+  "$adb" -s "$serial" shell am start -W -n com.commando.app/com.commando.app.MainActivity >/dev/null
   expected='Welcome back.'
   [[ "$language" != fr ]] || expected='Heureux de vous revoir.'
   for attempt in 1 2 3 4 5; do

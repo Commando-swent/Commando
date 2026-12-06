@@ -1,6 +1,9 @@
 package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex (#484).
+import com.commando.app.data.repository.payments.FirebasePayoutOnboardingRepository
+import com.commando.app.data.repository.payments.PayoutOnboarding
+import com.commando.app.data.repository.payments.PayoutSetupStatus
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser

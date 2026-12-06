@@ -6,19 +6,20 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
 import com.commando.app.data.repository.*
-import com.commando.app.data.repository.FakeCommandoPositionRepository
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderRepository
-import com.commando.app.data.repository.OrderResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.location.FakeCommandoPositionRepository
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.*
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.catalogue.StubProductRepository
 import com.commando.app.ui.home.HomeTestTags
 import com.commando.app.ui.map.*
 import com.commando.app.ui.orders.OrderDetailsTestTags
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import com.commando.app.ui.trips.RecordingRatings
 import com.commando.app.ui.trips.discoveryTrip
 import java.time.Instant
@@ -64,7 +65,7 @@ class LiveMapNavigationTest {
       )
 
   private val all = listOf(order("one % 雪"), order("two?#"), order("three").copy(tripId = other.id))
-  private val feed = MutableStateFlow<OrderResult<List<Order>>?>(OrderResult.Success(all))
+  private val feed = MutableStateFlow<OrderResult<List<Order>>?>(RepositoryResult.Success(all))
   private val lookups = mutableListOf<String>()
   private val coordinates =
       MutableStateFlow(
@@ -76,7 +77,7 @@ class LiveMapNavigationTest {
 
   private fun show() {
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         CommandoApp(
             auth,
             trips,
@@ -137,16 +138,16 @@ class LiveMapNavigationTest {
     compose.runOnIdle { feed.value = null }
     compose.onNodeWithTag(LiveMapTags.MARKER + "alice").assertDoesNotExist()
     compose.onNodeWithTag(LiveMapTags.TRIP + other.id).assertDoesNotExist()
-    compose.runOnIdle { feed.value = OrderResult.Error(OrderError.Unknown) }
+    compose.runOnIdle { feed.value = RepositoryResult.Error(OrderError.Unknown) }
     compose.onNodeWithTag(LiveMapTags.RETRY).assertExists()
     compose.runOnIdle {
-      feed.value = OrderResult.Success(all.map { it.copy(status = OrderStatus.DELIVERED) })
+      feed.value = RepositoryResult.Success(all.map { it.copy(status = OrderStatus.DELIVERED) })
     }
     compose.onNodeWithTag(LiveMapTags.MARKER + "alice").assertDoesNotExist()
     compose.onNodeWithTag(LiveMapTags.TRIP + other.id).performScrollTo().performClick()
     compose.onNodeWithText(other.store.name).assertExists()
     back()
-    compose.runOnIdle { feed.value = OrderResult.Success(all) }
+    compose.runOnIdle { feed.value = RepositoryResult.Success(all) }
     compose.onNodeWithTag(LiveMapTags.ORDER + all.first().id).assertExists()
   }
 }

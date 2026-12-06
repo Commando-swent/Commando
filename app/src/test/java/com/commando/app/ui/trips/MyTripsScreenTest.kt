@@ -3,12 +3,12 @@ package com.commando.app.ui.trips
 // AI assistance: Claude Code.
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.TripError
+import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.data.repository.trips.TripError
 import com.commando.app.model.Location
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
@@ -45,7 +45,7 @@ class MyTripsScreenTest {
 
   private fun show(state: MyTripsUiState) {
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         MyTripsScreen(
             state = state,
             onRetry = { retryClicks++ },
@@ -154,7 +154,7 @@ class MyTripsScreenTest {
             "owner",
         )
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         MyTripsScreen(viewModel, onTripSelected = { selected += it }, onPublishTrip = {})
       }
     }

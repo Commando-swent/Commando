@@ -14,8 +14,8 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.commando.app.R
-import com.commando.app.data.repository.RatingError
-import com.commando.app.data.repository.RatingResult
+import com.commando.app.data.repository.ratings.RatingError
+import com.commando.app.data.repository.ratings.RatingResult
 import com.commando.app.model.ReliabilitySummary
 import com.commando.app.ui.profile.ProfileAvatar
 import com.commando.app.ui.theme.RatingAmber

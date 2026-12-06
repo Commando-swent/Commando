@@ -1,6 +1,11 @@
 package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex (#325).
+import com.commando.app.data.repository.orders.OrderFirestoreDocument
+import com.commando.app.data.repository.orders.firestoreEditFields
+import com.commando.app.data.repository.orders.firestoreFields
+import com.commando.app.data.repository.orders.firestoreItems
+import com.commando.app.data.repository.orders.toOrder
 import com.commando.app.model.*
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FieldValue

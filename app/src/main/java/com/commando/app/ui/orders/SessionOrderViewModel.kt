@@ -2,8 +2,8 @@ package com.commando.app.ui.orders
 
 // AI assistance: OpenAI Codex. Claude Code: session ended before sign-out (#464).
 import androidx.lifecycle.ViewModel
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.OrderRepository
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.OrderRepository
 import com.commando.app.model.Order
 import com.commando.app.model.OrderDraft
 import com.commando.app.model.authentication.AuthRepository

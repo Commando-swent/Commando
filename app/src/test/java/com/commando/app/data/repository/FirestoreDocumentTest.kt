@@ -1,6 +1,9 @@
 package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex.
+import com.commando.app.data.repository.common.FirestoreDocument
+import com.commando.app.data.repository.common.field
+import com.commando.app.data.repository.common.toFirestoreDocument
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
 import io.mockk.every

@@ -18,7 +18,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import com.commando.app.R
-import com.commando.app.data.repository.TripError
+import com.commando.app.data.repository.trips.TripError
 import com.commando.app.model.SavedTripSearch
 import com.commando.app.model.StoreFilter
 import com.commando.app.model.TripSearchCriteria

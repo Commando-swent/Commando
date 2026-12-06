@@ -2,11 +2,9 @@ package com.commando.app.emulator.firestore.security
 
 // AI assistance: OpenAI Codex.
 import com.commando.app.data.repository.*
-import com.commando.app.data.repository.RatingError
-import com.commando.app.data.repository.RatingRepositoryFirestore
-import com.commando.app.data.repository.RatingResult
-import com.commando.app.data.repository.rating
-import com.commando.app.data.repository.summary
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.ratings.RatingError
+import com.commando.app.data.repository.ratings.RatingRepositoryFirestore
 import com.commando.app.model.*
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.Source
@@ -39,9 +37,9 @@ class RatingFirestoreSecurityRulesEmulatorTest {
         (owner, requester, outsider, signedOut) ->
       val id = seed(owner, requester)
       val ownerId = owner.auth.currentUser!!.uid
-      assertEquals(RatingResult.Success(null), repo(requester).getRatingForOrder(id))
+      assertEquals(RepositoryResult.Success(null), repo(requester).getRatingForOrder(id))
       assertEquals(
-          RatingResult.Success(RatingSummary(ownerId, 0, null)),
+          RepositoryResult.Success(RatingSummary(ownerId, 0, null)),
           repo(outsider).getRatingSummary(ownerId),
       )
       val start = CompletableDeferred<Unit>()
@@ -54,20 +52,20 @@ class RatingFirestoreSecurityRulesEmulatorTest {
           }
       start.complete(Unit)
       val outcomes = results.awaitAll()
-      val saved = outcomes.filterIsInstance<RatingResult.Success<Rating>>().single().data
-      assertEquals(1, outcomes.count { it == RatingResult.Error(RatingError.AlreadyRated) })
+      val saved = outcomes.filterIsInstance<RepositoryResult.Success<Rating>>().single().data
+      assertEquals(1, outcomes.count { it == RepositoryResult.Error(RatingError.AlreadyRated) })
       assertEquals(" text ", saved.comment)
       for (client in listOf(owner, requester)) assertEquals(
-          RatingResult.Success(saved),
+          RepositoryResult.Success(saved),
           repo(client).getRatingForOrder(id),
       )
       val another = seed(owner, requester, "COMPLETED")
       assertTrue(
           repo(requester).submitRating(NewRating(another, 4, " ".repeat(251)))
-              is RatingResult.Success
+              is RepositoryResult.Success
       )
       assertEquals(
-          RatingResult.Success(RatingSummary(ownerId, 2, (saved.score + 4) / 2.0)),
+          RepositoryResult.Success(RatingSummary(ownerId, 2, (saved.score + 4) / 2.0)),
           repo(outsider).getRatingSummary(ownerId),
       )
       val rating = requester.firestore.collection("ratings").document(id)

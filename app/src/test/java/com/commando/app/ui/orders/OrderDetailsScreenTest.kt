@@ -1,7 +1,6 @@
 package com.commando.app.ui.orders
 
 // AI assistance: OpenAI Codex; Commando cancellation (#402): Claude Code.
-
 import android.content.Context
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -16,13 +15,13 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.commando.app.R
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.PaymentResult
-import com.commando.app.data.repository.RatingError
-import com.commando.app.data.repository.TripError
+import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.confirmedPayment
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.ratings.RatingError
+import com.commando.app.data.repository.trips.TripError
 import com.commando.app.model.*
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -46,7 +45,7 @@ class OrderDetailsScreenTest {
 
   private fun showRating() {
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         OrderDetailsScreen(
             OrderDetailsUiState.Content(order.copy(status = OrderStatus.DELIVERED), trip),
             {},
@@ -238,7 +237,7 @@ class OrderDetailsScreenTest {
             )
         )
     compose.setContent {
-      SampleAppTheme { OrderDetailsScreen(content.value, {}, {}, onEdit = { edits++ }) }
+      CommandoTheme { OrderDetailsScreen(content.value, {}, {}, onEdit = { edits++ }) }
     }
     compose.onNodeWithTag(OrderDetailsTestTags.EDIT).performScrollTo().performClick()
     assertEquals(1, edits)
@@ -428,7 +427,7 @@ class OrderDetailsScreenTest {
       CompositionLocalProvider(
           LocalDensity provides Density(density.density, fontScale ?: density.fontScale)
       ) {
-        SampleAppTheme {
+        CommandoTheme {
           OrderDetailsScreen(
               state.value,
               onBack = { backs++ },
@@ -573,7 +572,7 @@ class OrderDetailsScreenTest {
             accepted,
             trip,
             trip.ownerId,
-            payment = PaymentResult.Success(confirmedPayment(accepted)),
+            payment = RepositoryResult.Success(confirmedPayment(accepted)),
         )
     show(content)
     val ready = compose.onNodeWithTag(OrderDetailsTestTags.MARK_READY_FOR_HANDOFF)

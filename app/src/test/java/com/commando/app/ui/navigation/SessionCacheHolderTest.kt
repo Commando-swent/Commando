@@ -4,7 +4,7 @@ package com.commando.app.ui.navigation
 import androidx.lifecycle.ViewModelStore
 import com.commando.app.MainDispatcherRule
 import com.commando.app.data.cache.SessionCache
-import com.commando.app.data.repository.FakeOrderRepository
+import com.commando.app.data.repository.orders.FakeOrderRepository
 import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.orders.SessionOrderViewModel

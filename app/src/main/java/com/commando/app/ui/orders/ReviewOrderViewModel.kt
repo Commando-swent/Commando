@@ -3,14 +3,13 @@ package com.commando.app.ui.orders
 // AI assistance: OpenAI Codex (order editing); Claude Code (Long CHF formatter, #147).
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.commando.app.data.repository.*
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderRepository
-import com.commando.app.data.repository.OrderResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepository
 import com.commando.app.model.*
+import com.commando.app.ui.common.runUiOperation
 import java.math.BigDecimal
 import java.util.Locale
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
@@ -126,21 +125,19 @@ class ReviewOrderViewModel(
     form.value = current.copy(saving = true, error = null)
     viewModelScope.launch {
       try {
-        when (
-            val result =
-                if (editOrderId == null) repository.createOrder(input)
-                else repository.editOrder(editOrderId, input, checkNotNull(expectedRevision))
-        ) {
-          is OrderResult.Success -> {
-            if (shared.draft.value == input) shared.clear()
-            form.update { it.copy(order = result.data, draft = input) }
+        runUiOperation(onFailure = { _ -> form.update { it.copy(error = OrderError.Unknown) } }) {
+          when (
+              val result =
+                  if (editOrderId == null) repository.createOrder(input)
+                  else repository.editOrder(editOrderId, input, checkNotNull(expectedRevision))
+          ) {
+            is RepositoryResult.Success -> {
+              if (shared.draft.value == input) shared.clear()
+              form.update { it.copy(order = result.data, draft = input) }
+            }
+            is RepositoryResult.Error -> form.update { it.copy(error = result.error) }
           }
-          is OrderResult.Error -> form.update { it.copy(error = result.error) }
         }
-      } catch (cancelled: CancellationException) {
-        throw cancelled
-      } catch (_: Exception) {
-        form.update { it.copy(error = OrderError.Unknown) }
       } finally {
         form.update { it.copy(saving = false) }
       }

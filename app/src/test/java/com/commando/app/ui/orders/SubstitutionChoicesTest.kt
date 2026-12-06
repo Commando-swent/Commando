@@ -11,10 +11,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.SubstitutionRepository
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.SubstitutionRepository
 import com.commando.app.model.Location
 import com.commando.app.model.OrderItem
 import com.commando.app.model.REPLACEMENT_ANSWER_WINDOW_MINUTES
@@ -22,7 +22,7 @@ import com.commando.app.model.SubstitutionPreference.ASK_ME
 import com.commando.app.model.SubstitutionPreference.SKIP
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.confirmVerified
@@ -75,7 +75,7 @@ class SubstitutionChoicesTest {
             review.uiState.map { it.order },
         )
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         ReviewOrderRoute(
             review,
             displayedTrip,
@@ -131,7 +131,8 @@ class SubstitutionChoicesTest {
 
   @Test
   fun placedOrderWritesTheSkipAndShowsSavedStatus() {
-    coEvery { substitutions.setPreference(any(), any(), any()) } returns OrderResult.Success(Unit)
+    coEvery { substitutions.setPreference(any(), any(), any()) } returns
+        RepositoryResult.Success(Unit)
     show()
     tag(SubstitutionTestTags.row("milk")).performClick()
     tag(SubstitutionTestTags.option(SKIP)).performClick()
@@ -147,7 +148,7 @@ class SubstitutionChoicesTest {
   @Test
   fun failedWriteShowsRetryAndRetrySavesIt() {
     coEvery { substitutions.setPreference(any(), any(), any()) } returnsMany
-        listOf(OrderResult.Error(OrderError.NetworkError), OrderResult.Success(Unit))
+        listOf(RepositoryResult.Error(OrderError.NetworkError), RepositoryResult.Success(Unit))
     show()
     tag(SubstitutionTestTags.row("milk")).performClick()
     tag(SubstitutionTestTags.option(SKIP)).performClick()
@@ -165,7 +166,7 @@ class SubstitutionChoicesTest {
   @Test
   fun lockedOrderShowsTheLockedTextWithoutRetry() {
     coEvery { substitutions.setPreference(any(), any(), any()) } returns
-        OrderResult.Error(OrderError.PermissionDenied)
+        RepositoryResult.Error(OrderError.PermissionDenied)
     show()
     tag(SubstitutionTestTags.row("milk")).performClick()
     tag(SubstitutionTestTags.option(SKIP)).performClick()

@@ -272,6 +272,7 @@ private fun OrderStatusActions(
         is OrderMutationState.Failed ->
             when (mutation.error) {
               is OrderError.AlreadyDecided -> R.string.order_status_conflict
+              OrderError.TripFull -> R.string.order_trip_full
               OrderError.PaymentNotConfirmed -> R.string.order_handoff_payment_rejected
               OrderError.HandoffReplacementPending -> R.string.handoff_replacement_pending
               OrderError.HandoffRefundPending -> R.string.handoff_refund_pending

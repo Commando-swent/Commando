@@ -236,6 +236,10 @@ class AppJourneyTest {
     compose.onNodeWithTag(CreateTripScreenTestTags.TIME_FIELD).performScrollTo().performClick()
     compose.onNodeWithText("OK").performClick()
     compose
+        .onNodeWithTag(CreateTripScreenTestTags.CAPACITY_FIELD)
+        .performScrollTo()
+        .performTextInput("1")
+    compose
         .onNodeWithTag(CreateTripScreenTestTags.HANDOFF_LOCATION_FIELD)
         .performScrollTo()
         .performClick()

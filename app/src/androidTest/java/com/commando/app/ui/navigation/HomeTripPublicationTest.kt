@@ -59,6 +59,7 @@ class HomeTripPublicationTest {
     compose.onNodeWithText("OK").performClick()
     field(CreateTripScreenTestTags.TIME_FIELD).performClick()
     compose.onNodeWithText("OK").performClick()
+    field(CreateTripScreenTestTags.CAPACITY_FIELD).performTextInput("1")
     field(CreateTripScreenTestTags.HANDOFF_LOCATION_FIELD).performClick()
     compose
         .onNodeWithTag(CreateTripScreenTestTags.locationOption(TripLocations.handoffPoints[0].name))

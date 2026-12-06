@@ -19,6 +19,16 @@ ID and session after lookup, and never inserts on lookup failure. Without an inj
 keeps standalone fixture behavior. This optional fake check does not emulate production trip timing
 or publication validation; those remain enforced by the production adapter and rules.
 
+## Multi-store trip capacity — #569 Part 1
+
+New trips keep `store` and add canonical `storeIds`, immutable `capacity`, `acceptedOrderCount`, and
+absolute `returnAt`. Legacy trips remain one-store and unlimited. Accepted orders (paid or unpaid)
+occupy capacity until eligible cancellation; pending requests do not. The transactional counter is
+separate from C6's `openOrderCount`; rules reject direct, closed, or over-capacity acceptance.
+
+`handoffLocation`/`returnAt` default `OrderTerms.location`/`at`; existing counter-offers remain.
+C1's mutually accepted, immutable `agreement.terms` stays authoritative—no handoff mode is added.
+
 Requester queries filter `requesterId == uid`, then sort by createdAt descending / ID ascending locally.
 The automatic single-field index suffices; no composite Orders index is required by these queries.
 Detail reads allow the requester or the associated trip's current owner. Deletes, and updates other

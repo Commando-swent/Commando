@@ -132,6 +132,10 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
         val unknown = ownerTrips.transitionTrip("missing-trip", transition)
         assertEquals("$transition on unknown trip", TripResult.Error(NotFound), unknown)
       }
+      assertTrue(
+          "accept",
+          orders(owner).decideOrder(a.id, ACCEPT, a.revision) is OrderResult.Success,
+      )
       val closed = ownerTrips.transitionTrip(trip, CLOSE).successData()
 
       assertEquals(TripStatus.IN_PROGRESS, closed.status)
@@ -147,11 +151,7 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
       assertTrue(trips(requester).getUpcomingTrips().successData().none { it.id == trip })
       assertEquals(TripResult.Error(OrdersStillOpen), ownerTrips.transitionTrip(trip, COMPLETE))
 
-      // Orders of a closed trip can still be settled; each step must succeed on its own.
-      assertTrue(
-          "accept",
-          orders(owner).decideOrder(a.id, ACCEPT, a.revision) is OrderResult.Success,
-      )
+      // Accepted orders of a closed trip can still be settled; pending orders can be rejected.
       seedStripeHandoffPayment(requester, a.id)
       assertTrue("ready", orders(owner).markReadyForHandoff(a.id) is OrderResult.Success)
       assertTrue("receipt", orders(requester).confirmReceipt(a.id) is OrderResult.Success)
@@ -508,10 +508,17 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
 
   /** Publishes a trip through the repository, then seeds [status] as the admin (clients cannot). */
   private suspend fun publish(owner: EmulatorClient, status: String): String {
-    val place = Location("EPFL", 46.5, 6.5)
+    val place = Location("Migros EPFL", 46.5, 6.5)
     val id =
         trips(owner)
-            .publishTrip(NewTrip(place, Instant.now().plusSeconds(TRIP_LEAD_SECONDS), place))
+            .publishTrip(
+                NewTrip(
+                    place,
+                    Instant.now().plusSeconds(TRIP_LEAD_SECONDS),
+                    place,
+                    capacity = 10,
+                )
+            )
             .successData()
             .id
     if (status != "PUBLISHED") updateDocumentAsOwner("trips/$id", mapOf("status" to status))

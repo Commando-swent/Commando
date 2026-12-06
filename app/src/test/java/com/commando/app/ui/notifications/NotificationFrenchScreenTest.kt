@@ -184,6 +184,15 @@ class NotificationFrenchScreenTest {
     )
   }
 
+  @Test
+  fun problemNotificationShowsItsExplanationInFrench() {
+    showEvent(
+        NotificationEventType.ORDER_PROBLEM,
+        R.string.problem_title,
+        R.string.problem_notification,
+    )
+  }
+
   private fun showEvent(type: NotificationEventType, title: Int, body: Int) {
     val notification = notifications.single { it.event.type == type }
     compose.setContent {

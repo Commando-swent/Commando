@@ -79,4 +79,64 @@ class OrderProblemPanelTest {
           .compress(Bitmap.CompressFormat.PNG, 100, it)
     }
   }
+
+  @Test
+  fun selectedTypeAndDescriptionAreSubmitted() {
+    var selected: Pair<ProblemType, String>? = null
+    compose.setContent {
+      OrderProblemPanel(
+          ProblemState(ready = true),
+          true,
+          { type, description -> selected = type to description },
+          {},
+      )
+    }
+    compose.onNodeWithText("Other").performClick()
+    compose.onNodeWithTag(OrderProblemTestTags.DESCRIPTION).performTextInput("Issue")
+    compose.onNodeWithTag(OrderProblemTestTags.SUBMIT).performClick()
+    org.junit.Assert.assertEquals(ProblemType.OTHER to "Issue", selected)
+  }
+
+  @Test
+  fun overlongDescriptionIsNotAccepted() {
+    compose.setContent { OrderProblemPanel(ProblemState(ready = true), true, { _, _ -> }, {}) }
+    compose.onNodeWithTag(OrderProblemTestTags.DESCRIPTION).performTextInput("x".repeat(501))
+    compose.onNodeWithTag(OrderProblemTestTags.SUBMIT).assertIsNotEnabled()
+  }
+
+  @Test
+  fun busyFormPreventsEditingAndDuplicateSubmit() {
+    compose.setContent {
+      OrderProblemPanel(ProblemState(ready = true, busy = true), true, { _, _ -> }, {})
+    }
+    compose.onNodeWithTag(OrderProblemTestTags.DESCRIPTION).assertIsNotEnabled()
+    compose.onNodeWithTag(OrderProblemTestTags.SUBMIT).assertIsNotEnabled()
+    compose.onNodeWithText("Other").assertIsNotEnabled()
+  }
+
+  @Test
+  fun failureExposesRefreshCallback() {
+    var retries = 0
+    compose.setContent {
+      OrderProblemPanel(ProblemState(failed = true), false, { _, _ -> }, { retries++ })
+    }
+    compose.onNodeWithText("Refresh").performClick()
+    org.junit.Assert.assertEquals(1, retries)
+    compose.onNodeWithTag(OrderProblemTestTags.SUBMIT).assertDoesNotExist()
+  }
+
+  @Test
+  fun resolvedReportShowsResolutionAndKeepsReference() {
+    compose.setContent {
+      OrderProblemPanel(
+          ProblemState(OrderProblem("order", ProblemType.OTHER, "Issue", true), ready = true),
+          false,
+          { _, _ -> },
+          {},
+      )
+    }
+    compose.onNodeWithText("Resolved by confirmed receipt or refund.").assertExists()
+    compose.onNodeWithText("Reference: order").assertExists()
+    compose.onNodeWithText("Refresh").assertDoesNotExist()
+  }
 }

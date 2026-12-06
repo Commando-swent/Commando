@@ -76,10 +76,16 @@ function createPaymentService({ db, provider, now = Date.now }) {
         }
         requireCondition(payment.method === method, "failed-precondition",
           "This order already has a payment using a different method.");
-        requireCondition(reservation.termsRevision === undefined ||
-          reservation.termsRevision === order.agreedTerms?.revision,
-          "failed-precondition", "The agreement no longer matches this payment.");
         requireCondition(order.status === "ACCEPTED", "failed-precondition", "The order is no longer payable.");
+        requireCondition(reservation.termsRevision !== undefined, "failed-precondition",
+          "This older payment needs recovery. Refresh its status or contact support.");
+        requireCondition(validDocumentId(order.tripId), "failed-precondition", "The order has no eligible Commando.");
+        const trip = (await tx.get(tripRef(order.tripId))).data();
+        const agreement = frozenAgreement(order, trip?.ownerId);
+        requireCondition(reservation.termsRevision === agreement.revision &&
+          reservation.amountCents === agreement.totalCents && payment.amountCents === agreement.totalCents &&
+          payment.orderId === orderId && payment.requesterId === uid && reservation.method === payment.method,
+        "failed-precondition", "The agreement no longer matches this payment.");
         return reservation;
       }
 
@@ -196,7 +202,9 @@ function createPaymentService({ db, provider, now = Date.now }) {
     requireCondition(operation && paymentData?.provider === "stripe" &&
       order.data().status === "ACCEPTED", "failed-precondition", "There is no cancellable payment.");
     if (["CONFIRMED", "FAILED"].includes(paymentData.status)) return { status: paymentData.status };
-    requireCondition(validDocumentId(operation.intentId), "unavailable", "Resume the payment before cancelling the attempt.");
+    requireCondition(validDocumentId(operation.intentId), "unavailable", operation.termsRevision === undefined
+      ? "This older payment needs recovery before it can be cancelled. Contact support."
+      : "Resume the payment before cancelling the attempt.");
     const intent = await provider.getPayment(operation.intentId);
     if (["succeeded", "processing", "canceled"].includes(intent.status)) {
       return { status: await reconcilePayment(intent) };

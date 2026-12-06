@@ -177,12 +177,18 @@ journey and device rotation remain to be replayed with the team setup.
 
 AI assistance: OpenAI Codex.
 
-A trusted negotiation callable atomically persists the agreed revision, fee,
-handoff and total on `orders/{orderId}.agreedTerms`. Its proposer and accepter
-must be different order participants. Stripe attempts read this frozen total
-and record the agreed revision on their private reservation. Only a verified
-Stripe success event writes the public payment as CONFIRMED. A status read or
-a PaymentSheet completion can request a refresh but cannot confirm a charge.
+C1 ([negotiation persistence](ORDERS_FIRESTORE.md#versioned-negotiation-and-frozen-terms-550-c1))
+requires checkout and handoff to validate `orders/{orderId}.agreedTerms` against its shape,
+two distinct participants, revision, agreed fee and items-plus-fee total. The handoff time can be past.
+New Stripe attempts use that total and record `termsRevision` on the private reservation.
+An actionable versioned resume requires the same revision and the same amount in the agreement,
+reservation and public payment. Confirmed status remains readable. Only a verified Stripe success
+event writes `CONFIRMED`. Status reads and PaymentSheet completion can request a refresh.
+
+`startStripePayment` blocks unresolved reservations without `termsRevision` before contacting Stripe.
+Confirmed status, historical reads, verified webhook reconciliation and cancellation of known intents
+remain available. Without an `intentId`, retain the original operation ID and pending or uncertain
+status. Contact support for recovery under #571. Checkout cannot recreate the intent to recover it.
 
 `orderSettlements/{orderId}` is participant-readable and server-writable.
 It stores the order and requester IDs, agreed revision, captured cents, final

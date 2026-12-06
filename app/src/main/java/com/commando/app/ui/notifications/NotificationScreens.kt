@@ -295,6 +295,7 @@ private fun NotificationCard(
         NotificationEventType.ORDER_ACCEPTED -> R.string.notifications_accepted
         NotificationEventType.ORDER_REJECTED -> R.string.notifications_rejected
         NotificationEventType.ORDER_READY_FOR_HANDOFF -> R.string.notifications_ready
+        NotificationEventType.ORDER_PROBLEM -> R.string.problem_title
         NotificationEventType.COMMANDO_ARRIVED -> R.string.delivery_arrived
         NotificationEventType.ORDER_CANCELLED -> R.string.notifications_cancelled
       }
@@ -304,6 +305,7 @@ private fun NotificationCard(
         NotificationEventType.ORDER_ACCEPTED -> R.string.notifications_accepted_body
         NotificationEventType.ORDER_REJECTED -> R.string.notifications_rejected_body
         NotificationEventType.ORDER_READY_FOR_HANDOFF -> R.string.notifications_ready_body
+        NotificationEventType.ORDER_PROBLEM -> R.string.problem_notification
         NotificationEventType.COMMANDO_ARRIVED -> R.string.delivery_arrival_body
         NotificationEventType.ORDER_CANCELLED -> R.string.notifications_cancelled_body
       }

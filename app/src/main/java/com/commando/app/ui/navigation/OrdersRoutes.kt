@@ -22,6 +22,7 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.commando.app.data.repository.DeliveryProgressRepository
+import com.commando.app.data.repository.OrderProblemRepository
 import com.commando.app.data.repository.PaymentRepository
 import com.commando.app.data.repository.RatingRepository
 import com.commando.app.model.OrderStatus
@@ -40,6 +41,8 @@ import com.commando.app.ui.orders.OrderNegotiationIntegration
 import com.commando.app.ui.orders.OrderNegotiationPanel
 import com.commando.app.ui.orders.OrderNegotiationState
 import com.commando.app.ui.orders.OrderNegotiationViewModel
+import com.commando.app.ui.orders.OrderProblemPanel
+import com.commando.app.ui.orders.OrderProblemViewModel
 import com.commando.app.ui.orders.ShoppingChecklistScreen
 import com.commando.app.ui.orders.ShoppingChecklistViewModel
 import com.commando.app.ui.orders.withNegotiation
@@ -66,6 +69,7 @@ internal fun NavGraphBuilder.ordersRoutes(
     onBrowseTrips: () -> Unit,
     negotiation: OrderNegotiationIntegration? = null,
     deliveryFactory: ((() -> String?) -> DeliveryProgressRepository)? = null,
+    problemFactory: ((() -> String?) -> OrderProblemRepository)? = null,
 ) {
   val orders = session.orders
   val tripRepository = session.trips
@@ -138,9 +142,40 @@ internal fun NavGraphBuilder.ordersRoutes(
         )
       }
     }
+    val problems: OrderProblemViewModel? = problemFactory?.let { factory ->
+      viewModel(viewModelStoreOwner = entry) {
+        OrderProblemViewModel(
+            orderId,
+            factory(orders::currentUserId),
+            orders::currentUserId,
+            orders.sessionChanges,
+            online,
+        )
+      }
+    }
     val state by model.uiState.collectAsState()
     val ratingState by model.ratingState.collectAsState()
     OrderDetailsScreen(
+        problem =
+            problems?.let { controller ->
+              {
+                val reportState by controller.state.collectAsState()
+                val content = state as? OrderDetailsUiState.Content
+                if (
+                    reportState.report != null ||
+                        content?.order?.status in
+                            listOf(OrderStatus.ACCEPTED, OrderStatus.READY_FOR_HANDOFF)
+                )
+                    OrderProblemPanel(
+                        reportState,
+                        content?.live == true &&
+                            content.order.status in
+                                listOf(OrderStatus.ACCEPTED, OrderStatus.READY_FOR_HANDOFF),
+                        controller::report,
+                        controller::retry,
+                    )
+              }
+            },
         delivery =
             progress?.let { controller ->
               {

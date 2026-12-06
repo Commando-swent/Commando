@@ -70,8 +70,16 @@ class OrderFirestoreSecurityRulesEmulatorTest {
 
       val outcomes = attempts.awaitAll()
 
-      assertEquals(1, outcomes.count { it is OrderResult.Success })
-      assertEquals(1, outcomes.count { it == OrderResult.Error(OrderError.TripFull) })
+      assertEquals(
+          "Acceptance outcomes: $outcomes",
+          1,
+          outcomes.count { it is OrderResult.Success },
+      )
+      assertEquals(
+          "Acceptance outcomes: $outcomes",
+          1,
+          outcomes.count { it == OrderResult.Error(OrderError.TripFull) },
+      )
       val trip = owner.firestore.collection("trips").document(tripId)
       assertEquals(1L, trip.get(Source.SERVER).await().getLong("acceptedOrderCount"))
       assertPermissionDenied { trip.update("acceptedOrderCount", 0).await() }

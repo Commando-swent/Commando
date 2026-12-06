@@ -62,9 +62,13 @@ class RatingFirestoreSecurityRulesEmulatorTest {
           repo(client).getRatingForOrder(id),
       )
       val another = seed(owner, requester, "COMPLETED")
-      assertTrue(
-          repo(requester).submitRating(NewRating(another, 4, " ".repeat(251)))
-              is RatingResult.Success
+      val second =
+          (repo(requester).submitRating(NewRating(another, 4, " ".repeat(251)))
+                  as RatingResult.Success)
+              .data
+      assertEquals(
+          RatingResult.Success(second),
+          repo(owner).getRatingForOrder(another),
       )
       assertEquals(
           RatingResult.Success(RatingSummary(ownerId, 2, (saved.score + 4) / 2.0)),

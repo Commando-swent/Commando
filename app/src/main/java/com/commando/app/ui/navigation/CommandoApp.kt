@@ -512,6 +512,7 @@ private fun AuthenticatedApp(
           navController = navController,
           models = ProfileRouteModels(profileViewModel, usualLocation, publicNameWrites),
           session = session,
+          ratingRepository = { ratingRepositoryFactory(orders::currentUserId) },
           userId = userId,
           isCommandoMode = { appUiState.mode == AppMode.Commando },
           photoSnackbarHost = photoSnackbarHost,

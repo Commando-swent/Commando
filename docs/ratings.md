@@ -47,6 +47,15 @@ Success and AlreadyRated close the dialog and prevent another submission in that
 Session changes clear dialog state and invalidate its repository identity; late results are discarded.
 Historical rating loading and display belong to #328, not this receipt-triggered flow.
 
+## My Reviews in Profile (#604)
+
+Each load starts with a read-only summary transaction. Confirmed zero skips history.
+A failed summary shows a retryable error. A positive count adds one owned-trip query, one ownership
+read and order query per trip, three document lookups per delivered order (order, trip and rating,
+including absent ratings), and one public-name lookup per distinct reviewer. These counts exclude
+rule-dependent reads and retries. Displayed statistics come from the loaded reviews.
+`MyReviewsViewModel.refresh()` starts one load at a time for its current session.
+
 ## Trusted reliability tracking (#387)
 
 AI assistance: OpenAI Codex contributed this persistence implementation and documentation.

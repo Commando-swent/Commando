@@ -35,6 +35,7 @@ import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.auth.GoogleCredentialClient
 import com.commando.app.ui.catalogue.StubProductRepository
 import com.commando.app.ui.home.HomeTestTags
+import com.commando.app.ui.profile.ProfileTestTags
 import com.commando.app.ui.profile.UsualDeliveryLocationTestTags
 import com.commando.app.ui.profile.UsualDeliveryLocationViewModel
 import com.commando.app.ui.theme.SampleAppTheme
@@ -119,6 +120,16 @@ class UsualDeliveryLocationNavigationTest {
   private fun string(id: Int) = compose.activity.getString(id)
 
   private fun click(tag: String) = compose.onNodeWithTag(tag).performClick()
+
+  @Test
+  fun myReviewsOpensFromProfileAndBackReturnsToProfile() {
+    show(FakeAuthRepository(alice))
+    click(AppTestTags.PROFILE_BUTTON)
+    compose.onNodeWithTag(ProfileTestTags.MY_REVIEWS).performScrollTo().performClick()
+    compose.onNodeWithTag(ProfileTestTags.MY_REVIEWS_SCREEN).assertExists()
+    click(ProfileTestTags.SETTINGS_BACK)
+    compose.onNodeWithTag(NavigationTestTags.PROFILE_SCREEN).assertExists()
+  }
 
   private fun scrollTo(tag: String) =
       compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag(tag))

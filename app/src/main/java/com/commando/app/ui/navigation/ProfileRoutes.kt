@@ -26,6 +26,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
 import com.commando.app.data.repository.FirebasePayoutOnboardingRepository
 import com.commando.app.data.repository.NotificationRepository
+import com.commando.app.data.repository.RatingRepository
 import com.commando.app.model.authentication.AuthException
 import com.commando.app.ui.notifications.NotificationInboxScreen
 import com.commando.app.ui.notifications.NotificationPreferencesScreen
@@ -33,6 +34,8 @@ import com.commando.app.ui.notifications.NotificationsViewModel
 import com.commando.app.ui.orders.SessionOrderViewModel
 import com.commando.app.ui.profile.AppLanguage
 import com.commando.app.ui.profile.EditProfileScreen
+import com.commando.app.ui.profile.MyReviewsScreen
+import com.commando.app.ui.profile.MyReviewsViewModel
 import com.commando.app.ui.profile.PayoutOnboardingScreen
 import com.commando.app.ui.profile.PayoutOnboardingViewModel
 import com.commando.app.ui.profile.ProfileEditTestTags
@@ -72,6 +75,7 @@ internal fun NavGraphBuilder.profileRoutes(
     navController: NavHostController,
     models: ProfileRouteModels,
     session: SessionDependencies,
+    ratingRepository: () -> RatingRepository,
     userId: String,
     isCommandoMode: () -> Boolean,
     photoSnackbarHost: SnackbarHostState,
@@ -94,6 +98,7 @@ internal fun NavGraphBuilder.profileRoutes(
           // History is a child of Profile even when My Orders was opened earlier from a tab.
           navController.navigate(CommandoScreens.MyOrders.name) { launchSingleTop = true }
         },
+        onMyReviews = { navController.openScreen(CommandoScreens.MyReviews) },
         onHelp = { navController.openScreen(CommandoScreens.ProfileHelp) },
         onLanguage = { navController.openScreen(CommandoScreens.ProfileLanguage) },
         onNotifications = { navController.openScreen(CommandoScreens.Notifications) },
@@ -111,6 +116,21 @@ internal fun NavGraphBuilder.profileRoutes(
         usualLocation = usual.location?.name,
         onUsualLocation = { navController.openScreen(CommandoScreens.UsualDeliveryLocation) },
     )
+  }
+  composable(route = CommandoScreens.MyReviews.name) { entry ->
+    val model: MyReviewsViewModel =
+        viewModel(viewModelStoreOwner = entry) {
+          MyReviewsViewModel(
+              session.trips,
+              session.orders.repository,
+              ratingRepository(),
+              session.publicProfiles,
+              session.orders::currentUserId,
+              session.orders.sessionChanges,
+          )
+        }
+    val state by model.uiState.collectAsState()
+    MyReviewsScreen(state, { navController.popBackStack() }, model::refresh)
   }
   composable(route = CommandoScreens.UsualDeliveryLocation.name) {
     val state by usualLocation.uiState.collectAsState()

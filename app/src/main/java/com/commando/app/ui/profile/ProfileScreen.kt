@@ -68,6 +68,7 @@ fun ProfileScreen(
     usualLocation: String? = null,
     onUsualLocation: (() -> Unit)? = null,
     onPayouts: (() -> Unit)? = null,
+    onMyReviews: (() -> Unit)? = null,
 ) {
   Column(
       modifier
@@ -138,6 +139,16 @@ fun ProfileScreen(
                 Modifier.testTag(ProfileTestTags.ORDER_HISTORY),
                 R.drawable.profile_order_history,
             )
+            if (onMyReviews != null) {
+              HorizontalDivider()
+              ProfileMenuRow(
+                  R.string.profile_my_reviews,
+                  onMyReviews,
+                  Modifier.testTag(ProfileTestTags.MY_REVIEWS),
+                  R.drawable.profile_my_reviews,
+                  iconTint = MaterialTheme.colorScheme.primary,
+              )
+            }
             if (onPayouts != null) {
               HorizontalDivider()
               ProfileMenuRow(R.string.payouts_title, onPayouts)

@@ -126,6 +126,9 @@ async function negotiateOrder(db, uid, input, action) {
       const type = accepted ? "ORDER_ACCEPTED" : "ORDER_REJECTED";
       if (accepted) {
         requireCondition(offer.at.toMillis() > Date.now(), "aborted", "The offer handoff has expired.");
+        // A trip moved after the offer must not freeze a handoff that now precedes the trip.
+        requireCondition(trip.scheduledAt instanceof Timestamp &&
+          offer.at.toMillis() >= trip.scheduledAt.toMillis(), "aborted", "The offer handoff has expired.");
         const agreement = { revision, proposerId: offer.proposerId, acceptedBy: uid,
           feeCents: offer.feeCents, location: offer.location, at: offer.at,
           totalCents: acceptedTotal(order, offer.feeCents) };

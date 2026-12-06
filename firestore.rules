@@ -197,18 +197,22 @@ service cloud.firestore {
 
     // Trip and witness side: the counter of [tripId] moved by one, never below zero, with the
     // creation or settlement of [orderId], which the order rules validate in the same request.
-    function isOpenOrderCountMove(tripId, orderId) {
-      let before = get(/databases/$(database)/documents/trips/$(tripId)).data;
-      let count = getAfter(/databases/$(database)/documents/trips/$(tripId)).data.openOrderCount;
+    function isOpenOrderCountMove(tripId, orderId, before, after) {
+      let count = after.openOrderCount;
       let orderPath = /databases/$(database)/documents/orders/$(orderId);
+      let existed = exists(orderPath);
+      let oldOrder = existed ? get(orderPath).data : null;
       let order = getAfter(orderPath).data;
       return "openOrderCount" in before
         && orderId is string && orderId.matches('[^/]+')
         && count is int && count >= 0
         && order.tripId == tripId
-        && ((!exists(orderPath) && order.status == "PENDING" && count == before.openOrderCount + 1)
-          || (exists(orderPath) && !isSettledOrderStatus(get(orderPath).data.status)
-            && isSettledOrderStatus(order.status) && count == before.openOrderCount - 1));
+        && ((!existed && order.status == "PENDING" && count == before.openOrderCount + 1)
+          || (oldOrder != null && !isSettledOrderStatus(oldOrder.status)
+            && isSettledOrderStatus(order.status) && count == before.openOrderCount - 1
+            && (!("capacity" in before) || oldOrder.status != "ACCEPTED"
+              || order.status != "CANCELLED"
+              || after.acceptedOrderCount == before.acceptedOrderCount - 1)));
     }
 
     function movesAcceptedOrderCount(tripId, delta) {
@@ -219,9 +223,7 @@ service cloud.firestore {
           || getAfter(path).data.acceptedOrderCount == before.acceptedOrderCount + delta);
     }
 
-    function isAcceptedOrderCountMove(tripId, orderId) {
-      let before = get(/databases/$(database)/documents/trips/$(tripId)).data;
-      let after = getAfter(/databases/$(database)/documents/trips/$(tripId)).data;
+    function isAcceptedOrderCountMove(tripId, orderId, before, after) {
       let orderPath = /databases/$(database)/documents/orders/$(orderId);
       let oldOrder = get(orderPath).data;
       let order = getAfter(orderPath).data;
@@ -274,19 +276,25 @@ service cloud.firestore {
 
       allow update: if isCampusVerified()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["openOrderCount"])
-        && isOpenOrderCountMove(tripId, getAfter(orderCounterWitness(tripId)).data.lastOrderId);
+        && isOpenOrderCountMove(tripId, getAfter(orderCounterWitness(tripId)).data.lastOrderId,
+          resource.data, request.resource.data);
 
       allow update: if isCampusVerified()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["acceptedOrderCount"])
-        && isAcceptedOrderCountMove(tripId, getAfter(orderCounterWitness(tripId)).data.lastOrderId);
+        && isAcceptedOrderCountMove(tripId,
+          getAfter(orderCounterWitness(tripId)).data.lastOrderId,
+          resource.data, request.resource.data);
 
       allow update: if isCampusVerified()
         && request.resource.data.diff(resource.data).affectedKeys()
           .hasOnly(["openOrderCount", "acceptedOrderCount"])
         && request.resource.data.diff(resource.data).affectedKeys()
           .hasAll(["openOrderCount", "acceptedOrderCount"])
-        && isOpenOrderCountMove(tripId, getAfter(orderCounterWitness(tripId)).data.lastOrderId)
-        && isAcceptedOrderCountMove(tripId, getAfter(orderCounterWitness(tripId)).data.lastOrderId);
+        && isOpenOrderCountMove(tripId, getAfter(orderCounterWitness(tripId)).data.lastOrderId,
+          resource.data, request.resource.data)
+        && isAcceptedOrderCountMove(tripId,
+          getAfter(orderCounterWitness(tripId)).data.lastOrderId,
+          resource.data, request.resource.data);
 
       // The app never deletes trips; deleting and recreating one would bypass the transitions and
       // strand its orders.
@@ -620,7 +628,6 @@ service cloud.firestore {
                   // Commando cancellation (#388) publishes its trusted cancellation time.
                   || (resource.data.status == "ACCEPTED"
                     && request.resource.data.status == "CANCELLED"
-                    && movesAcceptedOrderCount(resource.data.tripId, -1)
                     && (penaltyFreeCancellation(orderId) || recordsReliability(orderId, resource.data, false)))))
             || (resource.data.status == "PENDING"
               && resource.data.requesterId == request.auth.uid

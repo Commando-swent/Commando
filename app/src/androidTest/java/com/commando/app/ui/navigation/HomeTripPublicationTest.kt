@@ -53,8 +53,7 @@ class HomeTripPublicationTest {
     compose.onNodeWithContentDescription("Switch to text input mode").performClick()
     compose
         .onNode(
-            hasSetTextAction() and
-                hasAnyAncestor(hasTestTag(CreateTripScreenTestTags.DATE_PICKER)),
+            hasSetTextAction() and hasAnyAncestor(hasTestTag(CreateTripScreenTestTags.DATE_PICKER)),
             useUnmergedTree = true,
         )
         .performTextReplacement(

@@ -22,7 +22,7 @@ concurrency:
   cancel-in-progress: true
 
 # The build and the three test suites are independent, so they run as parallel jobs. The coverage
-# job then merges the JaCoCo execution data of every test job before uploading it to SonarCloud.
+# job then merges the Android JaCoCo data and sends it with the Functions LCOV report to SonarCloud.
 jobs:
   build:
     name: Build
@@ -79,7 +79,14 @@ jobs:
           npm --prefix functions ci
           echo "STRIPE_TEST_SECRET_KEY=sk_test_emulator_fixture" > functions/.secret.local
           echo "STRIPE_WEBHOOK_SECRET=$STRIPE_WEBHOOK_SECRET" >> functions/.secret.local
-          npx --yes "firebase-tools@${FIREBASE_TOOLS_VERSION}" emulators:exec --non-interactive --project demo-commando --only auth,firestore,functions 'npm --prefix functions test'
+          npx --yes "firebase-tools@${FIREBASE_TOOLS_VERSION}" emulators:exec --non-interactive --project demo-commando --only auth,firestore,functions 'npm --prefix functions run test:coverage'
+
+      - name: Upload Functions coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: functions-lcov
+          path: functions-lcov.info
+          if-no-files-found: error
 
       - name: Test CI discovery and coverage checks
         run: python3 scripts/ci/test_ci_checks.py
@@ -364,6 +371,15 @@ jobs:
         with:
           name: android-test-coverage
           path: app/build/outputs/code_coverage/debugAndroidTest/connected
+
+      - name: Download Functions coverage
+        uses: actions/download-artifact@v4
+        with:
+          name: functions-lcov
+          path: .
+
+      - name: Validate Functions coverage
+        run: python3 scripts/ci/validate-lcov-report.py functions-lcov.info
 
       # The tests already ran in the jobs above. The report reads the compiled classes, which it only
       # depends on through testDebugUnitTest, so compile them in a separate Gradle invocation and

@@ -2,6 +2,14 @@ package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex; trip-owner query tests (#147), closed-trip creation (#233),
 // Commando cancellation (#401): Claude Code.
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripRepository
+import com.commando.app.data.repository.trips.TripResult
 import com.commando.app.model.Location
 import com.commando.app.model.Order
 import com.commando.app.model.OrderDecision
@@ -45,7 +53,7 @@ class FakeOrderRepositoryTest {
     assertEquals(150, order.commissionCents)
     assertEquals(OrderStatus.PENDING, order.status)
     assertEquals(time, order.createdAt)
-    assertEquals(OrderResult.Success(order), repository.getOrderById(order.id))
+    assertEquals(RepositoryResult.Success(order), repository.getOrderById(order.id))
     assertEquals(listOf(order), repository.getMyOrders().data())
     assertTrue(fake().getMyOrders().data().isEmpty())
   }
@@ -79,10 +87,13 @@ class FakeOrderRepositoryTest {
     repository.forcedError = OrderError.Unknown
     listOf(null, "", "  ").forEach { missing ->
       userId = missing
-      assertEquals(OrderResult.Error(OrderError.NotAuthenticated), repository.createOrder(input))
-      assertEquals(OrderResult.Error(OrderError.NotAuthenticated), repository.getMyOrders())
       assertEquals(
-          OrderResult.Error(OrderError.NotAuthenticated),
+          RepositoryResult.Error(OrderError.NotAuthenticated),
+          repository.createOrder(input),
+      )
+      assertEquals(RepositoryResult.Error(OrderError.NotAuthenticated), repository.getMyOrders())
+      assertEquals(
+          RepositoryResult.Error(OrderError.NotAuthenticated),
           repository.getOrderById("order-demo-1"),
       )
     }
@@ -91,10 +102,10 @@ class FakeOrderRepositoryTest {
   @Test
   fun requesterCanReadButOtherAccountsCannot() = runTest {
     val repository = fake(listOf(order()))
-    assertEquals(OrderResult.Success(order()), repository.getOrderById("order-demo-1"))
+    assertEquals(RepositoryResult.Success(order()), repository.getOrderById("order-demo-1"))
     userId = "other-demo"
     assertEquals(
-        OrderResult.Error(OrderError.PermissionDenied),
+        RepositoryResult.Error(OrderError.PermissionDenied),
         repository.getOrderById("order-demo-1"),
     )
     assertTrue(repository.getMyOrders().data().isEmpty())
@@ -115,8 +126,8 @@ class FakeOrderRepositoryTest {
   @Test
   fun missingAndBlankIdsHaveDifferentErrors() = runTest {
     val repository = fake()
-    assertEquals(OrderResult.Error(OrderError.NotFound), repository.getOrderById("missing"))
-    assertEquals(OrderResult.Error(OrderError.InvalidData), repository.getOrderById("  "))
+    assertEquals(RepositoryResult.Error(OrderError.NotFound), repository.getOrderById("missing"))
+    assertEquals(RepositoryResult.Error(OrderError.InvalidData), repository.getOrderById("  "))
   }
 
   @Test
@@ -139,7 +150,7 @@ class FakeOrderRepositoryTest {
                 input.copy(tripId = " "),
             )
     invalidInputs.forEach {
-      assertEquals(OrderResult.Error(OrderError.InvalidData), repository.createOrder(it))
+      assertEquals(RepositoryResult.Error(OrderError.InvalidData), repository.createOrder(it))
     }
     assertTrue(repository.getMyOrders().data().isEmpty())
   }
@@ -165,7 +176,7 @@ class FakeOrderRepositoryTest {
             OrderDraft(tripId, listOf(huge), 1),
         )
     overflowing.forEach {
-      assertEquals(OrderResult.Error(OrderError.InvalidData), repository.createOrder(it))
+      assertEquals(RepositoryResult.Error(OrderError.InvalidData), repository.createOrder(it))
     }
     assertEquals(
         Int.MAX_VALUE,
@@ -182,9 +193,9 @@ class FakeOrderRepositoryTest {
   fun injectedFailurePreservesStorageAndRetryCreatesOneOrder() = runTest {
     val repository = fake()
     repository.forcedError = OrderError.Unknown
-    assertEquals(OrderResult.Error(OrderError.Unknown), repository.createOrder(input))
-    assertEquals(OrderResult.Error(OrderError.Unknown), repository.getMyOrders())
-    assertEquals(OrderResult.Error(OrderError.Unknown), repository.getOrderById("missing"))
+    assertEquals(RepositoryResult.Error(OrderError.Unknown), repository.createOrder(input))
+    assertEquals(RepositoryResult.Error(OrderError.Unknown), repository.getMyOrders())
+    assertEquals(RepositoryResult.Error(OrderError.Unknown), repository.getOrderById("missing"))
     repository.forcedError = null
     assertTrue(repository.getMyOrders().data().isEmpty())
     repository.createOrder(input)
@@ -196,12 +207,12 @@ class FakeOrderRepositoryTest {
     val stored = order()
     val repository = fake(listOf(stored))
     assertEquals(
-        OrderResult.Error(OrderError.Unknown),
+        RepositoryResult.Error(OrderError.Unknown),
         repository.createOrder(input.copy(commissionCents = 900)),
     )
     assertEquals(listOf(stored), repository.getMyOrders().data())
     val blank = FakeOrderRepository({ userId }, newId = { " " })
-    assertEquals(OrderResult.Error(OrderError.Unknown), blank.createOrder(input))
+    assertEquals(RepositoryResult.Error(OrderError.Unknown), blank.createOrder(input))
     assertTrue(blank.getMyOrders().data().isEmpty())
   }
 
@@ -287,7 +298,7 @@ class FakeOrderRepositoryTest {
     assertEquals(failure(OrderError.OwnTrip), repository.createOrder(input))
     assertEquals(0, generatedIds)
     assertEquals(listOf(legacy), repository.getMyOrders().data())
-    assertEquals(OrderResult.Success(legacy), repository.getOrderById(legacy.id))
+    assertEquals(RepositoryResult.Success(legacy), repository.getOrderById(legacy.id))
     userId = "requester-demo"
     val saved = repository.createOrder(input).data()
     assertEquals("new-1", saved.id)
@@ -342,7 +353,7 @@ class FakeOrderRepositoryTest {
     release.complete(Unit)
     assertEquals(failure(OrderError.NotAuthenticated), pending.await())
     assertTrue(repository.getMyOrders().data().isEmpty())
-    assertTrue(repository.createOrder(input) is OrderResult.Success)
+    assertTrue(repository.createOrder(input) is RepositoryResult.Success)
   }
 
   @Test
@@ -353,7 +364,7 @@ class FakeOrderRepositoryTest {
       assertTrue(repository.getMyOrders().data().isEmpty())
     }
     val published = FakeOrderRepository({ userId }, tripRepository = trips())
-    assertTrue(published.createOrder(input) is OrderResult.Success)
+    assertTrue(published.createOrder(input) is RepositoryResult.Success)
   }
 
   @Test
@@ -390,7 +401,7 @@ class FakeOrderRepositoryTest {
       }
       assertTrue(repository.getMyOrders().data().isEmpty())
       failing = false
-      assertTrue(repository.createOrder(input) is OrderResult.Success)
+      assertTrue(repository.createOrder(input) is RepositoryResult.Success)
     }
   }
 
@@ -416,16 +427,16 @@ class FakeOrderRepositoryTest {
   fun associatedTripOwnerCanReadDetailsButRequesterListStaysScoped() = runTest {
     val repository = FakeOrderRepository({ userId }, listOf(order()), tripRepository = trips())
     userId = "commando"
-    assertEquals(OrderResult.Success(order()), repository.getOrderById("order-demo-1"))
+    assertEquals(RepositoryResult.Success(order()), repository.getOrderById("order-demo-1"))
     assertTrue(repository.getMyOrders().data().isEmpty())
     userId = "unrelated"
     assertEquals(
-        OrderResult.Error(OrderError.PermissionDenied),
+        RepositoryResult.Error(OrderError.PermissionDenied),
         repository.getOrderById("order-demo-1"),
     )
     userId = null
     assertEquals(
-        OrderResult.Error(OrderError.NotAuthenticated),
+        RepositoryResult.Error(OrderError.NotAuthenticated),
         repository.getOrderById("order-demo-1"),
     )
   }
@@ -437,10 +448,10 @@ class FakeOrderRepositoryTest {
     listOf(TripError.NotFound, TripError.NetworkError, TripError.PermissionDenied).forEach {
       trips.forcedError = it
       userId = "requester-demo"
-      assertEquals(OrderResult.Success(order()), repository.getOrderById("order-demo-1"))
+      assertEquals(RepositoryResult.Success(order()), repository.getOrderById("order-demo-1"))
       userId = "commando"
       assertEquals(
-          OrderResult.Error(OrderError.PermissionDenied),
+          RepositoryResult.Error(OrderError.PermissionDenied),
           repository.getOrderById("order-demo-1"),
       )
     }
@@ -456,7 +467,7 @@ class FakeOrderRepositoryTest {
         )
     userId = "commando"
     assertEquals(
-        OrderResult.Error(OrderError.PermissionDenied),
+        RepositoryResult.Error(OrderError.PermissionDenied),
         repository.getOrderById("order-demo-1"),
     )
   }
@@ -477,7 +488,7 @@ class FakeOrderRepositoryTest {
         )
     userId = "commando"
     assertEquals(
-        OrderResult.Error(OrderError.PermissionDenied),
+        RepositoryResult.Error(OrderError.PermissionDenied),
         repository.getOrderById("order-demo-1"),
     )
   }
@@ -500,7 +511,7 @@ class FakeOrderRepositoryTest {
     runCurrent()
     userId = "unrelated"
     gate.complete(Unit)
-    assertEquals(OrderResult.Error(OrderError.PermissionDenied), read.await())
+    assertEquals(RepositoryResult.Error(OrderError.PermissionDenied), read.await())
   }
 
   @Test
@@ -515,14 +526,17 @@ class FakeOrderRepositoryTest {
         }
     val repository = FakeOrderRepository({ userId }, listOf(order()), tripRepository = throwing)
     userId = "commando"
-    assertEquals(OrderResult.Error(OrderError.Unknown), repository.getOrderById("order-demo-1"))
+    assertEquals(
+        RepositoryResult.Error(OrderError.Unknown),
+        repository.getOrderById("order-demo-1"),
+    )
     cancelled = true
     try {
       repository.getOrderById("order-demo-1")
       org.junit.Assert.fail("Cancellation must propagate")
     } catch (_: CancellationException) {}
     userId = "requester-demo"
-    assertEquals(OrderResult.Success(order()), repository.getOrderById("order-demo-1"))
+    assertEquals(RepositoryResult.Success(order()), repository.getOrderById("order-demo-1"))
   }
 
   @Test
@@ -535,23 +549,23 @@ class FakeOrderRepositoryTest {
         FakeOrderRepository({ userId }, listOf(b, older, elsewhere, a), tripRepository = trips())
     userId = "commando"
     assertEquals(listOf(a, b, older), repository.getOrdersForTrip(tripId).data())
-    assertEquals(OrderResult.Error(OrderError.InvalidData), repository.getOrdersForTrip(" "))
+    assertEquals(RepositoryResult.Error(OrderError.InvalidData), repository.getOrdersForTrip(" "))
     // A trip the lookup cannot resolve is never treated as owned.
     assertEquals(
-        OrderResult.Error(OrderError.PermissionDenied),
+        RepositoryResult.Error(OrderError.PermissionDenied),
         repository.getOrdersForTrip("another-trip"),
     )
     // Placing an order on the trip does not grant access to the trip's other orders.
     listOf("requester-demo", "unrelated").forEach {
       userId = it
       assertEquals(
-          OrderResult.Error(OrderError.PermissionDenied),
+          RepositoryResult.Error(OrderError.PermissionDenied),
           repository.getOrdersForTrip(tripId),
       )
     }
     userId = null
     assertEquals(
-        OrderResult.Error(OrderError.NotAuthenticated),
+        RepositoryResult.Error(OrderError.NotAuthenticated),
         repository.getOrdersForTrip(tripId),
     )
   }
@@ -561,7 +575,7 @@ class FakeOrderRepositoryTest {
   fun tripQueryWithoutLookupOrAfterAnAccountChangeIsDenied() = runTest {
     userId = "commando"
     assertEquals(
-        OrderResult.Error(OrderError.PermissionDenied),
+        RepositoryResult.Error(OrderError.PermissionDenied),
         fake(listOf(order())).getOrdersForTrip(tripId),
     )
     val gate = CompletableDeferred<Unit>()
@@ -578,7 +592,7 @@ class FakeOrderRepositoryTest {
     runCurrent()
     userId = "unrelated"
     gate.complete(Unit)
-    assertEquals(OrderResult.Error(OrderError.PermissionDenied), read.await())
+    assertEquals(RepositoryResult.Error(OrderError.PermissionDenied), read.await())
   }
 
   @Test
@@ -599,17 +613,17 @@ class FakeOrderRepositoryTest {
       val result = orders.decideOrder(stored.id, decision, stored.revision)
       if (selfOrder) {
         assertEquals(failure(OrderError.PermissionDenied), result)
-        assertEquals(OrderResult.Success(stored), orders.getOrderById(stored.id))
+        assertEquals(RepositoryResult.Success(stored), orders.getOrderById(stored.id))
         continue
       }
       assertEquals(
-          if (expected.status == target) OrderResult.Success(expected)
+          if (expected.status == target) RepositoryResult.Success(expected)
           else failure(OrderError.AlreadyDecided(expected)),
           result,
       )
       val snapshot = result.persisted()
       (snapshot.items as MutableList).clear()
-      assertEquals(OrderResult.Success(expected), orders.getOrderById(stored.id))
+      assertEquals(RepositoryResult.Success(expected), orders.getOrderById(stored.id))
     }
   }
 
@@ -627,7 +641,7 @@ class FakeOrderRepositoryTest {
       assertEquals(failure(OrderError.InvalidData), orders.decideOrder(id, ACCEPT, 0))
     }
     assertEquals(failure(OrderError.NotFound), orders.decideOrder("missing", ACCEPT, 0))
-    assertEquals(OrderResult.Success(order()), orders.getOrderById(order().id))
+    assertEquals(RepositoryResult.Success(order()), orders.getOrderById(order().id))
   }
 
   @Test
@@ -658,11 +672,11 @@ class FakeOrderRepositoryTest {
         assertEquals(failure(OrderError.NotAuthenticated), pending.await())
       }
       userId = "requester-demo"
-      assertEquals(OrderResult.Success(order()), orders.getOrderById(order().id))
+      assertEquals(RepositoryResult.Success(order()), orders.getOrderById(order().id))
       release.complete(Unit)
       userId = "commando"
       assertEquals(
-          OrderResult.Success(order().copy(status = OrderStatus.REJECTED)),
+          RepositoryResult.Success(order().copy(status = OrderStatus.REJECTED)),
           orders.decideOrder(order().id, REJECT, 0),
       )
     }
@@ -691,7 +705,7 @@ class FakeOrderRepositoryTest {
       assertEquals(order().copy(status = persisted.status), persisted)
       assertEquals(
           if (decisions.distinct().size == 1) 2 else 1,
-          outcomes.count { it is OrderResult.Success },
+          outcomes.count { it is RepositoryResult.Success },
       )
       outcomes.forEach { assertEquals(persisted, it.persisted()) }
     }
@@ -704,8 +718,8 @@ class FakeOrderRepositoryTest {
     val orders = FakeOrderRepository({ userId }, listOf(original), tripRepository = trips())
     val cancelled = original.copy(status = OrderStatus.CANCELLED)
 
-    repeat(2) { assertEquals(OrderResult.Success(cancelled), orders.cancelOrder(original.id)) }
-    assertEquals(OrderResult.Success(cancelled), orders.getOrderById(original.id))
+    repeat(2) { assertEquals(RepositoryResult.Success(cancelled), orders.cancelOrder(original.id)) }
+    assertEquals(RepositoryResult.Success(cancelled), orders.getOrderById(original.id))
   }
 
   @Test
@@ -737,10 +751,10 @@ class FakeOrderRepositoryTest {
     orders.forcedError = OrderError.Unknown
     assertEquals(failure(OrderError.Unknown), orders.cancelOrder(stored.id))
     orders.forcedError = null
-    assertEquals(OrderResult.Success(stored), orders.getOrderById(stored.id))
+    assertEquals(RepositoryResult.Success(stored), orders.getOrderById(stored.id))
   }
 
-  private fun failure(error: OrderError) = OrderResult.Error(error)
+  private fun failure(error: OrderError) = RepositoryResult.Error(error)
 
   @Test
   fun readinessPreservesFieldsAndAuthorizesBeforeIdempotencyOrConflicts() = runTest {
@@ -763,7 +777,7 @@ class FakeOrderRepositoryTest {
               caller == null -> failure(OrderError.NotAuthenticated)
               caller != "commando" || selfOrder -> failure(OrderError.PermissionDenied)
               status in listOf(OrderStatus.ACCEPTED, OrderStatus.READY_FOR_HANDOFF) ->
-                  OrderResult.Success(stored.copy(status = OrderStatus.READY_FOR_HANDOFF))
+                  RepositoryResult.Success(stored.copy(status = OrderStatus.READY_FOR_HANDOFF))
               else -> failure(OrderError.AlreadyDecided(stored))
             }
         assertEquals(expected, result)
@@ -773,7 +787,7 @@ class FakeOrderRepositoryTest {
           if (!selfOrder && status == OrderStatus.ACCEPTED)
               stored.copy(status = OrderStatus.READY_FOR_HANDOFF)
           else stored
-      assertEquals(OrderResult.Success(expected), orders.getOrderById(stored.id))
+      assertEquals(RepositoryResult.Success(expected), orders.getOrderById(stored.id))
     }
   }
 
@@ -786,7 +800,7 @@ class FakeOrderRepositoryTest {
       val cancelled = stored.copy(status = OrderStatus.CANCELLED)
       val expected =
           if (status in listOf(OrderStatus.ACCEPTED, OrderStatus.CANCELLED))
-              OrderResult.Success(cancelled)
+              RepositoryResult.Success(cancelled)
           else failure(OrderError.AlreadyDecided(stored))
       repeat(2) { assertEquals(expected, orders.cancelAcceptedOrder(stored.id)) }
       assertEquals(expected.persisted(), orders.getOrderById(stored.id).data())
@@ -807,7 +821,7 @@ class FakeOrderRepositoryTest {
     assertEquals(failure(OrderError.NotAuthenticated), orders.cancelAcceptedOrder(accepted.id))
     userId = "commando"
     assertEquals(failure(OrderError.PermissionDenied), orders.cancelAcceptedOrder(selfOrder.id))
-    assertEquals(OrderResult.Success(accepted), orders.getOrderById(accepted.id))
+    assertEquals(RepositoryResult.Success(accepted), orders.getOrderById(accepted.id))
   }
 
   @Test
@@ -824,8 +838,8 @@ class FakeOrderRepositoryTest {
     assertEquals(delivered, first)
     (first.items as MutableList).clear()
     repeat(2) {
-      assertEquals(OrderResult.Success(delivered), orders.confirmReceipt(ready.id))
-      assertEquals(OrderResult.Success(delivered), orders.getOrderById(ready.id))
+      assertEquals(RepositoryResult.Success(delivered), orders.confirmReceipt(ready.id))
+      assertEquals(RepositoryResult.Success(delivered), orders.getOrderById(ready.id))
     }
   }
 
@@ -838,11 +852,11 @@ class FakeOrderRepositoryTest {
           failure(OrderError.AlreadyDecided(stored)),
           orders.confirmReceipt(stored.id),
       )
-      assertEquals(OrderResult.Success(stored), orders.getOrderById(stored.id))
+      assertEquals(RepositoryResult.Success(stored), orders.getOrderById(stored.id))
     }
     val delivered = order().copy(status = OrderStatus.DELIVERED)
     assertEquals(
-        OrderResult.Success(delivered),
+        RepositoryResult.Success(delivered),
         fake(listOf(delivered)).confirmReceipt(delivered.id),
     )
   }
@@ -859,7 +873,7 @@ class FakeOrderRepositoryTest {
         assertEquals(failure(expected), orders.confirmReceipt(stored.id))
       }
       userId = stored.requesterId
-      assertEquals(OrderResult.Success(stored), orders.getOrderById(stored.id))
+      assertEquals(RepositoryResult.Success(stored), orders.getOrderById(stored.id))
     }
   }
 
@@ -874,7 +888,7 @@ class FakeOrderRepositoryTest {
     orders.forcedError = OrderError.Unknown
     assertEquals(failure(OrderError.Unknown), orders.confirmReceipt(ready.id))
     orders.forcedError = null
-    assertEquals(OrderResult.Success(ready), orders.getOrderById(ready.id))
+    assertEquals(RepositoryResult.Success(ready), orders.getOrderById(ready.id))
   }
 
   @Test
@@ -890,15 +904,15 @@ class FakeOrderRepositoryTest {
           }
         }
     gate.complete(Unit)
-    val delivered = OrderResult.Success(ready.copy(status = OrderStatus.DELIVERED))
+    val delivered = RepositoryResult.Success(ready.copy(status = OrderStatus.DELIVERED))
     assertEquals(listOf(delivered, delivered), calls.awaitAll())
     assertEquals(delivered, orders.getOrderById(ready.id))
   }
 
   private fun OrderResult<Order>.persisted(): Order =
       when (this) {
-        is OrderResult.Success -> data
-        is OrderResult.Error -> (error as OrderError.AlreadyDecided).persistedOrder
+        is RepositoryResult.Success -> data
+        is RepositoryResult.Error -> (error as OrderError.AlreadyDecided).persistedOrder
       }
 
   private fun fake(initial: List<Order> = emptyList()) =
@@ -909,7 +923,7 @@ class FakeOrderRepositoryTest {
 
   private fun <T> OrderResult<T>.data(): T =
       when (this) {
-        is OrderResult.Success -> data
-        is OrderResult.Error -> error("Expected success, got $error")
+        is RepositoryResult.Success -> data
+        is RepositoryResult.Error -> error("Expected success, got $error")
       }
 }

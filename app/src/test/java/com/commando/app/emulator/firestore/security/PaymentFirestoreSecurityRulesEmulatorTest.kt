@@ -2,7 +2,18 @@ package com.commando.app.emulator.firestore.security
 
 // AI assistance: Claude Code (#449); OpenAI Codex for notification safeguards (#509).
 import com.commando.app.data.repository.*
-import com.commando.app.data.repository.PaymentError.*
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepositoryFirestore
+import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.orders.firestoreFields
+import com.commando.app.data.repository.payments.FirebasePaymentDataSource
+import com.commando.app.data.repository.payments.PaymentError
+import com.commando.app.data.repository.payments.PaymentError.*
+import com.commando.app.data.repository.payments.PaymentRepository
+import com.commando.app.data.repository.payments.PaymentRepositoryFirestore
+import com.commando.app.data.repository.payments.TransactionalPaymentRepository
+import com.commando.app.data.repository.payments.firestoreFields
 import com.commando.app.model.*
 import com.commando.app.testing.PaymentFixtures
 import com.google.firebase.Timestamp
@@ -20,9 +31,9 @@ import org.robolectric.RobolectricTestRunner
 /** Production-rule tests seed captures as admin; operations use authenticated SDK clients. */
 @RunWith(RobolectricTestRunner::class)
 class PaymentFirestoreSecurityRulesEmulatorTest {
-  private val denied = OrderResult.Error(OrderError.PermissionDenied)
+  private val denied = RepositoryResult.Error(OrderError.PermissionDenied)
 
-  private fun failure(error: PaymentError) = PaymentResult.Error(error)
+  private fun failure(error: PaymentError) = RepositoryResult.Error(error)
 
   private lateinit var owner: EmulatorClient
   private lateinit var requester: EmulatorClient
@@ -57,9 +68,9 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
               }
               .also { start.complete(Unit) }
               .awaitAll()
-      assertEquals(setOf(PaymentResult.Success(expected)), results.toSet())
-      assertEquals(PaymentResult.Success(expected), repo(owner).getPayment(order.id))
-      assertEquals(PaymentResult.Success(expected), repo().processPayment(order.id, method))
+      assertEquals(setOf(RepositoryResult.Success(expected)), results.toSet())
+      assertEquals(RepositoryResult.Success(expected), repo(owner).getPayment(order.id))
+      assertEquals(RepositoryResult.Success(expected), repo().processPayment(order.id, method))
     }
   }
 
@@ -70,10 +81,10 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
         captured = false,
     ) {
       val first = paymentRepo(status).processPayment(order.id, PaymentMethod.TWINT)
-      assertEquals(status, (first as PaymentResult.Success).data.status)
+      assertEquals(status, (first as RepositoryResult.Success).data.status)
       val retry =
           paymentRepo(PaymentStatus.CONFIRMED).processPayment(order.id, PaymentMethod.CARD)
-              as PaymentResult.Success
+              as RepositoryResult.Success
       if (status == PaymentStatus.FAILED) {
         assertEquals(PaymentMethod.CARD, retry.data.method)
         assertEquals(PaymentStatus.CONFIRMED, retry.data.status)
@@ -98,7 +109,7 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
           }
         }
         assertTrue(
-            repo().processPayment(order.id, PaymentMethod.CARD) is PaymentResult.Success,
+            repo().processPayment(order.id, PaymentMethod.CARD) is RepositoryResult.Success,
         )
         assertEquals("CONFIRMED", doc("payments").get(Source.SERVER).await().getString("status"))
       }
@@ -110,7 +121,7 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
     ) {
       updateDocumentAsOwner("payments/${order.id}", mapOf("status" to status.name))
       val result = paymentRepo(PaymentStatus.CONFIRMED).processPayment(order.id, PaymentMethod.CARD)
-      assertEquals(status, (result as PaymentResult.Success).data.status)
+      assertEquals(status, (result as RepositoryResult.Success).data.status)
       assertEquals(status.name, doc("payments").get(Source.SERVER).await().getString("status"))
     }
   }
@@ -182,19 +193,19 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
           }
         }
     start.complete(Unit)
-    val refunds = jobs.awaitAll().map { (it as PaymentResult.Success).data }
+    val refunds = jobs.awaitAll().map { (it as RepositoryResult.Success).data }
     assertEquals(1, refunds.toSet().size)
     assertEquals("refund-${order.id}", refunds.first().operationId)
     assertEquals(order.totalCents, refunds.first().amountCents)
     for (client in listOf(owner, requester)) {
-      assertEquals(PaymentResult.Success(refunds.first()), repo(client).getRefund(order.id))
+      assertEquals(RepositoryResult.Success(refunds.first()), repo(client).getRefund(order.id))
       assertEquals(
           order.totalCents,
-          (repo(client).getPayment(order.id) as PaymentResult.Success).data!!.amountCents,
+          (repo(client).getPayment(order.id) as RepositoryResult.Success).data!!.amountCents,
       )
     }
     val timestamp = doc("refunds").get(Source.SERVER).await().getTimestamp("updatedAt")
-    assertEquals(PaymentResult.Success(refunds.first()), repo().refundForCancellation(order.id))
+    assertEquals(RepositoryResult.Success(refunds.first()), repo().refundForCancellation(order.id))
     assertEquals(timestamp, doc("refunds").get(Source.SERVER).await().getTimestamp("updatedAt"))
   }
 
@@ -240,7 +251,7 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
         val orders =
             OrderRepositoryFirestore({ requester.auth.currentUser?.uid }, requester.firestore)
         assertEquals(
-            OrderResult.Success(order.copy(status = OrderStatus.DELIVERED)),
+            RepositoryResult.Success(order.copy(status = OrderStatus.DELIVERED)),
             orders.confirmReceipt(order.id),
         )
         assertEquals(
@@ -286,13 +297,13 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
                 ),
             )
         val refund = repo(owner, status).refundForCancellation(order.id)
-        assertEquals(status, (refund as PaymentResult.Success).data.status)
+        assertEquals(status, (refund as RepositoryResult.Success).data.status)
         assertEquals(refund, repo().getRefund(order.id))
         val result = orders().cancelAcceptedOrder(order.id)
         val events = events().filter { it.getString("type") == "ORDER_CANCELLED" }
         val ownerEvent = doc("orderEvents", "${order.id}_ORDER_CANCELLED_$ownerId", owner)
         if (status == RefundStatus.CONFIRMED) {
-          assertEquals(OrderResult.Success(order.copy(status = OrderStatus.CANCELLED)), result)
+          assertEquals(RepositoryResult.Success(order.copy(status = OrderStatus.CANCELLED)), result)
           val event = events.single()
           assertEquals(order.requesterId, event.getString("recipientId"))
           assertEquals("ORDER_CANCELLED", event.getString("type"))
@@ -339,7 +350,7 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
 
   private fun blockedRequesterCancellation(status: RefundStatus) = withOrder {
     val refund = repo(requester, status).refundForCancellation(order.id)
-    assertEquals(status, (refund as PaymentResult.Success).data.status)
+    assertEquals(status, (refund as RepositoryResult.Success).data.status)
     assertPermissionDenied { cancelDirectly() }
     assertEquals("PENDING", doc("orders").get(Source.SERVER).await().getString("status"))
     assertEquals(
@@ -354,13 +365,13 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
   @Test
   fun pendingRefundSurvivesReloadAndRetryBeforeRequesterCancellation() = withOrder {
     val pending = repo(requester, RefundStatus.PENDING).refundForCancellation(order.id)
-    assertEquals(RefundStatus.PENDING, (pending as PaymentResult.Success).data.status)
+    assertEquals(RefundStatus.PENDING, (pending as RepositoryResult.Success).data.status)
     assertEquals(pending, repo().getRefund(order.id))
     assertPermissionDenied { cancelDirectly() }
     assertTrue(events().isEmpty())
     assertEquals(
         RefundStatus.CONFIRMED,
-        (repo().refundForCancellation(order.id) as PaymentResult.Success).data.status,
+        (repo().refundForCancellation(order.id) as RepositoryResult.Success).data.status,
     )
     cancelDirectly()
     assertEquals(setOf("${order.id}_ORDER_CANCELLED"), events().map { it.id }.toSet())
@@ -372,7 +383,7 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
             .await()
             .getString("recipientId"),
     )
-    assertTrue(repo().refundForCancellation(order.id) is PaymentResult.Success)
+    assertTrue(repo().refundForCancellation(order.id) is RepositoryResult.Success)
   }
 
   @Test
@@ -398,7 +409,7 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
         failure(INELIGIBLE),
         repo(owner).refundForCancellation(order.id),
     )
-    assertTrue(repo().refundForCancellation(order.id) is PaymentResult.Success)
+    assertTrue(repo().refundForCancellation(order.id) is RepositoryResult.Success)
   }
 
   @Test
@@ -513,7 +524,7 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
     )
     deleteDocumentAsOwner("payments/${order.id}")
     assertFalse(doc("payments").get(Source.SERVER).await().exists())
-    assertEquals(PaymentResult.Success(null), repo().getPayment(order.id))
+    assertEquals(RepositoryResult.Success(null), repo().getPayment(order.id))
     cancelDirectly()
   }
 
@@ -528,8 +539,11 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
       withOrder(OrderStatus.ACCEPTED, captured = false) {
         seedStripeHandoffPayment(requester, order.id)
         val result = orders().markReadyForHandoff(order.id)
-        assertTrue(result is OrderResult.Success)
-        assertEquals(OrderResult.Success(result.data()), orders().markReadyForHandoff(order.id))
+        assertTrue(result is RepositoryResult.Success)
+        assertEquals(
+            RepositoryResult.Success(result.data()),
+            orders().markReadyForHandoff(order.id),
+        )
         assertTrue(readyEvent())
       }
 
@@ -537,7 +551,7 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
   fun confirmedPartialRefundAuthorizesHandoffAtTheFinalAmount() =
       withOrder(OrderStatus.ACCEPTED, captured = false) {
         seedStripeHandoffPayment(requester, order.id, refundedCents = 25)
-        assertTrue(orders().markReadyForHandoff(order.id) is OrderResult.Success)
+        assertTrue(orders().markReadyForHandoff(order.id) is RepositoryResult.Success)
         assertTrue(readyEvent())
       }
 
@@ -558,7 +572,7 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
   fun reservedRefundWinsBeforeHandoffWithoutPublishingCancellation() =
       withOrder(OrderStatus.ACCEPTED) {
         val reserved = repo(owner, RefundStatus.PENDING).refundForCancellation(order.id)
-        assertEquals(RefundStatus.PENDING, (reserved as PaymentResult.Success).data.status)
+        assertEquals(RefundStatus.PENDING, (reserved as RepositoryResult.Success).data.status)
 
         assertHandoffBlocked(orders().markReadyForHandoff(order.id))
         assertEquals(denied, orders().cancelAcceptedOrder(order.id))
@@ -571,15 +585,15 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
   fun committedHandoffMakesRefundIneligibleAndKeepsCancellationUnfinished() =
       withOrder(OrderStatus.ACCEPTED, captured = false) {
         seedStripeHandoffPayment(requester, order.id)
-        assertTrue(orders().markReadyForHandoff(order.id) is OrderResult.Success)
+        assertTrue(orders().markReadyForHandoff(order.id) is RepositoryResult.Success)
 
         assertEquals(failure(INELIGIBLE), repo(owner).refundForCancellation(order.id))
-        val cancellation = orders().cancelAcceptedOrder(order.id) as OrderResult.Error
+        val cancellation = orders().cancelAcceptedOrder(order.id) as RepositoryResult.Error
         assertEquals(
             OrderError.AlreadyDecided(order.copy(status = OrderStatus.READY_FOR_HANDOFF)),
             cancellation.error,
         )
-        assertEquals(PaymentResult.Success(null), repo(owner).getRefund(order.id))
+        assertEquals(RepositoryResult.Success(null), repo(owner).getRefund(order.id))
         assertTrue(events().none { it.getString("type") == "ORDER_CANCELLED" })
       }
 
@@ -613,7 +627,7 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
   fun androidHandoffRequiresStripeConfirmation() =
       withOrder(OrderStatus.ACCEPTED, captured = false) {
         assertHandoffBlocked(orders().markReadyForHandoff(order.id))
-        assertTrue(repo().processPayment(order.id, PaymentMethod.CARD) is PaymentResult.Success)
+        assertTrue(repo().processPayment(order.id, PaymentMethod.CARD) is RepositoryResult.Success)
         assertHandoffBlocked(orders().markReadyForHandoff(order.id))
       }
 
@@ -632,17 +646,17 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
               orders().markReadyForHandoff(order.id)
             }
         start.complete(Unit)
-        assertTrue(payment.await() is PaymentResult.Success)
+        assertTrue(payment.await() is RepositoryResult.Success)
         val handedOff = handoff.await()
-        if (handedOff !is OrderResult.Success) {
-          assertEquals(OrderResult.Error(OrderError.PaymentNotConfirmed), handedOff)
+        if (handedOff !is RepositoryResult.Success) {
+          assertEquals(RepositoryResult.Error(OrderError.PaymentNotConfirmed), handedOff)
         }
         val status = doc("orders").get(Source.SERVER).await().getString("status")
         assertEquals(
-            if (handedOff is OrderResult.Success) "READY_FOR_HANDOFF" else "ACCEPTED",
+            if (handedOff is RepositoryResult.Success) "READY_FOR_HANDOFF" else "ACCEPTED",
             status,
         )
-        assertEquals(handedOff is OrderResult.Success, readyEvent())
+        assertEquals(handedOff is RepositoryResult.Success, readyEvent())
       }
 
   @Test
@@ -654,12 +668,12 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
         )
         assertEquals(
             PaymentStatus.PENDING,
-            (repo().getPayment(order.id) as PaymentResult.Success).data!!.status,
+            (repo().getPayment(order.id) as RepositoryResult.Success).data!!.status,
         )
         updateDocumentAsOwner("payments/${order.id}", mapOf("status" to "CONFIRMED"))
         assertEquals(
             null,
-            (repo().getPayment(order.id) as PaymentResult.Success).data!!.finalAmountCents,
+            (repo().getPayment(order.id) as RepositoryResult.Success).data!!.finalAmountCents,
         )
         createDocumentAsOwner(
             "orderSettlements",
@@ -676,10 +690,10 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
         )
         assertEquals(
             null,
-            (repo(owner).getPayment(order.id) as PaymentResult.Success).data!!.finalAmountCents,
+            (repo(owner).getPayment(order.id) as RepositoryResult.Success).data!!.finalAmountCents,
         )
         updateDocumentAsOwner("orderSettlements/${order.id}", mapOf("status" to "CONFIRMED"))
-        val paid = (repo(owner).getPayment(order.id) as PaymentResult.Success).data!!
+        val paid = (repo(owner).getPayment(order.id) as RepositoryResult.Success).data!!
         assertEquals(order.totalCents - 25, paid.finalAmountCents)
         val settlementPath = "orderSettlements/${order.id}"
         for ((field, valid, invalid) in
@@ -747,7 +761,7 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
 
   /** A blocked attempt keeps the order ACCEPTED and publishes no notification event. */
   private suspend fun assertHandoffBlocked(result: OrderResult<Order>) {
-    assertEquals(OrderResult.Error(OrderError.PaymentNotConfirmed), result)
+    assertEquals(RepositoryResult.Error(OrderError.PaymentNotConfirmed), result)
     assertEquals("ACCEPTED", doc("orders").get(Source.SERVER).await().getString("status"))
     assertFalse(readyEvent())
   }
@@ -775,12 +789,12 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
         .await()
   }
 
-  private fun <T> OrderResult<T>.data(): T = (this as OrderResult.Success).data
+  private fun <T> OrderResult<T>.data(): T = (this as RepositoryResult.Success).data
 
   @Test
   fun refundReservationBlocksPendingAcceptance() = withOrder {
     val refund = repo(requester, RefundStatus.PENDING).refundForCancellation(order.id)
-    assertEquals(RefundStatus.PENDING, (refund as PaymentResult.Success).data.status)
+    assertEquals(RefundStatus.PENDING, (refund as RepositoryResult.Success).data.status)
     assertEquals(denied, orders().decideOrder(order.id, OrderDecision.ACCEPT, 0))
     assertEquals("PENDING", doc("orders").get(Source.SERVER).await().getString("status"))
     assertTrue(events().isEmpty())
@@ -794,14 +808,14 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
     )
     assertEquals("PENDING", doc("orders").get(Source.SERVER).await().getString("status"))
     assertTrue(events().isEmpty())
-    assertTrue(repo().refundForCancellation(order.id) is PaymentResult.Success)
+    assertTrue(repo().refundForCancellation(order.id) is RepositoryResult.Success)
   }
 
   @Test
   fun unpaidPendingRejectionRemainsAvailable() = withOrder {
     deleteDocumentAsOwner("payments/${order.id}")
     assertEquals(
-        OrderResult.Success(order.copy(status = OrderStatus.REJECTED)),
+        RepositoryResult.Success(order.copy(status = OrderStatus.REJECTED)),
         orders().decideOrder(order.id, OrderDecision.REJECT, 0),
     )
   }
@@ -821,8 +835,8 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
               orders().markReadyForHandoff(order.id)
             }
         start.complete(Unit)
-        val refunded = refund.await() is PaymentResult.Success
-        val handedOff = handoff.await() is OrderResult.Success
+        val refunded = refund.await() is RepositoryResult.Success
+        val handedOff = handoff.await() is RepositoryResult.Success
         assertTrue("Exactly one operation must commit", refunded xor handedOff)
         assertEquals(
             if (handedOff) "READY_FOR_HANDOFF" else "ACCEPTED",

@@ -23,8 +23,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.commando.app.R
-import com.commando.app.data.repository.RatingResult
-import com.commando.app.data.repository.TripError
+import com.commando.app.data.repository.ratings.RatingResult
+import com.commando.app.data.repository.trips.TripError
 import com.commando.app.model.ReliabilitySummary
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus

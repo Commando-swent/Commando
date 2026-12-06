@@ -1,7 +1,6 @@
 package com.commando.app.model
 
 // AI assistance: Claude Code (trip cancellation: #449).
-
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

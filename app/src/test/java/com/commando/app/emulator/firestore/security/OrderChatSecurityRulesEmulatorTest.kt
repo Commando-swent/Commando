@@ -3,9 +3,11 @@ package com.commando.app.emulator.firestore.security
 // AI assistance: OpenAI Codex.
 import android.os.Looper
 import com.commando.app.data.repository.*
-import com.commando.app.data.repository.OrderChatRepositoryFirestore
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderResult
+import com.commando.app.data.repository.chat.OrderChatRepository
+import com.commando.app.data.repository.chat.OrderChatRepositoryFirestore
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderResult
 import com.commando.app.model.*
 import com.commando.app.model.CHAT_WINDOW_SIZE
 import com.commando.app.model.MAX_CHAT_TEXT_LENGTH
@@ -30,9 +32,9 @@ import org.robolectric.Shadows.shadowOf
 class OrderChatSecurityRulesEmulatorTest {
   /** SDK cache markers are never authoritative history or authorization results. */
   private fun OrderChatRepository.confirmedChat(id: String) =
-      observeChat(id).filter { it !is OrderResult.Success || it.data.serverConfirmed }
+      observeChat(id).filter { it !is RepositoryResult.Success || it.data.serverConfirmed }
 
-  private val sent = OrderResult.Success(Unit)
+  private val sent = RepositoryResult.Success(Unit)
 
   @Test
   fun delayNoticeUsesPersistedOwnerAndSurvivesTerminalRetry() = runTest {
@@ -69,7 +71,7 @@ class OrderChatSecurityRulesEmulatorTest {
           .awaitAll()
           .forEach { assertEquals(sent, it) }
       val notice =
-          (requesterRepo.observeChat(id).first() as OrderResult.Success).data.messages.single()
+          (requesterRepo.observeChat(id).first() as RepositoryResult.Success).data.messages.single()
       assertEquals(10, notice.delayMinutes)
       assertEquals(CHAT_DELAY_FALLBACK, notice.text)
       assertFailure(OrderError.InvalidData, ownerRepo.sendDelayNotice(id, "delay", 11))
@@ -118,7 +120,8 @@ class OrderChatSecurityRulesEmulatorTest {
       for (status in TripStatus.entries) {
         updateDocumentAsOwner("trips/$id", mapOf("status" to status.name))
         assertEquals(
-            if (status.canReportDelay) sent else OrderResult.Error(OrderError.PermissionDenied),
+            if (status.canReportDelay) sent
+            else RepositoryResult.Error(OrderError.PermissionDenied),
             repository.sendDelayNotice(id, status.name, 10),
         )
         if (!status.canReportDelay) {
@@ -148,14 +151,14 @@ class OrderChatSecurityRulesEmulatorTest {
       val ownerRepo = repo(owner)
       val requesterRepo = repo(requester)
       assertEquals(
-          OrderResult.Success(OrderChat(OrderStatus.ACCEPTED, emptyList())),
+          RepositoryResult.Success(OrderChat(OrderStatus.ACCEPTED, emptyList())),
           ownerRepo.confirmedChat(id).first(),
       )
       val received =
           async(Dispatchers.IO) {
             withTimeout(20_000) {
               ownerRepo.confirmedChat(id).first {
-                it is OrderResult.Success && it.data.messages.size == 2
+                it is RepositoryResult.Success && it.data.messages.size == 2
               }
             }
           }
@@ -167,7 +170,7 @@ class OrderChatSecurityRulesEmulatorTest {
           .awaitAll()
           .forEach { assertEquals(sent, it) }
       assertEquals(sent, ownerRepo.sendMessage(id, "reply", "Hi"))
-      val chat = (received.await() as OrderResult.Success).data
+      val chat = (received.await() as RepositoryResult.Success).data
       assertEquals(listOf("Hello", "Hi"), chat.messages.map { it.text })
       assertEquals(
           listOf(requester.auth.currentUser!!.uid, owner.auth.currentUser!!.uid),
@@ -179,17 +182,17 @@ class OrderChatSecurityRulesEmulatorTest {
           async(Dispatchers.IO) {
             withTimeout(20_000) {
               requesterRepo.confirmedChat(id).first {
-                it is OrderResult.Success && it.data.status == OrderStatus.DELIVERED
+                it is RepositoryResult.Success && it.data.status == OrderStatus.DELIVERED
               }
             }
           }
       updateDocumentAsOwner("orders/$id", mapOf("status" to OrderStatus.DELIVERED.name))
-      assertEquals(2, (terminal.await() as OrderResult.Success).data.messages.size)
+      assertEquals(2, (terminal.await() as RepositoryResult.Success).data.messages.size)
       assertEquals(sent, requesterRepo.sendMessage(id, messageId, "Hello"))
       assertFailure(OrderError.PermissionDenied, ownerRepo.sendMessage(id, "late", "Hi"))
       assertEquals(
           chat.messages,
-          (repo(requester).confirmedChat(id).first() as OrderResult.Success).data.messages,
+          (repo(requester).confirmedChat(id).first() as RepositoryResult.Success).data.messages,
       )
       val listening = CompletableDeferred<Unit>()
       val ended =
@@ -198,13 +201,13 @@ class OrderChatSecurityRulesEmulatorTest {
               ownerRepo
                   .confirmedChat(id)
                   .onEach { listening.complete(Unit) }
-                  .first { it is OrderResult.Error }
+                  .first { it is RepositoryResult.Error }
             }
           }
       listening.await()
       owner.auth.signOut()
       shadowOf(Looper.getMainLooper()).idle()
-      assertEquals(OrderResult.Error(OrderError.NotAuthenticated), ended.await())
+      assertEquals(RepositoryResult.Error(OrderError.NotAuthenticated), ended.await())
       assertFailure(OrderError.NotAuthenticated, ownerRepo.sendMessage(id, "late", "text"))
       for (user in listOf(chat.messages.last().senderId, "")) {
         val expired = OrderChatRepositoryFirestore({ user }, owner.firestore)
@@ -229,7 +232,7 @@ class OrderChatSecurityRulesEmulatorTest {
       for (status in OrderStatus.entries) {
         updateDocumentAsOwner("orders/$id", mapOf("status" to status.name))
         val expected =
-            if (status.canSendChat) sent else OrderResult.Error(OrderError.PermissionDenied)
+            if (status.canSendChat) sent else RepositoryResult.Error(OrderError.PermissionDenied)
         assertEquals(expected, repo(requester).sendMessage(id, status.name, "text"))
         if (!status.canSendChat)
             assertPermissionDenied { ref.document("direct-${status.name}").set(data).await() }
@@ -321,22 +324,24 @@ class OrderChatSecurityRulesEmulatorTest {
       val chat = repo(requester)
       val messageId = UUID.randomUUID().toString()
       assertEquals(sent, chat.sendMessage(id, messageId, "Meet at EPFL"))
-      val confirmed = (chat.confirmedChat(id).first() as OrderResult.Success).data
+      val confirmed = (chat.confirmedChat(id).first() as RepositoryResult.Success).data
       requester.firestore.disableNetwork().await()
       try {
         val cached =
             withContext(Dispatchers.IO) {
               withTimeout(20_000) {
-                chat.observeChat(id).first { it is OrderResult.Success && !it.data.serverConfirmed }
+                chat.observeChat(id).first {
+                  it is RepositoryResult.Success && !it.data.serverConfirmed
+                }
               }
             }
-                as OrderResult.Success
+                as RepositoryResult.Success
         assertTrue(cached.data.messages.isEmpty())
       } finally {
         requester.firestore.enableNetwork().await()
       }
       assertEquals(sent, chat.sendMessage(id, messageId, "Meet at EPFL"))
-      val refreshed = (chat.confirmedChat(id).first() as OrderResult.Success).data
+      val refreshed = (chat.confirmedChat(id).first() as RepositoryResult.Success).data
       assertEquals(confirmed, refreshed)
       assertEquals(messageId, refreshed.messages.single().id)
     }
@@ -365,5 +370,5 @@ class OrderChatSecurityRulesEmulatorTest {
   }
 
   private fun assertFailure(error: OrderError, result: OrderResult<*>) =
-      assertEquals(OrderResult.Error(error), result)
+      assertEquals(RepositoryResult.Error(error), result)
 }

@@ -3,6 +3,13 @@ package com.commando.app.ui.chat
 // AI assistance: OpenAI Codex.
 import androidx.lifecycle.SavedStateHandle
 import com.commando.app.data.repository.*
+import com.commando.app.data.repository.chat.FakeChatOrder
+import com.commando.app.data.repository.chat.FakeOrderChatRepository
+import com.commando.app.data.repository.chat.FakeOrderChatStore
+import com.commando.app.data.repository.chat.OrderChatRepository
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderResult
 import com.commando.app.model.*
 import java.time.Instant
 import kotlinx.coroutines.*
@@ -44,10 +51,10 @@ class MeetupActionsTest {
             proposal: MeetupProposal,
         ): OrderResult<Unit> {
           ids += messageId
-          if (result != null && result != OrderResult.Error(OrderError.Unknown))
+          if (result != null && result != RepositoryResult.Error(OrderError.Unknown))
               return checkNotNull(result)
           val committed = fake.proposeMeetup(orderId, messageId, proposal)
-          if (result == OrderResult.Error(OrderError.Unknown))
+          if (result == RepositoryResult.Error(OrderError.Unknown))
               throw java.io.IOException("Acknowledgement lost")
           return result ?: committed
         }
@@ -55,14 +62,16 @@ class MeetupActionsTest {
 
   private suspend fun refresh() {
     chat.value =
-        chat.value.copy(chat = (fake.observeChat(order.id).first() as OrderResult.Success).data)
+        chat.value.copy(
+            chat = (fake.observeChat(order.id).first() as RepositoryResult.Success).data
+        )
   }
 
   @Test
   fun uncertainProposalRestoresSameIdentityAndReconcilesWithoutLosingText() = runTest {
     val saved = SavedStateHandle()
     var actions = MeetupActions(order.id, repository, chat, saved, backgroundScope)
-    result = OrderResult.Error(OrderError.Unknown)
+    result = RepositoryResult.Error(OrderError.Unknown)
     actions.propose("Entrance", now.plusSeconds(3600))
     actions.retry()
     runCurrent()
@@ -100,7 +109,7 @@ class MeetupActionsTest {
   @Test
   fun definitiveFailureAllowsANewProposalAndUsesAFreshIdentity() = runTest {
     val actions = MeetupActions(order.id, repository, chat, SavedStateHandle(), backgroundScope)
-    result = OrderResult.Error(OrderError.PermissionDenied)
+    result = RepositoryResult.Error(OrderError.PermissionDenied)
     actions.propose("Entrance", now.plusSeconds(3600))
     runCurrent()
     assertFalse(actions.hasPending)
@@ -132,7 +141,7 @@ class MeetupActionsTest {
     assertFalse(actions.hasPending)
     uid.value = trip.ownerId
     chat.value = chat.value.copy(context = ChatContext(order, trip, trip.ownerId))
-    result = OrderResult.Error(OrderError.Unknown)
+    result = RepositoryResult.Error(OrderError.Unknown)
     actions.propose("Entrance", now.plusSeconds(7200))
     runCurrent()
     assertTrue(actions.hasPending)

@@ -3,10 +3,10 @@ package com.commando.app.ui.orders
 // AI assistance: Claude Code.
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderRepository
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.ShoppingChecklistRepository
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.orders.ShoppingChecklistRepository
 import com.commando.app.model.ShoppingChecklistItem
 import com.commando.app.model.buildShoppingChecklist
 import kotlinx.coroutines.Job
@@ -88,13 +88,13 @@ class ShoppingChecklistViewModel(
       // While a refresh is loading, it waits for this save, reads its result and shows its error.
       val content = mutableState.value as? ShoppingChecklistUiState.Content
       if (content == null) {
-        if (result is OrderResult.Error) unreportedSaveError = result.error
+        if (result is RepositoryResult.Error) unreportedSaveError = result.error
         return@launch
       }
       mutableState.value =
           when (result) {
-            is OrderResult.Error -> content.copy(saveError = result.error)
-            is OrderResult.Success ->
+            is RepositoryResult.Error -> content.copy(saveError = result.error)
+            is RepositoryResult.Success ->
                 ShoppingChecklistUiState.Content(
                     content.items.map {
                       if (it.productId == item.productId) it.copy(purchased = purchased) else it
@@ -110,13 +110,13 @@ class ShoppingChecklistViewModel(
       try {
         val orders =
             when (val result = orderRepository.getOrdersForTrip(tripId)) {
-              is OrderResult.Error -> return ShoppingChecklistUiState.Error(result.error)
-              is OrderResult.Success -> result.data
+              is RepositoryResult.Error -> return ShoppingChecklistUiState.Error(result.error)
+              is RepositoryResult.Success -> result.data
             }
         val progress =
             when (val result = checklistRepository.getPurchasedQuantities(tripId)) {
-              is OrderResult.Error -> return ShoppingChecklistUiState.Error(result.error)
-              is OrderResult.Success -> result.data
+              is RepositoryResult.Error -> return ShoppingChecklistUiState.Error(result.error)
+              is RepositoryResult.Success -> result.data
             }
         val items = buildShoppingChecklist(tripId, orders, progress)
         if (items.isEmpty()) ShoppingChecklistUiState.Empty

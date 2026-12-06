@@ -2,6 +2,11 @@ package com.commando.app.emulator.firestore.security
 
 // AI assistance: Claude Code (#529).
 import com.commando.app.data.repository.*
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepositoryFirestore
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripRepositoryFirestore
 import com.commando.app.model.*
 import com.commando.app.model.authentication.AuthRepositoryFirebase
 import com.google.firebase.Timestamp
@@ -30,17 +35,18 @@ class CampusVerificationSecurityRulesEmulatorTest {
       campus.auth.signInNewUser("Upper-${UUID.randomUUID()}@EPFL.CH")
       unverified.auth.signInNewUser(verified = false)
       outsider.auth.signInNewUser("outsider-${UUID.randomUUID()}@gmail.com")
-      val trip = (trips(campus).publishTrip(newTrip) as TripResult.Success).data
+      val trip = (trips(campus).publishTrip(newTrip) as RepositoryResult.Success).data
       // Firestore stores microseconds, so compare with the stored trip, not the local one.
-      val stored = trips(campus).getTripById(trip.id).also { assertTrue(it is TripResult.Success) }
+      val stored =
+          trips(campus).getTripById(trip.id).also { assertTrue(it is RepositoryResult.Success) }
       val draft = OrderDraft(trip.id, listOf(OrderItem("milk", "Milk", 220, 1)), 100)
       for (client in listOf(unverified, outsider)) {
         assertEquals(
-            TripResult.Error(TripError.PermissionDenied),
+            RepositoryResult.Error(TripError.PermissionDenied),
             trips(client).publishTrip(newTrip),
         )
         assertEquals(
-            OrderResult.Error(OrderError.PermissionDenied),
+            RepositoryResult.Error(OrderError.PermissionDenied),
             orders(client).createOrder(draft),
         )
         assertEquals(stored, trips(client).getTripById(trip.id))
@@ -54,7 +60,7 @@ class CampusVerificationSecurityRulesEmulatorTest {
         }
       }
       val placed = orders(requester).createOrder(draft)
-      assertTrue("$placed", placed is OrderResult.Success)
+      assertTrue("$placed", placed is RepositoryResult.Success)
     }
   }
 
@@ -93,8 +99,8 @@ class CampusVerificationSecurityRulesEmulatorTest {
                     {
                       val draft = OrderDraft(other, listOf(OrderItem("milk", "Milk", 220, 1)), 100)
                       val result = orders(client).createOrder(draft)
-                      if (index == 0) assertTrue("$result", result is OrderResult.Success)
-                      else assertEquals(OrderResult.Error(OrderError.PermissionDenied), result)
+                      if (index == 0) assertTrue("$result", result is RepositoryResult.Success)
+                      else assertEquals(RepositoryResult.Error(OrderError.PermissionDenied), result)
                     },
                 "chat message" to
                     {

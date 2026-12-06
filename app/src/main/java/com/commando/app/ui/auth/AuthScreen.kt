@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.credentials.Credential
 import com.commando.app.R
 import com.commando.app.model.authentication.AuthUser
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 
 /** Stable selectors for the authentication form. */
 object AuthTestTags {
@@ -340,7 +340,7 @@ private fun SignupPreview() = AuthPreview(AuthMode.SIGN_UP)
 @Composable
 private fun AuthPreview(mode: AuthMode) {
   var state by remember { mutableStateOf(AuthUiState(mode = mode)) }
-  SampleAppTheme {
+  CommandoTheme {
     AuthScreen(
         state,
         AuthScreenActions(

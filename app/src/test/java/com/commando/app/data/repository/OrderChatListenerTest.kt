@@ -1,6 +1,7 @@
 package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex.
+import com.commando.app.data.repository.chat.OrderChatRepositoryFirestore
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.*
 import io.mockk.*

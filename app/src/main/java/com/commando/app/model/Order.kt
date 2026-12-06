@@ -2,6 +2,7 @@ package com.commando.app.model
 
 // AI assistance: OpenAI Codex (requester cancellation).
 // AI assistance: Claude Code for the shared item count and total, and the CANCELLED KDoc (#401).
+
 import java.time.Instant
 
 /** Maximum distinct products per order; mirrored by the production Firestore rules. */

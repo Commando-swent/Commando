@@ -12,14 +12,15 @@ import androidx.credentials.Credential
 import androidx.test.core.app.ApplicationProvider
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
 import com.commando.app.data.repository.*
-import com.commando.app.data.repository.FakeCommandoPositionRepository
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.FakeShoppingChecklistRepository
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.NotificationRepository
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.SavedTripSearchRepositoryLocal
-import com.commando.app.data.repository.context
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.location.FakeCommandoPositionRepository
+import com.commando.app.data.repository.notifications.NotificationRepository
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.FakeShoppingChecklistRepository
+import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.data.repository.trips.SavedTripSearchRepositoryLocal
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripRepositoryFirestore
 import com.commando.app.model.*
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.auth.GoogleCredentialClient
@@ -27,7 +28,7 @@ import com.commando.app.ui.map.OrderTrackingTestTags
 import com.commando.app.ui.notifications.NotificationTestTags
 import com.commando.app.ui.orders.MyOrdersTestTags
 import com.commando.app.ui.orders.OrderDetailsTestTags
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import com.google.firebase.firestore.FirebaseFirestore
 import io.mockk.every
 import io.mockk.mockk
@@ -80,7 +81,7 @@ class SessionDependenciesTest {
 
   private fun show() {
     content = {
-      SampleAppTheme {
+      CommandoTheme {
         CommandoApp(
             auth,
             tripRepositoryFactory = trips,
@@ -143,10 +144,10 @@ class SessionDependenciesTest {
       every { FirebaseFirestore.getInstance() } returns mockk(relaxed = true)
       // Firestore trips follow the session identity, not the auth user who is still signed in.
       val firestore = sessionTripRepository(null, null, auth, identity)
-      assertEquals(TripResult.Error(TripError.PermissionDenied), firestore.getMyTrips())
+      assertEquals(RepositoryResult.Error(TripError.PermissionDenied), firestore.getMyTrips())
       // Without a session identity, the repository follows the auth user, here signed out.
       val signedOut = TripRepositoryFirestore(FakeAuthRepository(null))
-      assertEquals(TripResult.Error(TripError.PermissionDenied), signedOut.getMyTrips())
+      assertEquals(RepositoryResult.Error(TripError.PermissionDenied), signedOut.getMyTrips())
     } finally {
       unmockkStatic(FirebaseFirestore::class)
     }
@@ -225,12 +226,12 @@ private object NoCredentials : GoogleCredentialClient {
 }
 
 private object EmptyNotifications : NotificationRepository {
-  override suspend fun getNotifications() = OrderResult.Success(emptyList<OrderNotification>())
+  override suspend fun getNotifications() = RepositoryResult.Success(emptyList<OrderNotification>())
 
-  override suspend fun markAsRead(notificationId: String) = OrderResult.Success(Unit)
+  override suspend fun markAsRead(notificationId: String) = RepositoryResult.Success(Unit)
 
-  override suspend fun getPreferences() = OrderResult.Success(NotificationPreferences())
+  override suspend fun getPreferences() = RepositoryResult.Success(NotificationPreferences())
 
   override suspend fun updatePreferences(newOrders: Boolean?, orderDecisions: Boolean?) =
-      OrderResult.Success(Unit)
+      RepositoryResult.Success(Unit)
 }

@@ -5,11 +5,13 @@ import androidx.lifecycle.ViewModelStore
 import com.commando.app.MainDispatcherRule
 import com.commando.app.data.location.*
 import com.commando.app.data.repository.*
-import com.commando.app.data.repository.CommandoPositionRepository
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.TripError
-import com.commando.app.data.repository.TripRepository
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.location.CommandoPositionRepository
+import com.commando.app.data.repository.location.PositionUnavailableException
+import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripRepository
+import com.commando.app.data.repository.trips.TripResult
 import com.commando.app.model.*
 import java.time.Clock
 import java.time.Instant
@@ -40,7 +42,8 @@ class PositionSharingViewModelTest {
           now,
       )
   private val identity = MutableStateFlow<String?>("owner")
-  private val owned = MutableStateFlow<TripResult<List<Trip>>>(TripResult.Success(listOf(trip)))
+  private val owned =
+      MutableStateFlow<TripResult<List<Trip>>>(RepositoryResult.Success(listOf(trip)))
   private val positions = RecordingPositions()
   private var reads = 0
   private var result: DeviceLocationResult =
@@ -167,12 +170,12 @@ class PositionSharingViewModelTest {
     val model = model()
     model.start(true)
     runCurrent()
-    owned.value = TripResult.Success(listOf(trip.copy(status = TripStatus.COMPLETED)))
+    owned.value = RepositoryResult.Success(listOf(trip.copy(status = TripStatus.COMPLETED)))
     advanceTimeBy(PositionSharingViewModel.PUBLICATION_INTERVAL_MILLIS)
     runCurrent()
     assertNull(positions.current)
     assertEquals(PositionSharingState.Failed(SharingFailureReason.NO_TRIP), model.uiState.value)
-    owned.value = TripResult.Success(listOf(trip))
+    owned.value = RepositoryResult.Success(listOf(trip))
     model.start(true)
     runCurrent()
     identity.value = null
@@ -190,12 +193,12 @@ class PositionSharingViewModelTest {
     val model = model()
     model.start(true)
     runCurrent()
-    owned.value = TripResult.Error(TripError.PermissionDenied)
+    owned.value = RepositoryResult.Error(TripError.PermissionDenied)
     advanceTimeBy(PositionSharingViewModel.PUBLICATION_INTERVAL_MILLIS)
     runCurrent()
     assertNull(positions.current)
     assertEquals(PositionSharingState.Failed(SharingFailureReason.PUBLISH), model.uiState.value)
-    owned.value = TripResult.Success(listOf(trip))
+    owned.value = RepositoryResult.Success(listOf(trip))
     model.start(true)
     runCurrent()
     assertEquals(PositionSharingState.Live, model.uiState.value)
@@ -206,11 +209,11 @@ class PositionSharingViewModelTest {
     val model = model()
     model.start(true)
     runCurrent()
-    owned.value = TripResult.Error(TripError.NetworkError)
+    owned.value = RepositoryResult.Error(TripError.NetworkError)
     advanceTimeBy(PositionSharingViewModel.PUBLICATION_INTERVAL_MILLIS)
     runCurrent()
     assertEquals(PositionSharingState.Live, model.uiState.value)
-    owned.value = TripResult.Success(listOf(trip))
+    owned.value = RepositoryResult.Success(listOf(trip))
     advanceTimeBy(PositionSharingViewModel.PUBLICATION_INTERVAL_MILLIS)
     runCurrent()
     assertEquals(2, positions.writes.size)
@@ -235,7 +238,9 @@ class PositionSharingViewModelTest {
   @Test
   fun inProgressTripIsPreferredOverAFuturePublishedTrip() = modelTest {
     owned.value =
-        TripResult.Success(listOf(trip, trip.copy(id = "active", status = TripStatus.IN_PROGRESS)))
+        RepositoryResult.Success(
+            listOf(trip, trip.copy(id = "active", status = TripStatus.IN_PROGRESS))
+        )
     val model = model()
     model.start(true)
     runCurrent()
@@ -331,7 +336,7 @@ class PositionSharingViewModelTest {
     runCurrent()
     vm.setDiscoveryEnabled(true)
     runCurrent()
-    owned.value = TripResult.Success(listOf(trip.copy(status = TripStatus.IN_PROGRESS)))
+    owned.value = RepositoryResult.Success(listOf(trip.copy(status = TripStatus.IN_PROGRESS)))
     advanceTimeBy(PositionSharingViewModel.PUBLICATION_INTERVAL_MILLIS)
     runCurrent()
     assertEquals(DiscoverySharingState.UNAVAILABLE, vm.discoveryState.value)
@@ -339,7 +344,7 @@ class PositionSharingViewModelTest {
     vm.setDiscoveryEnabled(true)
     runCurrent()
     assertEquals(1, positions.discoveryWrites)
-    owned.value = TripResult.Success(listOf(trip))
+    owned.value = RepositoryResult.Success(listOf(trip))
     advanceTimeBy(PositionSharingViewModel.PUBLICATION_INTERVAL_MILLIS)
     runCurrent()
     positions.failDiscovery = true
@@ -353,7 +358,7 @@ class PositionSharingViewModelTest {
   @Test
   fun departureWithAnotherUpcomingTripRequiresRenewedDiscoveryConsent() = modelTest {
     val later = trip.copy(id = "later", scheduledAt = trip.scheduledAt.plusSeconds(3600))
-    owned.value = TripResult.Success(listOf(trip, later))
+    owned.value = RepositoryResult.Success(listOf(trip, later))
     val advancingClock =
         object : Clock() {
           override fun getZone() = ZoneOffset.UTC
@@ -390,13 +395,13 @@ class PositionSharingViewModelTest {
     runCurrent()
     vm.setDiscoveryEnabled(true)
     runCurrent()
-    owned.value = TripResult.Success(listOf(trip.copy(id = "replacement")))
+    owned.value = RepositoryResult.Success(listOf(trip.copy(id = "replacement")))
     advanceTimeBy(PositionSharingViewModel.PUBLICATION_INTERVAL_MILLIS)
     runCurrent()
     assertEquals("replacement", positions.tripId)
     assertEquals(DiscoverySharingState.PRIVATE, vm.discoveryState.value)
     assertEquals(1, positions.discoveryWrites)
-    owned.value = TripResult.Success(listOf(trip))
+    owned.value = RepositoryResult.Success(listOf(trip))
     advanceTimeBy(PositionSharingViewModel.PUBLICATION_INTERVAL_MILLIS)
     runCurrent()
     assertEquals("trip", positions.tripId)

@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.commando.app.R
-import com.commando.app.data.repository.RatingError
+import com.commando.app.data.repository.ratings.RatingError
 import com.commando.app.model.MAX_RATING_COMMENT_LENGTH
 import com.commando.app.ui.theme.RatingAmber
 

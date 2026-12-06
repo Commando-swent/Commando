@@ -3,16 +3,16 @@ package com.commando.app.ui.home
 // AI assistance: OpenAI Codex.
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.commando.app.data.repository.TripError
-import com.commando.app.data.repository.TripRepository
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripRepository
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
+import com.commando.app.ui.common.LoadingGuard
+import com.commando.app.ui.common.runUiOperation
 import java.time.Instant
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 
 sealed interface HomeTripUiState {
   data object Loading : HomeTripUiState
@@ -31,20 +31,23 @@ class HomeViewModel(
 ) : ViewModel() {
   private val mutableState = MutableStateFlow<HomeTripUiState>(HomeTripUiState.Loading)
   val uiState = mutableState.asStateFlow()
-  private var isLoading = false
+  private val loading = LoadingGuard()
 
   fun refresh() {
-    if (isLoading) return
-    isLoading = true
-    if (mutableState.value !is HomeTripUiState.Content) {
-      mutableState.value = HomeTripUiState.Loading
-    }
-    viewModelScope.launch {
-      try {
+    loading.launch(
+        viewModelScope,
+        onStart = {
+          if (mutableState.value !is HomeTripUiState.Content)
+              mutableState.value = HomeTripUiState.Loading
+        },
+    ) {
+      runUiOperation(
+          onFailure = { _ -> mutableState.value = HomeTripUiState.Error(TripError.Unknown) }
+      ) {
         mutableState.value =
             when (val result = repository.getMyTrips()) {
-              is TripResult.Error -> HomeTripUiState.Error(result.error)
-              is TripResult.Success -> {
+              is RepositoryResult.Error -> HomeTripUiState.Error(result.error)
+              is RepositoryResult.Success -> {
                 val currentTime = now()
                 // An ongoing trip takes priority over the next scheduled departure.
                 val current =
@@ -59,12 +62,6 @@ class HomeViewModel(
                 current?.let(HomeTripUiState::Content) ?: HomeTripUiState.Empty
               }
             }
-      } catch (cancelled: CancellationException) {
-        throw cancelled
-      } catch (error: Exception) {
-        mutableState.value = HomeTripUiState.Error(TripError.Unknown)
-      } finally {
-        isLoading = false
       }
     }
   }

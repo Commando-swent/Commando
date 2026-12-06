@@ -1,7 +1,10 @@
 package com.commando.app.data.repository
 
 // AI assistance: Claude Code (trip cancellation: #449).
-import com.commando.app.data.repository.TripError.*
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripError.*
 import com.commando.app.model.*
 import com.commando.app.model.OrderStatus.ACCEPTED
 import com.commando.app.model.OrderStatus.DELIVERED
@@ -54,7 +57,8 @@ class FakeTripRepositoryTransitionTest {
       val after =
           if (case.error != null || case.status == case.transition.target) trip(case.status)
           else trip(case.transition.target, updatedAt = NOW)
-      val expected = case.error?.let { TripResult.Error(it) } ?: TripResult.Success(after)
+      val expected =
+          case.error?.let { RepositoryResult.Error(it) } ?: RepositoryResult.Success(after)
       val repository = repository(trip(case.status), case.orders)
 
       assertEquals(case.toString(), expected, repository.transitionTrip(ID, case.transition))
@@ -86,14 +90,14 @@ class FakeTripRepositoryTransitionTest {
     val errors =
         listOf("", "a/b", ".", "..").associateWith { InvalidData } + ("missing" to NotFound)
     for ((id, error) in errors) {
-      assertEquals(id, TripResult.Error(error), repository.transitionTrip(id, CLOSE))
+      assertEquals(id, RepositoryResult.Error(error), repository.transitionTrip(id, CLOSE))
     }
     val requester = repository(trip(PUBLISHED), user = "requester")
-    assertEquals(TripResult.Error(PermissionDenied), requester.transitionTrip(ID, CLOSE))
+    assertEquals(RepositoryResult.Error(PermissionDenied), requester.transitionTrip(ID, CLOSE))
     assertEquals(trip(PUBLISHED), requester.getTripById(ID).successData())
     assertEquals(trip(PUBLISHED), repository.getTripById(ID).successData())
     repository.forcedError = NetworkError
-    assertEquals(TripResult.Error(NetworkError), repository.transitionTrip(ID, CLOSE))
+    assertEquals(RepositoryResult.Error(NetworkError), repository.transitionTrip(ID, CLOSE))
   }
 
   private fun repository(

@@ -4,10 +4,11 @@ package com.commando.app.ui.map
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import com.commando.app.MainDispatcherRule
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.TripError
-import com.commando.app.data.repository.TripRepository
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripRepository
+import com.commando.app.data.repository.trips.TripResult
 import com.commando.app.model.Location
 import com.commando.app.model.Trip
 import com.commando.app.model.TripLocations
@@ -60,7 +61,7 @@ class TripMapViewModelTest {
 
   @Test
   fun initialLoadExposesActualIdsCoordinatesAndRepositoryOrder() = runTest {
-    repository.read = { TripResult.Success(listOf(second, far, first)) }
+    repository.read = { RepositoryResult.Success(listOf(second, far, first)) }
     val model = model()
     assertEquals(TripMapUiState.Loading, model.uiState.value)
     advanceUntilIdle()
@@ -73,7 +74,7 @@ class TripMapViewModelTest {
   fun groupsExactCoordinatesDespiteDifferentNamesAndKeepsAllTripsSelectable() = runTest {
     val renamed = second.copy(handoffLocation = point.copy(name = "Same physical handoff"))
     val moved = far.copy(handoffLocation = farPoint.copy(name = point.name))
-    repository.read = { TripResult.Success(listOf(first, moved, renamed)) }
+    repository.read = { RepositoryResult.Success(listOf(first, moved, renamed)) }
     val model = model()
     advanceUntilIdle()
     assertEquals(listOf(listOf(first, renamed), listOf(moved)), content(model).markerGroups)
@@ -96,7 +97,7 @@ class TripMapViewModelTest {
 
   @Test
   fun listAndMapReactToTheSameFilterWithoutExtraReads() = runTest {
-    repository.read = { TripResult.Success(listOf(far, second, first)) }
+    repository.read = { RepositoryResult.Success(listOf(far, second, first)) }
     val model = model()
     val list = AvailableTripsViewModel(repository, filter.selected)
     advanceUntilIdle()
@@ -113,7 +114,7 @@ class TripMapViewModelTest {
 
   @Test
   fun refilterClearsATripThatIsNoLongerVisible() = runTest {
-    repository.read = { TripResult.Success(listOf(first, far)) }
+    repository.read = { RepositoryResult.Success(listOf(first, far)) }
     val model = model()
     advanceUntilIdle()
     model.selectTrip(far.id)
@@ -132,12 +133,12 @@ class TripMapViewModelTest {
     advanceUntilIdle()
     model.selectTrip(first.id)
     val added = second.copy(id = "new")
-    repository.read = { TripResult.Success(listOf(first, added, far)) }
+    repository.read = { RepositoryResult.Success(listOf(first, added, far)) }
     model.refresh()
     advanceUntilIdle()
     assertEquals(first, content(model).selectedTrip)
     assertEquals(listOf(first, added), content(model).trips)
-    repository.read = { TripResult.Success(listOf(added, far)) }
+    repository.read = { RepositoryResult.Success(listOf(added, far)) }
     model.refresh()
     advanceUntilIdle()
     assertEquals(listOf(added), content(model).trips)
@@ -165,11 +166,11 @@ class TripMapViewModelTest {
   @Test
   fun emptyFeedAndNoFilterMatchesAreDistinct() = runTest {
     filter.select(farPoint)
-    repository.read = { TripResult.Success(emptyList()) }
+    repository.read = { RepositoryResult.Success(emptyList()) }
     val model = model()
     advanceUntilIdle()
     assertEquals(TripMapUiState.Empty, model.uiState.value)
-    repository.read = { TripResult.Success(listOf(first)) }
+    repository.read = { RepositoryResult.Success(listOf(first)) }
     model.refresh()
     advanceUntilIdle()
     assertEquals(TripMapUiState.NoMatches(farPoint), model.uiState.value)
@@ -177,13 +178,13 @@ class TripMapViewModelTest {
 
   @Test
   fun errorStaysAnErrorOnFilterChangeAndRetryUsesLatestSelection() = runTest {
-    repository.read = { TripResult.Error(TripError.NetworkError) }
+    repository.read = { RepositoryResult.Error(TripError.NetworkError) }
     val model = model()
     advanceUntilIdle()
     filter.select(point)
     advanceUntilIdle()
     assertEquals(TripMapUiState.Error(TripError.NetworkError), model.uiState.value)
-    repository.read = { TripResult.Success(listOf(first, far)) }
+    repository.read = { RepositoryResult.Success(listOf(first, far)) }
     model.refresh()
     advanceUntilIdle()
     assertEquals(listOf(first), content(model).trips)
@@ -206,7 +207,7 @@ class TripMapViewModelTest {
     filter.select(point)
     runCurrent()
     assertEquals(TripMapUiState.Loading, model.uiState.value)
-    reply.complete(TripResult.Success(listOf(far, first)))
+    reply.complete(RepositoryResult.Success(listOf(far, first)))
     advanceUntilIdle()
     assertEquals(listOf(first), content(model).trips)
   }
@@ -222,10 +223,10 @@ class TripMapViewModelTest {
     runCurrent()
     model.refresh()
     runCurrent()
-    reply.complete(TripResult.Success(listOf(first, second)))
+    reply.complete(RepositoryResult.Success(listOf(first, second)))
     advanceUntilIdle()
     assertEquals(first, content(model).selectedTrip)
-    repository.read = { TripResult.Success(listOf(first)) }
+    repository.read = { RepositoryResult.Success(listOf(first)) }
     model.refresh()
     model.clearSelection()
     advanceUntilIdle()
@@ -235,7 +236,7 @@ class TripMapViewModelTest {
   @Test
   fun contentPreservesUndrawableTripsForListParity() = runTest {
     val trips = listOf(far, first.copy(handoffLocation = point.copy(latitude = Double.NaN)))
-    repository.read = { TripResult.Success(trips) }
+    repository.read = { RepositoryResult.Success(trips) }
     val model = model()
     advanceUntilIdle()
     val projection = CampusMapProjection(46.518, 46.524, 6.560, 6.572)
@@ -252,11 +253,11 @@ class TripMapViewModelTest {
     repository.read = { withContext(NonCancellable) { oldReply.await() } }
     val model = model()
     runCurrent()
-    repository.read = { TripResult.Success(listOf(second)) }
+    repository.read = { RepositoryResult.Success(listOf(second)) }
     model.refresh()
     runCurrent()
     assertEquals(listOf(second), content(model).trips)
-    oldReply.complete(TripResult.Success(listOf(first)))
+    oldReply.complete(RepositoryResult.Success(listOf(first)))
     advanceUntilIdle()
     assertEquals(listOf(second), content(model).trips)
   }
@@ -287,7 +288,7 @@ class TripMapViewModelTest {
     session.value = null
     runCurrent()
     assertEquals(TripMapUiState.SessionEnded, model.uiState.value)
-    reply.complete(TripResult.Success(listOf(first)))
+    reply.complete(RepositoryResult.Success(listOf(first)))
     advanceUntilIdle()
     assertEquals(TripMapUiState.SessionEnded, model.uiState.value)
   }
@@ -301,7 +302,7 @@ class TripMapViewModelTest {
     store.put("map", model)
     runCurrent()
     store.clear()
-    reply.complete(TripResult.Success(listOf(first)))
+    reply.complete(RepositoryResult.Success(listOf(first)))
     advanceUntilIdle()
     assertEquals(TripMapUiState.Loading, model.uiState.value)
   }

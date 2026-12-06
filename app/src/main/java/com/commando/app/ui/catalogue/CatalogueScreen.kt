@@ -52,10 +52,10 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.commando.app.R
-import com.commando.app.data.repository.MAX_SEARCH_QUERY_LENGTH
-import com.commando.app.data.repository.MIN_SEARCH_TERM_LENGTH
-import com.commando.app.data.repository.ProductError
-import com.commando.app.data.repository.TripError
+import com.commando.app.data.repository.catalogue.MAX_SEARCH_QUERY_LENGTH
+import com.commando.app.data.repository.catalogue.MIN_SEARCH_TERM_LENGTH
+import com.commando.app.data.repository.catalogue.ProductError
+import com.commando.app.data.repository.trips.TripError
 import com.commando.app.model.Location
 import com.commando.app.model.MAX_ORDER_PRODUCTS
 import com.commando.app.model.OrderItem
@@ -64,7 +64,7 @@ import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
 import com.commando.app.ui.components.formatTripTime
 import com.commando.app.ui.orders.money
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.time.Instant
 import java.time.ZoneId
 import kotlinx.coroutines.flow.first
@@ -748,7 +748,7 @@ private val previewItems =
 
 @Composable
 private fun CataloguePreview(state: CatalogueUiState) {
-  SampleAppTheme { CatalogueScreen(state, {}, {}, {}, {}, {}, {}, {}, {}, {}) }
+  CommandoTheme { CatalogueScreen(state, {}, {}, {}, {}, {}, {}, {}, {}, {}) }
 }
 
 @Preview(name = "01 · Content", widthDp = 412, heightDp = 917)

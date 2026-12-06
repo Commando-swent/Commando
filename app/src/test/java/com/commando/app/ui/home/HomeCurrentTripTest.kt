@@ -9,14 +9,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.TripRepository
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.data.repository.trips.TripRepository
+import com.commando.app.data.repository.trips.TripResult
 import com.commando.app.model.*
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.auth.GoogleCredentialClient
 import com.commando.app.ui.navigation.*
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.io.File
 import java.time.Instant
 import kotlinx.coroutines.test.runTest
@@ -56,7 +56,7 @@ class HomeCurrentTripTest {
   fun publishedTripShowsRealDataAndPassesItsIdToManagement() {
     var selected: String? = null
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         AppScaffold(CommandoScreens.Home, AppMode.Commando, {}, {}, {}) { padding ->
           HomeScreen(
               AppMode.Commando,
@@ -88,7 +88,7 @@ class HomeCurrentTripTest {
   @Test
   fun ongoingTripShowsShoppingStatusAndUnavailableActionsAreDisabled() {
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         HomeScreen(
             AppMode.Commando,
             tripState = HomeTripUiState.Content(trip.copy(status = TripStatus.IN_PROGRESS)),
@@ -111,7 +111,7 @@ class HomeCurrentTripTest {
               FakeTripRepository(requireNotNull(auth.currentUser).uid, { now }, listOf(trip))
                   .getMyTrips()
         }
-    compose.setContent { SampleAppTheme { CommandoApp(auth, trips, googleCredentials) } }
+    compose.setContent { CommandoTheme { CommandoApp(auth, trips, googleCredentials) } }
     compose.onNodeWithTag(AppTestTags.COMMANDO_MODE).performClick()
     compose.onNodeWithTag(HomeTestTags.CURRENT_TRIP).assertIsDisplayed()
     auth.signInWithEmailResult = Result.success(FakeAuthRepository.campusUser("bob"))
@@ -125,11 +125,11 @@ class HomeCurrentTripTest {
   fun returningFromProfileReloadsTheTripAndSignOutRemovesIt() {
     val auth = FakeAuthRepository(FakeAuthRepository.campusUser("alice"))
     val trips = FakeTripRepository("alice", { now }, listOf(trip))
-    compose.setContent { SampleAppTheme { CommandoApp(auth, trips, googleCredentials) } }
+    compose.setContent { CommandoTheme { CommandoApp(auth, trips, googleCredentials) } }
     compose.onNodeWithTag(AppTestTags.COMMANDO_MODE).performClick()
     compose.onNodeWithTag(HomeTestTags.CURRENT_TRIP).assertIsDisplayed()
     compose.onNodeWithTag(AppTestTags.PROFILE_BUTTON).performClick()
-    trips.forcedError = com.commando.app.data.repository.TripError.NetworkError
+    trips.forcedError = com.commando.app.data.repository.trips.TripError.NetworkError
     compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
     compose.onNodeWithTag(HomeTestTags.RETRY).assertIsDisplayed()
     trips.forcedError = null

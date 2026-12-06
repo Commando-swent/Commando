@@ -1,12 +1,13 @@
 package com.commando.app.ui.catalogue
 
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.MAX_SEARCH_QUERY_LENGTH
-import com.commando.app.data.repository.ProductError
-import com.commando.app.data.repository.ProductRepository
-import com.commando.app.data.repository.ProductResult
-import com.commando.app.data.repository.TripError
+import com.commando.app.data.repository.catalogue.MAX_SEARCH_QUERY_LENGTH
+import com.commando.app.data.repository.catalogue.ProductError
+import com.commando.app.data.repository.catalogue.ProductRepository
+import com.commando.app.data.repository.catalogue.ProductResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.data.repository.trips.TripError
 import com.commando.app.model.FavouriteProducts
 import com.commando.app.model.Location
 import com.commando.app.model.OrderItem
@@ -41,7 +42,7 @@ import org.junit.Test
  * source that cannot be interrupted. [pageError] fails every page after the first.
  */
 internal class StubProductRepository(
-    var result: ProductResult<List<Product>> = ProductResult.Success(emptyList())
+    var result: ProductResult<List<Product>> = RepositoryResult.Success(emptyList())
 ) : ProductRepository {
   data class Request(
       val storeId: String,
@@ -70,12 +71,12 @@ internal class StubProductRepository(
     gate?.let { held -> suspendCoroutine { done -> held.invokeOnCompletion { done.resume(Unit) } } }
     val all =
         when (val current = result) {
-          is ProductResult.Error -> return current
-          is ProductResult.Success -> current.data
+          is RepositoryResult.Error -> return current
+          is RepositoryResult.Success -> current.data
         }
     if (cursor != null)
         pageError?.let {
-          return ProductResult.Error(it)
+          return RepositoryResult.Error(it)
         }
     val words = query.lowercase().split(' ').filter { it.isNotBlank() }
     val matches = all.filter { product ->
@@ -84,12 +85,12 @@ internal class StubProductRepository(
     }
     val start = cursor?.let { id -> matches.indexOfFirst { it.id == id } + 1 } ?: 0
     val page = matches.drop(start).take(limit)
-    return ProductResult.Success(ProductPage(page, page.takeIf { it.size == limit }?.last()?.id))
+    return RepositoryResult.Success(ProductPage(page, page.takeIf { it.size == limit }?.last()?.id))
   }
 
   var favourites: ProductResult<FavouriteProducts> =
-      ProductResult.Success(FavouriteProducts(emptyList(), emptyList()))
-  var favouriteResult: ProductResult<Unit> = ProductResult.Success(Unit)
+      RepositoryResult.Success(FavouriteProducts(emptyList(), emptyList()))
+  var favouriteResult: ProductResult<Unit> = RepositoryResult.Success(Unit)
   /** Per-product write results, for overlapping writes that end differently. */
   val favouriteResults = mutableMapOf<String, ProductResult<Unit>>()
   var favouriteGate: CompletableDeferred<Unit>? = null
@@ -104,7 +105,7 @@ internal class StubProductRepository(
     return favourites
   }
 
-  var categories: ProductResult<List<String>> = ProductResult.Success(emptyList())
+  var categories: ProductResult<List<String>> = RepositoryResult.Success(emptyList())
   val categoryRequests = mutableListOf<String>()
 
   override suspend fun getCategories(storeId: String): ProductResult<List<String>> {
@@ -163,7 +164,8 @@ class CatalogueViewModelTest {
                   catalogueTrip("trip-volg", "Volg Ecublens"),
               ),
       )
-  private val products = StubProductRepository(ProductResult.Success(listOf(milk, bread, coopMilk)))
+  private val products =
+      StubProductRepository(RepositoryResult.Success(listOf(milk, bread, coopMilk)))
 
   @Before
   fun setUp() {
@@ -197,9 +199,9 @@ class CatalogueViewModelTest {
             milk.copy(id = "migros:negative", priceCents = -1),
             coopMilk,
         )
-    products.result = ProductResult.Success(listOf(milk) + invalid)
+    products.result = RepositoryResult.Success(listOf(milk) + invalid)
     products.favourites =
-        ProductResult.Success(FavouriteProducts(listOf(milk) + invalid, emptyList()))
+        RepositoryResult.Success(FavouriteProducts(listOf(milk) + invalid, emptyList()))
     val vm = viewModel()
     advanceUntilIdle()
     assertEquals(listOf(milk), loaded(vm))
@@ -214,7 +216,7 @@ class CatalogueViewModelTest {
   fun savedButUnavailableProductsRemainFavouritesAndCountTowardsTheTab() = runTest {
     products.favouriteGate = CompletableDeferred()
     products.favourites =
-        ProductResult.Success(FavouriteProducts(listOf(milk), listOf("migros:gone")))
+        RepositoryResult.Success(FavouriteProducts(listOf(milk), listOf("migros:gone")))
     val vm = viewModel()
     runCurrent()
     assertFalse(vm.uiState.value.isFavourite(milk.id))
@@ -252,7 +254,7 @@ class CatalogueViewModelTest {
         object : ProductRepository by products {
           override suspend fun getCategories(storeId: String): ProductResult<List<String>> {
             if (attempts++ == 0) throw IllegalStateException("offline")
-            return ProductResult.Success(listOf("Dairy"))
+            return RepositoryResult.Success(listOf("Dairy"))
           }
         }
     val vm = CatalogueViewModel(migrosTrip.id, trips, repository, OrderDraftState(migrosTrip.id), 0)
@@ -268,7 +270,7 @@ class CatalogueViewModelTest {
 
   @Test
   fun cancelledPagePreservesLoadedProductsAndANewSearchCanRecover() = runTest {
-    products.result = ProductResult.Success(migrosProducts(0..60))
+    products.result = RepositoryResult.Success(migrosProducts(0..60))
     val vm = viewModel(searchDebounceMillis = 0)
     advanceUntilIdle()
     products.thrown = CancellationException("page cancelled")
@@ -316,7 +318,7 @@ class CatalogueViewModelTest {
   fun coopSearchAndPagesStayOnCoopAndDropProductsOfAnotherChain() = runTest {
     // A Migros product inside a Coop page uses up the limit but is never shown.
     products.result =
-        ProductResult.Success(coopProducts(0..48) + migrosProducts(0..0) + coopProducts(49..50))
+        RepositoryResult.Success(coopProducts(0..48) + migrosProducts(0..0) + coopProducts(49..50))
     val vm = viewModel(coopTrip.id)
     advanceUntilIdle()
     assertEquals(coopProducts(0..48), loaded(vm))
@@ -338,7 +340,7 @@ class CatalogueViewModelTest {
 
   @Test
   fun switchingFromAMigrosPageInFlightToCoopShowsOnlyCoopProducts() = runTest {
-    products.result = ProductResult.Success(coopProducts(0..1) + migrosProducts(0..59))
+    products.result = RepositoryResult.Success(coopProducts(0..1) + migrosProducts(0..59))
     val draft = OrderDraftState(migrosTrip.id)
     val migros = viewModel(draft = draft)
     advanceUntilIdle()
@@ -368,7 +370,7 @@ class CatalogueViewModelTest {
     assertEquals(CatalogueContent.UnsupportedStore("Volg Ecublens"), vm.uiState.value.content)
     assertTrue(products.requests.isEmpty())
 
-    products.result = ProductResult.Error(ProductError.InvalidStore)
+    products.result = RepositoryResult.Error(ProductError.InvalidStore)
     val rejected = viewModel()
     advanceUntilIdle()
     assertEquals(CatalogueContent.UnsupportedStore("Migros EPFL"), rejected.uiState.value.content)
@@ -376,13 +378,13 @@ class CatalogueViewModelTest {
 
   @Test
   fun emptyCatalogueIsDistinctFromPermissionAndNetworkFailures() = runTest {
-    products.result = ProductResult.Success(emptyList())
+    products.result = RepositoryResult.Success(emptyList())
     val empty = viewModel()
     advanceUntilIdle()
     assertEquals(CatalogueContent.Loaded(emptyList()), empty.uiState.value.content)
 
     listOf(ProductError.PermissionDenied, ProductError.NetworkError, ProductError.Unknown).forEach {
-      products.result = ProductResult.Error(it)
+      products.result = RepositoryResult.Error(it)
       val failed = viewModel()
       advanceUntilIdle()
       assertEquals(CatalogueContent.ProductsFailed(it), failed.uiState.value.content)
@@ -399,11 +401,11 @@ class CatalogueViewModelTest {
 
   @Test
   fun retryShowsLoadingIgnoresRepeatsAndRecovers() = runTest {
-    products.result = ProductResult.Error(ProductError.NetworkError)
+    products.result = RepositoryResult.Error(ProductError.NetworkError)
     val vm = viewModel()
     advanceUntilIdle()
 
-    products.result = ProductResult.Success(listOf(milk))
+    products.result = RepositoryResult.Success(listOf(milk))
     products.gate = CompletableDeferred()
     vm.retry()
     vm.retry()
@@ -490,7 +492,7 @@ class CatalogueViewModelTest {
   fun failedSearchCanBeEditedOrRetriedAndUnsearchableQueriesAskForMoreLetters() = runTest {
     val vm = viewModel(searchDebounceMillis = 0)
     advanceUntilIdle()
-    products.result = ProductResult.Error(ProductError.NetworkError)
+    products.result = RepositoryResult.Error(ProductError.NetworkError)
     vm.onQueryChange("oat")
     advanceUntilIdle()
     assertEquals(
@@ -499,13 +501,13 @@ class CatalogueViewModelTest {
     )
     assertTrue(vm.uiState.value.canSearch)
 
-    products.result = ProductResult.Success(listOf(milk, bread))
+    products.result = RepositoryResult.Success(listOf(milk, bread))
     vm.retry()
     advanceUntilIdle()
     assertEquals(request("oat"), products.requests.last())
     assertEquals(listOf(milk), loaded(vm))
 
-    products.result = ProductResult.Error(ProductError.InvalidQuery)
+    products.result = RepositoryResult.Error(ProductError.InvalidQuery)
     vm.onQueryChange("a")
     advanceUntilIdle()
     assertEquals(CatalogueContent.UnsearchableQuery("a"), vm.uiState.value.content)
@@ -519,7 +521,7 @@ class CatalogueViewModelTest {
 
   @Test
   fun newSearchDropsAPendingPageAndItsLoadingRows() = runTest {
-    products.result = ProductResult.Success(migrosProducts(0..99))
+    products.result = RepositoryResult.Success(migrosProducts(0..99))
     val vm = viewModel()
     advanceUntilIdle()
     val held = CompletableDeferred<Unit>()
@@ -541,7 +543,7 @@ class CatalogueViewModelTest {
   fun loadMoreAppendsTheNextPageOnceWithoutDuplicates() = runTest {
     // The second page repeats a product of the first one and is short, so it is the last.
     val catalogue = migrosProducts(0..49) + migrosProducts(0..0) + migrosProducts(50..50)
-    products.result = ProductResult.Success(catalogue)
+    products.result = RepositoryResult.Success(catalogue)
     val vm = viewModel()
     advanceUntilIdle()
     assertEquals(50, loaded(vm).size)
@@ -567,7 +569,7 @@ class CatalogueViewModelTest {
 
   @Test
   fun failedPageKeepsProductsRetriesItsCursorAndAFullLastPageEndsWithAnEmptyOne() = runTest {
-    products.result = ProductResult.Success(migrosProducts(0..99))
+    products.result = RepositoryResult.Success(migrosProducts(0..99))
     val vm = viewModel()
     advanceUntilIdle()
     products.pageError = ProductError.NetworkError
@@ -591,7 +593,7 @@ class CatalogueViewModelTest {
 
   @Test
   fun unexpectedRepositoryExceptionsBecomeUnknownErrorsAndRetryKeepsLoadedProducts() = runTest {
-    products.result = ProductResult.Success(migrosProducts(0..60))
+    products.result = RepositoryResult.Success(migrosProducts(0..60))
     val vm = viewModel()
     advanceUntilIdle()
     products.thrown = IllegalStateException("boom")
@@ -612,7 +614,7 @@ class CatalogueViewModelTest {
 
   @Test
   fun lateResultsOfAnOlderQueryOrPageNeverReplaceTheCurrentOnes() = runTest {
-    products.result = ProductResult.Success(migrosProducts(0..99))
+    products.result = RepositoryResult.Success(migrosProducts(0..99))
     val vm = viewModel(searchDebounceMillis = 0)
     advanceUntilIdle()
     val slow = CompletableDeferred<Unit>()

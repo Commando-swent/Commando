@@ -4,7 +4,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.commando.app.model.authentication.AuthException
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -18,9 +18,7 @@ class EditProfileLayoutTest {
   @Test
   fun validationSavingAndProviderFailuresKeepTheFormRecoverable() {
     val state = mutableStateOf(ProfileEditUiState("", ""))
-    compose.setContent {
-      SampleAppTheme { EditProfileScreen(state.value, {}, {}, {}, {}, "Alice") }
-    }
+    compose.setContent { CommandoTheme { EditProfileScreen(state.value, {}, {}, {}, {}, "Alice") } }
     compose.onNodeWithText("Please enter your full name.").assertIsDisplayed()
     compose.onNodeWithText("Please enter your email address.").assertIsDisplayed()
     compose.onNodeWithTag(ProfileEditTestTags.SAVE).assertIsNotEnabled()
@@ -46,7 +44,7 @@ class EditProfileLayoutTest {
   fun pendingAndRejectedPublicWriteKeepConfirmedNameVisible() {
     val state = mutableStateOf(PublicNameEditState(true, "Confirmed", "Draft"))
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         PublicNameEditor(
             state.value,
             {},
@@ -77,7 +75,7 @@ class EditProfileLayoutTest {
   fun invalidEditedPublicInputShowsValidationAndBlocksPublication() {
     val state = mutableStateOf(PublicNameEditState(loaded = true))
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         PublicNameEditor(
             state.value,
             {},
@@ -104,7 +102,7 @@ class EditProfileLayoutTest {
     val state = mutableStateOf(PublicNameEditState(failed = true))
     var retries = 0
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         PublicNameEditor(
             state.value,
             {

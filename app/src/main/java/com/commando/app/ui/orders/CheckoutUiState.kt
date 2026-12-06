@@ -1,7 +1,7 @@
 package com.commando.app.ui.orders
 
 // AI assistance: Claude Code (checkout UI, #419).
-import com.commando.app.data.repository.PaymentError
+import com.commando.app.data.repository.payments.PaymentError
 import com.commando.app.model.Order
 import com.commando.app.model.OrderStatus
 import com.commando.app.model.OrderTerms

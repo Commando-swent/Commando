@@ -23,7 +23,7 @@ import androidx.compose.ui.test.performScrollTo
 import com.commando.app.R
 import com.commando.app.model.Location
 import com.commando.app.model.TripLocations
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -47,7 +47,7 @@ class UsualDeliveryLocationScreenTest {
   private fun showPicker(initial: UsualDeliveryLocationUiState) {
     state.value = initial
     compose.setContent {
-      SampleAppTheme { UsualDeliveryLocationScreen(state.value, { picked += it }, {}) }
+      CommandoTheme { UsualDeliveryLocationScreen(state.value, { picked += it }, {}) }
     }
   }
 

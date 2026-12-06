@@ -2,10 +2,10 @@ package com.commando.app.emulator.firestore.security
 
 // AI assistance: OpenAI Codex; open-order counter fixture (#449): Claude Code.
 import com.commando.app.data.repository.*
-import com.commando.app.data.repository.NotificationRepositoryFirestore
-import com.commando.app.data.repository.OrderRepositoryFirestore
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.targetStatus
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.notifications.NotificationRepositoryFirestore
+import com.commando.app.data.repository.orders.OrderRepositoryFirestore
+import com.commando.app.data.repository.orders.targetStatus
 import com.commando.app.model.*
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FieldValue
@@ -36,7 +36,8 @@ class NotificationOrderEventsEmulatorTest {
         assertTrue(inbox(requester).none { it.event.orderId == order.id })
         repeat(2) {
           assertTrue(
-              orders(owner).decideOrder(order.id, decision, order.revision) is OrderResult.Success
+              orders(owner).decideOrder(order.id, decision, order.revision)
+                  is RepositoryResult.Success
           )
         }
         val notification = inbox(requester).single { it.event.orderId == order.id }
@@ -45,7 +46,7 @@ class NotificationOrderEventsEmulatorTest {
         assertTrue(inbox(other).isEmpty())
         // A fresh repository retries read-only; it neither recreates nor overwrites the event.
         val again = orders(owner).decideOrder(order.id, decision, order.revision)
-        assertTrue(again is OrderResult.Success)
+        assertTrue(again is RepositoryResult.Success)
         assertEquals(notification, inbox(requester).single { it.event.orderId == order.id })
       }
     }
@@ -57,15 +58,15 @@ class NotificationOrderEventsEmulatorTest {
       val order = place(owner, requester)
       assertTrue(
           orders(owner).decideOrder(order.id, OrderDecision.ACCEPT, order.revision)
-              is OrderResult.Success
+              is RepositoryResult.Success
       )
       val before = inbox(requester).single()
       assertEquals(NotificationEventType.ORDER_ACCEPTED, before.event.type)
       seedStripeHandoffPayment(requester, order.id)
       repeat(2) {
         val ready = orders(owner).markReadyForHandoff(order.id)
-        assertTrue(ready is OrderResult.Success)
-        assertEquals(OrderStatus.READY_FOR_HANDOFF, (ready as OrderResult.Success).data.status)
+        assertTrue(ready is RepositoryResult.Success)
+        assertEquals(OrderStatus.READY_FOR_HANDOFF, (ready as RepositoryResult.Success).data.status)
       }
       val readyNotice =
           inbox(requester).single { it.event.type == NotificationEventType.ORDER_READY_FOR_HANDOFF }
@@ -89,12 +90,12 @@ class NotificationOrderEventsEmulatorTest {
       val order = place(owner, requester)
       orders(owner).decideOrder(order.id, OrderDecision.ACCEPT, order.revision)
       seedStripeHandoffPayment(requester, order.id)
-      assertTrue(orders(owner).markReadyForHandoff(order.id) is OrderResult.Success)
+      assertTrue(orders(owner).markReadyForHandoff(order.id) is RepositoryResult.Success)
       val placedInbox = inbox(owner)
       val placedEvents = rawEvents(owner)
       val acceptedEvents = rawEvents(requester)
       val before = inbox(requester)
-      val delivered = OrderResult.Success(order.copy(status = OrderStatus.DELIVERED))
+      val delivered = RepositoryResult.Success(order.copy(status = OrderStatus.DELIVERED))
       val requesterOrders = orders(requester)
       assertEquals(delivered, requesterOrders.confirmReceipt(order.id))
       assertEquals(delivered, orders(requester).confirmReceipt(order.id))
@@ -114,7 +115,7 @@ class NotificationOrderEventsEmulatorTest {
       assertEquals(NotificationEventType.ORDER_PLACED, placed.event.type)
       repeat(2) {
         assertEquals(
-            OrderResult.Success(order.copy(status = OrderStatus.CANCELLED)),
+            RepositoryResult.Success(order.copy(status = OrderStatus.CANCELLED)),
             orders(requester).cancelOrder(order.id),
         )
       }
@@ -128,7 +129,9 @@ class NotificationOrderEventsEmulatorTest {
     withClients("owner" to true, "requester" to true) { (owner, requester) ->
       val order = place(owner, requester)
       orders(owner).decideOrder(order.id, OrderDecision.ACCEPT, order.revision)
-      repeat(2) { assertTrue(orders(owner).cancelAcceptedOrder(order.id) is OrderResult.Success) }
+      repeat(2) {
+        assertTrue(orders(owner).cancelAcceptedOrder(order.id) is RepositoryResult.Success)
+      }
       assertCancellationPair(owner, requester, order)
       assertTrue(inbox(requester).any { it.event.type == NotificationEventType.ORDER_ACCEPTED })
     }
@@ -147,7 +150,10 @@ class NotificationOrderEventsEmulatorTest {
           assertEquals(uid, notice.event.recipientId)
           assertEquals(type.eventId(order.id, uid.takeIf { client == owner }), notice.event.id)
           val before = rawEvents(client)
-          assertEquals(OrderResult.Success(Unit), notifications(client).markAsRead(notice.event.id))
+          assertEquals(
+              RepositoryResult.Success(Unit),
+              notifications(client).markAsRead(notice.event.id),
+          )
           assertTrue(inbox(client).single { it.event.type == type }.isRead)
           assertEquals(before, rawEvents(client))
           notice.event.occurredAt
@@ -225,7 +231,7 @@ class NotificationOrderEventsEmulatorTest {
             async { orders(owner).decideOrder(order.id, decision, order.revision) }
           }
           .awaitAll()
-      val stored = (orders(requester).getOrderById(order.id) as OrderResult.Success).data
+      val stored = (orders(requester).getOrderById(order.id) as RepositoryResult.Success).data
       val notifications = inbox(requester)
       assertEquals(1, notifications.size)
       assertEquals("ORDER_${stored.status.name}", notifications.single().event.type.name)
@@ -334,7 +340,7 @@ class NotificationOrderEventsEmulatorTest {
       val notification = inbox(owner).single()
       assertEquals(visible.id, notification.event.orderId)
       assertNotEquals(muted.id, notification.event.orderId)
-      assertEquals(OrderResult.Success(Unit), repo.markAsRead(notification.event.id))
+      assertEquals(RepositoryResult.Success(Unit), repo.markAsRead(notification.event.id))
       assertTrue(inbox(owner).single().isRead)
     }
   }
@@ -346,7 +352,7 @@ class NotificationOrderEventsEmulatorTest {
       NotificationRepositoryFirestore({ client.auth.currentUser?.uid }, client.firestore)
 
   private suspend fun inbox(client: EmulatorClient) =
-      (notifications(client).getNotifications() as OrderResult.Success).data
+      (notifications(client).getNotifications() as RepositoryResult.Success).data
 
   // Inspect raw documents too: the inbox decoder skips unsupported event types.
   private suspend fun rawEvents(client: EmulatorClient) =
@@ -379,7 +385,7 @@ class NotificationOrderEventsEmulatorTest {
         )
         .await()
     return (orders(requester).createOrder(OrderDraft(id, listOf(OrderItem("milk", "Milk", 220, 1))))
-            as OrderResult.Success)
+            as RepositoryResult.Success)
         .data
   }
 }

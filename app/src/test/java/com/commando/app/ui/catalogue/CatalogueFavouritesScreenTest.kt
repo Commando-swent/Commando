@@ -16,14 +16,14 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.ProductError
-import com.commando.app.data.repository.ProductResult
+import com.commando.app.data.repository.catalogue.ProductError
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.FavouriteProducts
 import com.commando.app.model.Product
 import com.commando.app.model.Trip
 import com.commando.app.ui.orders.OrderDraftState
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -39,7 +39,7 @@ class CatalogueFavouritesScreenTest {
   @get:Rule val compose = createComposeRule()
   private val milk = Product("migros:1", "migros", "Oat drink", 220)
   private val apple = Product("migros:2", "migros", "Apples", 300)
-  private val products = StubProductRepository(ProductResult.Success(listOf(milk, apple)))
+  private val products = StubProductRepository(RepositoryResult.Success(listOf(milk, apple)))
   private lateinit var viewModel: CatalogueViewModel
 
   private fun show(trip: Trip = catalogueTrip("trip-migros", "Migros EPFL")): OrderDraftState {
@@ -52,9 +52,7 @@ class CatalogueFavouritesScreenTest {
             draft,
             searchDebounceMillis = 0,
         )
-    compose.setContent {
-      SampleAppTheme { CatalogueRoute(viewModel, onBack = {}, onContinue = {}) }
-    }
+    compose.setContent { CommandoTheme { CatalogueRoute(viewModel, onBack = {}, onContinue = {}) } }
     compose.waitForIdle()
     return draft
   }
@@ -108,7 +106,7 @@ class CatalogueFavouritesScreenTest {
             )
         )
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         CatalogueScreen(
             state = state,
             onBack = {},
@@ -147,7 +145,7 @@ class CatalogueFavouritesScreenTest {
 
   @Test
   fun failedChangesRollBackWithoutUndo() {
-    products.favouriteResult = ProductResult.Error(ProductError.NetworkError)
+    products.favouriteResult = RepositoryResult.Error(ProductError.NetworkError)
     show()
 
     compose.onNodeWithContentDescription("Add Apples to favourites").performClick()
@@ -158,12 +156,12 @@ class CatalogueFavouritesScreenTest {
 
   @Test
   fun failedLoadsRetryFromTheFavouritesTab() {
-    products.favourites = ProductResult.Error(ProductError.NetworkError)
+    products.favourites = RepositoryResult.Error(ProductError.NetworkError)
     show()
     compose.onNodeWithTag(CatalogueTestTags.TAB_FAVOURITES).performClick()
     compose.onNodeWithText("Couldn’t load your favourites").assertIsDisplayed()
 
-    products.favourites = ProductResult.Success(FavouriteProducts(listOf(milk), emptyList()))
+    products.favourites = RepositoryResult.Success(FavouriteProducts(listOf(milk), emptyList()))
     compose.onNodeWithTag(CatalogueTestTags.MESSAGE_ACTION).performClick()
     compose.waitForIdle()
     compose.onNodeWithTag(CatalogueTestTags.row(milk.id)).assertIsDisplayed()
@@ -173,7 +171,7 @@ class CatalogueFavouritesScreenTest {
   fun favouritesReuseProductRowsAndTheSharedBasketWhileUnavailableItemsStayRemovable() {
     val yoghurt = Product("migros:7", "migros", "Yoghurt", 95)
     products.favourites =
-        ProductResult.Success(FavouriteProducts(listOf(yoghurt), listOf("migros:missing")))
+        RepositoryResult.Success(FavouriteProducts(listOf(yoghurt), listOf("migros:missing")))
     val draft = show()
     compose.onNodeWithTag(CatalogueTestTags.TAB_FAVOURITES).performClick()
     compose.onNodeWithTag(CatalogueTestTags.TAB_FAVOURITES).assertIsSelected()
@@ -215,7 +213,7 @@ class CatalogueFavouritesFrenchScreenTest {
   @Test
   fun favouritesAreLocalizedInFrench() {
     val milk = Product("coop:1", "coop", "Lait", 180)
-    val products = StubProductRepository(ProductResult.Success(listOf(milk)))
+    val products = StubProductRepository(RepositoryResult.Success(listOf(milk)))
     val trip = catalogueTrip("trip-coop", "Coop Lausanne")
     val viewModel =
         CatalogueViewModel(
@@ -225,9 +223,7 @@ class CatalogueFavouritesFrenchScreenTest {
             OrderDraftState(trip.id),
             searchDebounceMillis = 0,
         )
-    compose.setContent {
-      SampleAppTheme { CatalogueRoute(viewModel, onBack = {}, onContinue = {}) }
-    }
+    compose.setContent { CommandoTheme { CatalogueRoute(viewModel, onBack = {}, onContinue = {}) } }
 
     compose.onNodeWithContentDescription("Ajouter Lait aux favoris").assertIsDisplayed()
     compose.onNodeWithTag(CatalogueTestTags.TAB_FAVOURITES).performClick()

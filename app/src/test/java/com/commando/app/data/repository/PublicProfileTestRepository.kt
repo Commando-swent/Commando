@@ -1,5 +1,6 @@
 package com.commando.app.data.repository
 
+import com.commando.app.data.repository.profile.PublicProfileRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext

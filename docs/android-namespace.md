@@ -5,13 +5,32 @@
 | Identifier | Value | Purpose |
 | --- | --- | --- |
 | Kotlin packages and Gradle namespace | `com.commando.app` | Source classes and generated `R` resources |
-| Installed application ID | `com.android.sample` | Existing app installation, data sandbox and Firebase Android client |
-| Instrumentation application ID | `com.android.sample.test` | Test APK installed beside the app |
+| Installed application ID | `com.commando.app` | Command’o installation and matching Firebase Android client |
+| Local emulator application ID | `com.commando.app.local` | Separate demo-project APK |
+| Instrumentation application ID | `com.commando.app.test` | Test APK installed beside the app |
+| Gradle project | `Commando` | Build/project identity |
 | Launcher class | `com.commando.app.MainActivity` | Explicit activity name in the manifest |
 
-The application ID is explicitly set in Gradle. Package migration must not change
-it indirectly. Keep `google-services.json`, Firebase registration and signing
-configuration unchanged for this namespace-only migration.
+The M2 cleanup completes the application-ID change. `google-services.json` is the official
+configuration for the already registered `com.commando.app` client. Its eight SHA-1 and one
+SHA-256 registrations match the trusted certificates of the older client; the existing
+Firebase project, client API key and Google web OAuth client remain unchanged. Signing
+keys and passwords are not part of this change. CI screenshot collection and language-restart
+commands now use the new installed/test IDs. Theme names use `Commando` too.
+
+Android treats this package as a separate installation; it does not update or inherit the
+private data of an older `com.android.sample` APK. The old Firebase client is retained for
+existing installations and rollback. Authentication and account-isolation checks still apply.
+
+Before distributing the new signed APK, verify Google Sign-In, an authorized Firestore read
+and account isolation on that artifact. Registered certificates and successful automated
+builds are not evidence of a completed device OAuth journey.
+
+## Historical namespace-only validation
+
+The following rollout notes and signed-APK evidence describe the previous namespace migration,
+when the installed application ID was still `com.android.sample`. They do not validate the
+new application ID.
 
 ## Migration boundaries
 
@@ -70,9 +89,9 @@ Local builds, APK-manifest inspection and Firebase demo-project emulator suites
 are separate automated checks. Google Sign-In remains unchecked; #349 is not fully
 validated until that required check is completed on the signed CI APK.
 
-## Future application-ID migration (not implemented here)
+## Application-ID rollout checklist
 
-Changing the application ID is a separate product and release decision:
+Registration and source changes above implement the requested identity cleanup. Device validation and rollout still require:
 
 1. Register the new Android application ID as a new Android client in the chosen
    Firebase project. An existing Firebase Android client's package name cannot simply

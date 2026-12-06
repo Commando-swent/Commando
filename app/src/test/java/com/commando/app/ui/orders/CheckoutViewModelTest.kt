@@ -5,19 +5,19 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderRepository
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.PaymentError
-import com.commando.app.data.repository.PaymentRepository
-import com.commando.app.data.repository.PaymentResult
-import com.commando.app.data.repository.ProviderCheckout
-import com.commando.app.data.repository.StripeCheckoutAttempt
-import com.commando.app.data.repository.StripeCheckoutOptions
-import com.commando.app.data.repository.TripRepository
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.payments.PaymentError
+import com.commando.app.data.repository.payments.PaymentRepository
+import com.commando.app.data.repository.payments.PaymentResult
+import com.commando.app.data.repository.payments.ProviderCheckout
+import com.commando.app.data.repository.payments.StripeCheckoutAttempt
+import com.commando.app.data.repository.payments.StripeCheckoutOptions
+import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.data.repository.trips.TripRepository
 import com.commando.app.model.*
 import com.commando.app.ui.orders.OrderPaymentFixture.order
 import com.commando.app.ui.orders.OrderPaymentFixture.payment
@@ -87,7 +87,9 @@ class CheckoutViewModelTest {
     var loseResponse = false
     var cancellations = 0
     var available: PaymentResult<StripeCheckoutOptions> =
-        PaymentResult.Success(StripeCheckoutOptions("pk_test_fixture", setOf(PaymentMethod.CARD)))
+        RepositoryResult.Success(
+            StripeCheckoutOptions("pk_test_fixture", setOf(PaymentMethod.CARD))
+        )
     var startError: PaymentError? = null
     var optionsUnavailable = false
     var startThrows = false
@@ -101,16 +103,16 @@ class CheckoutViewModelTest {
       return available
     }
 
-    override suspend fun getPayment(orderId: String) = PaymentResult.Success(storedPayment)
+    override suspend fun getPayment(orderId: String) = RepositoryResult.Success(storedPayment)
 
     override suspend fun cancelAttempt(orderId: String): PaymentResult<Unit> {
       cancellations++
       cancelGate?.await()
       cancelFailure?.let {
-        return PaymentResult.Error(it)
+        return RepositoryResult.Error(it)
       }
       storedPayment = payment(PaymentStatus.FAILED, PaymentMethod.CARD).copy(provider = "stripe")
-      return PaymentResult.Success(Unit)
+      return RepositoryResult.Success(Unit)
     }
 
     override suspend fun start(
@@ -121,12 +123,12 @@ class CheckoutViewModelTest {
       check(!startThrows)
       startGate?.await()
       startError?.let {
-        return PaymentResult.Error(it)
+        return RepositoryResult.Error(it)
       }
       storedPayment = payment(PaymentStatus.PENDING, method).copy(provider = "stripe")
-      if (loseResponse) return PaymentResult.Error(PaymentError.UNKNOWN)
+      if (loseResponse) return RepositoryResult.Error(PaymentError.UNKNOWN)
       val secret = if (actionable) "pi_demo_secret_fixture" else null
-      return PaymentResult.Success(StripeCheckoutAttempt(secret))
+      return RepositoryResult.Success(StripeCheckoutAttempt(secret))
     }
   }
 
@@ -197,16 +199,18 @@ class CheckoutViewModelTest {
   @Test
   fun optionsFailuresAndTwintAvailabilityControlCheckout() = runTest {
     val provider = SandboxPayments(payments())
-    provider.available = PaymentResult.Error(PaymentError.NOT_AUTHENTICATED)
+    provider.available = RepositoryResult.Error(PaymentError.NOT_AUTHENTICATED)
     val ended = viewModel(provider)
     advanceUntilIdle()
     assertEquals(CheckoutUiState.SessionEnded, ended.uiState.value)
-    provider.available = PaymentResult.Error(PaymentError.UNKNOWN)
+    provider.available = RepositoryResult.Error(PaymentError.UNKNOWN)
     val failed = viewModel(provider)
     advanceUntilIdle()
     assertEquals(CheckoutUiState.LoadFailed, failed.uiState.value)
     provider.available =
-        PaymentResult.Success(StripeCheckoutOptions("pk_test_fixture", setOf(PaymentMethod.TWINT)))
+        RepositoryResult.Success(
+            StripeCheckoutOptions("pk_test_fixture", setOf(PaymentMethod.TWINT))
+        )
     val available = viewModel(provider)
     advanceUntilIdle()
     assertEquals(PaymentMethod.TWINT, available.content().method)
@@ -247,7 +251,8 @@ class CheckoutViewModelTest {
   @Test
   fun unavailableProviderCannotStartAnAttempt() = runTest {
     val provider = SandboxPayments(payments())
-    provider.available = PaymentResult.Success(StripeCheckoutOptions("pk_test_fixture", emptySet()))
+    provider.available =
+        RepositoryResult.Success(StripeCheckoutOptions("pk_test_fixture", emptySet()))
     val vm = viewModel(provider)
     vm.cancelAttempt()
     advanceUntilIdle()
@@ -457,7 +462,7 @@ class CheckoutViewModelTest {
   @Test
   fun invalidDataRejectionKeepsContentWithTheError() = runTest {
     val payments = payments()
-    payments.outcome = { PaymentResult.Error(PaymentError.INVALID_DATA) }
+    payments.outcome = { RepositoryResult.Error(PaymentError.INVALID_DATA) }
     val vm = viewModel(payments)
     advanceUntilIdle()
     vm.pay()
@@ -471,12 +476,12 @@ class CheckoutViewModelTest {
     var stored = order
     val orders =
         object : OrderRepository by FakeOrderRepository({ user }, listOf(order)) {
-          override suspend fun getOrderById(orderId: String) = OrderResult.Success(stored)
+          override suspend fun getOrderById(orderId: String) = RepositoryResult.Success(stored)
         }
     val payments = payments()
     payments.outcome = {
       stored = order.copy(status = OrderStatus.CANCELLED)
-      PaymentResult.Error(PaymentError.INELIGIBLE)
+      RepositoryResult.Error(PaymentError.INELIGIBLE)
     }
     val vm =
         CheckoutViewModel(
@@ -518,7 +523,7 @@ class CheckoutViewModelTest {
   @Test
   fun notAuthenticatedPaymentEndsTheSession() = runTest {
     val payments = payments()
-    payments.outcome = { PaymentResult.Error(PaymentError.NOT_AUTHENTICATED) }
+    payments.outcome = { RepositoryResult.Error(PaymentError.NOT_AUTHENTICATED) }
     val vm = viewModel(payments)
     advanceUntilIdle()
     vm.pay()
@@ -546,7 +551,7 @@ class CheckoutViewModelTest {
     val trips =
         object : TripRepository by FakeTripRepository(trip.ownerId, initialTrips = listOf(trip)) {
           override suspend fun getTripById(tripId: String) =
-              TripResult.Success(trip.copy(id = "other-trip"))
+              RepositoryResult.Success(trip.copy(id = "other-trip"))
         }
     val payments = payments()
     val vm =
@@ -591,7 +596,7 @@ class CheckoutViewModelTest {
   fun paymentAndTripReadFailuresNeverShowPayableContent() = runTest {
     fun failingRead(error: PaymentError) =
         object : PaymentRepository by payments() {
-          override suspend fun getPayment(orderId: String) = PaymentResult.Error(error)
+          override suspend fun getPayment(orderId: String) = RepositoryResult.Error(error)
         }
     val signedOut = viewModel(failingRead(PaymentError.NOT_AUTHENTICATED))
     val denied = viewModel(failingRead(PaymentError.PERMISSION_DENIED))
@@ -650,7 +655,7 @@ class CheckoutViewModelTest {
             { user },
         )
     val thrown = viewModel(orders { throw IllegalStateException("offline") })
-    val signedOut = viewModel(orders { OrderResult.Error(OrderError.NotAuthenticated) })
+    val signedOut = viewModel(orders { RepositoryResult.Error(OrderError.NotAuthenticated) })
     thrown.selectMethod(PaymentMethod.CARD)
     assertEquals(CheckoutUiState.Loading, thrown.uiState.value)
     advanceUntilIdle()

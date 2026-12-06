@@ -11,22 +11,20 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.commando.app.R
 import com.commando.app.data.repository.*
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.FakeRatingRepository
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderRepositoryFirestore
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.ProductRepository
-import com.commando.app.data.repository.ProductResult
-import com.commando.app.data.repository.TripRepositoryFirestore
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.catalogue.ProductRepository
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepositoryFirestore
+import com.commando.app.data.repository.ratings.FakeRatingRepository
+import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.data.repository.trips.TripRepositoryFirestore
 import com.commando.app.model.*
 import com.commando.app.model.authentication.AuthRepositoryFirebase
 import com.commando.app.ui.auth.GoogleCredentialClient
 import com.commando.app.ui.catalogue.CatalogueTestTags
 import com.commando.app.ui.orders.*
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import com.commando.app.ui.trips.AvailableTripsScreenTestTags
 import com.google.firebase.firestore.*
 import java.io.File
@@ -68,14 +66,14 @@ class PersistentOrderJourneyTest {
       val place = Location("Migros ${uid.take(8)}", 46.52, 6.57)
       val trip =
           (ownerTrips.publishTrip(NewTrip(place, Instant.now().plusSeconds(600), place))
-                  as TripResult.Success)
+                  as RepositoryResult.Success)
               .data
       assertNotEquals(uid, trip.ownerId)
       val milk = Product("milk", "migros", "Milk", 220)
       val products =
           object : ProductRepository {
             override suspend fun getProducts(storeId: String, limit: Int) =
-                ProductResult.Success(listOf(milk))
+                RepositoryResult.Success(listOf(milk))
 
             override suspend fun searchProducts(
                 storeId: String,
@@ -83,19 +81,19 @@ class PersistentOrderJourneyTest {
                 cursor: String?,
                 limit: Int,
                 category: String?,
-            ) = ProductResult.Success(ProductPage(listOf(milk), null))
+            ) = RepositoryResult.Success(ProductPage(listOf(milk), null))
 
             override suspend fun getFavouriteProducts(storeId: String) =
-                ProductResult.Success(FavouriteProducts(emptyList(), emptyList()))
+                RepositoryResult.Success(FavouriteProducts(emptyList(), emptyList()))
 
             override suspend fun getCategories(storeId: String) =
-                ProductResult.Success(emptyList<String>())
+                RepositoryResult.Success(emptyList<String>())
 
             override suspend fun setFavourite(
                 storeId: String,
                 productId: String,
                 favourite: Boolean,
-            ) = ProductResult.Success(Unit)
+            ) = RepositoryResult.Success(Unit)
           }
       val google =
           object : GoogleCredentialClient {
@@ -104,7 +102,7 @@ class PersistentOrderJourneyTest {
             override suspend fun clearSession() {}
           }
       compose.setContent {
-        SampleAppTheme {
+        CommandoTheme {
           CommandoApp(
               auth,
               trips,
@@ -153,7 +151,8 @@ class PersistentOrderJourneyTest {
           .onNodeWithText(instrumentation.targetContext.getString(R.string.order_view))
           .performClick()
       val saved =
-          (OrderRepositoryFirestore({ uid }, first.firestore).getMyOrders() as OrderResult.Success)
+          (OrderRepositoryFirestore({ uid }, first.firestore).getMyOrders()
+                  as RepositoryResult.Success)
               .data
               .single()
       compose.waitUntil(ORDER_JOURNEY_WAIT_MILLIS) {
@@ -175,12 +174,15 @@ class PersistentOrderJourneyTest {
       val fresh = orderJourneyClient(host).also(clients::add)
       fresh.auth.signInWithEmailAndPassword(email, password).await()
       val reloaded = OrderRepositoryFirestore({ fresh.auth.currentUser?.uid }, fresh.firestore)
-      assertEquals(OrderResult.Success(saved), reloaded.getOrderById(saved.id))
-      assertEquals(OrderResult.Success(listOf(saved)), reloaded.getMyOrders())
+      assertEquals(RepositoryResult.Success(saved), reloaded.getOrderById(saved.id))
+      assertEquals(RepositoryResult.Success(listOf(saved)), reloaded.getMyOrders())
       fresh.auth.signOut()
       fresh.auth.signInAnonymously().await()
-      assertEquals(OrderResult.Success(emptyList<Order>()), reloaded.getMyOrders())
-      assertEquals(OrderResult.Error(OrderError.PermissionDenied), reloaded.getOrderById(saved.id))
+      assertEquals(RepositoryResult.Success(emptyList<Order>()), reloaded.getMyOrders())
+      assertEquals(
+          RepositoryResult.Error(OrderError.PermissionDenied),
+          reloaded.getOrderById(saved.id),
+      )
     } finally {
       compose.runOnIdle { compose.activity.setContent {} }
       for (client in clients.asReversed()) {

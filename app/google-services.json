@@ -7,66 +7,74 @@
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:330982949776:android:c3646d64bfb880b2fba915",
+        "mobilesdk_app_id": "1:330982949776:android:acb72b7b73e5565bfba915",
         "android_client_info": {
-          "package_name": "com.android.sample"
+          "package_name": "com.commando.app"
         }
       },
       "oauth_client": [
         {
-          "client_id": "330982949776-3oi44tt56mmq8qsmup8ald34umdn79ie.apps.googleusercontent.com",
+          "client_id": "330982949776-1qv929743kv0nehf8o755fhso0q1mu95.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
-            "package_name": "com.android.sample",
-            "certificate_hash": "3087b44defe39d2533fe4e46605c352f64ee0180"
-          }
-        },
-        {
-          "client_id": "330982949776-ikklt4pcg4gneqsbq6j22d7o5r6l5lqb.apps.googleusercontent.com",
-          "client_type": 1,
-          "android_info": {
-            "package_name": "com.android.sample",
+            "package_name": "com.commando.app",
             "certificate_hash": "cdfcff1e575bbd746b660f5035aaf50d7818e71d"
           }
         },
         {
-          "client_id": "330982949776-lechbhvadgi8rm3j2ad2mmtr7l6ngvp2.apps.googleusercontent.com",
+          "client_id": "330982949776-245l9ekopjk712nhdal558gfc909pmoq.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
-            "package_name": "com.android.sample",
+            "package_name": "com.commando.app",
             "certificate_hash": "e6c6f1e6a949e09ee4fadb21237d0a3be4de263a"
           }
         },
         {
-          "client_id": "330982949776-m0n73qto52nilf6fj4dhbn37n087isau.apps.googleusercontent.com",
+          "client_id": "330982949776-ba3l1er267n3517cbgddue0nm0k1tehv.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
-            "package_name": "com.android.sample",
-            "certificate_hash": "c5af102687fae12902d442f673d0bb254d87b7c2"
-          }
-        },
-        {
-          "client_id": "330982949776-m89lqc98bmdddpvoovg8tsjo170rticu.apps.googleusercontent.com",
-          "client_type": 1,
-          "android_info": {
-            "package_name": "com.android.sample",
+            "package_name": "com.commando.app",
             "certificate_hash": "668cccefc051d41fe6cd9d2fd7842e31731389a1"
           }
         },
         {
-          "client_id": "330982949776-piq5o2s78vatfq6ffjp6qhp968a859c4.apps.googleusercontent.com",
+          "client_id": "330982949776-c2m2evbh7v8eqie1u9ns0e9e7qeoilb8.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
-            "package_name": "com.android.sample",
-            "certificate_hash": "017a7f42662679b0cf19d8b5308fe56a4b28f802"
+            "package_name": "com.commando.app",
+            "certificate_hash": "8d0efe98869a32430992989da2c277edba65fccc"
           }
         },
         {
-          "client_id": "330982949776-pks4mtbbepbnf03largmcc73mlq187s4.apps.googleusercontent.com",
+          "client_id": "330982949776-hgpg166qp8vu5m8itv4vti4clmtue0od.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
-            "package_name": "com.android.sample",
-            "certificate_hash": "8d0efe98869a32430992989da2c277edba65fccc"
+            "package_name": "com.commando.app",
+            "certificate_hash": "3087b44defe39d2533fe4e46605c352f64ee0180"
+          }
+        },
+        {
+          "client_id": "330982949776-r1v6dtom267as6ugn8sphrts8ljsd1ih.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.commando.app",
+            "certificate_hash": "c5af102687fae12902d442f673d0bb254d87b7c2"
+          }
+        },
+        {
+          "client_id": "330982949776-v0eo56663p44uvem8uk23b37iar3946v.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.commando.app",
+            "certificate_hash": "7735dce4dd2f1c2ccf0c06876a4abc2b07a0a21d"
+          }
+        },
+        {
+          "client_id": "330982949776-vpj04gltfkooosfptq6vse2efqerlbko.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.commando.app",
+            "certificate_hash": "017a7f42662679b0cf19d8b5308fe56a4b28f802"
           }
         },
         {

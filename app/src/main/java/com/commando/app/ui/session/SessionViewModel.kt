@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.commando.app.model.authentication.AuthException
 import com.commando.app.model.authentication.AuthRepository
 import com.commando.app.model.authentication.CampusEligibility
+import com.commando.app.ui.common.runUiOperation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -107,7 +108,14 @@ class SessionViewModel(private val repository: AuthRepository) : ViewModel() {
   /** Returns success so provider cleanup runs only after repository sign-out succeeds. */
   fun signOut(): Boolean {
     mutableState.update { it.copy(signOutError = null) }
-    return try {
+    return runUiOperation(
+        onFailure = { error ->
+          mutableState.update {
+            it.copy(signOutError = error as? AuthException ?: AuthException.Unknown(error))
+          }
+          false
+        }
+    ) {
       repository
           .signOut()
           .onSuccess { resetRefresh(null) }
@@ -117,13 +125,6 @@ class SessionViewModel(private val repository: AuthRepository) : ViewModel() {
             }
           }
           .isSuccess
-    } catch (cancelled: CancellationException) {
-      throw cancelled
-    } catch (error: Exception) {
-      mutableState.update {
-        it.copy(signOutError = error as? AuthException ?: AuthException.Unknown(error))
-      }
-      false
     }
   }
 

@@ -2,11 +2,11 @@ package com.commando.app.ui.trips
 
 // AI assistance: OpenAI Codex.
 import com.commando.app.data.repository.*
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.FakeRatingRepository
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.RatingRepository
-import com.commando.app.data.repository.RatingResult
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.ratings.FakeRatingRepository
+import com.commando.app.data.repository.ratings.RatingRepository
+import com.commando.app.data.repository.ratings.RatingResult
+import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.RatingSummary
 import com.commando.app.model.ReliabilitySummary
 

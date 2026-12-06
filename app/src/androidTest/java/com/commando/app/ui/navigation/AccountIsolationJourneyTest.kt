@@ -14,15 +14,13 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.commando.app.R
 import com.commando.app.data.repository.*
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.FakeRatingRepository
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.OrderRepositoryFirestore
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.ProductRepositoryFirestore
-import com.commando.app.data.repository.TripRepositoryFirestore
-import com.commando.app.data.repository.TripResult
-import com.commando.app.data.repository.context
+import com.commando.app.data.repository.catalogue.ProductRepositoryFirestore
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.OrderRepositoryFirestore
+import com.commando.app.data.repository.ratings.FakeRatingRepository
+import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.data.repository.trips.TripRepositoryFirestore
 import com.commando.app.model.*
 import com.commando.app.model.authentication.AuthRepositoryFirebase
 import com.commando.app.ui.auth.AuthTestTags
@@ -33,7 +31,7 @@ import com.commando.app.ui.catalogue.CatalogueTestTags
 import com.commando.app.ui.orders.MyOrdersTestTags
 import com.commando.app.ui.orders.ReviewOrderTags
 import com.commando.app.ui.profile.ProfileTestTags
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import com.commando.app.ui.trips.AvailableTripsScreenTestTags
 import com.commando.app.ui.trips.CreateTripScreenTestTags
 import com.google.firebase.auth.FirebaseAuth
@@ -97,7 +95,7 @@ class AccountIsolationJourneyTest {
       val trip =
           (TripRepositoryFirestore(AuthRepositoryFirebase(owner.auth), owner.firestore)
                   .publishTrip(NewTrip(store, Instant.now().plus(1, ChronoUnit.DAYS), handoff))
-                  as TripResult.Success)
+                  as RepositoryResult.Success)
               .data
       catalogueFixture(host, storeId, documentId, product)
       launchApp(clients.first())
@@ -196,7 +194,7 @@ class AccountIsolationJourneyTest {
     val auth = AuthRepositoryFirebase(client.auth)
     compose.runOnUiThread {
       compose.activity.setContent {
-        SampleAppTheme {
+        CommandoTheme {
           CommandoApp(
               auth,
               TripRepositoryFirestore(auth, client.firestore),
@@ -226,7 +224,7 @@ class AccountIsolationJourneyTest {
     val client = orderJourneyClient(host).also(clients::add)
     client.auth.signInWithEmailAndPassword(email, password).await()
     val orders = OrderRepositoryFirestore({ client.auth.currentUser?.uid }, client.firestore)
-    return (orders.getMyOrders() as OrderResult.Success).data
+    return (orders.getMyOrders() as RepositoryResult.Success).data
   }
 
   private fun assertBobSeesOnlyHisOwnData(bob: Person, tripId: String, product: Product) {

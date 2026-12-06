@@ -17,7 +17,7 @@ android {
   compileSdk = 37
 
   defaultConfig {
-    applicationId = "com.android.sample"
+    applicationId = "com.commando.app"
     minSdk = 28
     targetSdk = 34
     versionCode = 1

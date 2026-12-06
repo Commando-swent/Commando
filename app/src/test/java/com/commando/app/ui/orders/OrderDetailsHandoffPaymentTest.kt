@@ -18,21 +18,20 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.commando.app.R
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.FakePaymentRepository
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.PaymentError
-import com.commando.app.data.repository.PaymentRepository
-import com.commando.app.data.repository.PaymentResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.payments.FakePaymentRepository
+import com.commando.app.data.repository.payments.PaymentError
+import com.commando.app.data.repository.payments.PaymentRepository
+import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.OrderStatus
 import com.commando.app.model.Payment
 import com.commando.app.model.PaymentStatus
 import com.commando.app.ui.orders.OrderPaymentFixture.order
 import com.commando.app.ui.orders.OrderPaymentFixture.payment
 import com.commando.app.ui.orders.OrderPaymentFixture.trip
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -66,7 +65,7 @@ class OrderDetailsHandoffPaymentTest {
               listOf(order),
               mapOf(trip.id to trip.ownerId),
           ) {
-        override suspend fun getPayment(orderId: String) = PaymentResult.Success(stored)
+        override suspend fun getPayment(orderId: String) = RepositoryResult.Success(stored)
       }
   private val orders =
       FakeOrderRepository(
@@ -116,7 +115,7 @@ class OrderDetailsHandoffPaymentTest {
     val unreadable =
         object : PaymentRepository by payments {
           override suspend fun getPayment(orderId: String) =
-              PaymentResult.Error(PaymentError.UNKNOWN)
+              RepositoryResult.Error(PaymentError.UNKNOWN)
         }
     assertAwaitsPayment(viewModel(unreadable))
   }
@@ -145,9 +144,9 @@ class OrderDetailsHandoffPaymentTest {
     val content = vm.content()
     assertEquals(OrderMutationState.Failed(OrderError.PaymentNotConfirmed), content.mutation)
     assertEquals(OrderStatus.ACCEPTED, content.order.status)
-    assertEquals(PaymentResult.Success(stored), content.payment)
+    assertEquals(RepositoryResult.Success(stored), content.payment)
     assertTrue(content.awaitsHandoffPayment)
-    assertEquals(OrderResult.Success(order), orders.getOrderById(order.id))
+    assertEquals(RepositoryResult.Success(order), orders.getOrderById(order.id))
   }
 
   @Test
@@ -184,7 +183,7 @@ class OrderDetailsHandoffPaymentTest {
 private const val NEGOTIATION = "test_negotiation_panel"
 
 private val ownerAwaitingPayment =
-    OrderDetailsUiState.Content(order, trip, trip.ownerId, payment = PaymentResult.Success(null))
+    OrderDetailsUiState.Content(order, trip, trip.ownerId, payment = RepositoryResult.Success(null))
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "en-rUS-w412dp-h917dp")
@@ -199,7 +198,7 @@ class OrderDetailsHandoffPaymentScreenTest {
       content: OrderDetailsUiState.Content,
       negotiation: (@Composable () -> Unit)? = null,
   ) = compose.setContent {
-    SampleAppTheme {
+    CommandoTheme {
       OrderDetailsScreen(
           content,
           {},
@@ -242,7 +241,7 @@ class OrderDetailsHandoffPaymentScreenTest {
 
   @Test
   fun unreadablePaymentOffersOnlyARefresh() {
-    render(ownerAwaitingPayment.copy(payment = PaymentResult.Error(PaymentError.UNKNOWN)))
+    render(ownerAwaitingPayment.copy(payment = RepositoryResult.Error(PaymentError.UNKNOWN)))
     ready().performScrollTo().assertIsNotEnabled()
     compose.onNodeWithTag(OrderDetailsTestTags.HANDOFF_AWAITS_PAYMENT).assertDoesNotExist()
     refresh().performScrollTo().assertIsEnabled()
@@ -269,7 +268,9 @@ class OrderDetailsHandoffPaymentScreenTest {
   @Test
   fun confirmedOrderEnablesTheActionWithoutExplanation() {
     render(
-        ownerAwaitingPayment.copy(payment = PaymentResult.Success(payment(PaymentStatus.CONFIRMED)))
+        ownerAwaitingPayment.copy(
+            payment = RepositoryResult.Success(payment(PaymentStatus.CONFIRMED))
+        )
     )
     ready().performScrollTo().assertIsEnabled().performClick()
     compose.onNodeWithTag(OrderDetailsTestTags.HANDOFF_AWAITS_PAYMENT).assertDoesNotExist()
@@ -296,7 +297,7 @@ class OrderDetailsHandoffPaymentFrenchTest {
   @Test
   fun handoffPaymentFeedbackIsLocalizedInFrench() {
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         OrderDetailsScreen(
             ownerAwaitingPayment.copy(
                 mutation = OrderMutationState.Failed(OrderError.PaymentNotConfirmed)

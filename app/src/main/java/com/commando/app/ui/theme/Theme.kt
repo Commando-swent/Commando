@@ -38,7 +38,7 @@ private val AppColorScheme =
 
 /** The Figma design uses a fixed dark palette, independent of Android's wallpaper colors. */
 @Composable
-fun SampleAppTheme(content: @Composable () -> Unit) {
+fun CommandoTheme(content: @Composable () -> Unit) {
   val view = LocalView.current
   if (!view.isInEditMode) {
     SideEffect {

@@ -12,13 +12,12 @@ import androidx.credentials.Credential
 import com.commando.app.R
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
 import com.commando.app.data.repository.*
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderRepository
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.ProductResult
-import com.commando.app.data.repository.TripError
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.data.repository.trips.TripError
 import com.commando.app.model.*
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.auth.GoogleCredentialClient
@@ -27,7 +26,7 @@ import com.commando.app.ui.catalogue.SEARCH_DEBOUNCE_MILLIS
 import com.commando.app.ui.catalogue.StubProductRepository
 import com.commando.app.ui.orders.MyOrdersTestTags
 import com.commando.app.ui.orders.ReviewOrderTags
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import com.commando.app.ui.trips.AvailableTripsScreenTestTags
 import com.commando.app.ui.trips.RecordingRatings
 import java.time.Duration
@@ -70,7 +69,8 @@ class CatalogueNavigationTest {
           initialTrips = listOf(migrosTrip, coopTrip, alternative),
       )
   // The ViewModel keeps only the chain of the selected trip, so one stub serves both catalogues.
-  private val products = StubProductRepository(ProductResult.Success(listOf(oat, bread, coopMilk)))
+  private val products =
+      StubProductRepository(RepositoryResult.Success(listOf(oat, bread, coopMilk)))
   private val credentials =
       object : GoogleCredentialClient {
         override suspend fun request(context: Context): Credential? = null
@@ -104,7 +104,7 @@ class CatalogueNavigationTest {
 
   private fun show() {
     content = {
-      SampleAppTheme {
+      CommandoTheme {
         CommandoApp(
             auth,
             trips,
@@ -178,7 +178,7 @@ class CatalogueNavigationTest {
     }
     click(ReviewOrderTags.SUBMIT)
     compose.onNodeWithText("Your order is sent").assertIsDisplayed()
-    val submitted = (requireNotNull(orders).getMyOrders() as OrderResult.Success).data.single()
+    val submitted = (requireNotNull(orders).getMyOrders() as RepositoryResult.Success).data.single()
     assertEquals(alternative.id, submitted.tripId)
     assertEquals(listOf(OrderItem(oat.id, oat.name, 220, 2)), submitted.items)
     assertEquals(150, submitted.commissionCents)
@@ -267,8 +267,8 @@ class CatalogueNavigationTest {
     val drinks = "Boissons, café & thé"
     val bakery = "Boulangerie, pâtisserie & petit déjeuner"
     products.result =
-        ProductResult.Success(listOf(oat.copy(category = drinks), bread.copy(category = bakery)))
-    products.categories = ProductResult.Success(listOf(drinks, bakery))
+        RepositoryResult.Success(listOf(oat.copy(category = drinks), bread.copy(category = bakery)))
+    products.categories = RepositoryResult.Success(listOf(drinks, bakery))
     show()
     openCatalogue(migrosTrip)
     click(CatalogueTestTags.add(oat.id))
@@ -377,7 +377,7 @@ class CatalogueNavigationTest {
     compose.onNodeWithText("Your order is sent").assertIsDisplayed()
     compose.waitForIdle()
 
-    val submitted = (requireNotNull(orders).getMyOrders() as OrderResult.Success).data.single()
+    val submitted = (requireNotNull(orders).getMyOrders() as RepositoryResult.Success).data.single()
     assertEquals(coopTrip.id, submitted.tripId)
     assertEquals(listOf(OrderItem(coopMilk.id, coopMilk.name, 180, 2)), submitted.items)
     assertEquals(100, submitted.commissionCents)

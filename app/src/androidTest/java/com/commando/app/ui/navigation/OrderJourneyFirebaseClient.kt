@@ -2,7 +2,7 @@ package com.commando.app.ui.navigation
 
 // AI assistance: OpenAI Codex; verified campus accounts (#529): Claude Code.
 import androidx.test.platform.app.InstrumentationRegistry
-import com.commando.app.data.repository.productSearchTerms
+import com.commando.app.data.repository.catalogue.productSearchTerms
 import com.commando.app.model.Order
 import com.commando.app.model.Product
 import com.commando.app.model.totalCents

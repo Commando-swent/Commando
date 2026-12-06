@@ -3,6 +3,7 @@ package com.commando.app.data.repository
 // AI assistance: Claude Code (#464).
 import android.graphics.Bitmap
 import com.commando.app.data.cache.FirestoreWriteGate
+import com.commando.app.data.repository.profile.ProfilePhotoRepositoryFirestore
 import com.commando.app.model.ProfilePhotoSource
 import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository

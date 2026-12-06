@@ -20,7 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.commando.app.R
-import com.commando.app.data.repository.PayoutSetupStatus
+import com.commando.app.data.repository.payments.PayoutSetupStatus
 
 /** Shows provider-confirmed payout progress and delegates browser/navigation actions. */
 @Composable

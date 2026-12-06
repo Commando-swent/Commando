@@ -1,6 +1,9 @@
 package com.commando.app.data.repository
 
 // AI assistance: Claude Code.
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FakeShoppingChecklistRepository
+import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.model.ShoppingChecklistItem
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -14,15 +17,15 @@ class FakeShoppingChecklistRepositoryTest {
 
   @Test
   fun checkingAndUncheckingKeepsOtherItems() = runTest {
-    assertEquals(OrderResult.Success(emptyMap<String, Long>()), progress())
+    assertEquals(RepositoryResult.Success(emptyMap<String, Long>()), progress())
 
-    assertEquals(OrderResult.Success(Unit), repository.setPurchased("trip", milk, true))
+    assertEquals(RepositoryResult.Success(Unit), repository.setPurchased("trip", milk, true))
     repository.setPurchased("trip", bread, true)
-    assertEquals(OrderResult.Success(mapOf("milk" to 3L, "bread" to 1L)), progress())
+    assertEquals(RepositoryResult.Success(mapOf("milk" to 3L, "bread" to 1L)), progress())
 
     repository.setPurchased("trip", milk, false)
-    assertEquals(OrderResult.Success(mapOf("bread" to 1L)), progress())
-    assertEquals(OrderResult.Success(emptyMap<String, Long>()), progress("other-trip"))
+    assertEquals(RepositoryResult.Success(mapOf("bread" to 1L)), progress())
+    assertEquals(RepositoryResult.Success(emptyMap<String, Long>()), progress("other-trip"))
   }
 
   @Test
@@ -30,23 +33,26 @@ class FakeShoppingChecklistRepositoryTest {
     repository.setPurchased("trip", milk, true)
 
     userId = "someone-else"
-    assertEquals(OrderResult.Success(emptyMap<String, Long>()), progress())
+    assertEquals(RepositoryResult.Success(emptyMap<String, Long>()), progress())
     userId = null
-    assertEquals(OrderResult.Error(OrderError.NotAuthenticated), progress())
+    assertEquals(RepositoryResult.Error(OrderError.NotAuthenticated), progress())
     userId = "owner"
-    assertEquals(OrderResult.Success(mapOf("milk" to 3L)), progress())
+    assertEquals(RepositoryResult.Success(mapOf("milk" to 3L)), progress())
   }
 
   @Test
   fun rejectsInvalidInputAndReportsForcedErrors() = runTest {
-    val invalid = OrderResult.Error(OrderError.InvalidData)
+    val invalid = RepositoryResult.Error(OrderError.InvalidData)
     assertEquals(invalid, progress("a/b"))
     assertEquals(invalid, repository.setPurchased("trip", milk.copy(productId = " "), true))
     assertEquals(invalid, repository.setPurchased("trip", milk.copy(requiredQuantity = 0), true))
 
     repository.forcedError = OrderError.Unknown
-    assertEquals(OrderResult.Error(OrderError.Unknown), progress())
-    assertEquals(OrderResult.Error(OrderError.Unknown), repository.setPurchased("trip", milk, true))
+    assertEquals(RepositoryResult.Error(OrderError.Unknown), progress())
+    assertEquals(
+        RepositoryResult.Error(OrderError.Unknown),
+        repository.setPurchased("trip", milk, true),
+    )
   }
 
   private suspend fun progress(tripId: String = "trip") = repository.getPurchasedQuantities(tripId)

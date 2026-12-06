@@ -18,7 +18,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
-import com.commando.app.data.repository.ProfilePhotoRepository
+import com.commando.app.data.repository.profile.ProfilePhotoRepository
 import com.commando.app.model.ProfilePhotoSource
 import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository
@@ -26,7 +26,7 @@ import com.commando.app.ui.navigation.AppMode
 import com.commando.app.ui.navigation.AppScaffold
 import com.commando.app.ui.navigation.AppTestTags
 import com.commando.app.ui.navigation.CommandoScreens
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.io.ByteArrayOutputStream
 import java.io.File
 import org.junit.Assert.assertTrue
@@ -85,7 +85,7 @@ class ProfileInformationTest {
         }
     val model = ProfileViewModel(FakeAuthRepository(AuthUser("alice", "Alice Martin")), photos)
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         val snackbar = remember { SnackbarHostState() }
         AppScaffold(
             CommandoScreens.Profile,
@@ -239,7 +239,7 @@ class ProfileInformationTest {
 
   private fun show() {
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         Surface(color = MaterialTheme.colorScheme.background) {
           Box { ProfileInformation(profile.value, Modifier.testTag("profile_information")) }
         }
@@ -250,7 +250,7 @@ class ProfileInformationTest {
   @Test
   fun avatarSupportsTheEnlargedLayoutWithoutTheAddBadge() {
     compose.setContent {
-      SampleAppTheme { ProfileAvatar("AM", showPhotoAction = false, diameter = 240.dp) }
+      CommandoTheme { ProfileAvatar("AM", showPhotoAction = false, diameter = 240.dp) }
     }
     compose
         .onNodeWithTag(ProfileTestTags.INITIALS)

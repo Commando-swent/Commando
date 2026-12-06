@@ -6,7 +6,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.Density
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -39,7 +39,7 @@ class WelcomeScreenTest {
       CompositionLocalProvider(
           LocalDensity provides Density(LocalDensity.current.density, fontScale)
       ) {
-        SampleAppTheme { WelcomeScreen({ logins++ }, { signups++ }) }
+        CommandoTheme { WelcomeScreen({ logins++ }, { signups++ }) }
       }
     }
     compose

@@ -3,8 +3,9 @@ package com.commando.app.ui.orders
 // AI assistance: OpenAI Codex. Scripted boundary, not an emulator E2E test.
 import androidx.lifecycle.SavedStateHandle
 import com.commando.app.MainDispatcherRule
-import com.commando.app.data.repository.OrderNegotiationRepository
-import com.commando.app.data.repository.OrderResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderNegotiationRepository
+import com.commando.app.data.repository.orders.OrderResult
 import com.commando.app.model.OfferStatus
 import com.commando.app.model.OrderDecision
 import com.commando.app.model.OrderNegotiation
@@ -46,9 +47,11 @@ internal abstract class NegotiationViewModelTestBase {
   protected val confirmed = mutableListOf<OrderNegotiation>()
   protected val writes = mutableListOf<PendingNegotiation>()
   protected var reads = 0
-  protected var read: suspend () -> OrderResult<OrderNegotiation> = { OrderResult.Success(initial) }
+  protected var read: suspend () -> OrderResult<OrderNegotiation> = {
+    RepositoryResult.Success(initial)
+  }
   protected var write: suspend () -> OrderResult<OrderNegotiation> = {
-    OrderResult.Success(counter)
+    RepositoryResult.Success(counter)
   }
   protected val repository =
       object : OrderNegotiationRepository {

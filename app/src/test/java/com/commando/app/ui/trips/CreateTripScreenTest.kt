@@ -11,9 +11,9 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.TripError
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.data.repository.trips.TripError
 import com.commando.app.model.Trip
 import com.commando.app.model.TripLocations
 import java.time.Clock
@@ -204,7 +204,7 @@ class CreateTripScreenTest {
     composeTestRule.mainClock.autoAdvance = true
 
     composeTestRule.runOnIdle {
-      val stored = runBlocking { (repository.getMyTrips() as TripResult.Success).data }
+      val stored = runBlocking { (repository.getMyTrips() as RepositoryResult.Success).data }
       assertEquals(listOf(viewModel.uiState.value.publishedTrip), stored)
       assertEquals(stored, notified)
     }

@@ -12,7 +12,7 @@ import com.commando.app.model.authentication.AuthException
 import com.commando.app.model.authentication.AuthRepository
 import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.*
 import org.junit.Rule
@@ -35,7 +35,7 @@ class AuthScreenTest {
   ) {
     val viewModel = AuthViewModel(repository)
     compose.setContent {
-      SampleAppTheme { AuthRoute(viewModel, google, authenticated::add, {}, {}) }
+      CommandoTheme { AuthRoute(viewModel, google, authenticated::add, {}, {}) }
     }
   }
 
@@ -84,7 +84,7 @@ class AuthScreenTest {
     val viewModel = AuthViewModel(fake)
     compose.setContent {
       view = LocalView.current
-      SampleAppTheme { AuthRoute(viewModel, { null }, {}, {}, {}) }
+      CommandoTheme { AuthRoute(viewModel, { null }, {}, {}, {}) }
     }
     node("auth_tab_signup").performClick()
     val variation = InputType.TYPE_MASK_CLASS or InputType.TYPE_MASK_VARIATION
@@ -211,7 +211,7 @@ class AuthScreenTest {
     val viewModel = AuthViewModel(fake)
     var backs = 0
     compose.setContent {
-      SampleAppTheme { AuthRoute(viewModel, { null }, authenticated::add, { backs++ }, {}) }
+      CommandoTheme { AuthRoute(viewModel, { null }, authenticated::add, { backs++ }, {}) }
     }
     node("auth_google").performClick()
     node("auth_submit").assertIsEnabled()

@@ -20,12 +20,21 @@ import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
 import com.commando.app.data.repository.*
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.payments.FakePaymentRepository
+import com.commando.app.data.repository.payments.PaymentError
+import com.commando.app.data.repository.payments.PaymentRepository
+import com.commando.app.data.repository.payments.PaymentResult
+import com.commando.app.data.repository.profile.PublicProfileRepository
+import com.commando.app.data.repository.ratings.FakeRatingRepository
+import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.*
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.navigation.AppTestTags
 import com.commando.app.ui.navigation.CommandoApp
 import com.commando.app.ui.orders.*
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import com.commando.app.ui.trips.MyTripsTestTags
 import java.io.File
 import java.time.Instant
@@ -101,17 +110,17 @@ class OrderRefundAndroidTest {
               listOf(payment),
           ) {
         override suspend fun getPayment(orderId: String): PaymentResult<Payment?> =
-            if (paymentUnavailable) PaymentResult.Error(PaymentError.UNKNOWN)
-            else PaymentResult.Success(payment.takeIf { paid })
+            if (paymentUnavailable) RepositoryResult.Error(PaymentError.UNKNOWN)
+            else RepositoryResult.Success(payment.takeIf { paid })
 
         override suspend fun getRefund(orderId: String): PaymentResult<Refund?> =
-            if (refundUnavailable) PaymentResult.Error(PaymentError.UNKNOWN)
-            else PaymentResult.Success(saved)
+            if (refundUnavailable) RepositoryResult.Error(PaymentError.UNKNOWN)
+            else RepositoryResult.Success(saved)
 
         override suspend fun refundForCancellation(orderId: String): PaymentResult<Refund> {
           val result = submitted.await()
           saved = result
-          return PaymentResult.Success(result)
+          return RepositoryResult.Success(result)
         }
       }
   private val profiles =
@@ -129,7 +138,7 @@ class OrderRefundAndroidTest {
   }
 
   private fun render(activity: ComponentActivity) = activity.setContent {
-    SampleAppTheme {
+    CommandoTheme {
       CommandoApp(
           auth,
           trips,

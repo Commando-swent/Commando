@@ -2,9 +2,9 @@ package com.commando.app.ui.catalogue
 
 // AI assistance: OpenAI Codex and Claude Code.
 import com.commando.app.MainDispatcherRule
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.ProductError
-import com.commando.app.data.repository.ProductResult
+import com.commando.app.data.repository.catalogue.ProductError
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.Product
 import com.commando.app.ui.orders.OrderDraftState
 import kotlinx.coroutines.CompletableDeferred
@@ -29,7 +29,8 @@ class CatalogueCategoryViewModelTest {
   private val milk = Product("migros:1", "migros", "Oat drink", 220, category = dairy)
   private val apple = Product("migros:2", "migros", "Apples", 300, category = fruit)
   private val coopMilk = Product("coop:1", "coop", "Coop milk", 180, category = dairy)
-  private val products = StubProductRepository(ProductResult.Success(listOf(milk, apple, coopMilk)))
+  private val products =
+      StubProductRepository(RepositoryResult.Success(listOf(milk, apple, coopMilk)))
 
   private fun viewModel(
       tripId: String = migrosTrip.id,
@@ -40,7 +41,7 @@ class CatalogueCategoryViewModelTest {
 
   @Test
   fun migrosAndCoopTripsLoadTheirOwnStoredCategoriesOnce() = runTest {
-    products.categories = ProductResult.Success(listOf(fruit, dairy, OTHER_CATEGORY))
+    products.categories = RepositoryResult.Success(listOf(fruit, dairy, OTHER_CATEGORY))
     val migros = viewModel()
     advanceUntilIdle()
     assertEquals(listOf(fruit, dairy, OTHER_CATEGORY), migros.uiState.value.categories)
@@ -57,13 +58,13 @@ class CatalogueCategoryViewModelTest {
 
   @Test
   fun failedCategoriesLeaveTheCatalogueUsableAndRetryAfterAWorkingSearch() = runTest {
-    products.categories = ProductResult.Error(ProductError.NetworkError)
+    products.categories = RepositoryResult.Error(ProductError.NetworkError)
     val viewModel = viewModel()
     advanceUntilIdle()
     assertEquals(emptyList<String>(), viewModel.uiState.value.categories)
     assertEquals(listOf(milk, apple), viewModel.loaded().products)
 
-    products.categories = ProductResult.Success(listOf(fruit))
+    products.categories = RepositoryResult.Success(listOf(fruit))
     viewModel.onQueryChange("apples")
     advanceUntilIdle()
     assertEquals(listOf("migros", "migros"), products.categoryRequests)
@@ -72,8 +73,8 @@ class CatalogueCategoryViewModelTest {
 
   @Test
   fun retryAfterAnOfflineStartLoadsTheCatalogueAndCategories() = runTest {
-    products.result = ProductResult.Error(ProductError.NetworkError)
-    products.categories = ProductResult.Error(ProductError.NetworkError)
+    products.result = RepositoryResult.Error(ProductError.NetworkError)
+    products.categories = RepositoryResult.Error(ProductError.NetworkError)
     val viewModel = viewModel()
     advanceUntilIdle()
     assertEquals(
@@ -81,8 +82,8 @@ class CatalogueCategoryViewModelTest {
         viewModel.uiState.value.content,
     )
 
-    products.result = ProductResult.Success(listOf(milk, apple))
-    products.categories = ProductResult.Success(listOf(dairy, fruit))
+    products.result = RepositoryResult.Success(listOf(milk, apple))
+    products.categories = RepositoryResult.Success(listOf(dairy, fruit))
     viewModel.retry()
     advanceUntilIdle()
     assertEquals(listOf(milk, apple), viewModel.loaded().products)
@@ -114,7 +115,7 @@ class CatalogueCategoryViewModelTest {
   @Test
   fun selectedCategoryStaysOnPaginationAndSearchUntilCleared() = runTest {
     products.result =
-        ProductResult.Success(migrosProducts(0..49).map { it.copy(category = dairy) } + milk)
+        RepositoryResult.Success(migrosProducts(0..49).map { it.copy(category = dairy) } + milk)
     val viewModel = viewModel()
     advanceUntilIdle()
 
@@ -150,7 +151,7 @@ class CatalogueCategoryViewModelTest {
 
   @Test
   fun coopCategoryResultsNeverShowMigrosProducts() = runTest {
-    products.categories = ProductResult.Success(listOf(dairy))
+    products.categories = RepositoryResult.Success(listOf(dairy))
     val viewModel = viewModel(coopTrip.id)
     advanceUntilIdle()
     viewModel.selectCategory(dairy)

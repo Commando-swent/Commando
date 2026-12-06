@@ -4,7 +4,7 @@ package com.commando.app.ui.profile
 import androidx.annotation.MainThread
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.commando.app.data.repository.PublicProfileRepository
+import com.commando.app.data.repository.profile.PublicProfileRepository
 import com.commando.app.ui.session.SessionGuard
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred

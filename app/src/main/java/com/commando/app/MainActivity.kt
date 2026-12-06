@@ -14,15 +14,15 @@ import androidx.compose.ui.semantics.testTag
 import androidx.core.os.LocaleListCompat
 import androidx.core.view.WindowCompat
 import com.commando.app.data.cache.FirestoreCachePurger
-import com.commando.app.data.repository.DeliveryProgressRepositoryFirestore
-import com.commando.app.data.repository.OrderNegotiationRepositoryFirestore
-import com.commando.app.data.repository.ProfilePhotoRepositoryFirestore
-import com.commando.app.data.repository.StripeCheckoutPaymentRepository
+import com.commando.app.data.repository.orders.DeliveryProgressRepositoryFirestore
+import com.commando.app.data.repository.orders.OrderNegotiationRepositoryFirestore
+import com.commando.app.data.repository.payments.StripeCheckoutPaymentRepository
+import com.commando.app.data.repository.profile.ProfilePhotoRepositoryFirestore
 import com.commando.app.model.authentication.AuthRepositoryProvider
 import com.commando.app.resources.C
 import com.commando.app.ui.navigation.CommandoApp
 import com.commando.app.ui.orders.OrderNegotiationIntegration
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 
 /** Hosts Compose and Android's persisted, installation-wide language preference. */
 class MainActivity : AppCompatActivity() {
@@ -32,7 +32,7 @@ class MainActivity : AppCompatActivity() {
     // the sign-out cache purge (#464).
     WindowCompat.enableEdgeToEdge(window)
     setContent {
-      SampleAppTheme {
+      CommandoTheme {
         // A surface container using the 'background' color from the theme
         Surface(
             modifier = Modifier.fillMaxSize().semantics { testTag = C.Tag.main_screen_container },

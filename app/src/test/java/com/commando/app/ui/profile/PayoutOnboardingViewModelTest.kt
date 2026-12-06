@@ -2,9 +2,9 @@ package com.commando.app.ui.profile
 
 // AI assistance: OpenAI Codex (#484).
 import com.commando.app.MainDispatcherRule
-import com.commando.app.data.repository.PayoutOnboarding
-import com.commando.app.data.repository.PayoutOnboardingRepository
-import com.commando.app.data.repository.PayoutSetupStatus
+import com.commando.app.data.repository.payments.PayoutOnboarding
+import com.commando.app.data.repository.payments.PayoutOnboardingRepository
+import com.commando.app.data.repository.payments.PayoutSetupStatus
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runCurrent

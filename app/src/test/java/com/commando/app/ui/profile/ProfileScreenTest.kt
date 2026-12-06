@@ -12,7 +12,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import com.commando.app.model.authentication.AuthException
 import com.commando.app.ui.navigation.*
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -50,7 +50,7 @@ class ProfileScreenTest {
   @Test
   fun profileRendersAccountInformationWithinTheSharedScaffold() {
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         AppScaffold(CommandoScreens.Profile, AppMode.Requester, {}, {}, {}) { padding ->
           ProfileScreen(
               ProfileUiState.Content("Élodie van der Meer", "Elodie+work@epfl.ch"),
@@ -81,7 +81,7 @@ class ProfileScreenTest {
   fun loadingAndMissingSessionRemovePreviousProfileInformation() {
     val profile = ProfileUiState.Content("Alice Martin", "alice@epfl.ch")
     val state = mutableStateOf<ProfileUiState>(profile)
-    compose.setContent { SampleAppTheme { ProfileScreen(state.value, {}, {}) } }
+    compose.setContent { CommandoTheme { ProfileScreen(state.value, {}, {}) } }
     val emptyStates =
         listOf(
             ProfileUiState.Loading to ProfileTestTags.LOADING,
@@ -115,7 +115,7 @@ class ProfileScreenTest {
     val error =
         mutableStateOf<AuthException?>(AuthException.Network(IllegalStateException("private")))
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         ProfileScreen(
             ProfileUiState.Content("Alice Martin", "alice@epfl.ch"),
             onBack = { backCalls++ },

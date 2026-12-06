@@ -3,13 +3,12 @@ package com.commando.app.ui.map
 // AI assistance: OpenAI Codex.
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.commando.app.data.repository.*
-import com.commando.app.data.repository.CommandoPositionRepository
-import com.commando.app.data.repository.OrderRepository
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.TripRepository
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.location.CommandoPositionRepository
+import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.trips.TripRepository
 import com.commando.app.model.*
+import com.commando.app.ui.common.runUiOperation
 import com.commando.app.ui.session.SessionGuard
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -48,29 +47,29 @@ class OrderTrackingViewModel(
     stop()
     if (session.initialUserId == null || session.hasEnded()) return
     observer = viewModelScope.launch {
-      try {
+      runUiOperation(
+          onFailure = { _ ->
+            if (!session.hasEnded()) mutableState.value = OrderTrackingState.Unavailable
+          }
+      ) {
         val ownerId = ownerForSelectedOrder()
         positions.observe(ownerId, orderId).collect {
           currentCoroutineContext().ensureActive()
           if (!session.hasEnded()) mutableState.value = OrderTrackingState.Position(it)
         }
         if (!session.hasEnded()) mutableState.value = OrderTrackingState.Unavailable
-      } catch (cancelled: CancellationException) {
-        throw cancelled
-      } catch (_: Exception) {
-        if (!session.hasEnded()) mutableState.value = OrderTrackingState.Unavailable
       }
     }
   }
 
   private suspend fun ownerForSelectedOrder(): String {
-    val order = (orders.getOrderById(orderId) as? OrderResult.Success)?.data
+    val order = (orders.getOrderById(orderId) as? RepositoryResult.Success)?.data
     check(
         order?.id == orderId &&
             order.requesterId == session.initialUserId &&
             order.status.isActiveForTracking()
     )
-    val trip = (trips.getTripById(order.tripId) as? TripResult.Success)?.data
+    val trip = (trips.getTripById(order.tripId) as? RepositoryResult.Success)?.data
     check(
         trip?.id == order.tripId && !trip.ownerId.isBlank() && trip.ownerId != session.initialUserId
     )

@@ -14,10 +14,10 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import com.commando.app.R
-import com.commando.app.data.repository.OrderError
+import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.model.*
 import com.commando.app.ui.orders.*
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.io.File
 import org.junit.Assert.*
 import org.junit.Rule
@@ -40,7 +40,7 @@ class OrderChatScreenTest {
   private val delays = mutableListOf<Int>()
 
   private fun show() = compose.setContent {
-    SampleAppTheme {
+    CommandoTheme {
       OrderChatScreen(
           state,
           { backs++ },
@@ -294,7 +294,7 @@ class OrderChatScreenTest {
     val entryTag = "parent_chat_entry"
     val context = state.context!!
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         Column {
           OrderChatScreen(
               state,
@@ -409,7 +409,7 @@ class OrderChatScreenTest {
     var content by
         mutableStateOf(OrderDetailsUiState.Content(context.order, context.trip, context.viewerId))
     compose.setContent {
-      SampleAppTheme { OrderDetailsScreen(content, {}, {}, onChat = { sends++ }) }
+      CommandoTheme { OrderDetailsScreen(content, {}, {}, onChat = { sends++ }) }
     }
     for (viewer in listOf(context.order.requesterId, context.trip.ownerId)) {
       for (status in OrderStatus.entries) {

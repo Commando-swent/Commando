@@ -1,5 +1,14 @@
 package com.commando.app.data.repository
 
+import com.commando.app.data.repository.common.FirestoreDocument
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.payments.FirebasePaymentDataSource
+import com.commando.app.data.repository.payments.PaymentError
+import com.commando.app.data.repository.payments.PaymentFailure
+import com.commando.app.data.repository.payments.PaymentRepositoryFirestore
+import com.commando.app.data.repository.payments.firestoreFields
+import com.commando.app.data.repository.payments.toPayment
+import com.commando.app.data.repository.payments.toRefund
 import com.commando.app.model.*
 import com.commando.app.testing.PaymentFixtures
 import com.google.android.gms.tasks.Tasks
@@ -28,10 +37,10 @@ class PaymentFirestoreDataTest {
           Tasks.forException(IllegalStateException())
       var uid: String? = "requester"
       val repository = PaymentRepositoryFirestore({ uid })
-      assertEquals(PaymentResult.Error(PaymentError.UNKNOWN), repository.getPayment("order"))
+      assertEquals(RepositoryResult.Error(PaymentError.UNKNOWN), repository.getPayment("order"))
       uid = null
       assertEquals(
-          PaymentResult.Error(PaymentError.NOT_AUTHENTICATED),
+          RepositoryResult.Error(PaymentError.NOT_AUTHENTICATED),
           repository.getPayment("order"),
       )
       verify(exactly = 1) { firestore.runTransaction(any<Transaction.Function<Payment?>>()) }

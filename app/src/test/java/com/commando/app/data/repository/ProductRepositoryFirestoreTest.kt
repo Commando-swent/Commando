@@ -1,6 +1,16 @@
 package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex and Claude Code.
+import com.commando.app.data.repository.catalogue.MAX_PRODUCT_QUERY_LIMIT
+import com.commando.app.data.repository.catalogue.ProductError
+import com.commando.app.data.repository.catalogue.ProductFirestoreDataSource
+import com.commando.app.data.repository.catalogue.ProductFirestoreDocument
+import com.commando.app.data.repository.catalogue.ProductRepositoryFirestore
+import com.commando.app.data.repository.catalogue.ProductResult
+import com.commando.app.data.repository.catalogue.SearchRank
+import com.commando.app.data.repository.catalogue.productSearchTerms
+import com.commando.app.data.repository.common.FirestoreDocument
+import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.model.FavouriteProducts
 import com.commando.app.model.Product
 import com.commando.app.model.ProductPage
@@ -186,7 +196,7 @@ class ProductRepositoryFirestoreTest {
     val result =
         ProductRepositoryFirestore(InMemoryProductFirestoreDataSource()).getProducts("aldi")
 
-    assertEquals(ProductResult.Success(emptyList<Product>()), result)
+    assertEquals(RepositoryResult.Success(emptyList<Product>()), result)
   }
 
   @Test
@@ -285,7 +295,7 @@ class ProductRepositoryFirestoreTest {
       val dataSource = InMemoryProductFirestoreDataSource().apply { this.failure = failure }
       assertEquals(
           "Unexpected mapping for $failure",
-          ProductResult.Error(ProductError.Unknown),
+          RepositoryResult.Error(ProductError.Unknown),
           ProductRepositoryFirestore(dataSource).getProducts("coop"),
       )
     }
@@ -403,7 +413,7 @@ class ProductRepositoryFirestoreTest {
     val repository = ProductRepositoryFirestore(dataSource) { userId }
 
     listOf("migros:1", "migros:2", "migros:missing").forEach {
-      assertEquals(ProductResult.Success(Unit), repository.setFavourite("migros", it, true))
+      assertEquals(RepositoryResult.Success(Unit), repository.setFavourite("migros", it, true))
     }
     repository.setFavourite("coop", "coop:1", true)
     // Skipped references: another document ID, a non-string ID, an extra field, an invalid number.
@@ -420,12 +430,12 @@ class ProductRepositoryFirestoreTest {
 
     val unavailable = listOf("migros:2", "migros:missing")
     assertEquals(
-        ProductResult.Success(FavouriteProducts(listOf(productOf("migros:1")), unavailable)),
+        RepositoryResult.Success(FavouriteProducts(listOf(productOf("migros:1")), unavailable)),
         repository.getFavouriteProducts("migros"),
     )
     userId = "bob"
     assertEquals(
-        ProductResult.Success(FavouriteProducts(emptyList(), emptyList())),
+        RepositoryResult.Success(FavouriteProducts(emptyList(), emptyList())),
         repository.getFavouriteProducts("migros"),
     )
   }
@@ -751,7 +761,7 @@ class ProductRepositoryFirestoreTest {
       expected: ProductError,
       actual: ProductResult<*>,
       message: String = "Unexpected ProductResult",
-  ) = assertEquals(message, ProductResult.Error(expected), actual)
+  ) = assertEquals(message, RepositoryResult.Error(expected), actual)
 
   /** Mirrors a swiss-cli product document, whose global `id` is `"{store}:{number}"`. */
   private fun productDocument(

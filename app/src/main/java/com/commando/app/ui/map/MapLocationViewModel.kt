@@ -7,7 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.commando.app.data.location.DeviceLocationProvider
 import com.commando.app.data.location.DeviceLocationResult
 import com.commando.app.model.DeviceLocation
-import kotlinx.coroutines.CancellationException
+import com.commando.app.ui.common.runUiOperation
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -52,13 +52,9 @@ class MapLocationViewModel(
     mutableState.value = MapLocationUiState.Loading
     requestJob = viewModelScope.launch {
       val result =
-          try {
+          runUiOperation(onFailure = { _ -> DeviceLocationResult.Failure }) {
             withTimeoutOrNull(REQUEST_TIMEOUT_MILLIS) { provider.currentLocation() }
                 ?: DeviceLocationResult.Unavailable
-          } catch (cancelled: CancellationException) {
-            throw cancelled
-          } catch (_: Exception) {
-            DeviceLocationResult.Failure
           }
       currentCoroutineContext().ensureActive()
       if (result is DeviceLocationResult.Available) showUntilExpired(result)

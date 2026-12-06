@@ -1,8 +1,12 @@
 package com.commando.app.ui.orders
 
 // AI assistance: OpenAI Codex; adapted from the existing #407 refund controller.
-import com.commando.app.data.repository.*
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.payments.PaymentError
+import com.commando.app.data.repository.payments.PaymentRepository
+import com.commando.app.data.repository.payments.PaymentResult
 import com.commando.app.model.*
+import com.commando.app.ui.common.runUiOperation
 import com.commando.app.ui.session.SessionGuard
 import kotlinx.coroutines.*
 
@@ -100,8 +104,8 @@ internal class OrderRefundController(
         return RefundUiState.Unavailable(PaymentError.INELIGIBLE)
     emit(saved.copy(processing = true))
     return when (val result = repository.refundForCancellation(orderId)) {
-      is PaymentResult.Success -> saved.copy(refund = result.data)
-      is PaymentResult.Error -> saved.copy(error = result.error)
+      is RepositoryResult.Success -> saved.copy(refund = result.data)
+      is RepositoryResult.Error -> saved.copy(error = result.error)
     }
   }
 
@@ -110,16 +114,16 @@ internal class OrderRefundController(
       showEmpty: Boolean,
   ): RefundUiState =
       when (payment) {
-        is PaymentResult.Error -> RefundUiState.Unavailable(payment.error)
-        is PaymentResult.Success -> {
+        is RepositoryResult.Error -> RefundUiState.Unavailable(payment.error)
+        is RepositoryResult.Success -> {
           val paid = payment.data
           when {
             paid == null || paid.status == PaymentStatus.FAILED -> RefundUiState.Hidden
             paid.status != PaymentStatus.CONFIRMED -> RefundUiState.Content(paid, null)
             else ->
                 when (val refund = repository.getRefund(orderId)) {
-                  is PaymentResult.Error -> RefundUiState.Unavailable(refund.error)
-                  is PaymentResult.Success ->
+                  is RepositoryResult.Error -> RefundUiState.Unavailable(refund.error)
+                  is RepositoryResult.Success ->
                       if (refund.data == null && !showEmpty) RefundUiState.Hidden
                       else RefundUiState.Content(paid, refund.data)
                 }
@@ -128,12 +132,8 @@ internal class OrderRefundController(
       }
 
   private suspend fun safely(action: suspend () -> RefundUiState): RefundUiState =
-      try {
+      runUiOperation(onFailure = { _ -> RefundUiState.Unavailable(PaymentError.UNKNOWN) }) {
         action()
-      } catch (cancelled: CancellationException) {
-        throw cancelled
-      } catch (_: Exception) {
-        RefundUiState.Unavailable(PaymentError.UNKNOWN)
       }
 
   private fun emit(state: RefundUiState) {

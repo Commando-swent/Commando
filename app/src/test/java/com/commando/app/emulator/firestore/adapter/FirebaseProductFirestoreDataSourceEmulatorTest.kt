@@ -1,9 +1,9 @@
 package com.commando.app.emulator.firestore.adapter
 
 // AI assistance: OpenAI Codex and Claude Code.
-import com.commando.app.data.repository.ProductError
-import com.commando.app.data.repository.ProductRepositoryFirestore
-import com.commando.app.data.repository.ProductResult
+import com.commando.app.data.repository.catalogue.ProductError
+import com.commando.app.data.repository.catalogue.ProductRepositoryFirestore
+import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.parseEmulatorHostAndPort
 import com.commando.app.data.repository.productSearchPrefixes
 import com.commando.app.data.repository.successData
@@ -158,7 +158,7 @@ class FirebaseProductFirestoreDataSourceEmulatorTest {
 
       firestore.disableNetwork().await()
       assertEquals(
-          ProductResult.Error(ProductError.NetworkError),
+          RepositoryResult.Error(ProductError.NetworkError),
           repository.searchProducts("migros", "lait", first.nextCursor, limit = 2),
       )
     }

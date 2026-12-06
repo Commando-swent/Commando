@@ -3,9 +3,9 @@ package com.commando.app.ui.trips
 // AI assistance: OpenAI Codex.
 import com.commando.app.MainDispatcherRule
 import com.commando.app.data.repository.*
-import com.commando.app.data.repository.RatingError
-import com.commando.app.data.repository.RatingResult
-import com.commando.app.data.repository.summary
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.ratings.RatingError
+import com.commando.app.data.repository.ratings.RatingResult
 import com.commando.app.model.RatingSummary
 import com.commando.app.model.ReliabilitySummary
 import kotlinx.coroutines.*
@@ -28,13 +28,13 @@ class TripRatingViewModelTest {
       owner: String = "owner",
   ) {
     assertEquals(
-        RatingResult.Success(ReliabilitySummary(owner, completed, late)),
+        RepositoryResult.Success(ReliabilitySummary(owner, completed, late)),
         reliabilityState.value,
     )
   }
 
   private fun TripRatingViewModel.assertReliabilityError(error: RatingError) {
-    assertEquals(RatingResult.Error(error), reliabilityState.value)
+    assertEquals(RepositoryResult.Error(error), reliabilityState.value)
   }
 
   @Test
@@ -43,7 +43,7 @@ class TripRatingViewModelTest {
     val scoped = TripRatingViewModel(ratings, { uid })
     ratings.loadReliability = {
       uid = "other-account"
-      RatingResult.Success(ReliabilitySummary(it, 5, 0))
+      RepositoryResult.Success(ReliabilitySummary(it, 5, 0))
     }
     scoped.refreshReliability("owner")
     runCurrent()
@@ -57,7 +57,7 @@ class TripRatingViewModelTest {
     val scoped = TripRatingViewModel(ratings, { uid })
     ratings.load = {
       uid = null
-      RatingResult.Success(summary)
+      RepositoryResult.Success(summary)
     }
     scoped.refresh("owner")
     runCurrent()
@@ -68,7 +68,7 @@ class TripRatingViewModelTest {
   @Test
   fun starsFinishWhileReliabilityIsPendingAndOverlappingReadsAreDeduplicated() = runTest {
     val gate = CompletableDeferred<RatingResult<ReliabilitySummary>>()
-    ratings.load = { RatingResult.Success(summary) }
+    ratings.load = { RepositoryResult.Success(summary) }
     ratings.loadReliability = { gate.await() }
     model.retryReliability()
     assertTrue(ratings.reliabilityIds.isEmpty())
@@ -79,7 +79,7 @@ class TripRatingViewModelTest {
     assertEquals(listOf("owner"), ratings.reliabilityIds)
     assertEquals(TripRatingUiState.Content(summary), model.uiState.value)
     assertNull(model.reliabilityState.value)
-    gate.complete(RatingResult.Success(ReliabilitySummary("owner", 4, 1)))
+    gate.complete(RepositoryResult.Success(ReliabilitySummary("owner", 4, 1)))
     runCurrent()
     model.assertReliability(4, 1)
   }
@@ -91,8 +91,8 @@ class TripRatingViewModelTest {
     model.refreshAll("owner")
     runCurrent()
     val reliability = model.reliabilityState.value
-    assertEquals(RatingResult.Success(ReliabilitySummary("owner", 0, 0)), reliability)
-    gate.complete(RatingResult.Error(RatingError.Unknown))
+    assertEquals(RepositoryResult.Success(ReliabilitySummary("owner", 0, 0)), reliability)
+    gate.complete(RepositoryResult.Error(RatingError.Unknown))
     runCurrent()
     model.retry()
     runCurrent()
@@ -106,7 +106,7 @@ class TripRatingViewModelTest {
     model.refreshAll("owner")
     runCurrent()
     model.assertReliabilityError(RatingError.Unknown)
-    ratings.loadReliability = { RatingResult.Success(ReliabilitySummary(it, 5, 0)) }
+    ratings.loadReliability = { RepositoryResult.Success(ReliabilitySummary(it, 5, 0)) }
     model.retryReliability()
     assertNull(model.reliabilityState.value)
     runCurrent()
@@ -116,7 +116,7 @@ class TripRatingViewModelTest {
 
   @Test
   fun reliabilityRejectsAnotherOwnersResponse() = runTest {
-    ratings.loadReliability = { RatingResult.Success(ReliabilitySummary("other", 5, 0)) }
+    ratings.loadReliability = { RepositoryResult.Success(ReliabilitySummary("other", 5, 0)) }
     model.refreshReliability("owner")
     runCurrent()
     model.assertReliabilityError(RatingError.InvalidData)
@@ -138,8 +138,8 @@ class TripRatingViewModelTest {
   fun ownerRoundTripCancelsReliabilityAndDiscardsLateResponses() = runTest {
     for (late in
         listOf(
-            RatingResult.Success(ReliabilitySummary("owner", 5, 0)),
-            RatingResult.Error(RatingError.Unknown),
+            RepositoryResult.Success(ReliabilitySummary("owner", 5, 0)),
+            RepositoryResult.Error(RatingError.Unknown),
         )) {
       val gate = CompletableDeferred<RatingResult<ReliabilitySummary>>()
       var cancelled = false
@@ -185,7 +185,7 @@ class TripRatingViewModelTest {
       changes.emit(uid)
       runCurrent()
       uid = "requester"
-      gate.complete(RatingResult.Success(ReliabilitySummary("owner", 5, 0)))
+      gate.complete(RepositoryResult.Success(ReliabilitySummary("owner", 5, 0)))
       runCurrent()
       scoped.refreshAll("owner")
       assertEquals(TripRatingUiState.Error(RatingError.NotAuthenticated), scoped.uiState.value)
@@ -208,10 +208,10 @@ class TripRatingViewModelTest {
     model.retry()
     assertEquals(listOf("owner"), ratings.ids)
     assertEquals(TripRatingUiState.Loading, model.uiState.value)
-    gate.complete(RatingResult.Success(summary))
+    gate.complete(RepositoryResult.Success(summary))
     runCurrent()
     assertEquals(TripRatingUiState.Content(summary), model.uiState.value)
-    ratings.load = { RatingResult.Success(summary.copy(ratingCount = 4, averageScore = 4.5)) }
+    ratings.load = { RepositoryResult.Success(summary.copy(ratingCount = 4, averageScore = 4.5)) }
     model.refresh("owner")
     assertEquals(TripRatingUiState.Loading, model.uiState.value)
     runCurrent()
@@ -230,7 +230,7 @@ class TripRatingViewModelTest {
             RatingError.InvalidData,
             RatingError.Unknown,
         )) {
-      ratings.load = { RatingResult.Error(error) }
+      ratings.load = { RepositoryResult.Error(error) }
       model.refresh("owner")
       runCurrent()
       assertEquals(TripRatingUiState.Error(error), model.uiState.value)
@@ -239,12 +239,12 @@ class TripRatingViewModelTest {
     model.retry()
     runCurrent()
     assertEquals(TripRatingUiState.Error(RatingError.Unknown), model.uiState.value)
-    ratings.load = { RatingResult.Success(RatingSummary(it, 0, null)) }
+    ratings.load = { RepositoryResult.Success(RatingSummary(it, 0, null)) }
     model.retry()
     runCurrent()
     assertEquals(TripRatingUiState.Empty, model.uiState.value)
     assertTrue(ratings.ids.all { it == "owner" })
-    ratings.load = { RatingResult.Success(summary.copy(commandoId = "wrong-owner")) }
+    ratings.load = { RepositoryResult.Success(summary.copy(commandoId = "wrong-owner")) }
     model.retry()
     runCurrent()
     assertEquals(TripRatingUiState.Error(RatingError.InvalidData), model.uiState.value)
@@ -256,7 +256,7 @@ class TripRatingViewModelTest {
     model.refresh("owner")
     runCurrent()
     assertEquals(TripRatingUiState.Loading, model.uiState.value)
-    ratings.load = { RatingResult.Success(summary) }
+    ratings.load = { RepositoryResult.Success(summary) }
     model.retry()
     runCurrent()
     assertEquals(listOf("owner", "owner"), ratings.ids)
@@ -267,8 +267,8 @@ class TripRatingViewModelTest {
   fun ownerChangesCancelWorkAndRejectLateSuccessAndErrorEvenWhenReturningToSameOwner() = runTest {
     for (late in
         listOf(
-            RatingResult.Success(summary.copy(averageScore = 1.0)),
-            RatingResult.Error(RatingError.Unknown),
+            RepositoryResult.Success(summary.copy(averageScore = 1.0)),
+            RepositoryResult.Error(RatingError.Unknown),
         )) {
       val gate = CompletableDeferred<RatingResult<RatingSummary>>()
       var cancelled = false
@@ -286,7 +286,7 @@ class TripRatingViewModelTest {
       }
       model.refresh("owner")
       runCurrent()
-      ratings.load = { RatingResult.Success(summary.copy(commandoId = it)) }
+      ratings.load = { RepositoryResult.Success(summary.copy(commandoId = it)) }
       model.refresh("other-owner")
       assertEquals(TripRatingUiState.Loading, model.uiState.value)
       runCurrent()

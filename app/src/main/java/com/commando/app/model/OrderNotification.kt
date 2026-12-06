@@ -1,6 +1,7 @@
 package com.commando.app.model
 
 // AI assistance: OpenAI Codex; Commando cancellation event (#401): Claude Code.
+
 import java.time.Instant
 
 /** Immutable in-app events published with their authoritative order transitions. */

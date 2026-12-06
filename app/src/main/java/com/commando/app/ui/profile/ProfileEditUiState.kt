@@ -1,6 +1,6 @@
 package com.commando.app.ui.profile
 
-import com.commando.app.data.repository.isValidPublicName
+import com.commando.app.data.repository.profile.isValidPublicName
 import com.commando.app.model.authentication.AuthException
 import com.commando.app.model.authentication.CampusEligibility
 import com.commando.app.model.authentication.ProfileValidation

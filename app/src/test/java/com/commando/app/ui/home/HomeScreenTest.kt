@@ -15,7 +15,7 @@ import androidx.compose.ui.test.performClick
 import com.commando.app.ui.navigation.AppMode
 import com.commando.app.ui.navigation.AppScaffold
 import com.commando.app.ui.navigation.CommandoScreens
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -35,7 +35,7 @@ class HomeScreenTest {
   fun requesterActionCallsFindTrip() {
     var calls = 0
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         AppScaffold(
             CommandoScreens.Home,
             AppMode.Requester,
@@ -56,7 +56,7 @@ class HomeScreenTest {
   fun commandoActionCallsPublishTrip() {
     var calls = 0
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         AppScaffold(
             CommandoScreens.Home,
             AppMode.Commando,
@@ -79,7 +79,7 @@ class HomeScreenTest {
 
   @Test
   fun unavailableTripDestinationIsDisabled() {
-    compose.setContent { SampleAppTheme { HomeScreen(AppMode.Requester) } }
+    compose.setContent { CommandoTheme { HomeScreen(AppMode.Requester) } }
     compose.onNodeWithTag(HomeTestTags.TRIP_ACTION).assertIsNotEnabled()
   }
 

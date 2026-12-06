@@ -2,9 +2,10 @@
 package com.commando.app.ui.profile
 
 import com.commando.app.MainDispatcherRule
-import com.commando.app.data.repository.TripError
-import com.commando.app.data.repository.TripResult
-import com.commando.app.data.repository.UsualDeliveryLocationRepository
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.profile.UsualDeliveryLocationRepository
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripResult
 import com.commando.app.model.Location
 import com.commando.app.model.TripLocations
 import kotlinx.coroutines.CompletableDeferred
@@ -27,15 +28,15 @@ class UsualDeliveryLocationViewModelTest {
   /** In-memory repository; [gate] holds get() and [setResult] is what set() reports. */
   private class Repo(var stored: Location?) : UsualDeliveryLocationRepository {
     var gate = CompletableDeferred(Unit)
-    var setResult: TripResult<Unit> = TripResult.Success(Unit)
+    var setResult: TripResult<Unit> = RepositoryResult.Success(Unit)
 
     override suspend fun get(): TripResult<Location?> {
       gate.await()
-      return TripResult.Success(stored)
+      return RepositoryResult.Success(stored)
     }
 
     override suspend fun set(location: Location?): TripResult<Unit> {
-      if (setResult is TripResult.Success) stored = location
+      if (setResult is RepositoryResult.Success) stored = location
       return setResult
     }
   }
@@ -61,7 +62,7 @@ class UsualDeliveryLocationViewModelTest {
 
   @Test
   fun failedSaveRevertsAndFlagsTheError() = runTest {
-    val repo = Repo(rolex).apply { setResult = TripResult.Error(TripError.Unknown) }
+    val repo = Repo(rolex).apply { setResult = RepositoryResult.Error(TripError.Unknown) }
     val vm = UsualDeliveryLocationViewModel(repo)
     advanceUntilIdle()
     vm.select(ce)
@@ -72,12 +73,12 @@ class UsualDeliveryLocationViewModelTest {
 
   @Test
   fun clearRemovesThePointAndAnEarlierError() = runTest {
-    val repo = Repo(rolex).apply { setResult = TripResult.Error(TripError.Unknown) }
+    val repo = Repo(rolex).apply { setResult = RepositoryResult.Error(TripError.Unknown) }
     val vm = UsualDeliveryLocationViewModel(repo)
     advanceUntilIdle()
     vm.select(ce)
     advanceUntilIdle()
-    repo.setResult = TripResult.Success(Unit)
+    repo.setResult = RepositoryResult.Success(Unit)
     vm.select(null)
     advanceUntilIdle()
     assertEquals(UsualDeliveryLocationUiState(), vm.uiState.value)
@@ -90,12 +91,12 @@ class UsualDeliveryLocationViewModelTest {
     var saves = 0
     val repo =
         object : UsualDeliveryLocationRepository {
-          override suspend fun get(): TripResult<Location?> = TripResult.Success(null)
+          override suspend fun get(): TripResult<Location?> = RepositoryResult.Success(null)
 
           override suspend fun set(location: Location?): TripResult<Unit> {
-            if (saves++ > 0) return TripResult.Success(Unit)
+            if (saves++ > 0) return RepositoryResult.Success(Unit)
             withContext(NonCancellable) { firstSave.await() }
-            return TripResult.Error(TripError.Unknown)
+            return RepositoryResult.Error(TripError.Unknown)
           }
         }
     val vm = UsualDeliveryLocationViewModel(repo)
@@ -126,11 +127,11 @@ class UsualDeliveryLocationViewModelTest {
     val pending = CompletableDeferred<Unit>()
     val repo =
         object : UsualDeliveryLocationRepository {
-          override suspend fun get(): TripResult<Location?> = TripResult.Success(rolex)
+          override suspend fun get(): TripResult<Location?> = RepositoryResult.Success(rolex)
 
           override suspend fun set(location: Location?): TripResult<Unit> {
             if (location == ce) pending.await()
-            return TripResult.Error(TripError.Unknown)
+            return RepositoryResult.Error(TripError.Unknown)
           }
         }
     val vm = UsualDeliveryLocationViewModel(repo)
@@ -149,7 +150,7 @@ class UsualDeliveryLocationViewModelTest {
     advanceUntilIdle()
     vm.select(ce)
     advanceUntilIdle()
-    repo.setResult = TripResult.Error(TripError.Unknown)
+    repo.setResult = RepositoryResult.Error(TripError.Unknown)
     vm.select(null)
     advanceUntilIdle()
     assertEquals(UsualDeliveryLocationUiState(ce, saveFailed = true), vm.uiState.value)
@@ -160,7 +161,7 @@ class UsualDeliveryLocationViewModelTest {
     val repo =
         Repo(rolex).apply {
           gate = CompletableDeferred()
-          setResult = TripResult.Error(TripError.Unknown)
+          setResult = RepositoryResult.Error(TripError.Unknown)
         }
     val vm = UsualDeliveryLocationViewModel(repo)
     vm.select(ce)

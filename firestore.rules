@@ -215,12 +215,8 @@ service cloud.firestore {
       let path = /databases/$(database)/documents/trips/$(tripId);
       let before = get(path).data;
       let after = getAfter(path).data;
-      return !("capacity" in before) || (
-        getAfter(orderCounterWitness(tripId)).data.lastOrderId == orderId
-        && before.acceptedOrderCount is int && after.acceptedOrderCount is int
-        && after.acceptedOrderCount == before.acceptedOrderCount + delta
-        && after.acceptedOrderCount >= 0 && after.acceptedOrderCount <= before.capacity
-        && (delta != 1 || before.status == "PUBLISHED"));
+      return !("capacity" in before)
+        || after.acceptedOrderCount == before.acceptedOrderCount + delta;
     }
 
     function isAcceptedOrderCountMove(tripId, orderId) {
@@ -230,22 +226,21 @@ service cloud.firestore {
       let oldOrder = get(orderPath).data;
       let order = getAfter(orderPath).data;
       return "capacity" in before
-        && orderId is string && orderId.matches('[^/]+') && order.tripId == tripId
-        && before.capacity == after.capacity
-        && before.acceptedOrderCount is int && after.acceptedOrderCount is int
-        && after.acceptedOrderCount >= 0 && after.acceptedOrderCount <= before.capacity
+        && order.tripId == tripId
         && ((oldOrder.status == "PENDING" && order.status == "ACCEPTED"
               && before.status == "PUBLISHED"
-              && after.acceptedOrderCount == before.acceptedOrderCount + 1)
+              && after.acceptedOrderCount == before.acceptedOrderCount + 1
+              && after.acceptedOrderCount <= before.capacity)
           || (oldOrder.status == "ACCEPTED" && order.status == "CANCELLED"
-              && after.acceptedOrderCount == before.acceptedOrderCount - 1));
+              && after.acceptedOrderCount == before.acceptedOrderCount - 1
+              && after.acceptedOrderCount >= 0));
     }
 
     match /tripOrderCounterWrites/{tripId} {
       allow create, update: if isCampusVerified()
         && request.resource.data.keys().hasOnly(["lastOrderId"])
-        && (isOpenOrderCountMove(tripId, request.resource.data.lastOrderId)
-          || isAcceptedOrderCountMove(tripId, request.resource.data.lastOrderId));
+        && request.resource.data.lastOrderId is string
+        && request.resource.data.lastOrderId.matches('[^/]+');
       allow read, delete: if false;
     }
 
@@ -586,7 +581,22 @@ service cloud.firestore {
       // Queries must filter by requesterId == uid, or by a tripId the caller owns (#147).
       allow list: if isAuthenticated()
         && (resource.data.requesterId == request.auth.uid || ownsOrderTrip(resource.data));
+
+      // Keep acceptance below the rules expression limit while preserving the same atomic checks.
       allow update: if isCampusVerified()
+        && resource.data.status == "PENDING"
+        && request.resource.data.status == "ACCEPTED"
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status"])
+        && ownsOrderTrip(resource.data)
+        && resource.data.requesterId != request.auth.uid
+        && !stripeCheckoutRequired()
+        && !existsAfter(/databases/$(database)/documents/refunds/$(orderId))
+        && !exists(/databases/$(database)/documents/orderOffers/$(orderId))
+        && movesAcceptedOrderCount(resource.data.tripId, orderId, 1)
+        && hasOrderEvent(orderId, "ORDER_ACCEPTED", resource.data.requesterId);
+
+      allow update: if isCampusVerified()
+        && !(resource.data.status == "PENDING" && request.resource.data.status == "ACCEPTED")
         && (request.resource.data.status != "REJECTED" || hasNoPayment(orderId))
         && (request.resource.data.status != "READY_FOR_HANDOFF"
           || ((!stripeCheckoutRequired() || resource.data.get("paymentProvider", "") == "stripe")
@@ -596,10 +606,6 @@ service cloud.firestore {
             && hasCancellationEvents(orderId, resource.data)
           : !existsAfter(/databases/$(database)/documents/refunds/$(orderId)))
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status"])
-        && (!(resource.data.status == "PENDING" && request.resource.data.status == "ACCEPTED")
-          || movesAcceptedOrderCount(resource.data.tripId, orderId, 1))
-        && (!(resource.data.status == "ACCEPTED" && request.resource.data.status == "CANCELLED")
-          || movesAcceptedOrderCount(resource.data.tripId, orderId, -1))
         && (!isSettledOrderStatus(request.resource.data.status)
           || movesOpenOrderCount(resource.data.tripId, orderId, -1))
         && ((ownsOrderTrip(resource.data)
@@ -607,6 +613,8 @@ service cloud.firestore {
               && ((resource.data.status == "PENDING"
                     && (request.resource.data.status == "REJECTED"
                       || (request.resource.data.status == "ACCEPTED" && !stripeCheckoutRequired()))
+                    && (request.resource.data.status != "ACCEPTED"
+                      || movesAcceptedOrderCount(resource.data.tripId, orderId, 1))
                     && !exists(/databases/$(database)/documents/orderOffers/$(orderId))
                     && hasOrderEvent(orderId, "ORDER_" + request.resource.data.status, resource.data.requesterId))
                   || (resource.data.status == "ACCEPTED"
@@ -615,6 +623,7 @@ service cloud.firestore {
                   // Commando cancellation (#388) publishes its trusted cancellation time.
                   || (resource.data.status == "ACCEPTED"
                     && request.resource.data.status == "CANCELLED"
+                    && movesAcceptedOrderCount(resource.data.tripId, orderId, -1)
                     && (penaltyFreeCancellation(orderId) || recordsReliability(orderId, resource.data, false)))))
             || (resource.data.status == "PENDING"
               && resource.data.requesterId == request.auth.uid

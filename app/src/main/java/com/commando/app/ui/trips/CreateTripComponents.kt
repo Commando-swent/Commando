@@ -214,7 +214,10 @@ internal fun MultiLocationPickerField(
         DropdownMenuItem(
             text = { Text(location.name) },
             leadingIcon = { Checkbox(checked = location in selected, onCheckedChange = null) },
-            onClick = { onToggle(location) },
+            onClick = {
+              onToggle(location)
+              expanded = false
+            },
             modifier = Modifier.testTag(CreateTripScreenTestTags.locationOption(location.name)),
         )
       }

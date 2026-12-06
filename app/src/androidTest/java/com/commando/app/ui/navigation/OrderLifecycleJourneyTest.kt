@@ -422,6 +422,10 @@ class OrderLifecycleJourneyTest {
     clickText(R.string.create_trip_dialog_ok)
     click(CreateTripScreenTestTags.TIME_FIELD)
     clickText(R.string.create_trip_dialog_ok)
+    compose
+        .onNodeWithTag(CreateTripScreenTestTags.CAPACITY_FIELD)
+        .performScrollTo()
+        .performTextInput("1")
     click(CreateTripScreenTestTags.HANDOFF_LOCATION_FIELD)
     click(CreateTripScreenTestTags.locationOption(handoff.name))
     click(CreateTripScreenTestTags.PUBLISH_BUTTON)

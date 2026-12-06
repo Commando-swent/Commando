@@ -5,6 +5,7 @@ object CreateTripScreenTestTags {
   const val BACK_BUTTON = "createTripBackButton"
   const val STORE_FIELD = "createTripStoreField"
   const val DATE_FIELD = "createTripDateField"
+  const val DATE_PICKER = "createTripDatePicker"
   const val TIME_FIELD = "createTripTimeField"
   const val RETURN_TIME_FIELD = "createTripReturnTimeField"
   const val CAPACITY_FIELD = "createTripCapacityField"

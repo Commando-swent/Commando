@@ -211,12 +211,12 @@ service cloud.firestore {
             && isSettledOrderStatus(order.status) && count == before.openOrderCount - 1));
     }
 
-    function movesAcceptedOrderCount(tripId, orderId, delta) {
+    function movesAcceptedOrderCount(tripId, delta) {
       let path = /databases/$(database)/documents/trips/$(tripId);
       let before = get(path).data;
-      let after = getAfter(path).data;
-      return !("capacity" in before)
-        || after.acceptedOrderCount == before.acceptedOrderCount + delta;
+      return before.ownerId == request.auth.uid
+        && (!("capacity" in before)
+          || getAfter(path).data.acceptedOrderCount == before.acceptedOrderCount + delta);
     }
 
     function isAcceptedOrderCountMove(tripId, orderId) {
@@ -587,12 +587,11 @@ service cloud.firestore {
         && resource.data.status == "PENDING"
         && request.resource.data.status == "ACCEPTED"
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status"])
-        && ownsOrderTrip(resource.data)
         && resource.data.requesterId != request.auth.uid
         && !stripeCheckoutRequired()
         && !existsAfter(/databases/$(database)/documents/refunds/$(orderId))
         && !exists(/databases/$(database)/documents/orderOffers/$(orderId))
-        && movesAcceptedOrderCount(resource.data.tripId, orderId, 1)
+        && movesAcceptedOrderCount(resource.data.tripId, 1)
         && hasOrderEvent(orderId, "ORDER_ACCEPTED", resource.data.requesterId);
 
       allow update: if isCampusVerified()
@@ -613,8 +612,6 @@ service cloud.firestore {
               && ((resource.data.status == "PENDING"
                     && (request.resource.data.status == "REJECTED"
                       || (request.resource.data.status == "ACCEPTED" && !stripeCheckoutRequired()))
-                    && (request.resource.data.status != "ACCEPTED"
-                      || movesAcceptedOrderCount(resource.data.tripId, orderId, 1))
                     && !exists(/databases/$(database)/documents/orderOffers/$(orderId))
                     && hasOrderEvent(orderId, "ORDER_" + request.resource.data.status, resource.data.requesterId))
                   || (resource.data.status == "ACCEPTED"
@@ -623,7 +620,7 @@ service cloud.firestore {
                   // Commando cancellation (#388) publishes its trusted cancellation time.
                   || (resource.data.status == "ACCEPTED"
                     && request.resource.data.status == "CANCELLED"
-                    && movesAcceptedOrderCount(resource.data.tripId, orderId, -1)
+                    && movesAcceptedOrderCount(resource.data.tripId, -1)
                     && (penaltyFreeCancellation(orderId) || recordsReliability(orderId, resource.data, false)))))
             || (resource.data.status == "PENDING"
               && resource.data.requesterId == request.auth.uid

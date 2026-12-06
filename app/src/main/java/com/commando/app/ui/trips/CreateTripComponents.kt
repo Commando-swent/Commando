@@ -307,7 +307,10 @@ internal fun TripDatePickerDialog(
       },
       dismissButton = { CancelButton(onDismiss) },
   ) {
-    DatePicker(state = state)
+    DatePicker(
+        state = state,
+        modifier = Modifier.testTag(CreateTripScreenTestTags.DATE_PICKER),
+    )
   }
 }
 

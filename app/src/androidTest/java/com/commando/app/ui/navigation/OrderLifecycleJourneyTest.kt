@@ -413,7 +413,11 @@ class OrderLifecycleJourneyTest {
           }
         }
     compose
-        .onNode(hasSetTextAction())
+        .onNode(
+            hasSetTextAction() and
+                hasAnyAncestor(hasTestTag(CreateTripScreenTestTags.DATE_PICKER)),
+            useUnmergedTree = true,
+        )
         .performTextReplacement(
             LocalDate.now()
                 .plusDays(TRIP_DAYS_AHEAD)

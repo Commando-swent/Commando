@@ -228,7 +228,11 @@ class AppJourneyTest {
     compose.onNodeWithTag(CreateTripScreenTestTags.DATE_FIELD).performScrollTo().performClick()
     compose.onNodeWithContentDescription("Switch to text input mode").performClick()
     compose
-        .onNode(hasSetTextAction())
+        .onNode(
+            hasSetTextAction() and
+                hasAnyAncestor(hasTestTag(CreateTripScreenTestTags.DATE_PICKER)),
+            useUnmergedTree = true,
+        )
         .performTextReplacement(
             LocalDate.now().plusDays(2).format(DateTimeFormatter.ofPattern("MMddyyyy"))
         )

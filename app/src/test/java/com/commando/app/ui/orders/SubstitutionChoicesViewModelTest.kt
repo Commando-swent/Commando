@@ -8,6 +8,7 @@ import com.commando.app.data.repository.SubstitutionRepository
 import com.commando.app.model.Order
 import com.commando.app.model.OrderItem
 import com.commando.app.model.OrderStatus
+import com.commando.app.model.ProfilePhotoSource
 import com.commando.app.model.SubstitutionPreference
 import com.commando.app.model.SubstitutionPreference.ASK_ME
 import com.commando.app.model.SubstitutionPreference.SKIP
@@ -17,13 +18,17 @@ import io.mockk.coVerify
 import io.mockk.confirmVerified
 import io.mockk.mockk
 import java.time.Instant
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -46,9 +51,13 @@ class SubstitutionChoicesViewModelTest {
           Instant.parse("2030-01-01T12:00:00Z"),
       )
   private val repository = mockk<SubstitutionRepository>()
+  private val source = ProfilePhotoSource.Gallery(mockk())
+  private val jpeg = byteArrayOf(1, 2, 3)
 
-  private fun viewModel(lazyRepository: Lazy<SubstitutionRepository> = lazyOf(repository)) =
-      SubstitutionChoicesViewModel(lazyRepository, placed)
+  private fun viewModel(
+      lazyRepository: Lazy<SubstitutionRepository> = lazyOf(repository),
+      encodePhoto: suspend (ProfilePhotoSource) -> ByteArray = { jpeg },
+  ) = SubstitutionChoicesViewModel(lazyRepository, placed, encodePhoto)
 
   private fun SubstitutionChoicesViewModel.choose(id: String, preference: SubstitutionPreference) {
     openSheet(id)
@@ -222,5 +231,135 @@ class SubstitutionChoicesViewModelTest {
         vm.retrySave()
         advanceUntilIdle()
         assertEquals(SubstitutionSaveStatus.IDLE, vm.uiState.value.saveStatus)
+      }
+
+  @Test
+  fun pickedPhoto_isCommittedWithAskMeAndShownAgainWhenTheSheetReopens() =
+      runTest(main.dispatcher) {
+        val vm = viewModel()
+        vm.openSheet("milk")
+        vm.attachPhoto(source)
+        advanceUntilIdle()
+        val draft = vm.uiState.value.sheet!!
+        assertArrayEquals(jpeg, draft.photo?.bytes)
+        assertFalse(draft.preparingPhoto)
+        assertTrue(vm.uiState.value.photos.isEmpty())
+
+        vm.savePreference()
+        val photo = vm.uiState.value.photos["milk"]
+        assertArrayEquals(jpeg, photo?.bytes)
+        vm.openSheet("milk")
+        assertSame(photo, vm.uiState.value.sheet?.photo)
+        vm.openSheet("eggs")
+        assertNull(vm.uiState.value.sheet?.photo)
+      }
+
+  @Test
+  fun removedPhotoOrSkipIt_dropsTheItemsPhoto() =
+      runTest(main.dispatcher) {
+        val vm = viewModel()
+        listOf("milk", "eggs").forEach {
+          vm.openSheet(it)
+          vm.attachPhoto(source)
+          advanceUntilIdle()
+          vm.savePreference()
+        }
+        vm.openSheet("milk")
+        vm.removePhoto()
+        vm.savePreference()
+        vm.choose("eggs", SKIP)
+        assertTrue(vm.uiState.value.photos.isEmpty())
+      }
+
+  @Test
+  fun unusablePhoto_isReportedAndKeepsThePreviousOne() =
+      runTest(main.dispatcher) {
+        var fail = false
+        val vm = viewModel(encodePhoto = { if (fail) error("Unreadable image") else jpeg })
+        vm.openSheet("milk")
+        vm.attachPhoto(source)
+        advanceUntilIdle()
+        fail = true
+        vm.attachPhoto(source)
+        advanceUntilIdle()
+        val draft = vm.uiState.value.sheet!!
+        assertTrue(draft.photoFailed)
+        assertArrayEquals(jpeg, draft.photo?.bytes)
+        vm.removePhoto()
+        assertFalse(vm.uiState.value.sheet!!.photoFailed)
+      }
+
+  @Test
+  fun cancelledEncoding_isNotReportedAsAnUnusablePhoto() =
+      runTest(main.dispatcher) {
+        val vm = viewModel(encodePhoto = { throw CancellationException("Screen closed") })
+        vm.openSheet("milk")
+        vm.attachPhoto(source)
+        advanceUntilIdle()
+        val draft = vm.uiState.value.sheet!!
+        assertFalse(draft.photoFailed)
+        assertNull(draft.photo)
+      }
+
+  @Test
+  fun photoActions_withoutAnOpenSheet_changeNothing() =
+      runTest(main.dispatcher) {
+        val vm = viewModel()
+        vm.attachPhoto(source)
+        vm.removePhoto()
+        advanceUntilIdle()
+        assertEquals(SubstitutionChoicesUiState(), vm.uiState.value)
+      }
+
+  @Test
+  fun photoStillPreparing_blocksSaveAndALateResultIsDropped() =
+      runTest(main.dispatcher) {
+        val encoding = CompletableDeferred<ByteArray>()
+        val vm = viewModel(encodePhoto = { encoding.await() })
+        vm.openSheet("milk")
+        vm.attachPhoto(source)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.sheet!!.preparingPhoto)
+        vm.savePreference()
+        assertEquals("milk", vm.uiState.value.sheet?.productId)
+
+        vm.dismissSheet()
+        vm.openSheet("milk")
+        encoding.complete(jpeg)
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.sheet?.photo)
+        assertFalse(vm.uiState.value.sheet!!.preparingPhoto)
+        assertTrue(vm.uiState.value.photos.isEmpty())
+      }
+
+  @Test
+  fun placing_uploadsOrderedPhotosOnceAndRetryUploadsOnlyTheFailedOne() =
+      runTest(main.dispatcher) {
+        coEvery { repository.setPreference("order-1", "eggs", SKIP) } returns
+            OrderResult.Success(Unit)
+        coEvery { repository.saveReferencePhoto("order-1", "milk", jpeg) } returnsMany
+            listOf(fail(OrderError.NetworkError), OrderResult.Success(Unit))
+        val vm = viewModel()
+        listOf("milk", "bread").forEach { // Bread is not ordered.
+          vm.openSheet(it)
+          vm.attachPhoto(source)
+          advanceUntilIdle()
+          vm.savePreference()
+        }
+        vm.choose("eggs", SKIP)
+        placed.value = order
+        advanceUntilIdle()
+        assertEquals(SubstitutionSaveStatus.FAILED, vm.uiState.value.saveStatus)
+        vm.retrySave()
+        advanceUntilIdle()
+        assertEquals(SubstitutionSaveStatus.SAVED, vm.uiState.value.saveStatus)
+        coVerify(exactly = 2) { repository.saveReferencePhoto("order-1", "milk", jpeg) }
+        coVerify(exactly = 1) { repository.setPreference("order-1", "eggs", SKIP) }
+        confirmVerified(repository)
+
+        vm.openSheet("eggs")
+        vm.attachPhoto(source)
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.sheet)
       }
 }

@@ -1,16 +1,18 @@
 package com.commando.app.ui.navigation
 
 // AI assistance: OpenAI Codex (#323). Claude Code moved Review Order and its helpers here (#379).
-// AI assistance: Claude Code for the substitution choices (#490).
+// AI assistance: Claude Code for the substitution choices and reference photos (#490, #579).
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
+import com.commando.app.data.repository.PhotoEncoder
 import com.commando.app.data.repository.ProductRepository
 import com.commando.app.data.repository.ProductRepositoryFirestore
 import com.commando.app.data.repository.SubstitutionRepositoryFirestore
@@ -29,7 +31,9 @@ import com.commando.app.ui.trips.TripDetailsScreen
 import com.commando.app.ui.trips.TripDetailsUiState
 import com.commando.app.ui.trips.TripDetailsViewModel
 import com.commando.app.ui.trips.formatTripDeparture
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 /**
  * Registers Catalogue and Review Order. Both entries edit the same draft, kept in the authenticated
@@ -95,6 +99,7 @@ internal fun NavGraphBuilder.orderFlowRoutes(
             ReviewOrderViewModel(orders.repository, draft, editId)
           }
       // New orders only (#490): editing a placed order does not change its saved choices.
+      val resolver = LocalContext.current.applicationContext.contentResolver
       val choices: SubstitutionChoicesViewModel? =
           if (editId == null)
               viewModel(viewModelStoreOwner = entry) {
@@ -102,6 +107,9 @@ internal fun NavGraphBuilder.orderFlowRoutes(
                     // Lazy: no Firebase instance until something is written.
                     lazy { SubstitutionRepositoryFirestore(orders::currentUserId) },
                     reviewOrderViewModel.uiState.map { it.order },
+                    PhotoEncoder(resolver).let { encoder ->
+                      { source -> withContext(Dispatchers.IO) { encoder.encode(source) } }
+                    },
                 )
               }
           else null

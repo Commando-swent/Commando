@@ -73,6 +73,7 @@ class SubstitutionChoicesTest {
         SubstitutionChoicesViewModel(
             lazyOf(substitutions),
             review.uiState.map { it.order },
+            { byteArrayOf(1) },
         )
     compose.setContent {
       SampleAppTheme {

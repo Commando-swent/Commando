@@ -66,6 +66,7 @@ import com.commando.app.data.repository.HandoffDetailsRepository
 import com.commando.app.data.repository.NotificationRepository
 import com.commando.app.data.repository.OrderChatRepository
 import com.commando.app.data.repository.OrderChatRepositoryFirestore
+import com.commando.app.data.repository.OrderProblemRepository
 import com.commando.app.data.repository.OrderRepository
 import com.commando.app.data.repository.PaymentRepository
 import com.commando.app.data.repository.ProductRepository
@@ -136,6 +137,7 @@ fun CommandoApp(
     negotiation: OrderNegotiationIntegration? = null,
     deliveryFactory: ((() -> String?) -> DeliveryProgressRepository)? = null,
     handoffFactory: ((() -> String?) -> HandoffDetailsRepository)? = null,
+    problemFactory: ((() -> String?) -> OrderProblemRepository)? = null,
 ) {
   val context = LocalContext.current
   val clearSessionError = stringResource(R.string.auth_google_clear_error)
@@ -246,6 +248,7 @@ fun CommandoApp(
               negotiation = negotiation,
               deliveryFactory = deliveryFactory,
               handoffFactory = handoffFactory,
+              problemFactory = problemFactory,
               chatRepositoryFactory = chatRepositoryFactory,
               savedSearches = session.savedSearches,
               userId = user.uid,
@@ -301,6 +304,7 @@ private fun AuthenticatedApp(
     negotiation: OrderNegotiationIntegration?,
     deliveryFactory: ((() -> String?) -> DeliveryProgressRepository)?,
     handoffFactory: ((() -> String?) -> HandoffDetailsRepository)?,
+    problemFactory: ((() -> String?) -> OrderProblemRepository)?,
     chatRepositoryFactory: ((() -> String?) -> OrderChatRepository)?,
     savedSearches: SavedTripSearchRepository,
     userId: String,
@@ -457,6 +461,7 @@ private fun AuthenticatedApp(
           negotiation = negotiation,
           deliveryFactory = deliveryFactory,
           handoffFactory = handoffFactory,
+          problemFactory = problemFactory,
           onBrowseTrips = {
             appViewModel.switchMode(AppMode.Requester)
             navController.openScreen(CommandoScreens.AvailableTrips)

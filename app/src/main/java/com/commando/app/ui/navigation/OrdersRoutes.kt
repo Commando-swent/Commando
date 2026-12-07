@@ -23,6 +23,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.commando.app.data.repository.DeliveryProgressRepository
 import com.commando.app.data.repository.HandoffDetailsRepository
+import com.commando.app.data.repository.OrderProblemRepository
 import com.commando.app.data.repository.PaymentRepository
 import com.commando.app.data.repository.RatingRepository
 import com.commando.app.model.OrderStatus
@@ -43,10 +44,14 @@ import com.commando.app.ui.orders.OrderNegotiationIntegration
 import com.commando.app.ui.orders.OrderNegotiationPanel
 import com.commando.app.ui.orders.OrderNegotiationState
 import com.commando.app.ui.orders.OrderNegotiationViewModel
+import com.commando.app.ui.orders.OrderProblemPanel
+import com.commando.app.ui.orders.OrderProblemViewModel
+import com.commando.app.ui.orders.ProblemOrder
 import com.commando.app.ui.orders.ShoppingChecklistScreen
 import com.commando.app.ui.orders.ShoppingChecklistViewModel
 import com.commando.app.ui.orders.withNegotiation
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 
 /** Set by chat and checkout on return so Order Details reloads the persisted order. */
 internal const val ORDER_DETAILS_REFRESH_REQUESTED = "refreshOrderAfterChat"
@@ -70,6 +75,7 @@ internal fun NavGraphBuilder.ordersRoutes(
     negotiation: OrderNegotiationIntegration? = null,
     deliveryFactory: ((() -> String?) -> DeliveryProgressRepository)? = null,
     handoffFactory: ((() -> String?) -> HandoffDetailsRepository)? = null,
+    problemFactory: ((() -> String?) -> OrderProblemRepository)? = null,
 ) {
   val orders = session.orders
   val tripRepository = session.trips
@@ -154,6 +160,22 @@ internal fun NavGraphBuilder.ordersRoutes(
         )
       }
     }
+    val problems: OrderProblemViewModel? = problemFactory?.let { factory ->
+      viewModel(viewModelStoreOwner = entry) {
+        OrderProblemViewModel(
+            orderId,
+            factory(orders::currentUserId),
+            orders::currentUserId,
+            orders.sessionChanges,
+            online,
+            model.uiState.map { state ->
+              (state as? OrderDetailsUiState.Content)?.let {
+                ProblemOrder(it.order.status, it.live)
+              }
+            },
+        )
+      }
+    }
     val state by model.uiState.collectAsState()
     val ratingState by model.ratingState.collectAsState()
     OrderDetailsScreen(
@@ -174,6 +196,14 @@ internal fun NavGraphBuilder.ordersRoutes(
                         onSave = controller::save,
                         onRetry = controller::retry,
                     )
+              }
+            },
+        problem =
+            problems?.let { controller ->
+              {
+                val reportState by controller.state.collectAsState()
+                if (reportState.visible)
+                    OrderProblemPanel(reportState, controller::report, controller::retry)
               }
             },
         delivery =

@@ -608,4 +608,15 @@
     <string name="delivery_retry">Actualiser</string>
     <string name="delivery_updating">Mise à jour du suivi…</string>
     <string name="delivery_update_error">Suivi non mis à jour. Réessayez.</string>
+    <string name="problem_title">Problème de commande</string>
+    <string name="problem_missing">Articles manquants</string>
+    <string name="problem_no_show">Absence au rendez-vous</string>
+    <string name="problem_other">Autre</string>
+    <string name="problem_description">Décrivez le problème (500 caractères maximum)</string>
+    <string name="problem_send">Signaler le problème</string>
+    <string name="problem_reference">Référence : %1$s</string>
+    <string name="problem_open">Signalement ouvert : versement bloqué. Aucun remboursement automatique. Confirmez la réception ou convenez d’un remboursement.</string>
+    <string name="problem_resolved">Résolu par réception ou remboursement confirmé.</string>
+    <string name="problem_notification">Un participant a signalé un problème. Ouvrez la commande.</string>
+    <string name="problem_error">Signalement non confirmé. Actualisez avant de réessayer.</string>
 </resources>

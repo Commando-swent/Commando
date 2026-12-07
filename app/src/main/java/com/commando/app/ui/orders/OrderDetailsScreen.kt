@@ -119,6 +119,7 @@ fun OrderDetailsScreen(
     onRefundRefresh: () -> Unit = {},
     negotiation: (@Composable () -> Unit)? = null,
     delivery: (@Composable () -> Unit)? = null,
+    problem: (@Composable () -> Unit)? = null,
     onPaymentRefresh: (() -> Unit)? = null,
     handoff: (@Composable () -> Unit)? = null,
 ) {
@@ -192,6 +193,7 @@ fun OrderDetailsScreen(
           )
           negotiation?.invoke()
           delivery?.invoke()
+          problem?.invoke()
           state.payment?.let {
             OrderPaymentStatus(state, it, onPay.takeIf { negotiation == null }, onPaymentRefresh)
           }

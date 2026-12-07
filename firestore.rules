@@ -902,6 +902,11 @@ service cloud.firestore {
     }
 
     // Trusted callable owns delivery writes and its atomic arrival event (#573).
+    match /orderProblems/{orderId} {
+      allow get: if substitutionParticipant(orderId);
+      allow list, write: if false;
+    }
+
     match /deliveryProgress/{orderId} {
       allow get: if substitutionParticipant(orderId);
       allow list, write: if false;

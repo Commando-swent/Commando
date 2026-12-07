@@ -2,6 +2,9 @@ package com.commando.app.ui.navigation
 
 // AI assistance: Claude Code (#557).
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.lifecycle.Lifecycle
@@ -61,6 +64,37 @@ class HandoffEntryTest {
     compose.runOnIdle { owner.registry.currentState = Lifecycle.State.STARTED }
     compose.onNodeWithText("Room CE 1 515").assertExists()
     compose.runOnIdle { owner.registry.currentState = Lifecycle.State.RESUMED }
+    compose.onNodeWithText("Room BC 410").assertExists()
+  }
+
+  @Test
+  fun returningFromTheChatReadsTheLatestInstructions() {
+    owner.registry.currentState = Lifecycle.State.RESUMED
+    val model =
+        HandoffDetailsViewModel(
+            "order",
+            repository,
+            { "owner" },
+            emptyFlow(),
+            MutableStateFlow(true),
+        )
+    var shown by mutableStateOf(true)
+    compose.setContent {
+      CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+        if (shown) HandoffEntry(model, OrderStatus.ACCEPTED, isRequester = false)
+      }
+    }
+    compose.onNodeWithText("Room CE 1 515").assertExists()
+    // Opening the chat stops the screen and removes the card from the composition.
+    compose.runOnIdle {
+      owner.registry.currentState = Lifecycle.State.CREATED
+      shown = false
+    }
+    text = "Room BC 410"
+    compose.runOnIdle {
+      owner.registry.currentState = Lifecycle.State.RESUMED
+      shown = true
+    }
     compose.onNodeWithText("Room BC 410").assertExists()
   }
 }

@@ -339,4 +339,16 @@ class HandoffDetailsViewModelTest {
     assertEquals(1, reads)
     assertTrue(saved.isEmpty())
   }
+
+  @Test
+  fun onlyResumesAfterTheFirstReadAgain() = runTest {
+    val vm = model()
+    vm.resume()
+    vm.start()
+    advanceUntilIdle()
+    assertEquals(1, reads)
+    vm.resume()
+    advanceUntilIdle()
+    assertEquals(2, reads)
+  }
 }

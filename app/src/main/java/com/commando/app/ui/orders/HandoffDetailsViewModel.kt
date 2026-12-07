@@ -34,6 +34,7 @@ class HandoffDetailsViewModel(
   private val user = currentUserId()
   private var ended = user == null
   private var started = false
+  private var resumed = false
   private val refresh = MutableStateFlow(0)
   private val key = SessionCache.key<String>("$HANDOFF_DETAILS_CACHE_PREFIX$orderId")
   private val mutable = MutableStateFlow(HandoffDetailsState(online = online.value))
@@ -65,6 +66,15 @@ class HandoffDetailsViewModel(
             read()
           }
     }
+  }
+
+  /**
+   * Reads again on each return to the screen, from the chat or another app. The first resume comes
+   * with start()'s own read, so it is skipped. Kept here, not in the composition, because the card
+   * leaves the composition while the chat is open.
+   */
+  fun resume() {
+    if (resumed) retry() else resumed = true
   }
 
   /** Reads again after a failure. */

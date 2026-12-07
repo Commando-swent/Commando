@@ -72,4 +72,15 @@
     <string name="delivery_retry">Refresh</string>
     <string name="delivery_updating">Updating delivery progress…</string>
     <string name="delivery_update_error">Progress not updated. Try again.</string>
+    <string name="problem_title">Order problem</string>
+    <string name="problem_missing">Missing items</string>
+    <string name="problem_no_show">No-show</string>
+    <string name="problem_other">Other</string>
+    <string name="problem_description">Describe the problem (maximum 500 characters)</string>
+    <string name="problem_send">Report problem</string>
+    <string name="problem_reference">Reference: %1$s</string>
+    <string name="problem_open">Open report: payout blocked. No automatic refund. Confirm receipt or agree a refund to resolve it.</string>
+    <string name="problem_resolved">Resolved by confirmed receipt or refund.</string>
+    <string name="problem_notification">A participant reported a problem. Open the order.</string>
+    <string name="problem_error">Could not confirm the report. Refresh before retrying.</string>
 </resources>

@@ -4,6 +4,8 @@ const { getFirestore } = require("firebase-admin/firestore");
 const { defineSecret, defineString } = require("firebase-functions/params");
 const { HttpsError, onCall, onRequest } = require("firebase-functions/v2/https");
 const logger = require("firebase-functions/logger");
+const { onDocumentWritten } = require("firebase-functions/v2/firestore");
+const { reportOrderProblem, resolveOrderProblem } = require("./order-problems");
 const { updateDeliveryProgress } = require("./delivery-progress");
 const { negotiateOrder } = require("./order-negotiation");
 const { createPaymentService } = require("./payment-service");
@@ -48,6 +50,11 @@ function endpoint(handler, dependsOnStripe = true) {
   });
 }
 
+exports.reportOrderProblem = endpoint((_payments, uid, data) => reportOrderProblem(getFirestore(), uid, data), false);
+for (const [name, collection] of [["resolveProblemOnReceipt", "orders"], ["resolveProblemOnRefund", "refunds"], ["resolveProblemOnSettlement", "orderSettlements"]]) {
+  exports[name] = onDocumentWritten({ region, document: collection + "/{orderId}" },
+    (event) => resolveOrderProblem(getFirestore(), event.params.orderId));
+}
 exports.updateDeliveryProgress = endpoint((_payments, uid, data) => updateDeliveryProgress(getFirestore(), uid, data), false);
 exports.proposeOrderTerms = endpoint((_payments, uid, data) => negotiateOrder(getFirestore(), uid, data, "propose"), false);
 exports.respondToOrderTerms = endpoint((_payments, uid, data) => negotiateOrder(getFirestore(), uid, data, "respond"), false);

@@ -15,12 +15,15 @@ import com.commando.app.data.repository.FakeRatingRepository
 import com.commando.app.data.repository.FakeShoppingChecklistRepository
 import com.commando.app.data.repository.FakeTripRepository
 import com.commando.app.data.repository.OrderError
+import com.commando.app.data.repository.OrderProblemRepository
 import com.commando.app.data.repository.OrderRepository
 import com.commando.app.data.repository.OrderResult
 import com.commando.app.model.Location
 import com.commando.app.model.Order
 import com.commando.app.model.OrderItem
+import com.commando.app.model.OrderProblem
 import com.commando.app.model.OrderStatus
+import com.commando.app.model.ProblemType
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
 import com.commando.app.model.authentication.FakeAuthRepository
@@ -76,6 +79,28 @@ class IncomingOrdersNavigationTest {
         override suspend fun clearSession() {}
       }
   private var sessions = 0
+  private var problemsEnabled = false
+  private val reports = MutableStateFlow<OrderResult<OrderProblem?>>(OrderResult.Success(null))
+  private var reportReads = 0
+  private val problems =
+      object : OrderProblemRepository {
+        override fun observe(
+            orderId: String
+        ): kotlinx.coroutines.flow.Flow<OrderResult<OrderProblem?>> {
+          reportReads++
+          return reports
+        }
+
+        override suspend fun report(
+            orderId: String,
+            type: ProblemType,
+            description: String,
+        ): OrderResult<Unit> {
+          assertEquals(order.id, orderId)
+          reports.value = OrderResult.Success(OrderProblem(orderId, type, description, false))
+          return OrderResult.Success(Unit)
+        }
+      }
   private var deliveryEnabled = false
   private var status = OrderStatus.PENDING
   private var progress =
@@ -116,6 +141,7 @@ class IncomingOrdersNavigationTest {
             trips,
             credentials,
             orderRepositoryFactory = factory,
+            problemFactory = if (problemsEnabled) ({ _ -> problems }) else null,
             deliveryFactory = if (deliveryEnabled) ({ _ -> delivery }) else null,
             ratingRepositoryFactory = { FakeRatingRepository(it, FakeOrderRepository(it), trips) },
             checklistRepositoryFactory = ::FakeShoppingChecklistRepository,
@@ -248,6 +274,60 @@ class IncomingOrdersNavigationTest {
         .onNodeWithTag(
             com.commando.app.ui.orders.DeliveryProgressTestTags.stage(DeliveryStage.ARRIVED)
         )
+        .assertDoesNotExist()
+  }
+
+  @Test
+  fun ownerReportsProblemFromAcceptedOrderDetails() {
+    problemsEnabled = true
+    status = OrderStatus.ACCEPTED
+    openIncomingOrders()
+    card().performClick()
+    compose
+        .onNodeWithTag(com.commando.app.ui.orders.OrderProblemTestTags.DESCRIPTION)
+        .performScrollTo()
+        .performTextInput("Missing milk")
+    compose
+        .onNodeWithTag(com.commando.app.ui.orders.OrderProblemTestTags.SUBMIT)
+        .performScrollTo()
+        .performClick()
+    compose.onNodeWithText("Reference: " + order.id).assertExists()
+    compose
+        .onNodeWithTag(com.commando.app.ui.orders.OrderProblemTestTags.SUBMIT)
+        .assertDoesNotExist()
+  }
+
+  @Test
+  fun failedReportReadCanBeRefreshedInDetails() {
+    problemsEnabled = true
+    status = OrderStatus.READY_FOR_HANDOFF
+    reports.value = OrderResult.Error(OrderError.Unknown)
+    openIncomingOrders()
+    card().performClick()
+    compose.onNodeWithText("Refresh").performScrollTo().performClick()
+    compose.runOnIdle { assertEquals(2, reportReads) }
+  }
+
+  @Test
+  fun pendingOrderHidesReportingForm() {
+    problemsEnabled = true
+    openIncomingOrders()
+    card().performClick()
+    compose
+        .onNodeWithTag(com.commando.app.ui.orders.OrderProblemTestTags.SUBMIT)
+        .assertDoesNotExist()
+  }
+
+  @Test
+  fun completedOrderRetainsExistingReportReference() {
+    problemsEnabled = true
+    status = OrderStatus.DELIVERED
+    reports.value = OrderResult.Success(OrderProblem(order.id, ProblemType.OTHER, "Issue", true))
+    openIncomingOrders()
+    card().performClick()
+    compose.onNodeWithText("Reference: " + order.id).performScrollTo().assertIsDisplayed()
+    compose
+        .onNodeWithTag(com.commando.app.ui.orders.OrderProblemTestTags.SUBMIT)
         .assertDoesNotExist()
   }
 }

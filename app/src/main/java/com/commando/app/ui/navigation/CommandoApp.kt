@@ -65,6 +65,7 @@ import com.commando.app.data.repository.DeliveryProgressRepository
 import com.commando.app.data.repository.NotificationRepository
 import com.commando.app.data.repository.OrderChatRepository
 import com.commando.app.data.repository.OrderChatRepositoryFirestore
+import com.commando.app.data.repository.OrderProblemRepository
 import com.commando.app.data.repository.OrderRepository
 import com.commando.app.data.repository.PaymentRepository
 import com.commando.app.data.repository.ProductRepository
@@ -134,6 +135,7 @@ fun CommandoApp(
     cachePurger: FirestoreCachePurger? = null,
     negotiation: OrderNegotiationIntegration? = null,
     deliveryFactory: ((() -> String?) -> DeliveryProgressRepository)? = null,
+    problemFactory: ((() -> String?) -> OrderProblemRepository)? = null,
 ) {
   val context = LocalContext.current
   val clearSessionError = stringResource(R.string.auth_google_clear_error)
@@ -243,6 +245,7 @@ fun CommandoApp(
               paymentRepositoryFactory = paymentRepositoryFactory,
               negotiation = negotiation,
               deliveryFactory = deliveryFactory,
+              problemFactory = problemFactory,
               chatRepositoryFactory = chatRepositoryFactory,
               savedSearches = session.savedSearches,
               userId = user.uid,
@@ -297,6 +300,7 @@ private fun AuthenticatedApp(
     paymentRepositoryFactory: ((() -> String?) -> PaymentRepository)?,
     negotiation: OrderNegotiationIntegration?,
     deliveryFactory: ((() -> String?) -> DeliveryProgressRepository)?,
+    problemFactory: ((() -> String?) -> OrderProblemRepository)?,
     chatRepositoryFactory: ((() -> String?) -> OrderChatRepository)?,
     savedSearches: SavedTripSearchRepository,
     userId: String,
@@ -453,6 +457,7 @@ private fun AuthenticatedApp(
                   ratingRepositoryFactory = ratingRepositoryFactory,
                   paymentRepositoryFactory = paymentRepositoryFactory,
                   deliveryFactory = deliveryFactory,
+                  problemFactory = problemFactory,
                   onBrowseTrips = {
                     appViewModel.switchMode(AppMode.Requester)
                     navController.openScreen(CommandoScreens.AvailableTrips)

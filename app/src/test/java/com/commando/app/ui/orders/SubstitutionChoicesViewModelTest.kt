@@ -57,7 +57,7 @@ class SubstitutionChoicesViewModelTest {
   private fun viewModel(
       lazyRepository: Lazy<SubstitutionRepository> = lazyOf(repository),
       encodePhoto: suspend (ProfilePhotoSource) -> ByteArray = { jpeg },
-  ) = SubstitutionChoicesViewModel(lazyRepository, placed, encodePhoto)
+  ) = SubstitutionChoicesViewModel(lazyRepository, placed, encodePhoto, main.dispatcher)
 
   private fun SubstitutionChoicesViewModel.choose(id: String, preference: SubstitutionPreference) {
     openSheet(id)

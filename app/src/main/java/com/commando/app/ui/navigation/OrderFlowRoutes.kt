@@ -31,9 +31,7 @@ import com.commando.app.ui.trips.TripDetailsScreen
 import com.commando.app.ui.trips.TripDetailsUiState
 import com.commando.app.ui.trips.TripDetailsViewModel
 import com.commando.app.ui.trips.formatTripDeparture
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.withContext
 
 /**
  * Registers Catalogue and Review Order. Both entries edit the same draft, kept in the authenticated
@@ -107,9 +105,7 @@ internal fun NavGraphBuilder.orderFlowRoutes(
                     // Lazy: no Firebase instance until something is written.
                     lazy { SubstitutionRepositoryFirestore(orders::currentUserId) },
                     reviewOrderViewModel.uiState.map { it.order },
-                    PhotoEncoder(resolver).let { encoder ->
-                      { source -> withContext(Dispatchers.IO) { encoder.encode(source) } }
-                    },
+                    PhotoEncoder(resolver)::encode,
                 )
               }
           else null

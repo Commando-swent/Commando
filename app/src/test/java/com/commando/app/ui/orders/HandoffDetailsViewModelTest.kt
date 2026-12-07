@@ -281,4 +281,59 @@ class HandoffDetailsViewModelTest {
     advanceUntilIdle()
     assertEquals(1, reads)
   }
+
+  @Test
+  fun worksWithoutASessionCache() = runTest {
+    val vm = HandoffDetailsViewModel("order", repository, { user }, sessions, online)
+    vm.start()
+    advanceUntilIdle()
+    assertEquals("By the café", vm.state.value.instructions)
+    vm.edit()
+    vm.updateDraft("North entrance")
+    vm.save()
+    advanceUntilIdle()
+    assertEquals(listOf("North entrance"), saved)
+    read = { OrderResult.Error(OrderError.Unknown) }
+    vm.retry()
+    advanceUntilIdle()
+    assertTrue(vm.state.value.failed)
+    read = { OrderResult.Error(OrderError.PermissionDenied) }
+    vm.retry()
+    advanceUntilIdle()
+    assertNull(vm.state.value.instructions)
+  }
+
+  @Test
+  fun draftActionsAreIgnoredWithoutADraftOrWhileSaving() = runTest {
+    val vm = model()
+    vm.start()
+    advanceUntilIdle()
+    vm.updateDraft("ignored")
+    vm.save()
+    assertNull(vm.state.value.draft)
+    assertTrue(saved.isEmpty())
+    vm.edit()
+    val pending = CompletableDeferred<OrderResult<Unit>>()
+    write = { pending.await() }
+    vm.save()
+    advanceUntilIdle()
+    vm.updateDraft("changed")
+    vm.cancelEdit()
+    assertTrue(vm.state.value.saving)
+    assertEquals("By the café", vm.state.value.draft)
+    pending.complete(OrderResult.Success(Unit))
+    advanceUntilIdle()
+    assertFalse(vm.state.value.saving)
+  }
+
+  @Test
+  fun retryAndSaveDoNothingOnceTheAccountChanged() = runTest {
+    val vm = editing()
+    user = "other"
+    vm.retry()
+    vm.save()
+    advanceUntilIdle()
+    assertEquals(1, reads)
+    assertTrue(saved.isEmpty())
+  }
 }

@@ -432,6 +432,8 @@
     <string name="trip_details_loading">Chargement des détails du trajet</string>
     <string name="trip_details_shopping_time">Heure des courses</string>
     <string name="trip_details_handoff">Point de remise</string>
+    <string name="trip_details_return">Heure de retour</string>
+    <string name="trip_details_availability">Disponibilité</string>
     <string name="trip_details_add_items">Ajouter des articles à ce trajet</string>
     <string name="trip_details_view_orders">Voir les commandes</string>
     <string name="trip_details_not_found">Ce trajet est introuvable.</string>
@@ -467,6 +469,14 @@
     <string name="trips_retry">Réessayer</string>
     <string name="trips_departure">Départ : %1$s</string>
     <string name="trips_handoff">%1$s · Point de remise</string>
+    <string name="trips_return">Retour vers %1$s</string>
+    <string name="trips_full">Complet · plus de place</string>
+    <string name="trips_closed">Fermé aux nouvelles commandes</string>
+    <plurals name="trips_places_left">
+        <item quantity="one">%d place restante</item>
+        <item quantity="many">%d places restantes</item>
+        <item quantity="other">%d places restantes</item>
+    </plurals>
     <string name="trips_location_label">Lieu de livraison</string>
     <string name="trips_location_placeholder">Tous les lieux</string>
     <string name="trips_location_helper">Trajets à moins de %1$d m de ce point</string>

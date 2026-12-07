@@ -88,6 +88,15 @@ class TripSearchTest {
     )
   }
 
+  @Test
+  fun storeFilterMatchesAnyChainOfAMultiStoreTripOnce() {
+    val both = trip("both").copy(storeIds = listOf("migros", "coop"), capacity = 2)
+    val trips = listOf(both, trip("migros"), trip("coop", store = "Coop Ecublens"))
+    assertEquals(listOf("both", "migros"), ids(trips, TripSearchCriteria(StoreFilter.MIGROS)))
+    assertEquals(listOf("both", "coop"), ids(trips, TripSearchCriteria(StoreFilter.COOP)))
+    assertEquals(listOf("both", "migros", "coop"), ids(trips))
+  }
+
   // --- Departure periods ---
 
   @Test

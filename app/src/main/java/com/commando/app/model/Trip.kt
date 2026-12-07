@@ -18,6 +18,14 @@ data class Trip(
     val acceptedOrderCount: Int = 0,
     val returnAt: Instant? = null,
 ) {
+  /** Places left for new orders; null for a legacy trip, which has no limit. */
+  val remainingCapacity: Int?
+    get() = capacity?.let { (it - acceptedOrderCount).coerceAtLeast(0) }
+
+  /** Informational only: accepting an order re-checks capacity in its transaction. */
+  val isFull: Boolean
+    get() = remainingCapacity == 0
+
   /**
    * True when this stored trip is the publication of [intent]. Firestore keeps microseconds, so the
    * departure is compared at that precision by every repository.

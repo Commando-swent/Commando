@@ -68,6 +68,9 @@ internal fun List<String>.toSavedDraft(owner: String): Pair<String, OrderDraft>?
   return if (wellFormed) this[1] to draft else null
 }
 
+/** The chain of a catalogue product ID, which is globally unique as `<store>:<number>`. */
+internal fun productStoreId(productId: String): String = productId.substringBefore(':')
+
 /** Inject one flow-scoped instance into Catalogue and Review. Clear after successful save only. */
 class OrderDraftState(
     tripId: String,
@@ -81,19 +84,23 @@ class OrderDraftState(
               ?: OrderDraft(tripId.also { require(it.isNotBlank()) }, emptyList())
       )
   val draft = mutableDraft.asStateFlow()
-  private var recovery: Pair<String, OrderDraft>? = null
+  private var recovery: OrderDraft? = null
 
   /** Retains a new-order basket for the next compatible trip chosen after own-trip rejection. */
-  fun prepareTripRecovery(storeId: String?) {
-    recovery = if (storeId != null && expectedRevision == null) storeId to draft.value else null
+  fun prepareTripRecovery() {
+    recovery = draft.value.takeIf { expectedRevision == null }
   }
 
-  /** Resolves recovery once the catalogue knows the destination chain; other chains stay empty. */
-  fun recoverForTrip(tripId: String, storeId: String?) {
+  /**
+   * Resolves recovery once the catalogue knows the destination's chains. The basket moves only when
+   * [storeIds] serves every product, read from its `<store>:<number>` ID; otherwise it stays empty.
+   */
+  fun recoverForTrip(tripId: String, storeIds: Collection<String>) {
     if (draft.value.tripId != tripId) return
     val pending = recovery ?: return
     recovery = null
-    if (pending.first == storeId) mutableDraft.value = pending.second.copy(tripId = tripId)
+    if (pending.items.all { productStoreId(it.productId) in storeIds })
+        mutableDraft.value = pending.copy(tripId = tripId)
   }
 
   /** Restores a basket saved before process death; an edit or another trip is left alone. */

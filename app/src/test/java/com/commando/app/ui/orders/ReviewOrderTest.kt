@@ -103,6 +103,26 @@ class ReviewOrderTest {
   }
 
   @Test
+  fun multiStoreBasketNamesEachStoreAndSubmitsStoreScopedProductIds() {
+    shared.addItem(OrderItem("migros:1", "Oat drink", 220, 1))
+    shared.addItem(OrderItem("coop:1", "Oat drink", 210, 1))
+    shared.updateCommission(150)
+    vm = ReviewOrderViewModel(fake, shared, intents = OrderIntents(SavedStateHandle(), null))
+    val multi = trip.copy(storeIds = listOf("migros", "coop"))
+    compose.setContent { SampleAppTheme { ReviewOrderRoute(vm, multi, {}, {}, events::add) } }
+    compose.onNodeWithText("Migros, Coop").assertExists()
+    compose.onNodeWithText("Migros").assertExists()
+    compose.onNodeWithText("Coop").assertExists()
+    compose.onNodeWithTag(ReviewOrderTags.SUBMIT).performClick()
+    compose.runOnIdle {
+      assertEquals(
+          listOf("migros:1", "coop:1"),
+          vm.uiState.value.order!!.items.map { it.productId },
+      )
+    }
+  }
+
+  @Test
   fun staleQuantityActionCannotRestoreARemovedItemOrChangeOtherItems() {
     show()
     compose.runOnIdle {

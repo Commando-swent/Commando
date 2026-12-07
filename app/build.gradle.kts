@@ -21,6 +21,7 @@ android {
   defaultConfig {
     applicationId = "com.android.sample"
     minSdk = 28
+    // Retain the tested runtime target; upgrade/acceptance rationale: docs/android-target-sdk.md.
     targetSdk = 34
     versionCode = 1
     versionName = "1.0"
@@ -314,6 +315,8 @@ tasks.withType<Test> {
 }
 
 tasks.register("jacocoTestReport", JacocoReport::class) {
+  group = "verification"
+  description = "Generates combined JVM, Firebase emulator and Android test coverage reports."
   dependsOn("testDebugUnitTest")
   mustRunAfter("testDebugUnitTest", "connectedDebugAndroidTest")
 

@@ -1,12 +1,12 @@
 // AI assistance: OpenAI Codex. Server-confirmed delivery updates and atomic arrival event.
 const { FieldValue } = require("firebase-admin/firestore");
 const { requireCondition, validDocumentId } = require("./payment-contract");
-const states = ["SHOPPING", "ON_THE_WAY", "ARRIVED", "DELAYED"];
+const states = new Set(["SHOPPING", "ON_THE_WAY", "ARRIVED", "DELAYED"]);
 
 async function updateDeliveryProgress(db, uid, input) {
   requireCondition(validDocumentId(uid), "unauthenticated", "Sign in to update delivery progress.");
   const { orderId, state } = input ?? {};
-  requireCondition(validDocumentId(orderId) && states.includes(state), "invalid-argument", "Invalid delivery state.");
+  requireCondition(validDocumentId(orderId) && states.has(state), "invalid-argument", "Invalid delivery state.");
   return db.runTransaction(async (tx) => {
     const order = (await tx.get(db.collection("orders").doc(orderId))).data();
     requireCondition(order && validDocumentId(order.tripId), "not-found", "Order not found.");

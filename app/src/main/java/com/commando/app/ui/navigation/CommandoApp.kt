@@ -456,16 +456,19 @@ private fun AuthenticatedApp(
           navController = navController,
           session = session,
           userId = userId,
-          ratingRepositoryFactory = ratingRepositoryFactory,
-          paymentRepositoryFactory = paymentRepositoryFactory,
+          callbacks =
+              OrdersRouteCallbacks(
+                  ratingRepositoryFactory = ratingRepositoryFactory,
+                  paymentRepositoryFactory = paymentRepositoryFactory,
+                  deliveryFactory = deliveryFactory,
+                  problemFactory = problemFactory,
+                  handoffFactory = handoffFactory,
+                  onBrowseTrips = {
+                    appViewModel.switchMode(AppMode.Requester)
+                    navController.openScreen(CommandoScreens.AvailableTrips)
+                  },
+              ),
           negotiation = negotiation,
-          deliveryFactory = deliveryFactory,
-          handoffFactory = handoffFactory,
-          problemFactory = problemFactory,
-          onBrowseTrips = {
-            appViewModel.switchMode(AppMode.Requester)
-            navController.openScreen(CommandoScreens.AvailableTrips)
-          },
       )
       orderFlowRoutes(
           navController = navController,

@@ -518,7 +518,10 @@ private fun AuthenticatedApp(
 
       profileRoutes(
           navController = navController,
-          models = ProfileRouteModels(profileViewModel, usualLocation, publicNameWrites),
+          models =
+              ProfileRouteModels(profileViewModel, usualLocation, publicNameWrites) {
+                ratingRepositoryFactory(orders::currentUserId)
+              },
           session = session,
           userId = userId,
           isCommandoMode = { appUiState.mode == AppMode.Commando },

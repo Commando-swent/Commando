@@ -7,6 +7,7 @@ import com.commando.app.data.repository.RatingRepositoryFirestore
 import com.commando.app.data.repository.RatingResult
 import com.commando.app.data.repository.rating
 import com.commando.app.data.repository.summary
+import com.commando.app.emulator.auth.FirebaseAuthEmulator
 import com.commando.app.model.*
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.Source
@@ -62,9 +63,13 @@ class RatingFirestoreSecurityRulesEmulatorTest {
           repo(client).getRatingForOrder(id),
       )
       val another = seed(owner, requester, "COMPLETED")
-      assertTrue(
-          repo(requester).submitRating(NewRating(another, 4, " ".repeat(251)))
-              is RatingResult.Success
+      val second =
+          (repo(requester).submitRating(NewRating(another, 4, " ".repeat(251)))
+                  as RatingResult.Success)
+              .data
+      assertEquals(
+          RatingResult.Success(second),
+          repo(owner).getRatingForOrder(another),
       )
       assertEquals(
           RatingResult.Success(RatingSummary(ownerId, 2, (saved.score + 4) / 2.0)),
@@ -91,6 +96,31 @@ class RatingFirestoreSecurityRulesEmulatorTest {
             .await()
       }
       assertEquals(saved.score.toLong(), rating.get(Source.SERVER).await().getLong("score"))
+    }
+  }
+
+  @Test
+  fun pendingLocalDeletionDoesNotHideCommittedSummary() = FirebaseAuthEmulator.runTest {
+    withClients("owner" to true, "requester" to true) { (owner, requester) ->
+      val id = seed(owner, requester)
+      val ownerId = owner.auth.currentUser!!.uid
+      write(requester, id, payload(id, ownerId, requester.auth.currentUser!!.uid))
+      val firestore = owner.firestore
+      val summary = firestore.collection("ratingSummaries").document(ownerId)
+      assertTrue(summary.get(Source.SERVER).await().exists())
+      val deletion =
+          try {
+            firestore.disableNetwork().await()
+            val pending = summary.delete()
+            assertFalse(summary.get(Source.CACHE).await().exists())
+            val committed = RatingResult.Success(RatingSummary(ownerId, 1, 3.0))
+            assertEquals(committed, repo(owner).getRatingSummary(ownerId))
+            assertFalse(pending.isComplete)
+            pending
+          } finally {
+            withContext(NonCancellable) { firestore.enableNetwork().await() }
+          }
+      assertPermissionDenied { deletion.await() }
     }
   }
 

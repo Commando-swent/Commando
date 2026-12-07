@@ -317,6 +317,21 @@
     <string name="profile_edit_unknown_error">Impossible de terminer la mise à jour du profil. Réessayez.</string>
     <string name="profile_account">Compte</string>
     <string name="profile_order_history">Historique des commandes</string>
+    <string name="profile_my_reviews">Mes avis</string>
+    <string name="profile_reviews_received">Avis reçus</string>
+    <string name="profile_reviews_recent">Récents</string>
+    <string name="profile_reviews_loading">Chargement des avis…</string>
+    <string name="profile_reviews_loading_help">Patientez pendant le chargement des avis que vous avez reçus.</string>
+    <string name="profile_reviews_empty">Aucun avis pour le moment</string>
+    <string name="profile_reviews_empty_help">Les avis des demandeurs apparaîtront ici après une livraison terminée et évaluée.</string>
+    <string name="profile_reviews_error">Impossible de charger les avis</string>
+    <string name="profile_reviews_error_help">Vérifiez votre connexion, puis réessayez.</string>
+    <string name="profile_reviews_requester">Demandeur</string>
+    <plurals name="profile_reviews_count">
+        <item quantity="one">%d avis</item>
+        <item quantity="many">%d d’avis</item>
+        <item quantity="other">%d avis</item>
+    </plurals>
     <string name="profile_support">Assistance</string>
     <string name="profile_help">Aide et FAQ</string>
     <string name="profile_popular_questions">Questions fréquentes</string>

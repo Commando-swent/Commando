@@ -22,6 +22,7 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.commando.app.data.repository.DeliveryProgressRepository
+import com.commando.app.data.repository.HandoffDetailsRepository
 import com.commando.app.data.repository.PaymentRepository
 import com.commando.app.data.repository.RatingRepository
 import com.commando.app.model.OrderStatus
@@ -29,6 +30,8 @@ import com.commando.app.ui.orders.CheckoutScreen
 import com.commando.app.ui.orders.CheckoutViewModel
 import com.commando.app.ui.orders.DeliveryProgressPanel
 import com.commando.app.ui.orders.DeliveryProgressViewModel
+import com.commando.app.ui.orders.HandoffDetailsPanel
+import com.commando.app.ui.orders.HandoffDetailsViewModel
 import com.commando.app.ui.orders.IncomingOrdersScreen
 import com.commando.app.ui.orders.IncomingOrdersViewModel
 import com.commando.app.ui.orders.MyOrdersScreen
@@ -66,6 +69,7 @@ internal fun NavGraphBuilder.ordersRoutes(
     onBrowseTrips: () -> Unit,
     negotiation: OrderNegotiationIntegration? = null,
     deliveryFactory: ((() -> String?) -> DeliveryProgressRepository)? = null,
+    handoffFactory: ((() -> String?) -> HandoffDetailsRepository)? = null,
 ) {
   val orders = session.orders
   val tripRepository = session.trips
@@ -138,9 +142,40 @@ internal fun NavGraphBuilder.ordersRoutes(
         )
       }
     }
+    val handoff: HandoffDetailsViewModel? = handoffFactory?.let { factory ->
+      viewModel(viewModelStoreOwner = entry) {
+        HandoffDetailsViewModel(
+            orderId,
+            factory(orders::currentUserId),
+            orders::currentUserId,
+            orders.sessionChanges,
+            online,
+            session.cache,
+        )
+      }
+    }
     val state by model.uiState.collectAsState()
     val ratingState by model.ratingState.collectAsState()
     OrderDetailsScreen(
+        handoff =
+            handoff?.let { controller ->
+              {
+                val content = state as? OrderDetailsUiState.Content
+                val handoffState by controller.state.collectAsState()
+                if (content != null)
+                    HandoffDetailsPanel(
+                        handoffState,
+                        content.order.status,
+                        isRequester = content.order.requesterId == userId,
+                        onStart = controller::start,
+                        onEdit = controller::edit,
+                        onDraft = controller::updateDraft,
+                        onCancel = controller::cancelEdit,
+                        onSave = controller::save,
+                        onRetry = controller::retry,
+                    )
+              }
+            },
         delivery =
             progress?.let { controller ->
               {

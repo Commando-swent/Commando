@@ -14,6 +14,7 @@ import com.commando.app.data.repository.FakeOrderRepository
 import com.commando.app.data.repository.FakeRatingRepository
 import com.commando.app.data.repository.FakeShoppingChecklistRepository
 import com.commando.app.data.repository.FakeTripRepository
+import com.commando.app.data.repository.HandoffDetailsRepository
 import com.commando.app.data.repository.OrderError
 import com.commando.app.data.repository.OrderRepository
 import com.commando.app.data.repository.OrderResult
@@ -25,6 +26,7 @@ import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.auth.GoogleCredentialClient
+import com.commando.app.ui.orders.HandoffDetailsTestTags
 import com.commando.app.ui.orders.IncomingOrdersTestTags
 import com.commando.app.ui.orders.ShoppingChecklistTestTags
 import com.commando.app.ui.theme.SampleAppTheme
@@ -77,6 +79,20 @@ class IncomingOrdersNavigationTest {
       }
   private var sessions = 0
   private var deliveryEnabled = false
+  private var handoffEnabled = false
+  private val handoffReaders = mutableListOf<String?>()
+  private val handoff: (() -> String?) -> HandoffDetailsRepository = { identity ->
+    object : HandoffDetailsRepository {
+      override suspend fun get(orderId: String): OrderResult<String> {
+        assertEquals(order.id, orderId)
+        handoffReaders += identity()
+        return OrderResult.Success("Room CE 1 515")
+      }
+
+      override suspend fun save(orderId: String, instructions: String) =
+          OrderResult.Error(OrderError.PermissionDenied)
+    }
+  }
   private var status = OrderStatus.PENDING
   private var progress =
       MutableStateFlow<OrderResult<DeliveryStage?>>(OrderResult.Success(DeliveryStage.SHOPPING))
@@ -117,6 +133,7 @@ class IncomingOrdersNavigationTest {
             credentials,
             orderRepositoryFactory = factory,
             deliveryFactory = if (deliveryEnabled) ({ _ -> delivery }) else null,
+            handoffFactory = handoff.takeIf { handoffEnabled },
             ratingRepositoryFactory = { FakeRatingRepository(it, FakeOrderRepository(it), trips) },
             checklistRepositoryFactory = ::FakeShoppingChecklistRepository,
             connectivityMonitor = FakeConnectivityMonitor(),
@@ -205,6 +222,17 @@ class IncomingOrdersNavigationTest {
     compose.onNodeWithTag(NavigationTestTags.HOME_SCREEN).assertIsDisplayed()
     card().assertDoesNotExist()
     assertEquals(2, sessions)
+  }
+
+  @Test
+  fun acceptedOrderOwnerReadsThePrivateHandoffInstructionsWithoutEditing() {
+    handoffEnabled = true
+    status = OrderStatus.ACCEPTED
+    openIncomingOrders()
+    card().performClick()
+    compose.onNodeWithText("Room CE 1 515").performScrollTo().assertIsDisplayed()
+    compose.onNodeWithTag(HandoffDetailsTestTags.EDIT).assertDoesNotExist()
+    compose.runOnIdle { assertEquals(listOf("alice"), handoffReaders) }
   }
 
   @Test

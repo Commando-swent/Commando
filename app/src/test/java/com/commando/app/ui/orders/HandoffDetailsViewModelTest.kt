@@ -1,0 +1,284 @@
+package com.commando.app.ui.orders
+
+// AI assistance: Claude Code (#557).
+import com.commando.app.MainDispatcherRule
+import com.commando.app.data.cache.SessionCache
+import com.commando.app.data.repository.HandoffDetailsRepository
+import com.commando.app.data.repository.OrderError
+import com.commando.app.data.repository.OrderResult
+import com.commando.app.model.MAX_HANDOFF_INSTRUCTIONS_LENGTH
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class HandoffDetailsViewModelTest {
+  @get:Rule val main = MainDispatcherRule()
+  private var user: String? = "requester"
+  private val sessions = MutableSharedFlow<String?>()
+  private val online = MutableStateFlow(true)
+  private val cache = SessionCache { user }
+  private val key = SessionCache.key<String>("${HANDOFF_DETAILS_CACHE_PREFIX}order")
+  private var reads = 0
+  private val saved = mutableListOf<String>()
+  private var read: suspend () -> OrderResult<String> = { OrderResult.Success("By the café") }
+  private var write: suspend () -> OrderResult<Unit> = { OrderResult.Success(Unit) }
+  private val repository =
+      object : HandoffDetailsRepository {
+        override suspend fun get(orderId: String): OrderResult<String> {
+          reads++
+          return read()
+        }
+
+        override suspend fun save(orderId: String, instructions: String): OrderResult<Unit> {
+          saved += instructions
+          return write()
+        }
+      }
+
+  private fun model() =
+      HandoffDetailsViewModel("order", repository, { user }, sessions, online, cache)
+
+  /** A model that has read [text] from the server and is editing it. */
+  private suspend fun kotlinx.coroutines.test.TestScope.editing(text: String = "By the café") =
+      model().also {
+        read = { OrderResult.Success(text) }
+        it.start()
+        advanceUntilIdle()
+        it.edit()
+      }
+
+  @Test
+  fun nothingIsReadBeforeStart() = runTest {
+    model()
+    advanceUntilIdle()
+    assertEquals(0, reads)
+  }
+
+  @Test
+  fun startShowsAndCachesTheConfirmedInstructions() = runTest {
+    val vm = model()
+    vm.start()
+    vm.start()
+    advanceUntilIdle()
+    assertEquals(1, reads)
+    assertEquals("By the café", vm.state.value.instructions)
+    assertNull(vm.state.value.cachedAt)
+    assertEquals("By the café", cache.get(key)?.value)
+  }
+
+  @Test
+  fun offlineShowsTheLastConfirmedCopyReadOnlyAndReconnectReadsAgain() = runTest {
+    val vm = model()
+    vm.start()
+    advanceUntilIdle()
+    read = { OrderResult.Error(OrderError.Unknown) }
+    online.value = false
+    advanceUntilIdle()
+    assertEquals("By the café", vm.state.value.instructions)
+    assertNotNull(vm.state.value.cachedAt)
+    vm.edit()
+    assertNull(vm.state.value.draft)
+    read = { OrderResult.Success("North entrance") }
+    online.value = true
+    advanceUntilIdle()
+    assertEquals("North entrance", vm.state.value.instructions)
+    assertNull(vm.state.value.cachedAt)
+  }
+
+  @Test
+  fun deniedReadDropsTheCachedCopy() = runTest {
+    cache.put(key, "By the café")
+    read = { OrderResult.Error(OrderError.PermissionDenied) }
+    val vm = model()
+    vm.start()
+    advanceUntilIdle()
+    assertNull(vm.state.value.instructions)
+    assertTrue(vm.state.value.failed)
+    assertNull(cache.get(key))
+  }
+
+  @Test
+  fun failureWithoutCopyCanBeRetried() = runTest {
+    read = { OrderResult.Error(OrderError.Unknown) }
+    val vm = model()
+    vm.start()
+    advanceUntilIdle()
+    assertTrue(vm.state.value.failed)
+    read = { OrderResult.Success("") }
+    vm.retry()
+    advanceUntilIdle()
+    assertEquals("", vm.state.value.instructions)
+    assertFalse(vm.state.value.failed)
+  }
+
+  @Test
+  fun requesterSavesTheTrimmedDraftAndReadsAgain() = runTest {
+    val vm = editing()
+    assertEquals("By the café", vm.state.value.draft)
+    vm.updateDraft("  North entrance  ")
+    read = { OrderResult.Success("North entrance") }
+    vm.save()
+    vm.save()
+    advanceUntilIdle()
+    assertEquals(listOf("  North entrance  "), saved)
+    assertEquals("North entrance", vm.state.value.instructions)
+    assertNull(vm.state.value.draft)
+    assertEquals("North entrance", cache.get(key)?.value)
+    assertEquals(2, reads)
+  }
+
+  @Test
+  fun draftIsCappedAtTheLimit() = runTest {
+    val vm = editing()
+    vm.updateDraft("x".repeat(MAX_HANDOFF_INSTRUCTIONS_LENGTH + 5))
+    assertEquals(MAX_HANDOFF_INSTRUCTIONS_LENGTH, vm.state.value.draft?.length)
+  }
+
+  @Test
+  fun failedSaveKeepsTheDraftUntilCancelled() = runTest {
+    val vm = editing()
+    vm.updateDraft("North entrance")
+    write = { OrderResult.Error(OrderError.Unknown) }
+    vm.save()
+    advanceUntilIdle()
+    assertTrue(vm.state.value.saveFailed)
+    assertEquals("North entrance", vm.state.value.draft)
+    assertEquals("By the café", vm.state.value.instructions)
+    vm.cancelEdit()
+    assertNull(vm.state.value.draft)
+    assertFalse(vm.state.value.saveFailed)
+  }
+
+  @Test
+  fun offlineSaveIsNotAttempted() = runTest {
+    val vm = editing()
+    online.value = false
+    vm.save()
+    advanceUntilIdle()
+    assertTrue(saved.isEmpty())
+  }
+
+  @Test
+  fun lateReadAfterAccountChangeIsDropped() = runTest {
+    val pending = CompletableDeferred<OrderResult<String>>()
+    read = { pending.await() }
+    val vm = model()
+    vm.start()
+    advanceUntilIdle()
+    user = "other"
+    sessions.emit("other")
+    pending.complete(OrderResult.Success("By the café"))
+    advanceUntilIdle()
+    assertEquals(HandoffDetailsState(), vm.state.value)
+    assertTrue(cache.isEmpty())
+  }
+
+  @Test
+  fun lateSaveAfterAccountChangeIsDropped() = runTest {
+    val vm = editing()
+    val pending = CompletableDeferred<OrderResult<Unit>>()
+    write = { pending.await() }
+    vm.save()
+    advanceUntilIdle()
+    user = "other"
+    sessions.emit("other")
+    pending.complete(OrderResult.Success(Unit))
+    advanceUntilIdle()
+    assertEquals(HandoffDetailsState(), vm.state.value)
+    vm.edit()
+    vm.start()
+    assertNull(vm.state.value.draft)
+  }
+
+  @Test
+  fun cachedCopyShownOnlineAfterAFailedReadIsNotEditable() = runTest {
+    cache.put(key, "By the café")
+    read = { OrderResult.Error(OrderError.Unknown) }
+    val vm = model()
+    vm.start()
+    advanceUntilIdle()
+    assertNotNull(vm.state.value.cachedAt)
+    vm.edit()
+    assertNull(vm.state.value.draft)
+  }
+
+  @Test
+  fun confirmedTextIsNotEditableOnceOffline() = runTest {
+    val vm = model()
+    vm.start()
+    advanceUntilIdle()
+    read = { CompletableDeferred<OrderResult<String>>().await() }
+    online.value = false
+    advanceUntilIdle()
+    assertNull(vm.state.value.cachedAt)
+    vm.edit()
+    assertNull(vm.state.value.draft)
+  }
+
+  @Test
+  fun savedTextIsShownTrimmedBeforeTheNextRead() = runTest {
+    val vm = editing()
+    read = { CompletableDeferred<OrderResult<String>>().await() }
+    vm.updateDraft("  North entrance  ")
+    vm.save()
+    advanceUntilIdle()
+    assertEquals("North entrance", vm.state.value.instructions)
+    assertEquals("North entrance", cache.get(key)?.value)
+  }
+
+  @Test
+  fun deniedReadWhileEditingDropsTheDraft() = runTest {
+    val vm = editing()
+    read = { OrderResult.Error(OrderError.PermissionDenied) }
+    vm.retry()
+    advanceUntilIdle()
+    assertNull(vm.state.value.draft)
+  }
+
+  @Test
+  fun returningToTheSameAccountDoesNotReviveAnEndedModel() = runTest {
+    val pending = CompletableDeferred<OrderResult<String>>()
+    read = { pending.await() }
+    val vm = model()
+    vm.start()
+    advanceUntilIdle()
+    user = "other"
+    sessions.emit("other")
+    user = "requester"
+    sessions.emit("requester")
+    pending.complete(OrderResult.Success("By the café"))
+    advanceUntilIdle()
+    assertEquals(HandoffDetailsState(), vm.state.value)
+  }
+
+  @Test
+  fun signedOutModelNeverReads() = runTest {
+    user = null
+    model().start()
+    advanceUntilIdle()
+    assertEquals(0, reads)
+  }
+
+  @Test
+  fun reconnectAfterAccountChangeDoesNotRead() = runTest {
+    val vm = model()
+    vm.start()
+    advanceUntilIdle()
+    user = "other"
+    sessions.emit("other")
+    online.value = false
+    advanceUntilIdle()
+    assertEquals(1, reads)
+  }
+}

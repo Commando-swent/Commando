@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -50,6 +51,7 @@ import com.commando.app.ui.orders.ProblemOrder
 import com.commando.app.ui.orders.ShoppingChecklistScreen
 import com.commando.app.ui.orders.ShoppingChecklistViewModel
 import com.commando.app.ui.orders.withNegotiation
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 
@@ -195,20 +197,9 @@ internal fun NavGraphBuilder.ordersRoutes(
         handoff =
             handoff?.let { controller ->
               {
-                val content = state as? OrderDetailsUiState.Content
-                val handoffState by controller.state.collectAsState()
-                if (content != null)
-                    HandoffDetailsPanel(
-                        handoffState,
-                        content.order.status,
-                        isRequester = content.order.requesterId == userId,
-                        onStart = controller::start,
-                        onEdit = controller::edit,
-                        onDraft = controller::updateDraft,
-                        onCancel = controller::cancelEdit,
-                        onSave = controller::save,
-                        onRetry = controller::retry,
-                    )
+                (state as? OrderDetailsUiState.Content)?.order?.let {
+                  HandoffEntry(controller, it.status, isRequester = it.requesterId == userId)
+                }
               }
             },
         problem =
@@ -441,6 +432,33 @@ private fun RefreshOrderAfterChat(entry: NavBackStackEntry, model: OrderDetailsV
       model.retry()
     }
   }
+}
+
+/**
+ * Private handoff card (#557). It reads again on each resume, so a participant coming back from the
+ * chat or another app does not act on an outdated meeting point.
+ */
+@Composable
+internal fun HandoffEntry(
+    model: HandoffDetailsViewModel,
+    status: OrderStatus,
+    isRequester: Boolean,
+) {
+  // The panel's start() does the first read; only later resumes read again.
+  val resumed = remember(model) { AtomicBoolean(false) }
+  RefreshOnResume(model) { if (resumed.getAndSet(true)) model.retry() }
+  val state by model.state.collectAsState()
+  HandoffDetailsPanel(
+      state,
+      status,
+      isRequester,
+      onStart = model::start,
+      onEdit = model::edit,
+      onDraft = model::updateDraft,
+      onCancel = model::cancelEdit,
+      onSave = model::save,
+      onRetry = model::retry,
+  )
 }
 
 /**

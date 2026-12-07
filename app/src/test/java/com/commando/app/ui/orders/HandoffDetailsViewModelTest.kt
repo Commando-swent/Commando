@@ -150,11 +150,14 @@ class HandoffDetailsViewModelTest {
     val vm = editing()
     vm.updateDraft("North entrance")
     write = { OrderResult.Error(OrderError.Unknown) }
+    // The failed save may still have committed: it reads again and keeps the draft.
+    read = { OrderResult.Success("North entrance") }
     vm.save()
     advanceUntilIdle()
     assertTrue(vm.state.value.saveFailed)
     assertEquals("North entrance", vm.state.value.draft)
-    assertEquals("By the café", vm.state.value.instructions)
+    assertEquals("North entrance", vm.state.value.instructions)
+    assertEquals(2, reads)
     vm.cancelEdit()
     assertNull(vm.state.value.draft)
     assertFalse(vm.state.value.saveFailed)

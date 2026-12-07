@@ -103,24 +103,32 @@ fun HandoffDetailsPanel(
         )
         state.cachedAt?.let {
           CachedDataLabel(it)
-          Text(
-              stringResource(R.string.handoff_details_offline),
-              style = MaterialTheme.typography.bodySmall,
-          )
+          // Online, the copy is shown because a read failed: offer Retry instead of the offline
+          // note.
+          if (state.online) HandoffDetailsRetry(onRetry)
+          else
+              Text(
+                  stringResource(R.string.handoff_details_offline),
+                  style = MaterialTheme.typography.bodySmall,
+              )
         }
       }
-      state.failed ->
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                stringResource(R.string.handoff_details_load_failed),
-                Modifier.weight(1f),
-                color = MaterialTheme.colorScheme.error,
-            )
-            TextButton(onRetry, Modifier.testTag(HandoffDetailsTestTags.RETRY)) {
-              Text(stringResource(R.string.handoff_details_retry))
-            }
-          }
+      state.failed -> HandoffDetailsRetry(onRetry)
       else -> LinearProgressIndicator(Modifier.fillMaxWidth())
+    }
+  }
+}
+
+@Composable
+private fun HandoffDetailsRetry(onRetry: () -> Unit) {
+  Row(verticalAlignment = Alignment.CenterVertically) {
+    Text(
+        stringResource(R.string.handoff_details_load_failed),
+        Modifier.weight(1f),
+        color = MaterialTheme.colorScheme.error,
+    )
+    TextButton(onRetry, Modifier.testTag(HandoffDetailsTestTags.RETRY)) {
+      Text(stringResource(R.string.handoff_details_retry))
     }
   }
 }

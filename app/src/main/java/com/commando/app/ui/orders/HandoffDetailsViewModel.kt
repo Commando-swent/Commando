@@ -110,6 +110,9 @@ class HandoffDetailsViewModel(
         refresh.value++
       } else {
         mutable.update { it.copy(saving = false, saveFailed = true) }
+        // The save may still have committed ("uncertain is not failed"): read again, keeping the
+        // draft, so Cancel does not show outdated text as current.
+        refresh.value++
       }
     }
   }

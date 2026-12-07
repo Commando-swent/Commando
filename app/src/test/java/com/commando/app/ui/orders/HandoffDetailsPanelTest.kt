@@ -89,6 +89,7 @@ class HandoffDetailsPanelTest {
     compose.onNodeWithText("By the café").assertIsDisplayed()
     compose.onNodeWithText("Read-only while offline", substring = true).assertIsDisplayed()
     compose.onNodeWithTag(HandoffDetailsTestTags.EDIT).assertIsNotEnabled()
+    compose.onNodeWithTag(HandoffDetailsTestTags.RETRY).assertDoesNotExist()
   }
 
   @Test
@@ -134,6 +135,9 @@ class HandoffDetailsPanelTest {
         )
     )
     compose.onNodeWithTag(HandoffDetailsTestTags.EDIT).assertIsNotEnabled()
+    compose.onNodeWithText("Read-only while offline", substring = true).assertDoesNotExist()
+    compose.onNodeWithTag(HandoffDetailsTestTags.RETRY).performClick()
+    assertEquals(listOf("start", "retry"), calls)
   }
 
   @Test

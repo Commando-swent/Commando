@@ -75,29 +75,37 @@ class OrderFirestoreSecurityRulesEmulatorTest {
   @Test
   fun capacityTransitionsRefuseCorruptOrClosedTripsWithoutChangingTheOrder() = runTest {
     withClients("owner" to true, "requester" to true) { (owner, requester) ->
-      listOf(
-              mapOf("acceptedOrderCount" to null),
-              mapOf("acceptedOrderCount" to 2),
-              mapOf("status" to "IN_PROGRESS"),
-          )
-          .forEach { corruption ->
-            val tripId = publishCapacityTrip(owner)
-            val order = createOrder(requester, tripId)
-            updateDocumentAsOwner("trips/$tripId", corruption)
+      // Corrupt trips would break later classes listing upcoming trips in the shared emulator.
+      val trips = mutableListOf<String>()
+      try {
+        listOf(
+                mapOf("acceptedOrderCount" to null),
+                mapOf("acceptedOrderCount" to 2),
+                mapOf("status" to "IN_PROGRESS"),
+            )
+            .forEach { corruption ->
+              val tripId = publishCapacityTrip(owner).also(trips::add)
+              val order = createOrder(requester, tripId)
+              updateDocumentAsOwner("trips/$tripId", corruption)
 
-            val result = orders(owner).decideOrder(order.id, ACCEPT, order.revision)
+              val result = orders(owner).decideOrder(order.id, ACCEPT, order.revision)
 
-            assertFalse("$corruption: $result", result is OrderResult.Success)
-            assertEquals(OrderStatus.PENDING, orders(owner).statusOf(order.id))
-          }
+              assertFalse("$corruption: $result", result is OrderResult.Success)
+              assertEquals(OrderStatus.PENDING, orders(owner).statusOf(order.id))
+            }
 
-      val tripId = publishCapacityTrip(owner)
-      val order = createOrder(requester, tripId)
-      assertTrue(orders(owner).decideOrder(order.id, ACCEPT, order.revision) is OrderResult.Success)
-      updateDocumentAsOwner("trips/$tripId", mapOf("acceptedOrderCount" to 0))
+        val tripId = publishCapacityTrip(owner).also(trips::add)
+        val order = createOrder(requester, tripId)
+        assertTrue(
+            orders(owner).decideOrder(order.id, ACCEPT, order.revision) is OrderResult.Success
+        )
+        updateDocumentAsOwner("trips/$tripId", mapOf("acceptedOrderCount" to 0))
 
-      assertFalse(orders(owner).cancelAcceptedOrder(order.id) is OrderResult.Success)
-      assertEquals(OrderStatus.ACCEPTED, orders(owner).statusOf(order.id))
+        assertFalse(orders(owner).cancelAcceptedOrder(order.id) is OrderResult.Success)
+        assertEquals(OrderStatus.ACCEPTED, orders(owner).statusOf(order.id))
+      } finally {
+        trips.forEach { deleteDocumentAsOwner("trips/$it") }
+      }
     }
   }
 

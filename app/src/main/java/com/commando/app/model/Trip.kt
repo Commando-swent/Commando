@@ -18,6 +18,13 @@ data class Trip(
     val acceptedOrderCount: Int = 0,
     val returnAt: Instant? = null,
 ) {
+  init {
+    // copy(store = …) does not recompute storeIds, so a trip whose chains drift fails here.
+    require(storeIds.firstOrNull() == storeIdFor(store.name)) {
+      "storeIds must start with the named store's chain"
+    }
+  }
+
   /** Places left for new orders; null for a legacy trip, which has no limit. */
   val remainingCapacity: Int?
     get() = capacity?.let { (it - acceptedOrderCount).coerceAtLeast(0) }

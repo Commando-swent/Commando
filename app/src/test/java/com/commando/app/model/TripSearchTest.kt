@@ -10,6 +10,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -95,6 +96,18 @@ class TripSearchTest {
     assertEquals(listOf("both", "migros"), ids(trips, TripSearchCriteria(StoreFilter.MIGROS)))
     assertEquals(listOf("both", "coop"), ids(trips, TripSearchCriteria(StoreFilter.COOP)))
     assertEquals(listOf("both", "migros", "coop"), ids(trips))
+  }
+
+  @Test
+  fun aTripsChainsMustStartWithItsNamedStore() {
+    val migros = trip("migros")
+    // Changing only the store would leave storeIds = ["migros"] behind a Coop trip.
+    assertThrows(IllegalArgumentException::class.java) {
+      migros.copy(store = Location("Coop Renens", 46.53, 6.64))
+    }
+    assertThrows(IllegalArgumentException::class.java) { migros.copy(storeIds = emptyList()) }
+    val coop = migros.copy(store = Location("Coop Renens", 46.53, 6.64), storeIds = listOf("coop"))
+    assertEquals(listOf("coop"), coop.storeIds)
   }
 
   // --- Departure periods ---

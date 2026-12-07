@@ -78,7 +78,7 @@ class HomeViewModelTest {
     val vm = viewModel()
     vm.refresh()
     advanceUntilIdle()
-    val updated = trip.copy(store = Location("Coop", 46.52, 6.63))
+    val updated = trip.copy(store = Location("Coop", 46.52, 6.63), storeIds = listOf("coop"))
     repository.result = TripResult.Success(listOf(updated))
     vm.refresh()
     assertEquals(HomeTripUiState.Content(trip), vm.uiState.value)

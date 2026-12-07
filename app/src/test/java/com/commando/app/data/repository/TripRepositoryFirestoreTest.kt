@@ -110,6 +110,39 @@ class TripRepositoryFirestoreTest {
   }
 
   @Test
+  fun capacityTrip_decodesFirestoreIntsAndRejectsMalformedContract() {
+    val valid = validStoredTrip()
+    val scheduledAt = valid["scheduledAt"]
+    val decoded =
+        storedDocument("ints", valid + mapOf("capacity" to 2, "acceptedOrderCount" to 1)).toTrip()!!
+    assertEquals(2, decoded.capacity)
+    assertEquals(1, decoded.acceptedOrderCount)
+
+    listOf(
+            "non-list storeIds" to (valid + ("storeIds" to "migros")),
+            "non-string store id" to (valid + ("storeIds" to listOf(1))),
+            "missing storeIds" to (valid - "storeIds"),
+            "empty storeIds" to (valid + ("storeIds" to emptyList<String>())),
+            "duplicate storeIds" to (valid + ("storeIds" to listOf("migros", "migros"))),
+            "unsupported store id" to (valid + ("storeIds" to listOf("migros", "other"))),
+            "first store id not the store" to (valid + ("storeIds" to listOf("coop", "migros"))),
+            "missing capacity" to (valid - "capacity"),
+            "zero capacity" to (valid + ("capacity" to 0L)),
+            "negative Int capacity" to (valid + ("capacity" to -1)),
+            "capacity above Int range" to (valid + ("capacity" to Int.MAX_VALUE + 1L)),
+            "non-integer capacity" to (valid + ("capacity" to 1.5)),
+            "missing acceptedOrderCount" to (valid - "acceptedOrderCount"),
+            "negative acceptedOrderCount" to (valid + ("acceptedOrderCount" to -1L)),
+            "acceptedOrderCount above capacity" to (valid + ("acceptedOrderCount" to 2L)),
+            "missing returnAt" to (valid - "returnAt"),
+            "returnAt at departure" to (valid + ("returnAt" to scheduledAt)),
+        )
+        .forEach { (description, data) ->
+          assertEquals(description, null, storedDocument("malformed", data).toTrip())
+        }
+  }
+
+  @Test
   fun publishTrip_rejectsInvalidLocationsAndNonFutureSchedulesWithoutWriting() = runTest {
     val dataSource = InMemoryTripFirestoreDataSource()
     val repository = createRepository(dataSource)

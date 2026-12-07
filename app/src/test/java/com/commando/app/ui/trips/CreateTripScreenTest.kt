@@ -86,6 +86,20 @@ class CreateTripScreenTest {
   }
 
   @Test
+  fun returnTimePicker_forwardsThePickedTimeAndCancelKeepsIt() {
+    state = READY.copy(returnTime = LocalTime.of(19, 15))
+    setContent()
+
+    node(CreateTripScreenTestTags.RETURN_TIME_FIELD).performClick()
+    composeTestRule.onNodeWithText("OK").performClick()
+    node(CreateTripScreenTestTags.RETURN_TIME_FIELD).performClick()
+    composeTestRule.onNodeWithText("Cancel").performClick()
+
+    composeTestRule.onNodeWithText("Cancel").assertDoesNotExist()
+    composeTestRule.runOnIdle { assertEquals(listOf("return 19:15"), events) }
+  }
+
+  @Test
   fun publishing_disablesTheWholeForm() {
     state = READY.copy(canPublish = false, isPublishing = true)
     setContent()
@@ -259,6 +273,7 @@ class CreateTripScreenTest {
           onStoreSelected = { events += "store ${it.name}" },
           onDateSelected = { events += "date $it" },
           onTimeSelected = { events += "time $it" },
+          onReturnTimeSelected = { events += "return $it" },
           onHandoffLocationSelected = { events += "handoff ${it.name}" },
           onPublish = { events += "publish" },
           today = TODAY,

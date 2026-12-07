@@ -8,6 +8,7 @@ import com.commando.app.model.TripStatus
 import java.time.Instant
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -66,6 +67,47 @@ class FakeTripRepositoryTest {
     }
 
     assertEquals(TripResult.Success(emptyList<Trip>()), repository.getMyTrips())
+  }
+
+  @Test
+  fun publishTrip_withInvalidStoresCapacityOrReturn_returnsInvalidData() = runTest {
+    val repository = createRepository()
+    val validTrip = newTripAt(currentTime.plusSeconds(3_600))
+    listOf(
+            validTrip.copy(storeIds = emptyList()),
+            validTrip.copy(storeIds = listOf("migros", "migros")),
+            validTrip.copy(storeIds = listOf("migros", "other")),
+            validTrip.copy(storeIds = listOf("coop", "migros")),
+            validTrip.copy(capacity = 0),
+            validTrip.copy(returnAt = validTrip.scheduledAt),
+        )
+        .forEach {
+          assertEquals(
+              it.toString(),
+              TripResult.Error(TripError.InvalidData),
+              repository.publishTrip(it),
+          )
+        }
+
+    assertEquals(TripResult.Success(emptyList<Trip>()), repository.getMyTrips())
+  }
+
+  @Test
+  fun capacityTrip_isThePublicationOnlyOfTheSameStoresCapacityAndReturn() {
+    val intent =
+        newTripAt(currentTime.plusSeconds(3_600))
+            .copy(storeIds = listOf("migros", "coop"), capacity = 2)
+    val stored =
+        trip("trip-1", scheduledAt = intent.scheduledAt)
+            .copy(storeIds = intent.storeIds, capacity = 2, returnAt = intent.returnAt.plusNanos(1))
+
+    assertTrue(stored.isPublicationOf(intent))
+    listOf(
+            intent.copy(storeIds = listOf("migros")),
+            intent.copy(capacity = 3),
+            intent.copy(returnAt = intent.returnAt.plusSeconds(1)),
+        )
+        .forEach { assertFalse(it.toString(), stored.isPublicationOf(it)) }
   }
 
   @Test

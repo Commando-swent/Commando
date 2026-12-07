@@ -53,26 +53,38 @@ import kotlinx.coroutines.flow.map
 /** Set by chat and checkout on return so Order Details reloads the persisted order. */
 internal const val ORDER_DETAILS_REFRESH_REQUESTED = "refreshOrderAfterChat"
 
+// AI assistance: OpenAI Codex grouped the app graph callbacks without changing route behavior.
+/** Session-aware repository factories and navigation action supplied by the app graph. */
+internal data class OrdersRouteCallbacks(
+    val ratingRepositoryFactory: (() -> String?) -> RatingRepository,
+    val paymentRepositoryFactory: ((() -> String?) -> PaymentRepository)?,
+    val onBrowseTrips: () -> Unit,
+    val deliveryFactory: ((() -> String?) -> DeliveryProgressRepository)?,
+    val problemFactory: ((() -> String?) -> OrderProblemRepository)?,
+)
+
 /**
  * Registers My Orders, Order Details, Incoming Orders and the Shopping Checklist. Every order
  * ViewModel reads the [session]'s repositories, so signing out discards them with the session.
- * [userId] is the signed-in requester, [ratingRepositoryFactory] builds the receipt rating
- * repository for the session, and [onBrowseTrips] leaves an empty My Orders for the trips list. A
- * null [paymentRepositoryFactory] hides the payment status and checkout, and refunds (#407) reuse
- * the same payment repository.
+ * [userId] is the signed-in requester. [callbacks] supplies session-aware repository factories and
+ * the action that leaves an empty My Orders for the trips list. A null payment factory hides the
+ * payment status and checkout, and refunds (#407) reuse the same payment repository.
  */
 internal fun NavGraphBuilder.ordersRoutes(
     navController: NavHostController,
     session: SessionDependencies,
     userId: String,
-    ratingRepositoryFactory: (() -> String?) -> RatingRepository,
-    paymentRepositoryFactory: ((() -> String?) -> PaymentRepository)?,
+    callbacks: OrdersRouteCallbacks,
     online: StateFlow<Boolean>,
-    onBrowseTrips: () -> Unit,
     negotiation: OrderNegotiationIntegration? = null,
-    deliveryFactory: ((() -> String?) -> DeliveryProgressRepository)? = null,
-    problemFactory: ((() -> String?) -> OrderProblemRepository)? = null,
 ) {
+  val (
+      ratingRepositoryFactory,
+      paymentRepositoryFactory,
+      onBrowseTrips,
+      deliveryFactory,
+      problemFactory) =
+      callbacks
   val orders = session.orders
   val tripRepository = session.trips
   composable(route = CommandoScreens.MyOrders.name) { entry ->

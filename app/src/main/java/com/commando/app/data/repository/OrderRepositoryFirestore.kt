@@ -534,33 +534,19 @@ internal class FirebaseOrderFirestoreDataSource(
       ensureSession()
       val ref = database.collection("orders").document(id)
       val document = transaction.readOrder(ref, uid, requester)
-      val changesOrder = write && document.canTransition(from, expectedRevision)
-      val acceptedOrderCount =
-          if (changesOrder && ownerTransition != null) {
-            transaction.nextAcceptedOrderCount(document, ownerTransition)
-          } else null
-      if (changesOrder && ownerTransition == OwnerOrderTransition.MARK_READY) {
-        transaction.requireHandoffPayment(ref, document)
-      }
-      val ownerId =
-          if (
-              changesOrder && (target == OrderStatus.DELIVERED || target == OrderStatus.CANCELLED)
-          ) {
-            transaction.readTripOwner(ref, document)
-          } else null
-      // Retried callbacks authorize current persisted data before writing.
-      ensureSession()
-      if (changesOrder) {
-        transaction.applyOrderTransition(
+      if (write && document.canTransition(from, expectedRevision)) {
+        transaction.changeOrder(
             ref,
             document,
             target,
-            ownerId,
             ownerTransition,
             countLateCancellation,
-            acceptedOrderCount,
+            ::ensureSession,
         )
-      } else document
+      } else {
+        ensureSession()
+        document
+      }
     }
     suspend fun readBack() = attempt(write = false).await().also { ensureSession() }
     // The owner cannot read the requester's ORDER_ACCEPTED event to select the late path directly.
@@ -583,6 +569,36 @@ internal class FirebaseOrderFirestoreDataSource(
           reconcileFailedTransition(failure, from, target, ::readBack, retryDenied)
         }
         .also { ensureSession() }
+  }
+
+  /** Performs the transition's transactional reads, re-checks the session, then writes. */
+  private fun Transaction.changeOrder(
+      ref: DocumentReference,
+      document: OrderFirestoreDocument,
+      target: OrderStatus,
+      ownerTransition: OwnerOrderTransition?,
+      countLateCancellation: Boolean,
+      ensureSession: () -> Unit,
+  ): OrderFirestoreDocument {
+    val acceptedOrderCount = ownerTransition?.let { nextAcceptedOrderCount(document, it) }
+    if (ownerTransition == OwnerOrderTransition.MARK_READY) {
+      requireHandoffPayment(ref, document)
+    }
+    val ownerId =
+        if (target == OrderStatus.DELIVERED || target == OrderStatus.CANCELLED) {
+          readTripOwner(ref, document)
+        } else null
+    // Retried callbacks authorize current persisted data before writing.
+    ensureSession()
+    return applyOrderTransition(
+        ref,
+        document,
+        target,
+        ownerId,
+        ownerTransition,
+        countLateCancellation,
+        acceptedOrderCount,
+    )
   }
 
   /** Applies transition writes after all transactional reads and session checks. */
@@ -630,7 +646,7 @@ internal class FirebaseOrderFirestoreDataSource(
     )
         return null
     val tripId =
-        order.data["tripId"] as? String
+        order.data.field<String>("tripId")
             ?: throw transitionError(FirebaseFirestoreException.Code.INVALID_ARGUMENT)
     val trip = get(tripReference(tripId))
     val capacity = trip.getLong("capacity") ?: return null

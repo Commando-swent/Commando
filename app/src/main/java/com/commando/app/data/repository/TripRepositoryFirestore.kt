@@ -438,7 +438,7 @@ internal fun TripFirestoreDocument.toTrip(): Trip? {
           .any(data::containsKey)
   val storeIds =
       if (hasCapacityContract) {
-        (data[FIELD_STORE_IDS] as? List<*>)?.map { it as? String ?: return null } ?: return null
+        data.field<List<*>>(FIELD_STORE_IDS)?.map { it as? String ?: return null } ?: return null
       } else {
         listOfNotNull(storeIdFor(store.name))
       }

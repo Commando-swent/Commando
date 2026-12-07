@@ -91,9 +91,9 @@ fun CreateTripContent(
     onTimeSelected: (LocalTime) -> Unit,
     onHandoffLocationSelected: (Location) -> Unit,
     onPublish: () -> Unit,
+    modifier: Modifier = Modifier,
     onReturnTimeSelected: (LocalTime) -> Unit = {},
     onCapacityChanged: (String) -> Unit = {},
-    modifier: Modifier = Modifier,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     today: LocalDate = LocalDate.now(),
 ) {

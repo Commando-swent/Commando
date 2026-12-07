@@ -3,6 +3,9 @@ package com.commando.app.ui.orders
 // AI assistance: OpenAI Codex.
 import com.commando.app.MainDispatcherRule
 import com.commando.app.data.repository.*
+import com.commando.app.model.OrderProblem
+import com.commando.app.model.OrderStatus
+import com.commando.app.model.ProblemType
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
@@ -43,7 +46,10 @@ class OrderProblemViewModelTest {
         }
       }
 
-  private fun model() = OrderProblemViewModel("order", repository, { user }, sessions, online)
+  private val order = MutableStateFlow<ProblemOrder?>(null)
+
+  private fun model() =
+      OrderProblemViewModel("order", repository, { user }, sessions, online, order)
 
   @Test
   fun offlineCannotSubmit() = runTest {
@@ -194,5 +200,45 @@ class OrderProblemViewModelTest {
     vm.retry()
     advanceUntilIdle()
     assertEquals(1, reads)
+  }
+
+  @Test
+  fun readFailureKeepsTheLastConfirmedReport() = runTest {
+    order.value = ProblemOrder(OrderStatus.DELIVERED, live = true)
+    val vm = model()
+    val report = OrderProblem("order", ProblemType.NO_SHOW, "Nobody here", false)
+    updates.value = OrderResult.Success(report)
+    advanceUntilIdle()
+    updates.value = OrderResult.Error(OrderError.Unknown)
+    advanceUntilIdle()
+    assertEquals(report, vm.state.value.report)
+    assertTrue(vm.state.value.failed)
+    assertTrue(vm.state.value.visible)
+  }
+
+  @Test
+  fun panelVisibilityAndFormFollowTheConfirmedOrder() = runTest {
+    val vm = model()
+    advanceUntilIdle()
+    assertFalse(vm.state.value.visible)
+    order.value = ProblemOrder(OrderStatus.READY_FOR_HANDOFF, live = false)
+    advanceUntilIdle()
+    assertTrue(vm.state.value.visible)
+    assertFalse(vm.state.value.canReport)
+    order.value = ProblemOrder(OrderStatus.ACCEPTED, live = true)
+    advanceUntilIdle()
+    assertTrue(vm.state.value.canReport)
+    order.value = ProblemOrder(OrderStatus.DELIVERED, live = true)
+    advanceUntilIdle()
+    assertFalse(vm.state.value.visible)
+  }
+
+  @Test
+  fun offlineStateIsExposedToHideRefresh() = runTest {
+    val vm = model()
+    advanceUntilIdle()
+    online.value = false
+    advanceUntilIdle()
+    assertFalse(vm.state.value.online)
   }
 }

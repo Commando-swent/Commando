@@ -15,15 +15,15 @@ import com.commando.app.data.repository.FakeRatingRepository
 import com.commando.app.data.repository.FakeShoppingChecklistRepository
 import com.commando.app.data.repository.FakeTripRepository
 import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderProblem
 import com.commando.app.data.repository.OrderProblemRepository
 import com.commando.app.data.repository.OrderRepository
 import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.ProblemType
 import com.commando.app.model.Location
 import com.commando.app.model.Order
 import com.commando.app.model.OrderItem
+import com.commando.app.model.OrderProblem
 import com.commando.app.model.OrderStatus
+import com.commando.app.model.ProblemType
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
 import com.commando.app.model.authentication.FakeAuthRepository

@@ -1,6 +1,9 @@
 package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex.
+import com.commando.app.model.MAX_PROBLEM_DESCRIPTION_LENGTH
+import com.commando.app.model.OrderProblem
+import com.commando.app.model.ProblemType
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.functions.FirebaseFunctions
@@ -10,23 +13,18 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 
-/** One stable participant-visible reference per order, resolved only by trusted evidence. */
-data class OrderProblem(
-    val reference: String,
-    val type: ProblemType,
-    val description: String,
-    val resolved: Boolean,
-)
-
-enum class ProblemType {
-  MISSING_ITEMS,
-  NO_SHOW,
-  OTHER,
-}
-
+/** Reads and reports the problem attached to one order. */
 interface OrderProblemRepository {
+  /**
+   * Emits the server-confirmed report of [orderId]: null while none exists, an error when the read
+   * fails or the stored report is malformed. Cached or pending snapshots are never emitted.
+   */
   fun observe(orderId: String): Flow<OrderResult<OrderProblem?>>
 
+  /**
+   * Reports a problem through the trusted callable. Success only means the server accepted the
+   * call; the confirmed report arrives through [observe].
+   */
   suspend fun report(orderId: String, type: ProblemType, description: String): OrderResult<Unit>
 }
 
@@ -85,7 +83,11 @@ class OrderProblemRepositoryFirestore(
   ): OrderResult<Unit> {
     if (user == null || currentUserId() != user)
         return OrderResult.Error(OrderError.NotAuthenticated)
-    if (!orderId.isDocumentId() || description.isBlank() || description.length > 500)
+    if (
+        !orderId.isDocumentId() ||
+            description.isBlank() ||
+            description.length > MAX_PROBLEM_DESCRIPTION_LENGTH
+    )
         return OrderResult.Error(OrderError.InvalidData)
     val result =
         try {

@@ -43,10 +43,12 @@ import com.commando.app.ui.orders.OrderNegotiationState
 import com.commando.app.ui.orders.OrderNegotiationViewModel
 import com.commando.app.ui.orders.OrderProblemPanel
 import com.commando.app.ui.orders.OrderProblemViewModel
+import com.commando.app.ui.orders.ProblemOrder
 import com.commando.app.ui.orders.ShoppingChecklistScreen
 import com.commando.app.ui.orders.ShoppingChecklistViewModel
 import com.commando.app.ui.orders.withNegotiation
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 
 /** Set by chat and checkout on return so Order Details reloads the persisted order. */
 internal const val ORDER_DETAILS_REFRESH_REQUESTED = "refreshOrderAfterChat"
@@ -150,6 +152,11 @@ internal fun NavGraphBuilder.ordersRoutes(
             orders::currentUserId,
             orders.sessionChanges,
             online,
+            model.uiState.map { state ->
+              (state as? OrderDetailsUiState.Content)?.let {
+                ProblemOrder(it.order.status, it.live)
+              }
+            },
         )
       }
     }
@@ -160,20 +167,8 @@ internal fun NavGraphBuilder.ordersRoutes(
             problems?.let { controller ->
               {
                 val reportState by controller.state.collectAsState()
-                val content = state as? OrderDetailsUiState.Content
-                if (
-                    reportState.report != null ||
-                        content?.order?.status in
-                            listOf(OrderStatus.ACCEPTED, OrderStatus.READY_FOR_HANDOFF)
-                )
-                    OrderProblemPanel(
-                        reportState,
-                        content?.live == true &&
-                            content.order.status in
-                                listOf(OrderStatus.ACCEPTED, OrderStatus.READY_FOR_HANDOFF),
-                        controller::report,
-                        controller::retry,
-                    )
+                if (reportState.visible)
+                    OrderProblemPanel(reportState, controller::report, controller::retry)
               }
             },
         delivery =

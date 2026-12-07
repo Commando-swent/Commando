@@ -5,7 +5,8 @@ import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import com.commando.app.data.repository.*
+import com.commando.app.model.OrderProblem
+import com.commando.app.model.ProblemType
 import java.io.File
 import org.junit.Rule
 import org.junit.Test
@@ -22,7 +23,7 @@ class OrderProblemPanelTest {
 
   @Test
   fun noSubmissionUntilConfirmedRead() {
-    compose.setContent { OrderProblemPanel(ProblemState(), true, { _, _ -> }, {}) }
+    compose.setContent { OrderProblemPanel(ProblemState(canReport = true), { _, _ -> }, {}) }
     compose.onNodeWithTag(OrderProblemTestTags.DESCRIPTION).performTextInput("Missing milk")
     compose.onNodeWithTag(OrderProblemTestTags.SUBMIT).assertIsNotEnabled()
   }
@@ -35,7 +36,6 @@ class OrderProblemPanelTest {
               report = OrderProblem("order-1", ProblemType.NO_SHOW, "Nobody here", false),
               ready = true,
           ),
-          true,
           { _, _ -> },
           {},
       )
@@ -63,7 +63,6 @@ class OrderProblemPanelTest {
                 report = OrderProblem("order-123", ProblemType.NO_SHOW, "No-show", false),
                 ready = true,
             ),
-            true,
             { _, _ -> },
             {},
         )
@@ -85,8 +84,7 @@ class OrderProblemPanelTest {
     var selected: Pair<ProblemType, String>? = null
     compose.setContent {
       OrderProblemPanel(
-          ProblemState(ready = true),
-          true,
+          ProblemState(ready = true, canReport = true),
           { type, description -> selected = type to description },
           {},
       )
@@ -99,7 +97,9 @@ class OrderProblemPanelTest {
 
   @Test
   fun overlongDescriptionIsNotAccepted() {
-    compose.setContent { OrderProblemPanel(ProblemState(ready = true), true, { _, _ -> }, {}) }
+    compose.setContent {
+      OrderProblemPanel(ProblemState(ready = true, canReport = true), { _, _ -> }, {})
+    }
     compose.onNodeWithTag(OrderProblemTestTags.DESCRIPTION).performTextInput("x".repeat(501))
     compose.onNodeWithTag(OrderProblemTestTags.SUBMIT).assertIsNotEnabled()
   }
@@ -107,7 +107,7 @@ class OrderProblemPanelTest {
   @Test
   fun busyFormPreventsEditingAndDuplicateSubmit() {
     compose.setContent {
-      OrderProblemPanel(ProblemState(ready = true, busy = true), true, { _, _ -> }, {})
+      OrderProblemPanel(ProblemState(ready = true, busy = true, canReport = true), { _, _ -> }, {})
     }
     compose.onNodeWithTag(OrderProblemTestTags.DESCRIPTION).assertIsNotEnabled()
     compose.onNodeWithTag(OrderProblemTestTags.SUBMIT).assertIsNotEnabled()
@@ -118,10 +118,35 @@ class OrderProblemPanelTest {
   fun failureExposesRefreshCallback() {
     var retries = 0
     compose.setContent {
-      OrderProblemPanel(ProblemState(failed = true), false, { _, _ -> }, { retries++ })
+      OrderProblemPanel(ProblemState(failed = true), { _, _ -> }, { retries++ })
     }
     compose.onNodeWithText("Refresh").performClick()
     org.junit.Assert.assertEquals(1, retries)
+    compose.onNodeWithTag(OrderProblemTestTags.SUBMIT).assertDoesNotExist()
+  }
+
+  @Test
+  fun typeChoiceIsAnnouncedAsSelectedRadioButton() {
+    compose.setContent {
+      OrderProblemPanel(ProblemState(ready = true, canReport = true), { _, _ -> }, {})
+    }
+    compose.onNodeWithText("Missing items").assertIsSelected()
+    compose.onNodeWithText("Other").assertIsNotSelected().performClick()
+    compose.onNodeWithText("Other").assertIsSelected()
+    compose.onNodeWithText("Missing items").assertIsNotSelected()
+  }
+
+  @Test
+  fun offlineHidesUselessRefresh() {
+    compose.setContent {
+      OrderProblemPanel(ProblemState(failed = true, online = false), { _, _ -> }, {})
+    }
+    compose.onNodeWithText("Refresh").assertDoesNotExist()
+  }
+
+  @Test
+  fun notReportableOrderShowsNoForm() {
+    compose.setContent { OrderProblemPanel(ProblemState(ready = true), { _, _ -> }, {}) }
     compose.onNodeWithTag(OrderProblemTestTags.SUBMIT).assertDoesNotExist()
   }
 
@@ -130,7 +155,6 @@ class OrderProblemPanelTest {
     compose.setContent {
       OrderProblemPanel(
           ProblemState(OrderProblem("order", ProblemType.OTHER, "Issue", true), ready = true),
-          false,
           { _, _ -> },
           {},
       )

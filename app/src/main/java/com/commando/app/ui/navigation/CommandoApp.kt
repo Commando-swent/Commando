@@ -448,14 +448,17 @@ private fun AuthenticatedApp(
           navController = navController,
           session = session,
           userId = userId,
-          ratingRepositoryFactory = ratingRepositoryFactory,
-          paymentRepositoryFactory = paymentRepositoryFactory,
+          callbacks =
+              OrdersRouteCallbacks(
+                  ratingRepositoryFactory = ratingRepositoryFactory,
+                  paymentRepositoryFactory = paymentRepositoryFactory,
+                  deliveryFactory = deliveryFactory,
+                  onBrowseTrips = {
+                    appViewModel.switchMode(AppMode.Requester)
+                    navController.openScreen(CommandoScreens.AvailableTrips)
+                  },
+              ),
           negotiation = negotiation,
-          deliveryFactory = deliveryFactory,
-          onBrowseTrips = {
-            appViewModel.switchMode(AppMode.Requester)
-            navController.openScreen(CommandoScreens.AvailableTrips)
-          },
       )
       orderFlowRoutes(
           navController = navController,

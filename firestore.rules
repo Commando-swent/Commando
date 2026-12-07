@@ -786,6 +786,26 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Private handoff instructions (#557): only the order's participants, only while it is active.
+    // 200 mirrors MAX_HANDOFF_INSTRUCTIONS_LENGTH in model/HandoffDetails.kt; "" clears them.
+    function handoffActive(orderId) {
+      return substitutionOrder(orderId).status in ["ACCEPTED", "READY_FOR_HANDOFF"];
+    }
+
+    match /orders/{orderId}/handoff/{documentId} {
+      allow get: if documentId == "details"
+        && substitutionParticipant(orderId) && handoffActive(orderId);
+      allow create, update: if documentId == "details" && isCampusVerified()
+        && substitutionOrder(orderId).requesterId == request.auth.uid
+        && handoffActive(orderId)
+        && request.resource.data.keys().hasAll(["instructions", "updatedAt"])
+        && request.resource.data.keys().hasOnly(["instructions", "updatedAt"])
+        && request.resource.data.instructions is string
+        && request.resource.data.instructions.size() <= 200
+        && request.resource.data.updatedAt == request.time;
+      allow list, delete: if false;
+    }
+
     // REFERENCE_<key> is the requester's photo of the wanted item; REPLACEMENT_<key> is the
     // Commando's photo of the proposed one. 204800 mirrors MAX_PRODUCT_PHOTO_BYTES in
     // model/Substitution.kt, as for profile photos.

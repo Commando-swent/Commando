@@ -294,3 +294,14 @@ Like the order itself, which clients cannot delete, preferences, photos and prop
 after the order ends. Deleting order data, photos included, belongs to a separate retention issue.
 
 The rules are not live until they are deployed.
+
+## Private handoff instructions (#557)
+
+`orders/{orderId}/handoff/details` stores `instructions` (at most 200 characters, `""` when cleared)
+and `updatedAt` (server time). The order's requester and the owner of its trip can read it, and only
+the campus-verified requester can write it, while the order is `ACCEPTED` or `READY_FOR_HANDOFF`.
+Before acceptance and after the order ends (`DELIVERED`, `CANCELLED`, `REJECTED`), both are denied;
+the document stays in Firestore but no client can read it. Lists and deletes are denied.
+`HandoffDetailsRepositoryFirestore` reads with `Source.SERVER` and saves in a transaction, which is
+never queued offline. Offline, the order details screen shows the account's last confirmed copy from
+`SessionCache`, read-only.

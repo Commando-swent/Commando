@@ -121,6 +121,7 @@ fun OrderDetailsScreen(
     delivery: (@Composable () -> Unit)? = null,
     problem: (@Composable () -> Unit)? = null,
     onPaymentRefresh: (() -> Unit)? = null,
+    handoff: (@Composable () -> Unit)? = null,
 ) {
   val colors = MaterialTheme.colorScheme
   Column(
@@ -184,7 +185,12 @@ fun OrderDetailsScreen(
       when (state) {
         is OrderDetailsUiState.Content -> {
           state.cachedAt?.let { com.commando.app.ui.components.CachedDataLabel(it) }
-          OrderDetailsContent(state.order, state.trip, termsInNegotiation = negotiation != null)
+          OrderDetailsContent(
+              state.order,
+              state.trip,
+              termsInNegotiation = negotiation != null,
+              handoff = handoff,
+          )
           negotiation?.invoke()
           delivery?.invoke()
           problem?.invoke()
@@ -391,7 +397,12 @@ private fun OrderStatusActions(
 }
 
 @Composable
-private fun OrderDetailsContent(order: Order, trip: Trip, termsInNegotiation: Boolean) {
+private fun OrderDetailsContent(
+    order: Order,
+    trip: Trip,
+    termsInNegotiation: Boolean,
+    handoff: (@Composable () -> Unit)? = null,
+) {
   val locale = LocalConfiguration.current.locales[0]
   OrderDetailsCard {
     OrderDetailsSection(stringResource(R.string.order_details_trip))
@@ -416,6 +427,7 @@ private fun OrderDetailsContent(order: Order, trip: Trip, termsInNegotiation: Bo
       OrderDetailsField(icon, stringResource(label), value)
     }
   }
+  handoff?.invoke()
   OrderDetailsCard {
     OrderDetailsSection(stringResource(R.string.order_details_items))
     order.items.forEachIndexed { index, item ->

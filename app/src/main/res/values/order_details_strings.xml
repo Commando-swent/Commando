@@ -57,4 +57,17 @@
     <string name="order_details_session_ended">This session has ended. Sign in again to view your orders.</string>
     <string name="order_details_authentication_required">Authentication is required. Sign in again to view this order.</string>
     <string name="order_details_permission_denied">You don\'t have permission to access or modify this order.</string>
+    <string name="handoff_details_title">MEETING POINT · PRIVATE</string>
+    <string name="handoff_details_locked">Precise instructions appear once the order is accepted.</string>
+    <string name="handoff_details_edit">Edit</string>
+    <string name="handoff_details_edit_description">Edit precise instructions</string>
+    <string name="handoff_details_label">Precise instructions</string>
+    <string name="handoff_details_counter">Visible only to you and your commando · %1$d / %2$d</string>
+    <string name="handoff_details_empty">No precise instructions yet.</string>
+    <string name="handoff_details_offline">Read-only while offline. Editing comes back when you\'re online.</string>
+    <string name="handoff_details_load_failed">Couldn\'t load the precise instructions.</string>
+    <string name="handoff_details_retry">Retry</string>
+    <string name="handoff_details_save_failed">Couldn\'t save the instructions. Try again.</string>
+    <string name="handoff_details_cancel">Cancel</string>
+    <string name="handoff_details_save">Save</string>
 </resources>

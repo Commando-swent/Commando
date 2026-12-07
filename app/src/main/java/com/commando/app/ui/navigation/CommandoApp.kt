@@ -62,6 +62,7 @@ import com.commando.app.data.connectivity.ConnectivityMonitor
 import com.commando.app.data.location.DeviceLocationProvider
 import com.commando.app.data.repository.CommandoPositionRepository
 import com.commando.app.data.repository.DeliveryProgressRepository
+import com.commando.app.data.repository.HandoffDetailsRepository
 import com.commando.app.data.repository.NotificationRepository
 import com.commando.app.data.repository.OrderChatRepository
 import com.commando.app.data.repository.OrderChatRepositoryFirestore
@@ -135,6 +136,7 @@ fun CommandoApp(
     cachePurger: FirestoreCachePurger? = null,
     negotiation: OrderNegotiationIntegration? = null,
     deliveryFactory: ((() -> String?) -> DeliveryProgressRepository)? = null,
+    handoffFactory: ((() -> String?) -> HandoffDetailsRepository)? = null,
     problemFactory: ((() -> String?) -> OrderProblemRepository)? = null,
 ) {
   val context = LocalContext.current
@@ -245,6 +247,7 @@ fun CommandoApp(
               paymentRepositoryFactory = paymentRepositoryFactory,
               negotiation = negotiation,
               deliveryFactory = deliveryFactory,
+              handoffFactory = handoffFactory,
               problemFactory = problemFactory,
               chatRepositoryFactory = chatRepositoryFactory,
               savedSearches = session.savedSearches,
@@ -300,6 +303,7 @@ private fun AuthenticatedApp(
     paymentRepositoryFactory: ((() -> String?) -> PaymentRepository)?,
     negotiation: OrderNegotiationIntegration?,
     deliveryFactory: ((() -> String?) -> DeliveryProgressRepository)?,
+    handoffFactory: ((() -> String?) -> HandoffDetailsRepository)?,
     problemFactory: ((() -> String?) -> OrderProblemRepository)?,
     chatRepositoryFactory: ((() -> String?) -> OrderChatRepository)?,
     savedSearches: SavedTripSearchRepository,
@@ -458,6 +462,7 @@ private fun AuthenticatedApp(
                   paymentRepositoryFactory = paymentRepositoryFactory,
                   deliveryFactory = deliveryFactory,
                   problemFactory = problemFactory,
+                  handoffFactory = handoffFactory,
                   onBrowseTrips = {
                     appViewModel.switchMode(AppMode.Requester)
                     navController.openScreen(CommandoScreens.AvailableTrips)

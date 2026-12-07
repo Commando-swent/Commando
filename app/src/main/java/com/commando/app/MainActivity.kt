@@ -15,6 +15,7 @@ import androidx.core.os.LocaleListCompat
 import androidx.core.view.WindowCompat
 import com.commando.app.data.cache.FirestoreCachePurger
 import com.commando.app.data.repository.DeliveryProgressRepositoryFirestore
+import com.commando.app.data.repository.HandoffDetailsRepositoryFirestore
 import com.commando.app.data.repository.OrderNegotiationRepositoryFirestore
 import com.commando.app.data.repository.OrderProblemRepositoryFirestore
 import com.commando.app.data.repository.ProfilePhotoRepositoryFirestore
@@ -50,6 +51,7 @@ class MainActivity : AppCompatActivity() {
               photoRepository = photos,
               problemFactory = { identity -> OrderProblemRepositoryFirestore(identity) },
               deliveryFactory = { identity -> DeliveryProgressRepositoryFirestore(identity) },
+              handoffFactory = { identity -> HandoffDetailsRepositoryFirestore(identity) },
               paymentRepositoryFactory = { identity -> StripeCheckoutPaymentRepository(identity) },
               cachePurger = purger,
               negotiation =

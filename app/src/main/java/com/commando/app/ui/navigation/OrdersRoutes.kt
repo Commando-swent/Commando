@@ -22,6 +22,7 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.commando.app.data.repository.DeliveryProgressRepository
+import com.commando.app.data.repository.HandoffDetailsRepository
 import com.commando.app.data.repository.OrderProblemRepository
 import com.commando.app.data.repository.PaymentRepository
 import com.commando.app.data.repository.RatingRepository
@@ -30,6 +31,8 @@ import com.commando.app.ui.orders.CheckoutScreen
 import com.commando.app.ui.orders.CheckoutViewModel
 import com.commando.app.ui.orders.DeliveryProgressPanel
 import com.commando.app.ui.orders.DeliveryProgressViewModel
+import com.commando.app.ui.orders.HandoffDetailsPanel
+import com.commando.app.ui.orders.HandoffDetailsViewModel
 import com.commando.app.ui.orders.IncomingOrdersScreen
 import com.commando.app.ui.orders.IncomingOrdersViewModel
 import com.commando.app.ui.orders.MyOrdersScreen
@@ -61,6 +64,7 @@ internal data class OrdersRouteCallbacks(
     val onBrowseTrips: () -> Unit,
     val deliveryFactory: ((() -> String?) -> DeliveryProgressRepository)?,
     val problemFactory: ((() -> String?) -> OrderProblemRepository)?,
+    val handoffFactory: ((() -> String?) -> HandoffDetailsRepository)? = null,
 )
 
 /**
@@ -83,7 +87,8 @@ internal fun NavGraphBuilder.ordersRoutes(
       paymentRepositoryFactory,
       onBrowseTrips,
       deliveryFactory,
-      problemFactory) =
+      problemFactory,
+      handoffFactory) =
       callbacks
   val orders = session.orders
   val tripRepository = session.trips
@@ -156,6 +161,18 @@ internal fun NavGraphBuilder.ordersRoutes(
         )
       }
     }
+    val handoff: HandoffDetailsViewModel? = handoffFactory?.let { factory ->
+      viewModel(viewModelStoreOwner = entry) {
+        HandoffDetailsViewModel(
+            orderId,
+            factory(orders::currentUserId),
+            orders::currentUserId,
+            orders.sessionChanges,
+            online,
+            session.cache,
+        )
+      }
+    }
     val problems: OrderProblemViewModel? = problemFactory?.let { factory ->
       viewModel(viewModelStoreOwner = entry) {
         OrderProblemViewModel(
@@ -175,6 +192,14 @@ internal fun NavGraphBuilder.ordersRoutes(
     val state by model.uiState.collectAsState()
     val ratingState by model.ratingState.collectAsState()
     OrderDetailsScreen(
+        handoff =
+            handoff?.let { controller ->
+              {
+                (state as? OrderDetailsUiState.Content)?.order?.let {
+                  HandoffEntry(controller, it.status, isRequester = it.requesterId == userId)
+                }
+              }
+            },
         problem =
             problems?.let { controller ->
               {
@@ -405,6 +430,31 @@ private fun RefreshOrderAfterChat(entry: NavBackStackEntry, model: OrderDetailsV
       model.retry()
     }
   }
+}
+
+/**
+ * Private handoff card (#557). It reads again on each resume, so a participant coming back from the
+ * chat or another app does not act on an outdated meeting point.
+ */
+@Composable
+internal fun HandoffEntry(
+    model: HandoffDetailsViewModel,
+    status: OrderStatus,
+    isRequester: Boolean,
+) {
+  RefreshOnResume(model, model::resume)
+  val state by model.state.collectAsState()
+  HandoffDetailsPanel(
+      state,
+      status,
+      isRequester,
+      onStart = model::start,
+      onEdit = model::edit,
+      onDraft = model::updateDraft,
+      onCancel = model::cancelEdit,
+      onSave = model::save,
+      onRetry = model::retry,
+  )
 }
 
 /**

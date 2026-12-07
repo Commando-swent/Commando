@@ -6,6 +6,8 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import com.commando.app.model.ProfilePhotoSource
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -18,11 +20,14 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PhotoEncoderTest {
-  private val encoder = PhotoEncoder(RuntimeEnvironment.getApplication().contentResolver)
+  private val encoder =
+      PhotoEncoder(RuntimeEnvironment.getApplication().contentResolver, Dispatchers.Unconfined)
+
+  private fun encode(source: ProfilePhotoSource) = runBlocking { encoder.encode(source) }
 
   private fun encodeCamera(width: Int, height: Int): Bitmap {
     val source = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-    val bytes = encoder.encode(ProfilePhotoSource.Camera(source))
+    val bytes = encode(ProfilePhotoSource.Camera(source))
     assertTrue(bytes.size in 1..PhotoEncoder.MAX_BYTES)
     return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
   }
@@ -48,7 +53,7 @@ class PhotoEncoderTest {
       Bitmap.createBitmap(1600, 800, Bitmap.Config.ARGB_8888)
           .compress(Bitmap.CompressFormat.PNG, 100, it)
     }
-    val bytes = encoder.encode(ProfilePhotoSource.Gallery(Uri.fromFile(file)))
+    val bytes = encode(ProfilePhotoSource.Gallery(Uri.fromFile(file)))
     val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
     assertTrue(maxOf(decoded.width, decoded.height) <= 512)
     assertEquals(2 * decoded.height, decoded.width)
@@ -56,6 +61,6 @@ class PhotoEncoderTest {
 
   @Test(expected = Exception::class)
   fun unreadableGalleryPhoto_throws() {
-    encoder.encode(ProfilePhotoSource.Gallery(Uri.parse("content://missing/photo.jpg")))
+    encode(ProfilePhotoSource.Gallery(Uri.parse("content://missing/photo.jpg")))
   }
 }

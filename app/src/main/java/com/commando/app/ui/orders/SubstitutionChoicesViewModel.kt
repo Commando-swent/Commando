@@ -11,8 +11,6 @@ import com.commando.app.model.ProfilePhotoSource
 import com.commando.app.model.SubstitutionPreference
 import com.commando.app.model.preferenceFor
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -24,7 +22,6 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * Progress of saving the requester's "Skip it" choices and reference photos once the order is
@@ -76,14 +73,13 @@ data class SubstitutionChoicesUiState(
 /**
  * Keeps the per-item choices while the order is reviewed, and saves the "Skip it" ones and the
  * reference photos once [placedOrder] emits the placed order. [repository] is resolved only when
- * there is something to write; [encodePhoto] turns a picked photo into a stored JPEG and throws
- * when it cannot. It runs on [ioDispatcher], off the main thread.
+ * there is something to write; [encodePhoto] turns a picked photo into a stored JPEG off the main
+ * thread and throws when it cannot.
  */
 class SubstitutionChoicesViewModel(
     private val repository: Lazy<SubstitutionRepository>,
     placedOrder: Flow<Order?>,
     private val encodePhoto: suspend (ProfilePhotoSource) -> ByteArray,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
   private val state = MutableStateFlow(SubstitutionChoicesUiState())
 
@@ -131,7 +127,7 @@ class SubstitutionChoicesViewModel(
     viewModelScope.launch {
       val photo =
           try {
-            ReferencePhoto(withContext(ioDispatcher) { encodePhoto(source) })
+            ReferencePhoto(encodePhoto(source))
           } catch (cancelled: CancellationException) {
             throw cancelled
           } catch (_: Exception) {

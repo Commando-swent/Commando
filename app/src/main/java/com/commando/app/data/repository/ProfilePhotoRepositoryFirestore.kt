@@ -12,7 +12,6 @@ import com.google.firebase.firestore.Source
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
-import kotlinx.coroutines.withContext
 
 /**
  * Private Firestore photos, encoded by [PhotoEncoder] on the injected IO dispatcher. The activity
@@ -24,10 +23,10 @@ class ProfilePhotoRepositoryFirestore(
     resolver: ContentResolver,
     private val auth: AuthRepository,
     private val firestore: () -> FirebaseFirestore = FirebaseFirestore::getInstance,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val writes: FirestoreWriteGate = FirestoreWriteGate.process,
 ) : ProfilePhotoRepository {
-  private val encoder = PhotoEncoder(resolver)
+  private val encoder = PhotoEncoder(resolver, ioDispatcher)
 
   private fun document(userId: String) = firestore().collection("profilePhotos").document(userId)
 
@@ -42,7 +41,7 @@ class ProfilePhotoRepositoryFirestore(
 
   override suspend fun save(userId: String, source: ProfilePhotoSource?): ByteArray? {
     checkSession(userId)
-    val bytes = source?.let { withContext(ioDispatcher) { encoder.encode(it) } }
+    val bytes = source?.let { encoder.encode(it) }
     checkSession(userId)
     // Resolved outside the gate, which only hands the write to the SDK (#542).
     val document = document(userId)

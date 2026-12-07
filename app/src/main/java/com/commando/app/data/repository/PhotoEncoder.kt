@@ -7,17 +7,27 @@ import android.graphics.ImageDecoder
 import androidx.core.graphics.scale
 import com.commando.app.model.ProfilePhotoSource
 import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Turns a camera or gallery photo into the small JPEG stored in Firestore, shared by profile photos
- * and product reference photos (#579). [resolver] reads gallery images.
+ * and product reference photos (#579). [resolver] reads gallery images; the encoding runs on
+ * [ioDispatcher], off the main thread.
  */
-class PhotoEncoder(private val resolver: ContentResolver) {
+class PhotoEncoder(
+    private val resolver: ContentResolver,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) {
   /**
    * Scales [source] to at most [MAX_SIDE] pixels per side and compresses it to a JPEG of at most
-   * [MAX_BYTES] bytes. Blocking: call it off the main thread. Throws when the image cannot be read.
+   * [MAX_BYTES] bytes on [ioDispatcher]. Throws when the image cannot be read.
    */
-  fun encode(source: ProfilePhotoSource): ByteArray {
+  suspend fun encode(source: ProfilePhotoSource): ByteArray =
+      withContext(ioDispatcher) { encodeBlocking(source) }
+
+  private fun encodeBlocking(source: ProfilePhotoSource): ByteArray {
     val bitmap =
         when (source) {
           is ProfilePhotoSource.Camera -> source.bitmap

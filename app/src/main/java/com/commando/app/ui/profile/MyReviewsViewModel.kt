@@ -25,12 +25,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 
+/** Received feedback with its store and the requester's published name, when available. */
 internal data class ReceivedReview(
     val rating: Rating,
     val store: String,
     val requesterName: String? = null,
 )
 
+/** One successful load and the statistics calculated from those same reviews. */
 internal class ReceivedReviews(val reviews: List<ReceivedReview>) {
   val average = reviews.takeIf { it.isNotEmpty() }?.map { it.rating.score }?.average()
   val distribution =

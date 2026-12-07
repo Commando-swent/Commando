@@ -56,6 +56,9 @@ including absent ratings), and one public-name lookup per distinct reviewer. The
 rule-dependent reads and retries. Displayed statistics come from the loaded reviews.
 `MyReviewsViewModel.refresh()` starts one load at a time for its current session.
 
+The author approved a 700-line cumulative exception for PR #606 to retain the real SDK regression
+for a pending summary deletion and address the review feedback.
+
 ## Trusted reliability tracking (#387)
 
 AI assistance: OpenAI Codex contributed this persistence implementation and documentation.

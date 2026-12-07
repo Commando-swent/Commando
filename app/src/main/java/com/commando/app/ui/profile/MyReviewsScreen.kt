@@ -32,8 +32,9 @@ internal fun MyReviewsScreen(
     state: RatingResult<ReceivedReviews>?,
     onBack: () -> Unit,
     onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-  val screen = Modifier.testTag(ProfileTestTags.MY_REVIEWS_SCREEN)
+  val screen = modifier.testTag(ProfileTestTags.MY_REVIEWS_SCREEN)
   ProfileSettingsPage(R.string.profile_my_reviews, onBack, screen) {
     Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
       val heading = Modifier.semantics { heading() }

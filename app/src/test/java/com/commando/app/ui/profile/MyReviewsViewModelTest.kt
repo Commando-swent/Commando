@@ -66,6 +66,7 @@ class MyReviewsViewModelTest {
     rate(order.id, 5)
     rate("a", 5)
     rate("submitted", 1, trip.ownerId)
+    profiles.read = { throw CancellationException("Public name interrupted") }
     start()
     assertEquals(
         listOf("a" to "Coop", order.id to trip.store.name, "older" to trip.store.name),
@@ -73,17 +74,6 @@ class MyReviewsViewModelTest {
     )
     assertEquals(4.0, result().average)
     assertEquals(listOf(5 to 2, 4 to 0, 3 to 0, 2 to 1, 1 to 0), result().distribution.toList())
-    uid.value = foreignTrip.ownerId
-    runCurrent()
-    assertEquals(RatingResult.Error(RatingError.NotAuthenticated), model.uiState.value)
-  }
-
-  @Test
-  fun resolvesEachDeliveredOrderAndUnavailableRequesterOnlyOnce() = runTest {
-    rate(order.id, 5)
-    rate("older", 2)
-    profiles.read = { throw CancellationException("Public name interrupted") }
-    start()
     coVerify(exactly = 1) { ratings.getRatingSummary(trip.ownerId) }
     coVerify(exactly = 1) { trips.getMyTrips() }
     coVerify(exactly = 2) { orders.getOrdersForTrip(any()) }
@@ -91,21 +81,26 @@ class MyReviewsViewModelTest {
     coVerify(exactly = 4) { ratings.getRatingForOrder(capture(reads)) }
     assertEquals(listOf("a", "missing", "older", order.id).sorted(), reads.sorted())
     assertEquals(listOf(order.requesterId), profiles.reads)
-    assertEquals(listOf(null, null), result().reviews.map { it.requesterName })
+    assertTrue(result().reviews.all { it.requesterName == null })
+    uid.value = foreignTrip.ownerId
+    runCurrent()
+    assertEquals(RatingResult.Error(RatingError.NotAuthenticated), model.uiState.value)
   }
 
   @Test
   fun failedSummaryCanRetryToConfirmedZeroWithoutScanningHistory() = runTest {
     val empty = RatingResult.Success(RatingSummary(trip.ownerId, 0, null))
+    val foreign = RatingResult.Success(RatingSummary(foreignTrip.ownerId, 0, null))
     coEvery { ratings.getRatingSummary(trip.ownerId) } returnsMany
-        listOf(RatingResult.Error(RatingError.Unknown), empty)
+        listOf(RatingResult.Error(RatingError.Unknown), foreign, empty)
     start()
-    assertEquals(RatingResult.Error(RatingError.Unknown), model.uiState.value)
-    coVerify(exactly = 1) { ratings.getRatingSummary(trip.ownerId) }
-    model.refresh()
-    runCurrent()
+    repeat(2) {
+      assertEquals(RatingResult.Error(RatingError.Unknown), model.uiState.value)
+      model.refresh()
+      runCurrent()
+    }
     assertTrue(result().reviews.isEmpty())
-    coVerifySequence { repeat(2) { ratings.getRatingSummary(trip.ownerId) } }
+    coVerifySequence { repeat(3) { ratings.getRatingSummary(trip.ownerId) } }
     verify { listOf(trips, orders) wasNot Called }
     assertTrue(profiles.reads.isEmpty())
   }
@@ -113,6 +108,7 @@ class MyReviewsViewModelTest {
   @Test
   fun retriesCoreReadFailureWithOnlyOneLoadInFlight() = runTest {
     rate(order.id, 5)
+    val saved = (ratings.getRatingForOrder(order.id) as RatingResult.Success).data!!
     val reply = CompletableDeferred<Unit>()
     var reads = 0
     val source =
@@ -121,18 +117,23 @@ class MyReviewsViewModelTest {
               when (++reads) {
                 1 -> RatingResult.Error(RatingError.Unknown)
                 2 -> throw CancellationException("Rating read interrupted")
+                3 -> RatingResult.Success(saved.copy(orderId = orderId, commandoId = "other"))
                 else -> ratings.getRatingForOrder(orderId).also { reply.await() }
               }
         }
+    trips.forcedError = TripError.NetworkError
     start(source)
-    repeat(2) {
+    repeat(5) {
       assertEquals(RatingResult.Error(RatingError.Unknown), model.uiState.value)
+      coVerify(exactly = it) { orders.getOrdersForTrip(any()) }
+      trips.forcedError = null
+      orders.forcedError = if (it == 0) OrderError.NetworkError else null
       model.refresh()
       runCurrent()
     }
     repeat(2) { model.refresh() }
     runCurrent()
-    assertEquals(3, reads)
+    assertEquals(4, reads)
     reply.complete(Unit)
     runCurrent()
     assertEquals(order.id, result().reviews.single().rating.orderId)

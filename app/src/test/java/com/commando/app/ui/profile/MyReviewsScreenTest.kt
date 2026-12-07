@@ -32,24 +32,21 @@ class MyReviewsScreenTest {
   }
 
   @Test
-  fun announcesLoading() {
-    show()
+  fun announcesLoadingAndShowsRetryForReadFailure() {
+    show { state.value = null }
     compose
         .onNodeWithTag(ProfileTestTags.MY_REVIEWS_STATE)
         .assertIsDisplayed()
         .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
     compose.onNodeWithText("Loading reviews…").assertIsDisplayed()
-  }
-
-  @Test
-  fun errorOffersRetryAndSuccessfulEmptyStateDoesNot() {
-    state.value = RatingResult.Error(RatingError.Unknown)
-    show { state.value = null }
+    compose.runOnIdle { state.value = RatingResult.Error(RatingError.Unknown) }
     compose.onNodeWithText("Couldn’t load reviews").assertIsDisplayed()
     compose.onNodeWithTag(ProfileTestTags.MY_REVIEWS_RETRY).performClick()
     compose.onNodeWithText("Loading reviews…").assertIsDisplayed()
     compose.runOnIdle { state.value = RatingResult.Success(ReceivedReviews(emptyList())) }
     compose.onNodeWithText("No reviews yet").assertIsDisplayed()
+    compose.onNodeWithTag(ProfileTestTags.MY_REVIEWS_RETRY).assertDoesNotExist()
+    compose.runOnIdle { state.value = RatingResult.Error(RatingError.NotAuthenticated) }
     compose.onNodeWithTag(ProfileTestTags.MY_REVIEWS_RETRY).assertDoesNotExist()
   }
 

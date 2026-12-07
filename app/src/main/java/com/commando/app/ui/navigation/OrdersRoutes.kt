@@ -60,7 +60,7 @@ internal data class OrdersRouteCallbacks(
     val paymentRepositoryFactory: ((() -> String?) -> PaymentRepository)?,
     val onBrowseTrips: () -> Unit,
     val deliveryFactory: ((() -> String?) -> DeliveryProgressRepository)?,
-    val problemFactory: ((() -> String?) -> OrderProblemRepository)? = null,
+    val problemFactory: ((() -> String?) -> OrderProblemRepository)?,
 )
 
 /**

@@ -565,14 +565,22 @@ internal class FirebaseOrderFirestoreDataSource(
     suspend fun readBack() = attempt(write = false).await().also { ensureSession() }
     // The owner cannot read the requester's ORDER_ACCEPTED event to select the late path directly.
     // Firestore rules classify cancellation using server-side timing; denial alone proves nothing.
-    val retryLateCancellation: (suspend () -> OrderFirestoreDocument)? =
-        if (ownerTransition == OwnerOrderTransition.CANCEL_ACCEPTED) {
-          { attempt(write = true, countLateCancellation = true).await() }
-        } else null
+    // A concurrent acceptance makes rules deny a stale capacity count, which Firestore never
+    // retries; one fresh transaction re-reads the trip and reports TripFull instead.
+    val retryDenied: (suspend () -> OrderFirestoreDocument)? =
+        when (ownerTransition) {
+          OwnerOrderTransition.CANCEL_ACCEPTED -> {
+            { attempt(write = true, countLateCancellation = true).await() }
+          }
+          OwnerOrderTransition.ACCEPT -> {
+            { attempt(write = true).await() }
+          }
+          else -> null
+        }
     return try {
           attempt(write = true).await()
         } catch (failure: FirebaseFirestoreException) {
-          reconcileFailedTransition(failure, from, target, ::readBack, retryLateCancellation)
+          reconcileFailedTransition(failure, from, target, ::readBack, retryDenied)
         }
         .also { ensureSession() }
   }
@@ -701,22 +709,22 @@ internal class FirebaseOrderFirestoreDataSource(
    * read-only [readBack] without replaying the write. If connectivity is still unavailable, that
    * read fails too and its error propagates. An unchanged order preserves the original failure;
    * changed states are classified by the existing repository. A denial still permits the
-   * server-validated late alternative.
+   * server-validated late alternative, and a denied acceptance one fresh capacity read.
    */
   private suspend fun reconcileFailedTransition(
       failure: FirebaseFirestoreException,
       from: OrderStatus,
       target: OrderStatus,
       readBack: suspend () -> OrderFirestoreDocument,
-      retryLateCancellation: (suspend () -> OrderFirestoreDocument)?,
+      retryDenied: (suspend () -> OrderFirestoreDocument)?,
   ): OrderFirestoreDocument {
     if (failure.code != FirebaseFirestoreException.Code.PERMISSION_DENIED)
         return reconcileCancellationTransportFailure(failure, from, target, readBack)
     val persisted = readBack()
     if (persisted.data["status"] != from.name) return persisted
-    if (retryLateCancellation == null) throw failure
+    if (retryDenied == null) throw failure
     return try {
-      retryLateCancellation()
+      retryDenied()
     } catch (retryFailure: FirebaseFirestoreException) {
       if (retryFailure.code != FirebaseFirestoreException.Code.PERMISSION_DENIED)
           return reconcileCancellationTransportFailure(retryFailure, from, target, readBack)

@@ -215,12 +215,14 @@ service cloud.firestore {
               || after.acceptedOrderCount == before.acceptedOrderCount - 1)));
     }
 
-    function movesAcceptedOrderCount(tripId, delta) {
+    // The witness binds the counter step to [orderId], so one step cannot cover a batch of orders.
+    function movesAcceptedOrderCount(tripId, orderId, delta) {
       let path = /databases/$(database)/documents/trips/$(tripId);
       let before = get(path).data;
       return before.ownerId == request.auth.uid
         && (!("capacity" in before)
-          || getAfter(path).data.acceptedOrderCount == before.acceptedOrderCount + delta);
+          || (getAfter(orderCounterWitness(tripId)).data.lastOrderId == orderId
+            && getAfter(path).data.acceptedOrderCount == before.acceptedOrderCount + delta));
     }
 
     function isAcceptedOrderCountMove(tripId, orderId, before, after) {
@@ -242,7 +244,13 @@ service cloud.firestore {
       allow create, update: if isCampusVerified()
         && request.resource.data.keys().hasOnly(["lastOrderId"])
         && request.resource.data.lastOrderId is string
-        && request.resource.data.lastOrderId.matches('[^/]+');
+        && request.resource.data.lastOrderId.matches('[^/]+')
+        // Cheap party guard; the trip and order rules validate the counter move itself.
+        && (get(/databases/$(database)/documents/trips/$(tripId)).data.ownerId == request.auth.uid
+          || (getAfter(/databases/$(database)/documents/orders/$(request.resource.data.lastOrderId))
+              .data.requesterId == request.auth.uid
+            && getAfter(/databases/$(database)/documents/orders/$(request.resource.data.lastOrderId))
+              .data.tripId == tripId));
       allow read, delete: if false;
     }
 
@@ -599,7 +607,7 @@ service cloud.firestore {
         && !stripeCheckoutRequired()
         && !existsAfter(/databases/$(database)/documents/refunds/$(orderId))
         && !exists(/databases/$(database)/documents/orderOffers/$(orderId))
-        && movesAcceptedOrderCount(resource.data.tripId, 1)
+        && movesAcceptedOrderCount(resource.data.tripId, orderId, 1)
         && hasOrderEvent(orderId, "ORDER_ACCEPTED", resource.data.requesterId);
 
       allow update: if isCampusVerified()

@@ -217,6 +217,18 @@ class OrderNegotiationPanelTest {
   }
 
   @Test
+  fun fullTripNoticeSaysTheOrderWasNotAccepted() {
+    state.value = state.value.copy(notice = NegotiationNotice.TRIP_FULL)
+    show()
+    tag(NegotiationTestTags.NOTICE)
+        .assertTextEquals(
+            org.robolectric.RuntimeEnvironment.getApplication()
+                .getString(com.commando.app.R.string.order_trip_full)
+        )
+    tag(NegotiationTestTags.RETRY).assertDoesNotExist()
+  }
+
+  @Test
   fun failedUpdateKeepsTermsAndOffersRetry() {
     state.value = state.value.copy(notice = NegotiationNotice.FAILED)
     show()

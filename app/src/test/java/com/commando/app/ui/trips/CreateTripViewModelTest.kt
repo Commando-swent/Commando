@@ -481,6 +481,27 @@ class CreateTripViewModelTest {
   }
 
   @Test
+  fun defaultReturnTimeFollowsTheDepartureUntilTheUserPicksOne() {
+    val viewModel = createViewModel()
+    viewModel.setDate(TOMORROW)
+    viewModel.setTime(LocalTime.of(10, 0))
+    viewModel.setTime(LocalTime.of(12, 0))
+    assertEquals(LocalTime.of(13, 0), viewModel.uiState.value.returnTime)
+    assertNull(viewModel.uiState.value.returnTimeError)
+
+    // A wrapped default is invalid, so its error shows although the field was never touched.
+    viewModel.setTime(LocalTime.of(23, 30))
+    assertEquals(
+        CreateTripError.RETURN_NOT_AFTER_DEPARTURE,
+        viewModel.uiState.value.returnTimeError,
+    )
+
+    viewModel.setReturnTime(LocalTime.of(23, 45))
+    viewModel.setTime(LocalTime.of(22, 0))
+    assertEquals(LocalTime.of(23, 45), viewModel.uiState.value.returnTime)
+  }
+
+  @Test
   fun storeReturnTimeAndCapacity_reportTheirOwnErrors() {
     val viewModel = createViewModel()
     viewModel.toggleStore(STORE)

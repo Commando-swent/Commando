@@ -241,6 +241,17 @@ internal class OrderNegotiationViewModelTest : NegotiationViewModelTestBase() {
   }
 
   @Test
+  fun fullTripAcceptanceIsDefiniteAndClearsThePendingOperation() = runTest {
+    write = { OrderResult.Error(OrderError.TripFull) }
+    val vm = loaded()
+    vm.respond(OrderDecision.ACCEPT)
+    advanceUntilIdle()
+    assertEquals(NegotiationNotice.TRIP_FULL, content(vm).notice)
+    assertFalse(content(vm).busy)
+    assertNull(saved.get<Any>(PendingNegotiation.KEY))
+  }
+
+  @Test
   fun unauthenticatedWriteEndsTheSession() = runTest {
     write = { OrderResult.Error(OrderError.NotAuthenticated) }
     val vm = loaded()

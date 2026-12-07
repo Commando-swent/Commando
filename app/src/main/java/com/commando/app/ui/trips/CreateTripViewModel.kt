@@ -112,7 +112,13 @@ class CreateTripViewModel(
   fun setDate(date: LocalDate) = edit(Field.DATE) { copy(date = date) }
 
   fun setTime(time: LocalTime) =
-      edit(Field.TIME) { copy(time = time, returnTime = returnTime ?: time.plusHours(1)) }
+      edit(Field.TIME) {
+        // The default follows the departure until the user picks a return time.
+        copy(
+            time = time,
+            returnTime = if (Field.RETURN_TIME in touchedFields) returnTime else time.plusHours(1),
+        )
+      }
 
   fun setReturnTime(time: LocalTime) = edit(Field.RETURN_TIME) { copy(returnTime = time) }
 
@@ -195,7 +201,12 @@ class CreateTripViewModel(
             Field.HANDOFF_LOCATION to handoffLocationError(state),
         )
     // A locked form shows no field error, since only the retry is possible.
-    fun shown(field: Field) = errors[field]?.takeIf { field in touchedFields && pending == null }
+    // A filled return time was chosen by the user or defaulted from a touched departure.
+    fun shown(field: Field) =
+        errors[field]?.takeIf {
+          (field in touchedFields || (field == Field.RETURN_TIME && state.returnTime != null)) &&
+              pending == null
+        }
     return state.copy(
         storeError = shown(Field.STORE),
         dateError = shown(Field.DATE),

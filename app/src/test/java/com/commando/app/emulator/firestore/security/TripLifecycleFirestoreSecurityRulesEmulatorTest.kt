@@ -27,6 +27,7 @@ import com.google.firebase.firestore.Transaction
 import io.mockk.every
 import io.mockk.mockk
 import java.time.Instant
+import java.util.UUID
 import java.util.concurrent.Executor
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.test.runTest
@@ -243,6 +244,22 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
       for (client in listOf(owner, requester, outsider)) {
         assertPermissionDenied("witness read") { witness(client, trip).get(Source.SERVER).await() }
       }
+    }
+  }
+
+  @Test
+  fun onlyTheTripOwnerOrTheNamedRequesterCanWriteTheWitness() = runTest {
+    withClients("owner" to true, "requester" to true, "outsider" to true) {
+        (owner, requester, outsider) ->
+      val trip = publishWithOrder(owner, requester)
+      val (order) = ordersOf(owner, trip)
+      val named = mapOf("lastOrderId" to order.id)
+      assertPermissionDenied("outsider") { witness(outsider, trip).set(named).await() }
+      assertPermissionDenied("tripless witness") {
+        witness(requester, UUID.randomUUID().toString()).set(named).await()
+      }
+      witness(owner, trip).set(named).await()
+      witness(requester, trip).set(named).await()
     }
   }
 

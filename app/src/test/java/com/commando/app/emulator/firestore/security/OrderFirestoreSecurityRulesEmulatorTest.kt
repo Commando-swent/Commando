@@ -73,6 +73,39 @@ class OrderFirestoreSecurityRulesEmulatorTest {
   }
 
   @Test
+  fun oneCapacityStepCannotAcceptABatchOfOrders() = runTest {
+    withClients("owner" to true, "first" to true, "second" to true) { (owner, first, second) ->
+      val tripId = publishCapacityTrip(owner)
+      val pending = listOf(createOrder(first, tripId), createOrder(second, tripId))
+      val db = owner.firestore
+      val trip = db.collection("trips").document(tripId)
+
+      assertPermissionDenied {
+        db.runBatch { batch ->
+              pending.forEach {
+                batch.update(db.collection("orders").document(it.id), "status", "ACCEPTED")
+                batch.set(
+                    db.collection("orderEvents").document("${it.id}_ORDER_ACCEPTED"),
+                    event(it.id, it.requesterId, "ORDER_ACCEPTED"),
+                )
+              }
+              batch.update(trip, "acceptedOrderCount", 1)
+              batch.set(
+                  db.collection("tripOrderCounterWrites").document(tripId),
+                  mapOf("lastOrderId" to pending.first().id),
+              )
+            }
+            .await()
+      }
+
+      assertEquals(0L, trip.get(Source.SERVER).await().getLong("acceptedOrderCount"))
+      pending.forEach { assertEquals(OrderStatus.PENDING, orders(owner).statusOf(it.id)) }
+      val order = pending.first()
+      assertTrue(orders(owner).decideOrder(order.id, ACCEPT, order.revision) is OrderResult.Success)
+    }
+  }
+
+  @Test
   fun capacityTransitionsRefuseCorruptOrClosedTripsWithoutChangingTheOrder() = runTest {
     withClients("owner" to true, "requester" to true) { (owner, requester) ->
       // Corrupt trips would break later classes listing upcoming trips in the shared emulator.

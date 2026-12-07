@@ -329,6 +329,7 @@
     <string name="profile_reviews_requester">Demandeur</string>
     <plurals name="profile_reviews_count">
         <item quantity="one">%d avis</item>
+        <item quantity="many">%d d’avis</item>
         <item quantity="other">%d avis</item>
     </plurals>
     <string name="profile_support">Assistance</string>

@@ -68,6 +68,7 @@ internal data class ProfileRouteModels(
     val profile: ProfileViewModel,
     val usualLocation: UsualDeliveryLocationViewModel,
     val publicNameWrites: PublicNameWritesViewModel,
+    val ratingRepository: () -> RatingRepository,
 )
 
 /** Registers Profile and its settings pages around the app-owned shared Profile ViewModel. */
@@ -75,7 +76,6 @@ internal fun NavGraphBuilder.profileRoutes(
     navController: NavHostController,
     models: ProfileRouteModels,
     session: SessionDependencies,
-    ratingRepository: () -> RatingRepository,
     userId: String,
     isCommandoMode: () -> Boolean,
     photoSnackbarHost: SnackbarHostState,
@@ -117,18 +117,17 @@ internal fun NavGraphBuilder.profileRoutes(
         onUsualLocation = { navController.openScreen(CommandoScreens.UsualDeliveryLocation) },
     )
   }
-  composable(route = CommandoScreens.MyReviews.name) { entry ->
-    val model: MyReviewsViewModel =
-        viewModel(viewModelStoreOwner = entry) {
-          MyReviewsViewModel(
-              session.trips,
-              session.orders.repository,
-              ratingRepository(),
-              session.publicProfiles,
-              session.orders::currentUserId,
-              session.orders.sessionChanges,
-          )
-        }
+  composable(route = CommandoScreens.MyReviews.name) {
+    val model = viewModel {
+      MyReviewsViewModel(
+          session.trips,
+          session.orders.repository,
+          models.ratingRepository(),
+          session.publicProfiles,
+          session.orders::currentUserId,
+          session.orders.sessionChanges,
+      )
+    }
     val state by model.uiState.collectAsState()
     MyReviewsScreen(state, { navController.popBackStack() }, model::refresh)
   }

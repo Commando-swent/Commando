@@ -102,13 +102,11 @@ internal class MyReviewsViewModel(
     for (trip in owned) {
       context.ensureActive()
       if (trip.ownerId != uid) return null
-      val ordersForTrip = orders.getOrdersForTrip(trip.id)
-      if (ordersForTrip !is OrderResult.Success) return null
+      val ordersForTrip = orders.getOrdersForTrip(trip.id) as? OrderResult.Success ?: return null
       for (order in ordersForTrip.data) {
         if (order.status != OrderStatus.DELIVERED) continue
         context.ensureActive()
-        val result = ratings.getRatingForOrder(order.id)
-        if (result !is RatingResult.Success) return null
+        val result = ratings.getRatingForOrder(order.id) as? RatingResult.Success ?: return null
         val review = result.data ?: continue
         if (review.commandoId != uid) return null
         reviews += ReceivedReview(review, trip.store.name)

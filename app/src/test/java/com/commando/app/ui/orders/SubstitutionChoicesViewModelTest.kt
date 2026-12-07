@@ -333,6 +333,50 @@ class SubstitutionChoicesViewModelTest {
       }
 
   @Test
+  fun olderEncodingFinishingLast_cannotReplaceTheNewerPhoto() =
+      runTest(main.dispatcher) {
+        val newer = ProfilePhotoSource.Gallery(mockk())
+        val encodings =
+            mapOf<ProfilePhotoSource, CompletableDeferred<ByteArray>>(
+                source to CompletableDeferred(),
+                newer to CompletableDeferred(),
+            )
+        val vm = viewModel(encodePhoto = { encodings.getValue(it).await() })
+        vm.openSheet("milk")
+        vm.attachPhoto(source)
+        vm.attachPhoto(newer)
+        advanceUntilIdle()
+
+        val newerJpeg = byteArrayOf(4, 5, 6)
+        encodings.getValue(newer).complete(newerJpeg)
+        advanceUntilIdle()
+        encodings.getValue(source).complete(jpeg)
+        advanceUntilIdle()
+        val draft = vm.uiState.value.sheet!!
+        assertArrayEquals(newerJpeg, draft.photo?.bytes)
+        assertFalse(draft.preparingPhoto)
+      }
+
+  @Test
+  fun photoRemovedWhileEncoding_staysRemoved() =
+      runTest(main.dispatcher) {
+        val encoding = CompletableDeferred<ByteArray>()
+        val vm = viewModel(encodePhoto = { encoding.await() })
+        vm.openSheet("milk")
+        vm.attachPhoto(source)
+        advanceUntilIdle()
+        vm.removePhoto()
+
+        encoding.complete(jpeg)
+        advanceUntilIdle()
+        val draft = vm.uiState.value.sheet!!
+        assertNull(draft.photo)
+        assertFalse(draft.preparingPhoto)
+        vm.savePreference()
+        assertTrue(vm.uiState.value.photos.isEmpty())
+      }
+
+  @Test
   fun placing_uploadsOrderedPhotosOnceAndRetryUploadsOnlyTheFailedOne() =
       runTest(main.dispatcher) {
         coEvery { repository.setPreference("order-1", "eggs", SKIP) } returns

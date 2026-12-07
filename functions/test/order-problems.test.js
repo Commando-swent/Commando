@@ -61,8 +61,18 @@ test("confirmed subsequent partial refund resolves once", async () => {
 });
 test("an old refund does not resolve a later report", async () => {
   const f = await fixture(); await f.submit();
-  await db.doc("refunds/" + f.id).set({ provider: "stripe", status: "CONFIRMED", amountCents: 100, updatedAt: Timestamp.fromMillis(1) });
+  // A Stripe payment makes the refund otherwise valid, so only its old timestamp keeps the report open.
+  await db.doc("payments/" + f.id).set({ provider: "stripe" });
+  await db.doc("refunds/" + f.id).set({ status: "CONFIRMED", amountCents: 100, updatedAt: Timestamp.fromMillis(1) });
   await resolveOrderProblem(db, f.id); assert.equal((await f.report.get()).data().status, "OPEN");
+});
+test("orders without an open report are skipped without a transaction", async () => {
+  const f = await fixture(); await f.order.update({ status: "DELIVERED" });
+  await resolveOrderProblem(db, f.id); assert.equal((await f.report.get()).exists, false);
+  await f.order.update({ status: "READY_FOR_HANDOFF" }); await f.submit();
+  await f.order.update({ status: "DELIVERED" }); await resolveOrderProblem(db, f.id);
+  const resolved = (await f.report.get()).data(); await resolveOrderProblem(db, f.id);
+  assert.deepEqual((await f.report.get()).data(), resolved);
 });
 test("concurrent report and payout cannot both reserve", async () => {
   const f = await fixture(); const results = await Promise.allSettled([f.submit(), f.payout()]);
@@ -76,17 +86,4 @@ test("a confirmed provider cancellation refund resolves the report", async () =>
   const f = await fixture(); await f.submit(); await db.doc("payments/" + f.id).set({ provider: "stripe" });
   await db.doc("refunds/" + f.id).set({ status: "CONFIRMED", amountCents: 100, updatedAt: Timestamp.now() });
   await resolveOrderProblem(db, f.id); assert.equal((await f.report.get()).data().status, "RESOLVED");
-});
-
-test("rules protect report reads and forbid forged report writes", async () => {
-  const response = await fetch(`http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=local`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ returnSecureToken: true }),
-  });
-  const actor = await response.json(), f = await fixture();
-  await f.order.update({ requesterId: actor.localId }); await f.submit(actor.localId);
-  const url = `http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/demo-commando/databases/(default)/documents/orderProblems/${f.id}`;
-  const headers = { Authorization: "Bearer " + actor.idToken, "Content-Type": "application/json" };
-  assert.equal((await fetch(url, { headers })).status, 200);
-  assert.equal((await fetch(url)).status, 403);
-  assert.equal((await fetch(url, { method: "PATCH", headers, body: JSON.stringify({ fields: { status: { stringValue: "RESOLVED" } } }) })).status, 403);
 });

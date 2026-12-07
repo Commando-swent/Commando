@@ -2,10 +2,13 @@
 const { FieldValue } = require("firebase-admin/firestore");
 const { requireCondition, validDocumentId } = require("./payment-contract");
 
+/** Longest report description; mirrors MAX_PROBLEM_DESCRIPTION_LENGTH in the Android model. */
+const MAX_DESCRIPTION_LENGTH = 500;
+
 async function reportOrderProblem(db, uid, input) {
   const { orderId, type, description } = input ?? {};
   requireCondition(validDocumentId(orderId) && ["MISSING_ITEMS", "NO_SHOW", "OTHER"].includes(type) &&
-    typeof description === "string" && description.trim().length > 0 && description.length <= 500,
+    typeof description === "string" && description.trim().length > 0 && description.length <= MAX_DESCRIPTION_LENGTH,
   "invalid-argument", "Provide a problem type and a short description.");
   return db.runTransaction(async (tx) => {
     const order = (await tx.get(db.doc("orders/" + orderId))).data();
@@ -34,6 +37,10 @@ async function requireProblemResolved(tx, db, orderId) {
 
 /** Triggered by trusted receipt/refund changes. A prior refund cannot resolve a later report. */
 async function resolveOrderProblem(db, orderId) {
+  // Triggers fire on every order, refund and settlement write: most orders have no open report,
+  // so skip the transaction for them. The transaction below re-checks the report.
+  const current = await db.doc("orderProblems/" + orderId).get();
+  if (current.data()?.status !== "OPEN") return;
   return db.runTransaction(async (tx) => {
     const ref = db.doc("orderProblems/" + orderId);
     const [report, order, refund, settlement, payment] = await tx.getAll(ref, db.doc("orders/" + orderId),

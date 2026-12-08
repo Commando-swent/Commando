@@ -69,7 +69,7 @@ class SubstitutionChoicesTest {
     shared.addItem(OrderItem("milk", "Milk", 220, 2))
     shared.addItem(OrderItem("bread", "Bread", 340, 1))
     shared.updateCommission(150)
-    review = ReviewOrderViewModel(orders, shared, savedState = SavedStateHandle())
+    review = ReviewOrderViewModel(orders, shared, intents = OrderIntents(SavedStateHandle(), null))
     choices =
         SubstitutionChoicesViewModel(
             lazyOf(substitutions),

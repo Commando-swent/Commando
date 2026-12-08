@@ -65,7 +65,8 @@ class ReviewOrderEditTest {
   private val opened = mutableListOf<String>()
 
   private fun show(repository: OrderRepository) {
-    model = ReviewOrderViewModel(repository, shared, "saved", SavedStateHandle())
+    model =
+        ReviewOrderViewModel(repository, shared, "saved", OrderIntents(SavedStateHandle(), null))
     compose.setContent { SampleAppTheme { ReviewOrderRoute(model, trip, {}, {}, opened::add) } }
   }
 

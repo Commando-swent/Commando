@@ -59,7 +59,8 @@ class ReviewOrderOfflineScreenTest {
       shared.addItem(OrderItem("milk", "Milk", 220, 2))
       shared.updateCommission(150)
     }
-    val vm = ReviewOrderViewModel(fake, shared, null, SavedStateHandle(), "alice", online)
+    val vm =
+        ReviewOrderViewModel(fake, shared, null, OrderIntents(SavedStateHandle(), "alice"), online)
     compose.setContent { SampleAppTheme { ReviewOrderRoute(vm, trip, {}, {}, {}) } }
   }
 

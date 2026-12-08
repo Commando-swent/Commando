@@ -37,7 +37,7 @@ class ReviewOrderTest {
   private fun show(repository: OrderRepository = fake, displayedTrip: Trip = trip) {
     shared.addItem(OrderItem("milk", "Milk", 220, 2))
     shared.updateCommission(150)
-    vm = ReviewOrderViewModel(repository, shared, savedState = SavedStateHandle())
+    vm = ReviewOrderViewModel(repository, shared, intents = OrderIntents(SavedStateHandle(), null))
     compose.setContent {
       SampleAppTheme {
         ReviewOrderRoute(

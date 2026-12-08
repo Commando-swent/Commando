@@ -18,8 +18,8 @@ import kotlinx.coroutines.launch
 class SessionOrderViewModel(
     val userId: String,
     private val auth: AuthRepository,
-    /** Survives process death; Review keeps its order intents here too, beyond its own entry. */
-    val savedState: SavedStateHandle,
+    /** Survives process death; only this class and [intents] read or write it. */
+    private val savedState: SavedStateHandle,
     createRepository: (() -> String?) -> OrderRepository,
 ) : ViewModel() {
   private var active = true
@@ -33,6 +33,9 @@ class SessionOrderViewModel(
 
   val sessionChanges =
       auth.observeAuthState().map { it?.uid?.takeIf { id -> active && id == userId } }
+
+  /** Review's new-order intents for this account, kept beyond its own navigation entry. */
+  val intents = OrderIntents(savedState, userId)
 
   val isDemo: Boolean
     get() = repository is FakeOrderRepository

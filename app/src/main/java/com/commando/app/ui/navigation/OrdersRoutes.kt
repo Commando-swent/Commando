@@ -348,7 +348,13 @@ internal fun NavGraphBuilder.ordersRoutes(
     // Reloading on resume picks up orders accepted while the checklist was in the background.
     val checklist: ShoppingChecklistViewModel =
         viewModel(viewModelStoreOwner = entry) {
-          ShoppingChecklistViewModel(orders.repository, session.checklists, tripId)
+          ShoppingChecklistViewModel(
+              orders.repository,
+              session.checklists,
+              tripId,
+              cache = session.cache,
+              online = online,
+          )
         }
     RefreshOnResume(checklist, checklist::refresh)
     ShoppingChecklistScreen(viewModel = checklist)

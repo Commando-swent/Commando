@@ -177,6 +177,11 @@ journey and device rotation remain to be replayed with the team setup.
 
 AI assistance: OpenAI Codex.
 
+For orders with `paymentDueAt` (#603), checkout stops admitting attempts and handing out usable
+client secrets at the server deadline. Status refresh and cancellation of known intents remain
+available. A PaymentSheet already presented may still settle. Unresolved attempts block expiry
+until definitively reconciled. #571 owns missing-intent recovery and idempotent late-capture refunds.
+
 C1 ([negotiation persistence](ORDERS_FIRESTORE.md#versioned-negotiation-and-frozen-terms-550-c1))
 requires checkout and handoff to validate `orders/{orderId}.agreedTerms` against its shape,
 two distinct participants, revision, agreed fee and items-plus-fee total. The handoff time can be past.

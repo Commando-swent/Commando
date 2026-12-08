@@ -412,6 +412,8 @@ service cloud.firestore {
     function paidCancellationAllowed(orderId, order) {
       let path = /databases/$(database)/documents/refunds/$(orderId);
       return hasNoPayment(orderId) ? !existsAfter(path)
+          && (order.status != "ACCEPTED" || !("paymentDueAt" in order)
+            || request.time < order.paymentDueAt)
         : existsAfter(path) && getAfter(path).data.status == "CONFIRMED"
           && refundMatchesPayment(orderId, getAfter(path).data,
             getAfter(/databases/$(database)/documents/payments/$(orderId)).data, order);
@@ -425,10 +427,17 @@ service cloud.firestore {
         .data.occurredAt + duration.value(10, 'm');
     }
 
-    function penaltyFreeCancellation(orderId) {
+    function isLateCancellation(orderId) {
       let path = /databases/$(database)/documents/orderEvents/$(orderId + "_ORDER_ACCEPTED");
-      return !exists(path) || (get(path).data.occurredAt <= request.time
-        && request.time < cancellationGraceEnds(orderId));
+      let payment = /databases/$(database)/documents/payments/$(orderId);
+      let refund = /databases/$(database)/documents/stripeRefunds/$(orderId);
+      let paid = exists(payment) && get(payment).data.get("provider", "") == "stripe"
+        && get(payment).data.status == "CONFIRMED";
+      let requestedAt = paid
+        ? (exists(refund) ? get(refund).data.get("cancellationRequestedAt", null) : null)
+        : request.time;
+      return requestedAt is timestamp && requestedAt <= request.time
+        && exists(path) && requestedAt >= cancellationGraceEnds(orderId);
     }
 
     function reliabilityCountersIncrement(ownerId, completed) {
@@ -459,7 +468,7 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/trips/$(before.tripId)).data.ownerId == ownerId
         && request.auth.uid == (completed ? before.requesterId : ownerId)
         && (completed || (before.status == "ACCEPTED" && after.status == "CANCELLED"
-          && request.time >= cancellationGraceEnds(orderId)))
+          && isLateCancellation(orderId)))
         && witness.keys().hasAll(["lastOrderId"]) && witness.keys().hasOnly(["lastOrderId"])
         && witness.lastOrderId == orderId && reliabilityCountersIncrement(ownerId, completed);
     }
@@ -610,8 +619,23 @@ service cloud.firestore {
         && movesAcceptedOrderCount(resource.data.tripId, orderId, 1)
         && hasOrderEvent(orderId, "ORDER_ACCEPTED", resource.data.requesterId);
 
+      // Keep paid owner cancellation within the rules expression budget.
+      allow update: if resource.data.status == "ACCEPTED"
+        && request.resource.data.status == "CANCELLED"
+        && isCampusVerified() && ownsOrderTrip(resource.data)
+        && resource.data.requesterId != request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status"])
+        && paidCancellationAllowed(orderId, resource.data)
+        && movesOpenOrderCount(resource.data.tripId, orderId, -1)
+        && hasCancellationEvents(orderId, resource.data)
+        && ((!isLateCancellation(orderId)
+          && (!exists(/databases/$(database)/documents/orderEvents/$(orderId + "_ORDER_ACCEPTED"))
+            || get(/databases/$(database)/documents/orderEvents/$(orderId + "_ORDER_ACCEPTED")).data.occurredAt <= request.time))
+          || recordsReliability(orderId, resource.data, false));
+
       allow update: if isCampusVerified()
         && !(resource.data.status == "PENDING" && request.resource.data.status == "ACCEPTED")
+        && !(resource.data.status == "ACCEPTED" && request.resource.data.status == "CANCELLED")
         && (request.resource.data.status != "REJECTED" || hasNoPayment(orderId))
         && (request.resource.data.status != "READY_FOR_HANDOFF"
           || ((!stripeCheckoutRequired() || resource.data.get("paymentProvider", "") == "stripe")
@@ -626,17 +650,12 @@ service cloud.firestore {
         && ((ownsOrderTrip(resource.data)
               && resource.data.requesterId != request.auth.uid
               && ((resource.data.status == "PENDING"
-                    && (request.resource.data.status == "REJECTED"
-                      || (request.resource.data.status == "ACCEPTED" && !stripeCheckoutRequired()))
+                    && request.resource.data.status == "REJECTED"
                     && !exists(/databases/$(database)/documents/orderOffers/$(orderId))
                     && hasOrderEvent(orderId, "ORDER_" + request.resource.data.status, resource.data.requesterId))
                   || (resource.data.status == "ACCEPTED"
                     && request.resource.data.status == "READY_FOR_HANDOFF"
-                    && hasOrderEvent(orderId, "ORDER_READY_FOR_HANDOFF", resource.data.requesterId))
-                  // Commando cancellation (#388) publishes its trusted cancellation time.
-                  || (resource.data.status == "ACCEPTED"
-                    && request.resource.data.status == "CANCELLED"
-                    && (penaltyFreeCancellation(orderId) || recordsReliability(orderId, resource.data, false)))))
+                    && hasOrderEvent(orderId, "ORDER_READY_FOR_HANDOFF", resource.data.requesterId))))
             || (resource.data.status == "PENDING"
               && resource.data.requesterId == request.auth.uid
               && request.resource.data.status == "CANCELLED")

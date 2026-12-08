@@ -3,6 +3,9 @@ package com.commando.app.data.repository
 import com.commando.app.model.Order
 
 sealed class OrderError {
+  /** The order cannot currently be closed for nonpayment. Refresh its status. */
+  data object ExpiryUnavailable : OrderError()
+
   data object NotAuthenticated : OrderError()
 
   data object NotFound : OrderError()

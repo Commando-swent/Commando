@@ -52,7 +52,7 @@ internal fun NavGraphBuilder.orderFlowRoutes(
   ) { entry ->
     val tripId =
         requireRouteArgument(entry.arguments, CommandoScreens.TRIP_ID_ARGUMENT, "Catalogue")
-    val editId = entry.arguments?.getString(CommandoScreens.EDIT_ORDER_ARGUMENT)
+    val editId: String? = entry.arguments?.getString(CommandoScreens.EDIT_ORDER_ARGUMENT)
     OrderFlowDraft(orders, tripRepository, tripId, editId, { navController.popBackStack() }) { draft
       ->
       // This entry stays on the back stack behind Review, so returning keeps the selection.
@@ -90,7 +90,7 @@ internal fun NavGraphBuilder.orderFlowRoutes(
     val tripViewModel: TripDetailsViewModel =
         viewModel(viewModelStoreOwner = entry) { TripDetailsViewModel(tripRepository, tripId) }
     val tripState by tripViewModel.uiState.collectAsState()
-    val editId = entry.arguments?.getString(CommandoScreens.EDIT_ORDER_ARGUMENT)
+    val editId: String? = entry.arguments?.getString(CommandoScreens.EDIT_ORDER_ARGUMENT)
     // Every exit that stays inside the flow goes back to the retained Catalogue entry.
     val popBack: () -> Unit = { navController.popBackStack() }
     OrderFlowDraft(orders, tripRepository, tripId, editId, popBack) { draft ->
@@ -103,8 +103,7 @@ internal fun NavGraphBuilder.orderFlowRoutes(
                 orders.repository,
                 draft,
                 editId,
-                orders.savedState,
-                orders.userId,
+                orders.intents,
                 online,
             )
           }

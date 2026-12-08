@@ -60,7 +60,11 @@ class PersistentRequesterFlowEmulatorTest {
         // Exercise a real adapter/rules failure before a successful retry of the same draft.
         updateDocumentAsOwner("trips/${trip.id}", mapOf("status" to "CANCELLED"))
         val failed =
-            ReviewOrderViewModel(session.repository, draft, savedState = SavedStateHandle())
+            ReviewOrderViewModel(
+                session.repository,
+                draft,
+                intents = OrderIntents(SavedStateHandle(), null),
+            )
         store.put("failed", failed)
         failed.submit()
         failed.uiState.first { it.error != null }

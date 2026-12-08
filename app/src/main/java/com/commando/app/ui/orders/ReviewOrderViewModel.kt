@@ -2,7 +2,6 @@ package com.commando.app.ui.orders
 
 // AI assistance: OpenAI Codex (order editing); Claude Code (Long CHF formatter, #147; saved order
 // intent, #620).
-import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.commando.app.data.repository.*
@@ -87,15 +86,14 @@ data class ReviewOrderState(
 
 /**
  * Catalogue and Review receive the SAME draft holder. There is no second editable cart. A new
- * order's intent ID and exact data are saved in [savedState] for [userId] before the first attempt,
- * so a retry after an uncertain result or process death never creates a second order (#620).
+ * order's intent ID and exact data are saved in [intents] before the first attempt, so a retry
+ * after an uncertain result or process death never creates a second order (#620).
  */
 class ReviewOrderViewModel(
     private val repository: OrderRepository,
     private val shared: OrderDraftState,
     private val editOrderId: String? = null,
-    private val savedState: SavedStateHandle,
-    private val userId: String? = null,
+    private val intents: OrderIntents,
     private val online: StateFlow<Boolean> = MutableStateFlow(true),
     private val newIntentId: () -> String = repository::newOrderId,
 ) : ViewModel() {
@@ -104,21 +102,12 @@ class ReviewOrderViewModel(
   private val initial = shared.draft.value
   private val tripId = initial.tripId
   /** One intent per trip, so an uncertain order is still there when its trip is reopened. */
-  private val intentKey = orderIntentKey(tripId)
-
-  /** Another account's intent, another trip's or an unreadable one is not this user's to resend. */
   private var intent: Pair<String, OrderDraft>? =
-      userId
-          ?.takeIf { editOrderId == null }
-          ?.let { owner -> savedState.get<ArrayList<String>>(intentKey)?.toSavedDraft(owner) }
-          ?.takeIf { it.second.tripId == tripId }
+      if (editOrderId == null) intents.get(tripId) else null
     set(value) {
       field = value
       // An edit never owns this key: it must not erase the trip's uncertain new order.
-      if (editOrderId != null) return
-      savedState[intentKey] = userId?.let { owner ->
-        value?.let { (id, d) -> d.toSavedState(owner, id) }
-      }
+      if (editOrderId == null) intents.set(tripId, value)
     }
 
   private val form =
@@ -210,9 +199,16 @@ class ReviewOrderViewModel(
 
   /** Network and unknown failures may follow a commit, so the intent stays; others release it. */
   private fun settle(error: OrderError) {
+    val released = intent
     val uncertain =
-        intent != null && (error == OrderError.Unknown || error == OrderError.NetworkError)
+        released != null && (error == OrderError.Unknown || error == OrderError.NetworkError)
     if (!uncertain) intent = null
+    // Another trip may have emptied the basket meanwhile: give the released items back, never over
+    // a basket built since.
+    val basket = shared.draft.value
+    if (!uncertain && released != null && basket.tripId == tripId && basket.items.isEmpty()) {
+      shared.restore(released.second)
+    }
     form.update {
       // A released intent unlocks the basket as it now is.
       it.copy(

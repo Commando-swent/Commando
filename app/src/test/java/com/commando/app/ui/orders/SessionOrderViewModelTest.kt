@@ -121,7 +121,7 @@ class SessionOrderViewModelTest {
           session.repository,
           session.draftFor(trip.id),
           "saved",
-          SavedStateHandle(),
+          OrderIntents(SavedStateHandle(), null),
       )
     }
     assertThrows(IllegalArgumentException::class.java) {
@@ -143,7 +143,7 @@ class SessionOrderViewModelTest {
             ReviewOrderViewModel(
                 session.repository,
                 session.draftFor(trip.id),
-                savedState = SavedStateHandle(),
+                intents = OrderIntents(SavedStateHandle(), null),
             ),
         )
     runCurrent()
@@ -180,7 +180,11 @@ class SessionOrderViewModelTest {
     val review =
         keep(
             "review",
-            ReviewOrderViewModel(session.repository, draft, savedState = SavedStateHandle()),
+            ReviewOrderViewModel(
+                session.repository,
+                draft,
+                intents = OrderIntents(SavedStateHandle(), null),
+            ),
         )
     runCurrent()
     assertSame(draft, session.draftFor("another-trip"))

@@ -1,6 +1,7 @@
 package com.commando.app.ui.orders
 
 // AI assistance: Claude Code (saved draft format, #620).
+import androidx.lifecycle.SavedStateHandle
 import com.commando.app.model.OrderDraft
 import com.commando.app.model.OrderItem
 import java.util.Collections
@@ -13,6 +14,24 @@ private const val SAVED_ITEM_FIELDS = 4
 
 /** Where Review keeps a new order's intent for [tripId]; the Catalogue watches the same key. */
 internal fun orderIntentKey(tripId: String) = "reviewOrderIntent/$tripId"
+
+/**
+ * [owner]'s new-order intents, one per trip, kept in [savedState] across process death. Another
+ * account's, another trip's or a malformed intent is never returned; a null [owner] keeps nothing.
+ */
+class OrderIntents(private val savedState: SavedStateHandle, private val owner: String?) {
+  fun get(tripId: String): Pair<String, OrderDraft>? =
+      owner
+          ?.let { savedState.get<ArrayList<String>>(orderIntentKey(tripId))?.toSavedDraft(it) }
+          ?.takeIf { it.second.tripId == tripId }
+
+  /** Saves the intent ID and its exact data, or removes the trip's intent for null. */
+  fun set(tripId: String, intent: Pair<String, OrderDraft>?) {
+    savedState[orderIntentKey(tripId)] = owner?.let { o ->
+      intent?.let { (id, draft) -> draft.toSavedState(o, id) }
+    }
+  }
+}
 
 /** Flattens [owner], an intent [id] and this draft for a `SavedStateHandle` (#620). */
 internal fun OrderDraft.toSavedState(owner: String, id: String = "") =

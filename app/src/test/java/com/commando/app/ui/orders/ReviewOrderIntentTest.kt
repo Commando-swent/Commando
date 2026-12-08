@@ -12,6 +12,8 @@ import com.commando.app.model.Order
 import com.commando.app.model.OrderDraft
 import com.commando.app.model.OrderItem
 import com.commando.app.model.OrderStatus
+import com.commando.app.model.authentication.AuthUser
+import com.commando.app.model.authentication.FakeAuthRepository
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -86,7 +88,9 @@ class ReviewOrderIntentTest {
       owner: String? = "alice",
       editId: String? = null,
   ): ReviewOrderViewModel =
-      ReviewOrderViewModel(repository, shared, editId, saved, owner, online) { "intent-${++ids}" }
+      ReviewOrderViewModel(repository, shared, editId, OrderIntents(saved, owner), online) {
+            "intent-${++ids}"
+          }
           .also { store.put("review-${++models}", it as ViewModel) }
 
   private val original = OrderDraft("trip-1", listOf(milk), 150)
@@ -203,7 +207,10 @@ class ReviewOrderIntentTest {
     val entry = original.toSavedState("alice", "intent-x")
     saved[key] = entry
     val shared = OrderDraftState("trip-1", OrderDraft("trip-1", listOf(milk), 150), 0)
-    val vm = ReviewOrderViewModel(edits, shared, "placed", saved, "alice", online) { "never" }
+    val vm =
+        ReviewOrderViewModel(edits, shared, "placed", OrderIntents(saved, "alice"), online) {
+          "never"
+        }
     store.put("edit", vm)
     advanceUntilIdle()
     assertFalse(vm.uiState.value.uncertain)
@@ -317,6 +324,59 @@ class ReviewOrderIntentTest {
       assertNull(saved.get<ArrayList<String>>("reviewOrderIntent/$trip"))
     }
     assertEquals(outcomes.size, myOrders().size)
+  }
+
+  /** Lina's review of #624: another trip empties the shared basket while an intent is locked. */
+  @Test
+  fun aBasketEmptiedByAnotherTripComesBackWhenARetryIsRefused() = runTest {
+    val session =
+        SessionOrderViewModel("alice", FakeAuthRepository(AuthUser("alice")), saved) { repository }
+            .also { store.put("session", it) }
+    val shared = session.draftFor("trip-1").apply { restore(original) }
+    failedBeforeWrite(OrderError.Unknown)
+    review(shared).submit()
+    advanceUntilIdle()
+    // Switching trips and back empties the shared basket; a new Review restores the intent.
+    session.draftFor("trip-2")
+    assertEquals(OrderDraft("trip-1", emptyList()), session.draftFor("trip-1").draft.value)
+    val vm = review(shared)
+    advanceUntilIdle()
+    assertTrue(vm.uiState.value.uncertain)
+    assertEquals(original, vm.uiState.value.draft)
+
+    failedBeforeWrite(OrderError.InvalidData)
+    vm.submit()
+    advanceUntilIdle()
+    assertEquals(original, shared.draft.value)
+    assertEquals(original, vm.uiState.value.draft)
+    assertTrue(vm.uiState.value.editable)
+    vm.changeQuantity(milk.productId, 1)
+    advanceUntilIdle()
+    val edited = original.copy(items = listOf(milk.copy(quantity = milk.quantity + 1)))
+    assertEquals(edited, shared.draft.value)
+    vm.submit()
+    advanceUntilIdle()
+    assertEquals(
+        edited,
+        vm.uiState.value.order?.let { OrderDraft(it.tripId, it.items, it.commissionCents) },
+    )
+    assertEquals(1, myOrders().size)
+  }
+
+  @Test
+  fun aRefusedIntentNeverOverwritesABasketBuiltSince() = runTest {
+    val shared = basket()
+    failedBeforeWrite(OrderError.Unknown)
+    val vm = review(shared)
+    vm.submit()
+    advanceUntilIdle()
+    shared.clear()
+    shared.addItem(bread)
+    failedBeforeWrite(OrderError.InvalidData)
+    vm.submit()
+    advanceUntilIdle()
+    assertEquals(listOf(bread), shared.draft.value.items)
+    assertEquals(listOf(bread), vm.uiState.value.draft.items)
   }
 
   @Test

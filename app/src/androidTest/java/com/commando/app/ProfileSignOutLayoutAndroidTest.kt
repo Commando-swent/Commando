@@ -75,6 +75,14 @@ class ProfileSignOutLayoutAndroidTest {
         screenshot.recycle()
       }
     }
+    assertTrue(
+        "The last setting is only partially visible",
+        rowBounds.height + 1f >= last.fetchSemanticsNode().size.height,
+    )
+    assertTrue(
+        "Sign-out is only partially visible",
+        buttonBounds.height + 1f >= button.fetchSemanticsNode().size.height,
+    )
     last.performClick()
     button.performClick()
     assertEquals(1, help)

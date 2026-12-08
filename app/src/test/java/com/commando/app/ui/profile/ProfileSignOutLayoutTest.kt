@@ -64,6 +64,14 @@ class ProfileSignOutLayoutTest {
     button.assertIsDisplayed()
     val rowBounds = last.fetchSemanticsNode().boundsInRoot
     val buttonBounds = button.fetchSemanticsNode().boundsInRoot
+    assertTrue(
+        "The last setting is only partially visible",
+        rowBounds.height + 1f >= last.fetchSemanticsNode().size.height,
+    )
+    assertTrue(
+        "Sign-out is only partially visible",
+        buttonBounds.height + 1f >= button.fetchSemanticsNode().size.height,
+    )
     val navigation = compose.onNodeWithTag(AppTestTags.BOTTOM_BAR).fetchSemanticsNode().boundsInRoot
     val output = File("build/reports/profile-layout/profile-$fontScale-$error.png")
     requireNotNull(output.parentFile).mkdirs()

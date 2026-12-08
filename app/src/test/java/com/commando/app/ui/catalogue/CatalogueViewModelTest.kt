@@ -1,5 +1,6 @@
 package com.commando.app.ui.catalogue
 
+import androidx.lifecycle.SavedStateHandle
 import com.commando.app.data.repository.FakeOrderRepository
 import com.commando.app.data.repository.FakeTripRepository
 import com.commando.app.data.repository.MAX_SEARCH_QUERY_LENGTH
@@ -679,7 +680,12 @@ class CatalogueViewModelTest {
     catalogue.add(milk.id)
     catalogue.increment(milk.id)
 
-    val review = ReviewOrderViewModel(FakeOrderRepository({ "requester" }), draft)
+    val review =
+        ReviewOrderViewModel(
+            FakeOrderRepository({ "requester" }),
+            draft,
+            savedState = SavedStateHandle(),
+        )
     advanceUntilIdle()
     assertEquals(listOf(OrderItem(milk.id, milk.name, 220, 2)), review.uiState.value.draft.items)
 

@@ -18,7 +18,7 @@ class SessionOrderViewModel(
     val userId: String,
     private val auth: AuthRepository,
     /** Survives process death; Review keeps its order intents here too, beyond its own entry. */
-    val savedState: SavedStateHandle = SavedStateHandle(),
+    val savedState: SavedStateHandle,
     createRepository: (() -> String?) -> OrderRepository,
 ) : ViewModel() {
   private var active = true

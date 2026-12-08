@@ -3,6 +3,7 @@ package com.commando.app.ui.orders
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.lifecycle.SavedStateHandle
 import com.commando.app.data.repository.*
 import com.commando.app.data.repository.FakeOrderRepository
 import com.commando.app.data.repository.OrderError
@@ -36,7 +37,7 @@ class ReviewOrderTest {
   private fun show(repository: OrderRepository = fake, displayedTrip: Trip = trip) {
     shared.addItem(OrderItem("milk", "Milk", 220, 2))
     shared.updateCommission(150)
-    vm = ReviewOrderViewModel(repository, shared)
+    vm = ReviewOrderViewModel(repository, shared, savedState = SavedStateHandle())
     compose.setContent {
       SampleAppTheme {
         ReviewOrderRoute(

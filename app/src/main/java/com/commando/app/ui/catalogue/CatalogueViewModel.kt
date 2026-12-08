@@ -427,9 +427,11 @@ class CatalogueViewModel(
                 if (!result.error.isTransient()) {
                   cache?.remove(tripDetailsKey(tripId))
                   tripFromCache = false
-                  mutableState.update { it.copy(trip = null) }
+                  // The trip error is shown on the Catalogue tab only.
+                  mutableState.update { it.copy(trip = null, tab = CatalogueTab.CATALOGUE) }
                 }
-                mutableState.value.trip?.takeIf { tripFromCache }
+                // A trip still shown here is the cached one: a confirmed trip is never re-read.
+                mutableState.value.trip
                     ?: cache?.get(tripDetailsKey(tripId))?.value?.also {
                       onTripLoaded(it, fromCache = true)
                     }

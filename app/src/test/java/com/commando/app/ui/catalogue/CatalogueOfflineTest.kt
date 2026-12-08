@@ -9,6 +9,7 @@ import com.commando.app.data.repository.ProductResult
 import com.commando.app.data.repository.TripError
 import com.commando.app.data.repository.TripRepository
 import com.commando.app.ui.orders.OrderDraftState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -334,6 +335,102 @@ class CatalogueOfflineTest {
     advanceUntilIdle()
     assertNull(vm.uiState.value.trip)
     assertEquals(CatalogueContent.TripFailed(TripError.NotFound), content(vm))
+  }
+
+  @Test
+  fun anInvalidatedCachedTripLeavesTheFavouritesTabForTheTripError() = runTest {
+    viewModel().also { advanceUntilIdle() }
+    trips.forcedError = TripError.NetworkError
+    online.value = false
+    val vm = viewModel()
+    advanceUntilIdle()
+    vm.selectTab(CatalogueTab.FAVOURITES)
+    assertEquals(CatalogueTab.FAVOURITES, vm.uiState.value.tab)
+    trips.forcedError = TripError.PermissionDenied
+    online.value = true
+    advanceUntilIdle()
+    assertEquals(CatalogueTab.CATALOGUE, vm.uiState.value.tab)
+    assertEquals(CatalogueContent.TripFailed(TripError.PermissionDenied), content(vm))
+  }
+
+  @Test
+  fun aCachedTripStaysWhileTheReconnectReadStillFails() = runTest {
+    viewModel().also { advanceUntilIdle() }
+    trips.forcedError = TripError.NetworkError
+    online.value = false
+    val vm = viewModel()
+    advanceUntilIdle()
+    online.value = true
+    advanceUntilIdle()
+    assertEquals(migrosTrip, vm.uiState.value.trip)
+    assertEquals(many.take(50), loaded(vm).products)
+  }
+
+  @Test
+  fun withoutACacheNothingIsMarkedOrKeptAndATripFailureIsShown() = runTest {
+    val vm = viewModel(cache = null)
+    advanceUntilIdle()
+    online.value = false
+    advanceUntilIdle()
+    assertNull(loaded(vm).confirmedAt)
+    online.value = true
+    advanceUntilIdle()
+    products.pageError = ProductError.PermissionDenied
+    vm.loadMore()
+    advanceUntilIdle()
+    assertEquals(CatalogueContent.ProductsFailed(ProductError.PermissionDenied), content(vm))
+    trips.forcedError = TripError.NetworkError
+    assertEquals(
+        CatalogueContent.TripFailed(TripError.NetworkError),
+        content(viewModel(cache = null).also { advanceUntilIdle() }),
+    )
+  }
+
+  @Test
+  fun retryAndLoadMoreWaitForTheSearchInFlight() = runTest {
+    val vm = viewModel()
+    advanceUntilIdle()
+    products.gate = CompletableDeferred()
+    val held = products.gate!!
+    vm.onQueryChange("Product 1")
+    advanceUntilIdle()
+    val requests = products.requests.size
+    vm.retry()
+    vm.loadMore()
+    advanceUntilIdle()
+    assertEquals(requests, products.requests.size)
+    products.gate = null
+    held.complete(Unit)
+    advanceUntilIdle()
+    assertEquals("Product 1", loaded(vm).query)
+  }
+
+  @Test
+  fun offlineWithoutPagesRetryStillReadsAndAClosedCacheMarksNothing() = runTest {
+    failNetwork()
+    online.value = false
+    val vm = viewModel()
+    advanceUntilIdle()
+    val requests = products.requests.size
+    vm.retry()
+    advanceUntilIdle()
+    assertEquals(requests + 1, products.requests.size)
+    products.result = ProductResult.Success(many)
+    online.value = true
+    val fresh = viewModel()
+    advanceUntilIdle()
+    user = "bob" // The session cache is closed for good: no confirmation time to show.
+    online.value = false
+    advanceUntilIdle()
+    assertNull(loaded(fresh).confirmedAt)
+  }
+
+  @Test
+  fun aCancelledFirstPageReadShowsNoError() = runTest {
+    products.thrown = CancellationException("cancelled")
+    val vm = viewModel()
+    advanceUntilIdle()
+    assertEquals(CatalogueContent.Loading, content(vm))
   }
 
   @Test

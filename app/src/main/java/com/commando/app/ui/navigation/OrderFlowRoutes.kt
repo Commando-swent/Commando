@@ -47,7 +47,7 @@ internal fun NavGraphBuilder.orderFlowRoutes(
     tripRepository: TripRepository,
     productRepository: ProductRepository?,
     online: StateFlow<Boolean> = MutableStateFlow(true),
-    cache: SessionCache? = null,
+    cache: SessionCache?,
 ) {
   composable(
       route = CommandoScreens.Catalogue.route,

@@ -85,13 +85,58 @@ class SettlementRefreshTest {
   @Test
   fun definitiveRecoveryFailureDoesNotReadOrConfirmThePayment() = runTest {
     val vm = refresh { PaymentResult.Error(PaymentError.PERMISSION_DENIED) }
-    assertEquals(PaymentResult.Error(PaymentError.PERMISSION_DENIED), paymentState(vm))
+    assertEquals(PaymentResult.Success(paid), paymentState(vm))
+    assertEquals(
+        PaymentError.PERMISSION_DENIED,
+        (vm.uiState.value as OrderDetailsUiState.Content).paymentRefreshError,
+    )
   }
 
   @Test
   fun transportFailureIsUnavailableInsteadOfAConfirmedRefund() = runTest {
     val vm = refresh { throw IOException("Disconnected") }
-    assertEquals(PaymentResult.Error(PaymentError.UNKNOWN), paymentState(vm))
+    assertEquals(PaymentResult.Success(paid), paymentState(vm))
+    assertEquals(
+        PaymentError.UNKNOWN,
+        (vm.uiState.value as OrderDetailsUiState.Content).paymentRefreshError,
+    )
+  }
+
+  @Test
+  fun retryAfterTransportFailureReconcilesAndClearsTheRefreshError() = runTest {
+    val vm = refresh { throw IOException("Disconnected") }
+    var recoveries = 0
+    recovery = {
+      recoveries++
+      paid = paid.copy(settlement = FinalSettlement(700, 140, RefundStatus.CONFIRMED))
+      PaymentResult.Success(null)
+    }
+    vm.refreshProviderPayment()
+    advanceUntilIdle()
+    assertEquals(1, recoveries)
+    assertEquals(2, reads)
+    assertEquals(PaymentResult.Success(paid), paymentState(vm))
+    assertNull((vm.uiState.value as OrderDetailsUiState.Content).paymentRefreshError)
+  }
+
+  @Test
+  fun failedPaymentReadAfterRecoveryRetainsTheSettlementForTheNextRetry() = runTest {
+    val vm = loaded()
+    clearMocks(repo, answers = false)
+    coEvery { repo.getPayment(any()) } returns PaymentResult.Error(PaymentError.UNKNOWN)
+    vm.refreshProviderPayment()
+    advanceUntilIdle()
+    assertEquals(PaymentResult.Success(paid), paymentState(vm))
+    assertEquals(
+        PaymentError.UNKNOWN,
+        (vm.uiState.value as OrderDetailsUiState.Content).paymentRefreshError,
+    )
+    coEvery { repo.getPayment(any()) } answers { PaymentResult.Success(paid) }
+    coVerify(exactly = 1) { repo.getRefund(order.id) }
+    vm.refreshProviderPayment()
+    advanceUntilIdle()
+    coVerify(exactly = 2) { repo.getRefund(order.id) }
+    assertNull((vm.uiState.value as OrderDetailsUiState.Content).paymentRefreshError)
   }
 
   @Test

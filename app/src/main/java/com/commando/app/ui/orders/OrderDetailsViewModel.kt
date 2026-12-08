@@ -101,6 +101,8 @@ sealed class OrderDetailsUiState {
       val cachedAt: Instant? = null,
       val refund: RefundUiState = RefundUiState.Hidden,
       val providerCheckout: Boolean = false,
+      /** Recovery failed; retain the last authorized payment so the next refresh can retry. */
+      val paymentRefreshError: PaymentError? = null,
   ) : OrderDetailsUiState() {
     private val isEligibleOwner: Boolean
       get() =
@@ -442,7 +444,10 @@ class OrderDetailsViewModel(
       currentCoroutineContext().ensureActive()
       if (endSessionIfChanged()) return@launch
       val current = mutableState.value as? OrderDetailsUiState.Content ?: return@launch
-      val updated = current.copy(payment = result)
+      val updated =
+          if (reconcileSettlement && result is PaymentResult.Error)
+              current.copy(paymentRefreshError = result.error)
+          else current.copy(payment = result, paymentRefreshError = null)
       mutableState.value = updated
       if (loadRefund) refunds?.load(result, updated.canCancel || updated.canCancelAccepted)
     }
@@ -463,7 +468,7 @@ class OrderDetailsViewModel(
     if (endSessionIfChanged()) return false
     if (recovery !is PaymentResult.Error) return true
     val current = mutableState.value as? OrderDetailsUiState.Content ?: return false
-    mutableState.value = current.copy(payment = PaymentResult.Error(recovery.error))
+    mutableState.value = current.copy(paymentRefreshError = recovery.error)
     return false
   }
 

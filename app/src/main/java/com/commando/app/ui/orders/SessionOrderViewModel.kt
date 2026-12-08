@@ -55,8 +55,8 @@ class SessionOrderViewModel(
   }
 
   /** Drops a completed or abandoned edit without affecting a new-order basket. */
-  fun finishEdit(orderId: String) {
-    editDrafts.remove(orderId)?.clear()
+  fun finishEdit(orderId: String?) {
+    orderId?.let(editDrafts::remove)?.clear()
   }
 
   /** Catalogue and Review must use this same instance, including when returning with Back. */

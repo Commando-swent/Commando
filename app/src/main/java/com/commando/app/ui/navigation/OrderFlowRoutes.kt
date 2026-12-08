@@ -68,7 +68,7 @@ internal fun NavGraphBuilder.orderFlowRoutes(
       CatalogueRoute(
           viewModel = catalogueViewModel,
           onBack = {
-            editId?.let(orders::finishEdit)
+            orders.finishEdit(editId)
             navController.popBackStack()
           },
           onContinue = { trip ->
@@ -121,7 +121,7 @@ internal fun NavGraphBuilder.orderFlowRoutes(
               }
           else null
       val openOrders = {
-        editId?.let(orders::finishEdit)
+        orders.finishEdit(editId)
         navController.openSavedOrder(editId)
       }
       val locale = LocalConfiguration.current.locales[0]

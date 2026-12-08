@@ -106,6 +106,8 @@ class SessionOrderViewModelTest {
     assertNotSame(cart, edit)
     assertSame(edit, session.draftForEdit(saved.copy(revision = 4)))
     assertEquals(3, edit.expectedRevision)
+    session.finishEdit(null) // A new order has no edit to finish.
+    assertSame(edit, session.draftForEdit(saved))
     session.finishEdit(saved.id)
     assertEquals(listOf(item), cart.draft.value.items)
     auth.signOut()

@@ -216,7 +216,7 @@ private fun TripDetailsContent(
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     TripDetailsField(
         label = stringResource(R.string.trip_details_handoff),
-        value = trip.handoffLocation.name,
+        value = localizedPlaceName(trip.handoffLocation),
     )
     tripAvailability(trip)?.let {
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

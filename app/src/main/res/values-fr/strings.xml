@@ -513,6 +513,8 @@
     <string name="trips_presets_name_label">Nom (40 caractères max.)</string>
     <string name="trips_presets_error">Les recherches enregistrées n’ont pas pu être mises à jour.</string>
     <string name="trips_presets_duplicate">Vous avez déjà une recherche enregistrée avec ce nom. Choisissez un autre nom.</string>
+    <string name="handoff_point_metro">Station de métro EPFL</string>
+    <string name="handoff_point_building">Bâtiment %1$s</string>
     <string name="profile_faq_expanded">Développé</string>
     <string name="profile_faq_collapsed">Réduit</string>
     <string name="order_product_limit">Nombre maximal de produits différents par commande : %1$d. Retirez un produit pour continuer.</string>

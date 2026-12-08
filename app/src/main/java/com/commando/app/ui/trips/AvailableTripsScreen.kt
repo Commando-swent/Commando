@@ -335,7 +335,7 @@ private fun TripCard(trip: Trip, onClick: () -> Unit) {
       }
       TripCardDetail(
           icon = R.drawable.ic_trip_map_pin,
-          text = stringResource(R.string.trips_handoff, trip.handoffLocation.name),
+          text = stringResource(R.string.trips_handoff, localizedPlaceName(trip.handoffLocation)),
           color = colors.onSurface,
           style = MaterialTheme.typography.bodyMedium,
       )
@@ -471,7 +471,7 @@ internal fun formatTripDeparture(
 /** No-match copy shared by list and map: names the point only when it alone filtered trips out. */
 @Composable
 internal fun noMatchesMessage(location: Location?): String =
-    location?.let { stringResource(R.string.trips_no_matches, it.name) }
+    location?.let { stringResource(R.string.trips_no_matches, localizedPlaceName(it)) }
         ?: stringResource(R.string.trips_no_matches_filters)
 
 /** Copy for search criteria that cannot match any upcoming trip, shared by list and map. */

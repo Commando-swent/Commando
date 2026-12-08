@@ -184,13 +184,15 @@ class SavedTripSearchRepositoryLocalTest {
     val duplicate = TripResult.Error(TripError.DuplicateName)
 
     assertEquals(duplicate, repository.saveSearch("  weekend  coop ", custom))
-    assertEquals(duplicate, repository.saveSearch("WEEKENDCOOP", TripSearchCriteria()))
+    assertEquals(duplicate, repository.saveSearch("WEEKEND \t COOP", TripSearchCriteria()))
     assertEquals(duplicate, repository.renameSearch(other.id, "weekend Coop"))
     assertEquals(stored, prefs.getString("alice", null))
 
     // A preset may keep its own name with another case; another user may reuse the name.
     assertEquals(TripResult.Success(Unit), repository.renameSearch(coop.id, "WEEKEND COOP"))
     assertEquals("WEEKEND COOP", repo().getSavedSearches().ok().first().name)
+    // The space between words counts: removing it gives another name.
+    assertEquals("WeekendCoop", repository.saveSearch("WeekendCoop", custom).ok().name)
     uid = "bob"
     assertEquals("Weekend Coop", repository.saveSearch("Weekend Coop", custom).ok().name)
   }

@@ -209,20 +209,13 @@ fun OrderDetailsScreen(
           negotiation?.invoke()
           delivery?.invoke()
           problem?.invoke()
-          if (state.payment != null || state.order.paymentDueAt != null) {
-            OrderPaymentStatus(
-                state,
-                state.payment,
-                onPay.takeIf { negotiation == null },
-                onPaymentRefresh,
-            )
-          }
-          if (state.canExpire) {
-            Button(onExpire, Modifier.fillMaxWidth(), enabled = !state.isSaving) {
-              Text(stringResource(R.string.payment_close_expired))
-            }
-          }
-          OrderRefundStatus(state.refund, onRefundRefresh)
+          OrderPaymentSection(
+              state,
+              onPay.takeIf { negotiation == null },
+              onPaymentRefresh,
+              onExpire,
+              onRefundRefresh,
+          )
           if (onChat != null && state.isChatParticipant) OrderChatEntry(state, onChat)
           if (state.canRate) state.submittedRating?.let { SubmittedOrderRating(it) }
           if (ratingState.submitted || ratingState.error == RatingError.AlreadyRated) {
@@ -483,6 +476,25 @@ private fun OrderDetailsContent(
             style = MaterialTheme.typography.titleMedium.copy(fontSize = 26.sp, lineHeight = 35.sp),
         )
       }
+}
+
+@Composable
+private fun OrderPaymentSection(
+    state: OrderDetailsUiState.Content,
+    onPay: (() -> Unit)?,
+    onPaymentRefresh: (() -> Unit)?,
+    onExpire: () -> Unit,
+    onRefundRefresh: () -> Unit,
+) {
+  if (state.payment != null || state.order.paymentDueAt != null) {
+    OrderPaymentStatus(state, state.payment, onPay, onPaymentRefresh)
+  }
+  if (state.canExpire) {
+    Button(onExpire, Modifier.fillMaxWidth(), enabled = !state.isSaving) {
+      Text(stringResource(R.string.payment_close_expired))
+    }
+  }
+  OrderRefundStatus(state.refund, onRefundRefresh)
 }
 
 @Composable

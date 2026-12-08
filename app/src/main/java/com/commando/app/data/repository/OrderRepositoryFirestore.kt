@@ -24,7 +24,6 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.Transaction
-import com.google.firebase.firestore.WriteBatch
 import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -56,23 +55,26 @@ internal constructor(
   )
 
   private val submissions = Mutex()
-  private val pending = mutableMapOf<Pair<String, OrderDraft>, String>()
 
-  override suspend fun createOrder(draft: OrderDraft): OrderResult<Order> = submissions.withLock {
-    session { uid -> createForSession(draft, uid) }
-  }
+  override fun newOrderId() = newId()
 
-  private suspend fun createForSession(draft: OrderDraft, uid: String): OrderResult<Order> {
-    val input = draft.copy(items = ArrayList(draft.items))
-    if (!input.isValid() || !input.tripId.isDocumentId()) return failure(OrderError.InvalidData)
-    val key = uid to input
-    // Retain the ID across uncertain writes/confirmation failures, including cancellation.
-    pending[key]?.let { id ->
-      source.get(id)?.let { document ->
-        val result = decode(document)
-        if (result is OrderResult.Success && sameSession(uid)) pending.remove(key)
-        return result
+  override suspend fun createOrder(draft: OrderDraft, intentId: String?): OrderResult<Order> =
+      submissions.withLock {
+        session { uid -> createForSession(draft, intentId ?: newId(), uid) }
       }
+
+  private suspend fun createForSession(
+      draft: OrderDraft,
+      id: String,
+      uid: String,
+  ): OrderResult<Order> {
+    val input = draft.copy(items = ArrayList(draft.items))
+    if (!input.isValid() || !input.tripId.isDocumentId() || !id.isDocumentId()) {
+      return failure(OrderError.InvalidData)
+    }
+    // An earlier attempt may have committed: its order is a success only if it is this intent.
+    source.get(id)?.let {
+      return sameIntent(decode(it), input, uid)
     }
     val trip = source.getTrip(input.tripId) ?: return failure(OrderError.NotFound)
     if (!sameSession(uid)) return failure(OrderError.NotAuthenticated)
@@ -81,17 +83,17 @@ internal constructor(
     if (trip["status"] != "PUBLISHED" || departure == null || departure.toInstant() <= now()) {
       return failure(OrderError.InvalidData)
     }
-    val id = pending.getOrPut(key, newId)
-    val result =
-        decode(
-            source.create(
-                id,
-                input.firestoreFields(uid),
-            )
-        )
-    if (result is OrderResult.Success && sameSession(uid)) pending.remove(key)
-    return result
+    return sameIntent(decode(source.create(id, input.firestoreFields(uid))), input, uid)
   }
+
+  /** An order already stored under the intent's ID is a success only if it resolves this intent. */
+  private suspend fun sameIntent(stored: OrderResult<Order>, input: OrderDraft, uid: String) =
+      when {
+        stored !is OrderResult.Success -> stored
+        !sameSession(uid) -> failure(OrderError.NotAuthenticated)
+        stored.data.resolvesIntent(uid, input) -> stored
+        else -> failure(OrderError.InvalidData)
+      }
 
   override suspend fun getMyOrders(): OrderResult<List<Order>> =
       session(distinguishNetworkFailure = true) { uid ->
@@ -283,7 +285,10 @@ internal interface OrderFirestoreDataSource {
       expectedRevision: Int,
   ): OrderFirestoreDocument
 
-  /** Writes the order and placement event atomically, then confirms the server snapshot. */
+  /**
+   * Creates the order, its placement event and trip counter in one transaction only if [id] is
+   * absent, then confirms the server snapshot. A transaction is never queued offline.
+   */
   suspend fun create(id: String, data: Map<String, Any?>): OrderFirestoreDocument
 
   /** Server snapshot, or null for a readable missing document; denied reads still throw. */
@@ -342,22 +347,30 @@ internal class FirebaseOrderFirestoreDataSource(
 
   override suspend fun create(id: String, data: Map<String, Any?>): OrderFirestoreDocument {
     val ref = orders.document(id)
-    val trip = getTrip(data.getValue("tripId") as String)
+    val tripId = data.getValue("tripId") as String
+    // Read outside the transaction: the trip is not a precondition, so concurrent orders on one
+    // trip do not conflict over it (the counter update is a server-side increment).
     val recipient =
-        trip?.get("ownerId") as? String
+        tripReference(tripId).get(Source.SERVER).await().getString("ownerId")
             ?: throw FirebaseFirestoreException(
                 "Order creation failed",
                 FirebaseFirestoreException.Code.NOT_FOUND,
             )
-    // The trip read above suspends: sign-out may have started, so the gate admits the batch (#542).
+    // The gate refuses the hand-off once sign-out has started (#542). The callback may rerun: it
+    // only reads and writes, and an existing order is left untouched for the caller to compare.
     writes
         .enqueue {
-          firestore.runBatch { batch ->
-            batch.set(ref, data)
-            batch.setEvent(id, recipient, NotificationEventType.ORDER_PLACED)
-            val tripId = data.getValue("tripId") as String
-            batch.update(tripReference(tripId), openOrderCountMove(1))
-            batch.set(counterWitness(tripId), mapOf(FIELD_LAST_ORDER_ID to id))
+          firestore.runTransaction { transaction ->
+            if (transaction.get(ref).exists()) return@runTransaction
+            transaction.set(ref, data)
+            transaction.set(
+                firestore
+                    .collection(NotificationFirestoreData.EVENTS)
+                    .document(NotificationEventType.ORDER_PLACED.eventId(id)),
+                publishedEvent(id, recipient, NotificationEventType.ORDER_PLACED),
+            )
+            transaction.update(tripReference(tripId), openOrderCountMove(1))
+            transaction.set(counterWitness(tripId), mapOf(FIELD_LAST_ORDER_ID to id))
           }
         }
         .await()
@@ -802,13 +815,6 @@ internal class FirebaseOrderFirestoreDataSource(
             .collection(NotificationFirestoreData.EVENTS)
             .document(type.eventId(ref.id, ownerId)),
         publishedEvent(ref.id, ownerId, type),
-    )
-  }
-
-  private fun WriteBatch.setEvent(id: String, recipient: String, type: NotificationEventType) {
-    set(
-        firestore.collection(NotificationFirestoreData.EVENTS).document(type.eventId(id)),
-        publishedEvent(id, recipient, type),
     )
   }
 

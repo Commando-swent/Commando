@@ -31,6 +31,8 @@ import com.commando.app.ui.trips.TripDetailsScreen
 import com.commando.app.ui.trips.TripDetailsUiState
 import com.commando.app.ui.trips.TripDetailsViewModel
 import com.commando.app.ui.trips.formatTripDeparture
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 
 /**
@@ -42,6 +44,7 @@ internal fun NavGraphBuilder.orderFlowRoutes(
     orders: SessionOrderViewModel,
     tripRepository: TripRepository,
     productRepository: ProductRepository?,
+    online: StateFlow<Boolean> = MutableStateFlow(true),
 ) {
   composable(
       route = CommandoScreens.Catalogue.route,
@@ -94,7 +97,16 @@ internal fun NavGraphBuilder.orderFlowRoutes(
       // The same draft holder as the Catalogue entry; there is no second editable cart.
       val reviewOrderViewModel: ReviewOrderViewModel =
           viewModel(viewModelStoreOwner = entry) {
-            ReviewOrderViewModel(orders.repository, draft, editId)
+            // The intent is kept in the session, so leaving Review or process death keeps it
+            // (#620).
+            ReviewOrderViewModel(
+                orders.repository,
+                draft,
+                editId,
+                orders.savedState,
+                orders.userId,
+                online,
+            )
           }
       // New orders only (#490): editing a placed order does not change its saved choices.
       val resolver = LocalContext.current.applicationContext.contentResolver

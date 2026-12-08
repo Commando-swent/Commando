@@ -1,11 +1,53 @@
 package com.commando.app.ui.orders
 
+// AI assistance: Claude Code (saved draft format, #620).
 import com.commando.app.model.OrderDraft
 import com.commando.app.model.OrderItem
 import java.util.Collections
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+
+private const val SAVED_HEADER = 4
+private const val SAVED_ITEM_FIELDS = 4
+
+/** Where Review keeps a new order's intent for [tripId]; the Catalogue watches the same key. */
+internal fun orderIntentKey(tripId: String) = "reviewOrderIntent/$tripId"
+
+/** Flattens [owner], an intent [id] and this draft for a `SavedStateHandle` (#620). */
+internal fun OrderDraft.toSavedState(owner: String, id: String = "") =
+    arrayListOf(owner, id, tripId, commissionCents.toString()).apply {
+      items.forEach {
+        addAll(listOf(it.productId, it.name, it.unitPriceCents.toString(), it.quantity.toString()))
+      }
+    }
+
+/** Reads [toSavedState] back; another account's or a malformed entry gives null. */
+internal fun List<String>.toSavedDraft(owner: String): Pair<String, OrderDraft>? {
+  if (size < SAVED_HEADER || (size - SAVED_HEADER) % SAVED_ITEM_FIELDS != 0) return null
+  if (this[0] != owner) return null
+  val draft = runCatching {
+    val items =
+        drop(SAVED_HEADER).chunked(SAVED_ITEM_FIELDS).map { (product, name, price, count) ->
+          OrderItem(product, name, price.toInt(), count.toInt())
+        }
+    OrderDraft(this[2], items, this[3].toInt())
+  }
+      .getOrNull()
+  // Only well-formed rows: a basket over the product limit still comes back for Review to flag.
+  val wellFormed =
+      draft != null &&
+          draft.tripId.isNotBlank() &&
+          draft.commissionCents >= 0 &&
+          draft.items.distinctBy { it.productId }.size == draft.items.size &&
+          draft.items.all {
+            it.productId.isNotBlank() &&
+                it.name.isNotBlank() &&
+                it.unitPriceCents >= 0 &&
+                it.quantity > 0
+          }
+  return if (wellFormed) this[1] to draft else null
+}
 
 /** Inject one flow-scoped instance into Catalogue and Review. Clear after successful save only. */
 class OrderDraftState(
@@ -33,6 +75,11 @@ class OrderDraftState(
     val pending = recovery ?: return
     recovery = null
     if (pending.first == storeId) mutableDraft.value = pending.second.copy(tripId = tripId)
+  }
+
+  /** Restores a basket saved before process death; an edit or another trip is left alone. */
+  fun restore(saved: OrderDraft) {
+    if (expectedRevision == null && draft.value.tripId == saved.tripId) mutableDraft.value = saved
   }
 
   /** Reopening the same trip preserves selection; switching trips starts an empty draft. */

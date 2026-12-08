@@ -120,8 +120,10 @@ class ReviewOrderEditTest {
     var calls = 0
     val repo =
         object : OrderRepository by fake {
-          override suspend fun createOrder(draft: OrderDraft): OrderResult<Order> =
-              error("Editing must not create")
+          override suspend fun createOrder(
+              draft: OrderDraft,
+              intentId: String?,
+          ): OrderResult<Order> = error("Editing must not create")
 
           override suspend fun editOrder(
               orderId: String,

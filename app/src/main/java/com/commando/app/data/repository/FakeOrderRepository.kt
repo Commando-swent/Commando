@@ -70,29 +70,45 @@ class FakeOrderRepository(
     }
   }
 
-  override suspend fun createOrder(draft: OrderDraft): OrderResult<Order> = withSession { userId ->
-    val input = draft.copy(items = ArrayList(draft.items))
-    if (!input.isValid()) return@withSession OrderResult.Error(OrderError.InvalidData)
-    val tripError = creationTripError(input.tripId, userId)
-    if (tripError != null) return@withSession OrderResult.Error(tripError)
-    val id = newId()
-    if (id.isBlank() || orders.containsKey(id)) {
-      return@withSession OrderResult.Error(OrderError.Unknown)
-    }
-    val order =
-        Order(
-            id = id,
-            requesterId = userId,
-            tripId = input.tripId,
-            items = input.items,
-            commissionCents = input.commissionCents,
-            status = OrderStatus.PENDING,
-            createdAt = now(),
-        )
-    orders[id] = order
-    changes.value += 1
-    OrderResult.Success(order.snapshot())
-  }
+  override fun newOrderId() = newId()
+
+  override suspend fun createOrder(draft: OrderDraft, intentId: String?): OrderResult<Order> =
+      withSession { userId ->
+        val input = draft.copy(items = ArrayList(draft.items))
+        if (!input.isValid() || intentId?.isDocumentId() == false) {
+          return@withSession OrderResult.Error(OrderError.InvalidData)
+        }
+        // Same contract as Firestore: another account's order is unreadable (rules deny the get),
+        // and an existing order is this intent's result only if it resolves it.
+        intentId
+            ?.let { orders[it] }
+            ?.let { stored ->
+              return@withSession when {
+                stored.requesterId != userId -> OrderResult.Error(OrderError.PermissionDenied)
+                stored.resolvesIntent(userId, input) -> OrderResult.Success(stored.snapshot())
+                else -> OrderResult.Error(OrderError.InvalidData)
+              }
+            }
+        val tripError = creationTripError(input.tripId, userId)
+        if (tripError != null) return@withSession OrderResult.Error(tripError)
+        val id = intentId ?: newId()
+        if (id.isBlank() || orders.containsKey(id)) {
+          return@withSession OrderResult.Error(OrderError.Unknown)
+        }
+        val order =
+            Order(
+                id = id,
+                requesterId = userId,
+                tripId = input.tripId,
+                items = input.items,
+                commissionCents = input.commissionCents,
+                status = OrderStatus.PENDING,
+                createdAt = now(),
+            )
+        orders[id] = order
+        changes.value += 1
+        OrderResult.Success(order.snapshot())
+      }
 
   override suspend fun getMyOrders(): OrderResult<List<Order>> = withSession { userId ->
     OrderResult.Success(

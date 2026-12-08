@@ -2,7 +2,7 @@ package com.commando.app.emulator.firestore.security
 
 // AI assistance: OpenAI Codex; trip-owner query tests (#147), trip seeding (#233), Commando
 // cancellation (#401), its race with handoff readiness and the open-order counter fixtures (#449):
-// Claude Code.
+// Claude Code; order intent reuse (#620): Claude Code.
 import com.commando.app.data.repository.*
 import com.commando.app.data.repository.FirebaseOrderFirestoreDataSource
 import com.commando.app.data.repository.NEWEST_ORDER_FIRST
@@ -376,6 +376,39 @@ class OrderFirestoreSecurityRulesEmulatorTest {
                 repo.editOrder(saved.id, edited, saved.revision),
             )
       }
+    }
+  }
+
+  /** One intent ID creates one order and one counter move; nobody else can reuse it (#620). */
+  @Test
+  fun sameIntentCreatesOneOrderAndItsIdCannotBeReusedOrRewritten() = runTest {
+    withClients("owner" to true, "requester" to true, "outsider" to true) {
+        (owner, requester, outsider) ->
+      val tripId = publish(owner)
+      val repo = OrderRepositoryFirestore({ requester.auth.currentUser?.uid }, requester.firestore)
+      val draft = OrderDraft(tripId, listOf(OrderItem("milk", "Milk", 220, 1)), 100)
+      val saved = (repo.createOrder(draft, "intent-620") as OrderResult.Success).data
+      assertEquals(OrderResult.Success(saved), repo.createOrder(draft, "intent-620"))
+      assertEquals(
+          OrderResult.Error(OrderError.InvalidData),
+          repo.createOrder(draft.copy(commissionCents = 200), "intent-620"),
+      )
+      val others = OrderRepositoryFirestore({ outsider.auth.currentUser?.uid }, outsider.firestore)
+      assertEquals(
+          OrderResult.Error(OrderError.PermissionDenied),
+          others.createOrder(draft, "intent-620"),
+      )
+      // A direct overwrite of the existing order is refused by the rules, whoever sends it.
+      for (client in listOf(requester, outsider)) assertPermissionDenied {
+        client.firestore
+            .collection("orders")
+            .document("intent-620")
+            .set(mapOf("tripId" to tripId, "commissionCents" to 999))
+            .await()
+      }
+      assertEquals(OrderResult.Success(listOf(saved)), repo.getMyOrders())
+      val trip = owner.firestore.collection("trips").document(tripId).get(Source.SERVER).await()
+      assertEquals(1L, trip.getLong("openOrderCount"))
     }
   }
 

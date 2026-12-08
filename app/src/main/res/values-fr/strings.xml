@@ -306,6 +306,8 @@
     <string name="order_view">Voir mes commandes</string>
     <string name="order_submit_help">Démonstration · commandes conservées en mémoire</string>
     <string name="order_persistent_help">Vos commandes sont enregistrées dans votre compte.</string>
+    <string name="order_offline_help">Vous êtes hors ligne. Votre panier est conservé ; envoyez-le une fois reconnecté.</string>
+    <string name="order_uncertain_help">Nous n’avons pas pu confirmer votre commande. Elle est peut-être déjà envoyée : réessayez pour vérifier, elle ne sera pas envoyée deux fois.</string>
     <string name="order_failure_help">Vos articles sont conservés. Corrigez votre commande ou réessayez.</string>
     <string name="order_increase">Augmenter la quantité de %1$s</string>
     <string name="order_decrease">Diminuer la quantité de %1$s ; retirer à une unité</string>

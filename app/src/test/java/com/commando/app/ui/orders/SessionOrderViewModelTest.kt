@@ -80,7 +80,7 @@ class SessionOrderViewModelTest {
       keep(
           "session",
           SessionOrderViewModel("alice", auth) {
-            FakeOrderRepository(it, now = { time }, newId = { "order / % 雪" })
+            FakeOrderRepository(it, now = { time }, newId = { "order % 雪" })
           },
       )
 

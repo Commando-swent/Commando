@@ -131,9 +131,12 @@ class ReviewOrderTest {
     var calls = 0
     val repo =
         object : OrderRepository by fake {
-          override suspend fun createOrder(draft: OrderDraft): OrderResult<Order> {
+          override suspend fun createOrder(
+              draft: OrderDraft,
+              intentId: String?,
+          ): OrderResult<Order> {
             calls++
-            return fake.createOrder(draft)
+            return fake.createOrder(draft, intentId)
           }
         }
     show(repo) // Adds milk: six different products, including a quantity of two.
@@ -214,7 +217,11 @@ class ReviewOrderTest {
     fake.forcedError = OrderError.Unknown
     show()
     compose.onNodeWithTag(ReviewOrderTags.SUBMIT).performClick()
-    compose.onNodeWithTag(ReviewOrderTags.ERROR).assertExists()
+    // Unknown may follow a commit: the basket is locked with Retry instead of an error (#620).
+    compose
+        .onNodeWithTag(ReviewOrderTags.HELP)
+        .assertTextContains("We could not confirm", substring = true)
+    compose.onNodeWithTag(ReviewOrderTags.SUBMIT).assertTextContains("Retry saving")
     compose.runOnIdle {
       assertEquals(2, shared.draft.value.items.single().quantity)
       fake.forcedError = null
@@ -235,10 +242,13 @@ class ReviewOrderTest {
     var calls = 0
     val repo =
         object : OrderRepository by fake {
-          override suspend fun createOrder(draft: OrderDraft): OrderResult<Order> {
+          override suspend fun createOrder(
+              draft: OrderDraft,
+              intentId: String?,
+          ): OrderResult<Order> {
             calls++
             gate.await()
-            return fake.createOrder(draft)
+            return fake.createOrder(draft, intentId)
           }
         }
     show(repo)

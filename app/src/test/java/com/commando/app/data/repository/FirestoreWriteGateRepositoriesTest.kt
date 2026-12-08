@@ -80,11 +80,32 @@ class FirestoreWriteGateRepositoriesTest {
 
   @Test
   fun openChecklistWrites() = runTest {
+    // Each tick runs in one transaction, which Firestore never queues offline (#621).
+    val transaction = mockk<Transaction>(relaxed = true)
+    every { firestore.runTransaction(any<Transaction.Function<Any?>>()) } answers
+        {
+          firstArg<Transaction.Function<Any?>>().apply(transaction)
+          Tasks.forResult(null)
+        }
     val checklist = ShoppingChecklistRepositoryFirestore({ "alice" }, firestore, open)
     assertEquals(OrderResult.Success(Unit), checklist.setPurchased("trip", item, true))
     assertEquals(OrderResult.Success(Unit), checklist.setPurchased("trip", item, false))
-    verify(exactly = 1) { document.set(any()) }
-    verify(exactly = 1) { document.delete() }
+    verify(exactly = 1) { transaction.set(document, any()) }
+    verify(exactly = 1) { transaction.delete(document) }
+  }
+
+  @Test
+  fun checklistNetworkFailureIsANetworkErrorAndOtherFailuresKeepTheirMeaning() = runTest {
+    val checklist = ShoppingChecklistRepositoryFirestore({ "alice" }, firestore, open)
+    for ((code, error) in
+        listOf(
+            FirebaseFirestoreException.Code.UNAVAILABLE to OrderError.NetworkError,
+            FirebaseFirestoreException.Code.PERMISSION_DENIED to OrderError.PermissionDenied,
+        )) {
+      every { firestore.runTransaction(any<Transaction.Function<Any?>>()) } returns
+          Tasks.forException(FirebaseFirestoreException("failed", code))
+      assertEquals(OrderResult.Error(error), checklist.setPurchased("trip", item, true))
+    }
   }
 
   @Test

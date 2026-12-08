@@ -1,7 +1,7 @@
 package com.commando.app.data.repository
 
 // AI assistance: Claude Code.
-// AI assistance: Claude Code, sign-out write gate (#542).
+// AI assistance: Claude Code, sign-out write gate (#542), never queued offline (#621).
 import com.commando.app.data.cache.FirestoreWriteGate
 import com.commando.app.model.ShoppingChecklistItem
 import com.google.firebase.firestore.FieldValue
@@ -19,18 +19,19 @@ import kotlinx.coroutines.tasks.await
  * product keeps the progress unbounded like the aggregation. The key is the SHA-256 of the product
  * ID, so any ID the order rules accept (even with '/' or over 1500 bytes) gets a valid document ID.
  * The rules allow only the owner of `trips/{tripId}`. [currentUserId] is the session-bound
- * identity, e.g. from SessionOrderViewModel.
+ * identity, e.g. from SessionOrderViewModel. A save is a transaction, so Firestore never queues it
+ * offline: it fails with [OrderError.NetworkError] instead (#621).
  */
 class ShoppingChecklistRepositoryFirestore(
     private val currentUserId: () -> String?,
     private val instance: FirebaseFirestore? = null,
     private val writes: FirestoreWriteGate = FirestoreWriteGate.process,
 ) : ShoppingChecklistRepository {
+  private val firestore: FirebaseFirestore
+    get() = instance ?: FirebaseFirestore.getInstance()
+
   private fun items(tripId: String) =
-      (instance ?: FirebaseFirestore.getInstance())
-          .collection(COLLECTION)
-          .document(tripId)
-          .collection(ITEMS_COLLECTION)
+      firestore.collection(COLLECTION).document(tripId).collection(ITEMS_COLLECTION)
 
   override suspend fun getPurchasedQuantities(tripId: String) =
       session(tripId) {
@@ -54,18 +55,20 @@ class ShoppingChecklistRepositoryFirestore(
           return@session OrderResult.Error(OrderError.InvalidData)
         }
         val document = items(tripId).document(documentKey(item.productId))
-        if (purchased) {
-          val data =
-              mapOf(
-                  PRODUCT_ID_FIELD to item.productId,
-                  QUANTITY_FIELD to item.requiredQuantity,
-                  UPDATED_AT_FIELD to FieldValue.serverTimestamp(),
-              )
-          writes.enqueue { document.set(data) }.await()
-        } else {
-          // Deleting a missing document succeeds, so unchecking before any save is a no-op.
-          writes.enqueue { document.delete() }.await()
-        }
+        val data =
+            mapOf(
+                PRODUCT_ID_FIELD to item.productId,
+                QUANTITY_FIELD to item.requiredQuantity,
+                UPDATED_AT_FIELD to FieldValue.serverTimestamp(),
+            )
+        writes
+            .enqueue {
+              firestore.runTransaction { transaction ->
+                // Deleting a missing document succeeds, so unchecking before any save is a no-op.
+                if (purchased) transaction.set(document, data) else transaction.delete(document)
+              }
+            }
+            .await()
         OrderResult.Success(Unit)
       }
 
@@ -84,7 +87,11 @@ class ShoppingChecklistRepositoryFirestore(
         } catch (cancelled: CancellationException) {
           throw cancelled
         } catch (exception: Exception) {
-          OrderResult.Error(exception.toOrderError())
+          val failure = exception.toFirestoreFailure()
+          OrderResult.Error(
+              if (failure == FirestoreFailure.NETWORK_UNAVAILABLE) OrderError.NetworkError
+              else failure.toOrderError()
+          )
         }
     currentCoroutineContext().ensureActive()
     return if (currentUserId() == uid) result else OrderResult.Error(OrderError.NotAuthenticated)

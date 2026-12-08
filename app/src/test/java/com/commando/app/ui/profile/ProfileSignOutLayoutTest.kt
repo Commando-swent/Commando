@@ -11,6 +11,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.commando.app.model.authentication.AuthException
 import com.commando.app.ui.navigation.*
@@ -30,7 +31,7 @@ import org.robolectric.annotation.GraphicsMode
 class ProfileSignOutLayoutTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-  private fun verifySettingsAndSignOut(fontScale: Float, error: Boolean) {
+  private fun verifySettingsAndSignOut(fontScale: Float, error: Boolean, bottomInset: Dp = 0.dp) {
     var help = 0
     var signOut = 0
     compose.setContent {
@@ -42,7 +43,7 @@ class ProfileSignOutLayoutTest {
                 ProfileUiState.Content("Alex Morgan", "alex@epfl.ch"),
                 {},
                 { signOut++ },
-                Modifier.padding(padding),
+                Modifier.padding(padding).padding(bottom = bottomInset),
                 signOutError = if (error) AuthException.Network() else null,
                 onHelp = { help++ },
                 onLanguage = {},
@@ -102,4 +103,8 @@ class ProfileSignOutLayoutTest {
   @Test
   fun maximumTextWithSignOutErrorKeepsSettingsAndRetryAccessible() =
       verifySettingsAndSignOut(2f, true)
+
+  @Test
+  fun extraBottomInsetWithMaximumTextKeepsSettingsAndRetryFullyVisible() =
+      verifySettingsAndSignOut(2f, true, 48.dp)
 }

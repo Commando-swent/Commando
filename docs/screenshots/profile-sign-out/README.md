@@ -10,3 +10,5 @@ The production `AppScaffold` and `ProfileScreen` are rendered with sample accoun
 - Emulator size, density, font scale and navigation mode were restored after capture.
 
 AI assistance: OpenAI Codex prepared the reproduction, layout fix, regression tests and captures.
+
+The JVM regression also reserves 48 dp of additional bottom inset at maximum text size. It fails against main with the same full-visibility assertion and passes with the fix, so the CI regression does not depend on the runner’s default screen/navigation configuration.

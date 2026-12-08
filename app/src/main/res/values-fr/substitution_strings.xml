@@ -3,7 +3,7 @@
     <string name="substitution_if_unavailable">Si indisponible :</string>
     <string name="substitution_ask_me">Me demander</string>
     <string name="substitution_skip">Ne pas l’acheter</string>
-    <string name="substitution_row_description">Si %1$s est indisponible : %2$s</string>
+    <string name="substitution_row_description">Si %1$s est indisponible : %2$s. %3$s</string>
     <string name="substitution_sheet_title">Si %1$s est indisponible</string>
     <string name="substitution_sheet_subtitle">Votre Commando suit votre choix pendant ses courses.</string>
     <string name="substitution_ask_me_first">Me demander d’abord</string>
@@ -15,4 +15,14 @@
     <string name="substitution_save_failed">Votre commande est passée, mais certains choix n’ont pas été enregistrés. Vous pouvez réessayer.</string>
     <string name="substitution_retry">Réessayer</string>
     <string name="substitution_locked">Vos choix de remplacement n’ont pas pu être enregistrés, car la commande ne peut plus être modifiée. Les articles sans choix enregistré utilisent « Me demander d’abord ».</string>
+    <string name="substitution_photo_label">Photo de référence · facultative</string>
+    <string name="substitution_photo_add">Prendre ou choisir une photo</string>
+    <string name="substitution_photo_row_add">Ajouter une photo</string>
+    <string name="substitution_photo_added">Photo ajoutée</string>
+    <string name="substitution_photo_none">Pas de photo</string>
+    <string name="substitution_photo_not_needed">Pas de photo nécessaire</string>
+    <string name="substitution_photo_replace">Remplacer</string>
+    <string name="substitution_photo_preparing">Préparation de la photo…</string>
+    <string name="substitution_photo_failed">Cette photo n’a pas pu être utilisée. Essayez-en une autre.</string>
+    <string name="substitution_photo_privacy">Seuls vous et votre Commando pouvez voir cette photo.</string>
 </resources>

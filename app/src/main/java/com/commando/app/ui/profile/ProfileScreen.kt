@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
@@ -92,7 +93,10 @@ fun ProfileScreen(
       }
     }
     Column(
-        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberProfileScrollState()),
+        Modifier.weight(1f)
+            .fillMaxWidth()
+            .clipToBounds()
+            .verticalScroll(rememberProfileScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
       when (uiState) {
@@ -193,6 +197,8 @@ fun ProfileScreen(
         }
       }
     }
+    // Reserve a fixed gap outside the scroll viewport so moving rows cannot cover the footer.
+    Spacer(Modifier.height(12.dp))
     if (signOutError != null) {
       // Provider details are never displayed, even when an exception contains a private cause.
       Text(

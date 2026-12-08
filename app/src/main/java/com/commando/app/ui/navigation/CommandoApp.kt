@@ -475,6 +475,7 @@ private fun AuthenticatedApp(
           orders = orders,
           tripRepository = tripRepository,
           productRepository = productRepository,
+          online = connectivity.isOnline,
       )
       mapRoutes(
           navController = navController,

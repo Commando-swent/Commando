@@ -31,6 +31,8 @@ import com.commando.app.ui.trips.TripDetailsScreen
 import com.commando.app.ui.trips.TripDetailsUiState
 import com.commando.app.ui.trips.TripDetailsViewModel
 import com.commando.app.ui.trips.formatTripDeparture
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 
 /**
@@ -42,6 +44,7 @@ internal fun NavGraphBuilder.orderFlowRoutes(
     orders: SessionOrderViewModel,
     tripRepository: TripRepository,
     productRepository: ProductRepository?,
+    online: StateFlow<Boolean> = MutableStateFlow(true),
 ) {
   composable(
       route = CommandoScreens.Catalogue.route,
@@ -49,7 +52,7 @@ internal fun NavGraphBuilder.orderFlowRoutes(
   ) { entry ->
     val tripId =
         requireRouteArgument(entry.arguments, CommandoScreens.TRIP_ID_ARGUMENT, "Catalogue")
-    val editId = entry.arguments?.getString(CommandoScreens.EDIT_ORDER_ARGUMENT)
+    val editId: String? = entry.arguments?.getString(CommandoScreens.EDIT_ORDER_ARGUMENT)
     OrderFlowDraft(orders, tripRepository, tripId, editId, { navController.popBackStack() }) { draft
       ->
       // This entry stays on the back stack behind Review, so returning keeps the selection.
@@ -65,7 +68,7 @@ internal fun NavGraphBuilder.orderFlowRoutes(
       CatalogueRoute(
           viewModel = catalogueViewModel,
           onBack = {
-            editId?.let(orders::finishEdit)
+            orders.finishEdit(editId)
             navController.popBackStack()
           },
           onContinue = { trip ->
@@ -87,14 +90,22 @@ internal fun NavGraphBuilder.orderFlowRoutes(
     val tripViewModel: TripDetailsViewModel =
         viewModel(viewModelStoreOwner = entry) { TripDetailsViewModel(tripRepository, tripId) }
     val tripState by tripViewModel.uiState.collectAsState()
-    val editId = entry.arguments?.getString(CommandoScreens.EDIT_ORDER_ARGUMENT)
+    val editId: String? = entry.arguments?.getString(CommandoScreens.EDIT_ORDER_ARGUMENT)
     // Every exit that stays inside the flow goes back to the retained Catalogue entry.
     val popBack: () -> Unit = { navController.popBackStack() }
     OrderFlowDraft(orders, tripRepository, tripId, editId, popBack) { draft ->
       // The same draft holder as the Catalogue entry; there is no second editable cart.
       val reviewOrderViewModel: ReviewOrderViewModel =
           viewModel(viewModelStoreOwner = entry) {
-            ReviewOrderViewModel(orders.repository, draft, editId)
+            // The intent is kept in the session, so leaving Review or process death keeps it
+            // (#620).
+            ReviewOrderViewModel(
+                orders.repository,
+                draft,
+                editId,
+                orders.intents,
+                online,
+            )
           }
       // New orders only (#490): editing a placed order does not change its saved choices.
       val resolver = LocalContext.current.applicationContext.contentResolver
@@ -110,7 +121,7 @@ internal fun NavGraphBuilder.orderFlowRoutes(
               }
           else null
       val openOrders = {
-        editId?.let(orders::finishEdit)
+        orders.finishEdit(editId)
         navController.openSavedOrder(editId)
       }
       val locale = LocalConfiguration.current.locales[0]

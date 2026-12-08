@@ -19,7 +19,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -41,6 +43,7 @@ object ReviewOrderTags {
   const val ERROR = "order_error"
   const val TOTAL = "order_total"
   const val BROWSE = "order_browse_trips"
+  const val HELP = "order_help"
 }
 
 /**
@@ -119,7 +122,9 @@ private fun ReviewHeader(state: ReviewOrderState, onBack: () -> Unit) {
 @Composable
 private fun ReviewError(state: ReviewOrderState) {
   if (
-      state.order != null || (state.error == null && state.tripMatches && !state.hasTooManyProducts)
+      state.order != null ||
+          state.uncertain ||
+          (state.error == null && state.tripMatches && !state.hasTooManyProducts)
   )
       return
   Text(
@@ -263,7 +268,8 @@ private fun ReviewFooter(
   val enabled =
       order != null ||
           error is OrderError.AlreadyDecided ||
-          (state.editable && (empty || state.canSubmit))
+          (state.editable && empty) ||
+          (!state.offline && (state.canRetryIntent || (state.editable && state.canSubmit)))
   Column(
       Modifier.fillMaxWidth()
           .background(c.surfaceContainerLowest)
@@ -301,9 +307,17 @@ private fun ReviewFooter(
       if (state.saving) ReviewSavingIndicator()
       Text(stringResource(reviewActionTitle(state)), style = MaterialTheme.typography.labelLarge)
     }
-    Label(
-        if (isDemo) R.string.order_submit_help else R.string.order_persistent_help,
-        11,
+    Text(
+        stringResource(
+            when {
+              order != null || empty -> null
+              state.uncertain -> R.string.order_uncertain_help
+              state.offline -> R.string.order_offline_help
+              else -> null
+            } ?: if (isDemo) R.string.order_submit_help else R.string.order_persistent_help
+        ),
+        Modifier.testTag(ReviewOrderTags.HELP).semantics { liveRegion = LiveRegionMode.Polite },
+        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, lineHeight = 15.4.sp),
         color = c.onSurfaceVariant,
     )
   }

@@ -24,7 +24,7 @@ class SettlementRefreshTest {
   private var user: String? = order.requesterId
   private var reads = 0
   private var recovery: suspend () -> PaymentResult<Refund?> = { PaymentResult.Success(null) }
-  private val paid =
+  private var paid =
       OrderPaymentFixture.payment(PaymentStatus.CONFIRMED)
           .copy(provider = "stripe", settlement = FinalSettlement(700, 0, RefundStatus.UNCERTAIN))
   private val trips = FakeTripRepository(trip.ownerId, initialTrips = listOf(trip))
@@ -63,6 +63,23 @@ class SettlementRefreshTest {
     advanceUntilIdle()
     assertEquals(before, reads)
     return vm
+  }
+
+  @Test
+  fun confirmedSettlementRefreshDoesNotRepeatRecovery() = runTest {
+    val vm = loaded()
+    var recoveries = 0
+    recovery = {
+      recoveries++
+      PaymentResult.Success(null)
+    }
+    paid = paid.copy(settlement = FinalSettlement(700, 140, RefundStatus.CONFIRMED))
+    repeat(2) {
+      vm.refreshProviderPayment()
+      advanceUntilIdle()
+    }
+    assertEquals(1, recoveries)
+    assertEquals(PaymentResult.Success(paid), paymentState(vm))
   }
 
   @Test

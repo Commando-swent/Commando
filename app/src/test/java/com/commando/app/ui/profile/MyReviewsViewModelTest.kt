@@ -19,7 +19,8 @@ import org.junit.Assert.*
 class MyReviewsViewModelTest {
   @get:Rule val main = MainDispatcherRule()
   private val trip = OrderPaymentFixture.trip
-  private val otherTrip = trip.copy(id = "second", store = trip.store.copy(name = "Coop"))
+  private val otherTrip =
+      trip.copy(id = "second", store = trip.store.copy(name = "Coop"), storeIds = listOf("coop"))
   private val foreignTrip = trip.copy(id = "foreign", ownerId = "other")
   private val order = OrderPaymentFixture.order.copy(status = OrderStatus.DELIVERED)
   private val uid = MutableStateFlow<String?>(trip.ownerId)

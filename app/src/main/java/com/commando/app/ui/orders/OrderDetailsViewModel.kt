@@ -26,6 +26,7 @@ import com.commando.app.model.OrderStatus
 import com.commando.app.model.Payment
 import com.commando.app.model.PaymentStatus
 import com.commando.app.model.Rating
+import com.commando.app.model.RefundStatus
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
 import com.commando.app.model.authorizesHandoff
@@ -33,6 +34,7 @@ import com.commando.app.model.isActiveForTracking
 import com.commando.app.model.normalizeRatingComment
 import com.commando.app.ui.session.SessionGuard
 import java.time.Instant
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -422,7 +424,7 @@ class OrderDetailsViewModel(
   }
 
   /** Reconciles payment status through one session-bound read before optional refund feedback. */
-  private fun loadPayment(loadRefund: Boolean = true) {
+  private fun loadPayment(loadRefund: Boolean = true, reconcileSettlement: Boolean = false) {
     val content = mutableState.value as? OrderDetailsUiState.Content ?: return
     val repository = paymentRepository ?: return
     val viewer = session.initialUserId
@@ -435,6 +437,24 @@ class OrderDetailsViewModel(
       mutableState.value = content.copy(refund = RefundUiState.Loading)
     }
     paymentReadJob = viewModelScope.launch {
+      if (reconcileSettlement) {
+        val recovery =
+            try {
+              repository.getRefund(orderId)
+            } catch (cancelled: CancellationException) {
+              throw cancelled
+            } catch (failure: Exception) {
+              currentCoroutineContext().ensureActive()
+              PaymentResult.Error(PaymentError.UNKNOWN)
+            }
+        currentCoroutineContext().ensureActive()
+        if (endSessionIfChanged()) return@launch
+        if (recovery is PaymentResult.Error) {
+          val current = mutableState.value as? OrderDetailsUiState.Content ?: return@launch
+          mutableState.value = current.copy(payment = PaymentResult.Error(recovery.error))
+          return@launch
+        }
+      }
       val result = readPayment(repository)
       currentCoroutineContext().ensureActive()
       if (endSessionIfChanged()) return@launch
@@ -450,7 +470,13 @@ class OrderDetailsViewModel(
     if (!usesProvider || endSessionIfChanged() || isOffline) return
     val content = mutableState.value as? OrderDetailsUiState.Content ?: return
     if (content.live && !content.isSaving && content.order.status == OrderStatus.ACCEPTED)
-        loadPayment(loadRefund = false)
+        loadPayment(
+            loadRefund = false,
+            reconcileSettlement =
+                (content.payment as? PaymentResult.Success)?.data?.settlement?.status?.let {
+                  it != RefundStatus.CONFIRMED
+                } == true,
+        )
   }
 
   /** Re-reads payment and refund status without submitting a second operation. */

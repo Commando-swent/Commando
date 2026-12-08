@@ -1,6 +1,7 @@
 package com.commando.app.ui.orders
 
-// AI assistance: OpenAI Codex (session guard and offline rating); cancellation (#402): Claude Code.
+// AI assistance: OpenAI Codex (session guard and offline rating); cancellation (#402) and the
+// payment-read block before cancelling (#621): Claude Code.
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.commando.app.data.cache.SessionCache
@@ -210,7 +211,12 @@ sealed class OrderDetailsUiState {
      * [OrderRepository.cancelAcceptedOrder] enforces persisted ownership and status.
      */
     val canCancelAccepted: Boolean
-      get() = isEligibleOwner && order.status == OrderStatus.ACCEPTED && !paymentUnresolved
+      get() =
+          isEligibleOwner &&
+              order.status == OrderStatus.ACCEPTED &&
+              !paymentUnresolved &&
+              // Blocked until the payment was read again, for example after reconnecting (#621).
+              (!providerCheckout || payment is PaymentResult.Success)
 
     /** Editing is requester-only and additionally requires an open trip. */
     val canEdit: Boolean
@@ -433,8 +439,9 @@ class OrderDetailsViewModel(
       currentCoroutineContext().ensureActive()
       if (endSessionIfChanged()) return@launch
       val current = mutableState.value as? OrderDetailsUiState.Content ?: return@launch
-      mutableState.value = current.copy(payment = result)
-      if (loadRefund) refunds?.load(result, current.canCancel || current.canCancelAccepted)
+      val updated = current.copy(payment = result)
+      mutableState.value = updated
+      if (loadRefund) refunds?.load(result, updated.canCancel || updated.canCancelAccepted)
     }
   }
 

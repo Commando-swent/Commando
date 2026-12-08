@@ -1,6 +1,6 @@
 package com.commando.app.ui.orders
 
-// AI assistance: Claude Code (incoming orders #147, checklist entry #193).
+// AI assistance: Claude Code (incoming orders #147, checklist entry #193, offline copy #621).
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.commando.app.R
+import com.commando.app.ui.components.CachedDataLabel
 import com.commando.app.ui.components.SkeletonCard
 import com.commando.app.ui.components.StateCard
 
@@ -44,6 +45,7 @@ object IncomingOrdersTestTags {
   const val RETRY = "incoming_orders_retry"
   const val ORDER_CARD_PREFIX = "incoming_orders_card_"
   const val OPEN_CHECKLIST = "incoming_orders_open_checklist"
+  const val OFFLINE = "incoming_orders_offline"
 }
 
 // Same spacing as the My Orders and My Trips lists.
@@ -112,7 +114,18 @@ fun IncomingOrdersScreen(
         Text(stringResource(R.string.shopping_checklist_open))
       }
     }
+    // A session copy is never shown as current.
+    if (state is IncomingOrdersUiState.Content && state.confirmedAt != null) {
+      CachedDataLabel(state.confirmedAt)
+      if (state.rows.isEmpty()) Text(stringResource(R.string.incoming_orders_empty))
+    }
     when (state) {
+      IncomingOrdersUiState.OfflineUnavailable ->
+          Text(
+              stringResource(R.string.offline_no_copy),
+              Modifier.testTag(IncomingOrdersTestTags.OFFLINE),
+              color = colors.onSurfaceVariant,
+          )
       IncomingOrdersUiState.Loading -> {
         val loading = stringResource(R.string.incoming_orders_loading)
         Column(

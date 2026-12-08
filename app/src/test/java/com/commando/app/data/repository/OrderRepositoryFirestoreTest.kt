@@ -217,6 +217,10 @@ class OrderRepositoryFirestoreTest {
     assertEquals(1, source.tripQueries)
     uid = null
     assertEquals(error(OrderError.NotAuthenticated), repository.getOrdersForTrip("trip"))
+    // An unreachable server is a network failure, so Incoming orders may show its copy (#621).
+    uid = "owner"
+    source.beforeRead = { throw FirebaseFirestoreException("offline", Code.UNAVAILABLE) }
+    assertEquals(error(OrderError.NetworkError), repository.getOrdersForTrip("trip"))
   }
 
   @Test

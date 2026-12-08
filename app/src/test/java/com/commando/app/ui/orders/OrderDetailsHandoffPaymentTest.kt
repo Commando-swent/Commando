@@ -1,6 +1,6 @@
 package com.commando.app.ui.orders
 
-// AI assistance: Claude Code (#420).
+// AI assistance: Claude Code (#420; payment-read block before cancelling, #621).
 import android.content.Context
 import androidx.annotation.StringRes
 import androidx.compose.material3.Text
@@ -173,6 +173,24 @@ class OrderDetailsHandoffPaymentTest {
           ownerAwaitingPayment.copy(order = order.copy(status = status)).awaitsHandoffPayment
       )
     }
+  }
+
+  @Test
+  fun acceptedOrderCannotBeCancelledUntilItsProviderPaymentIsReadAndSettled() {
+    val provider = ownerAwaitingPayment.copy(providerCheckout = true)
+    // Not read yet (for example just after reconnecting) or unreadable: blocked.
+    assertFalse(provider.copy(payment = null).canCancelAccepted)
+    assertFalse(
+        provider.copy(payment = PaymentResult.Error(PaymentError.UNKNOWN)).canCancelAccepted
+    )
+    for (status in PaymentStatus.entries) {
+      val unresolved = status == PaymentStatus.PENDING || status == PaymentStatus.UNCERTAIN
+      val read = provider.copy(payment = PaymentResult.Success(payment(status)))
+      assertEquals(status.name, !unresolved, read.canCancelAccepted)
+    }
+    assertTrue(provider.canCancelAccepted)
+    // Without provider checkout there is no attempt to wait for.
+    assertTrue(ownerAwaitingPayment.copy(payment = null).canCancelAccepted)
   }
 
   @Test

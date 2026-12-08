@@ -54,6 +54,7 @@
     </plurals>
     <string name="order_cancel_confirm">Cancel order</string>
     <string name="order_cancel_keep">Keep order</string>
+    <string name="order_details_copy_actions">Actions are unavailable on this saved copy. They come back once the order is confirmed online.</string>
     <string name="order_details_session_ended">This session has ended. Sign in again to view your orders.</string>
     <string name="order_details_authentication_required">Authentication is required. Sign in again to view this order.</string>
     <string name="order_details_permission_denied">You don\'t have permission to access or modify this order.</string>

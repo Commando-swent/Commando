@@ -675,6 +675,35 @@ class OrderDetailsPaymentScreenTest {
   }
 
   @Test
+  fun ownerUncertainSettlementExplainsPreparationAndStillAllowsAStatusRead() {
+    render(
+        requesterView.copy(
+            viewerId = trip.ownerId,
+            payment =
+                PaymentResult.Success(
+                    payment(PaymentStatus.CONFIRMED)
+                        .copy(
+                            provider = "stripe",
+                            settlement = FinalSettlement(700, 0, RefundStatus.UNCERTAIN),
+                        )
+                ),
+        ),
+        onPaymentRefresh = { events += "refresh" },
+    )
+    val resources = RuntimeEnvironment.getApplication().resources
+    compose
+        .onNodeWithText(resources.getString(R.string.settlement_uncertain_owner))
+        .performScrollTo()
+        .assertExists()
+    compose.onNodeWithText(resources.getString(R.string.settlement_uncertain)).assertDoesNotExist()
+    compose
+        .onNodeWithText(resources.getString(R.string.payment_check_status))
+        .performScrollTo()
+        .performClick()
+    assertEquals(listOf("refresh"), events)
+  }
+
+  @Test
   fun providerSettlementShowsFinalAmountAndPartialRefund() {
     renderPayment(
         PaymentResult.Success(

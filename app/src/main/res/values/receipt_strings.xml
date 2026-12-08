@@ -6,4 +6,5 @@
     <string name="receipt_absent">No receipt attached yet.</string>
     <string name="receipt_failed">Receipt unavailable. Refresh before trying again.</string>
     <string name="receipt_refresh">Refresh receipt</string>
+    <string name="receipt_save_failed">Could not save the receipt. Choose the photo again to retry.</string>
 </resources>

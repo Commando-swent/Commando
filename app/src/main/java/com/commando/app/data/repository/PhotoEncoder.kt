@@ -1,9 +1,14 @@
 package com.commando.app.data.repository
 
-// AI assistance: Claude Code (moved out of ProfilePhotoRepositoryFirestore for #579).
+// AI assistance: Claude Code (moved out of ProfilePhotoRepositoryFirestore for #579);
+// OpenAI Codex (receipt-specific limits, greyscale encoding and bitmap ownership).
 import android.content.ContentResolver
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.ImageDecoder
+import android.graphics.Paint
 import androidx.core.graphics.scale
 import com.commando.app.model.ProfilePhotoSource
 import java.io.ByteArrayOutputStream
@@ -19,9 +24,11 @@ import kotlinx.coroutines.withContext
 class PhotoEncoder(
     private val resolver: ContentResolver,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val maxSide: Int = MAX_SIDE,
+    private val greyscale: Boolean = false,
 ) {
   /**
-   * Scales [source] to at most [MAX_SIDE] pixels per side and compresses it to a JPEG of at most
+   * Scales [source] to at most [maxSide] pixels per side and compresses it to a JPEG of at most
    * [MAX_BYTES] bytes on [ioDispatcher]. Throws when the image cannot be read.
    */
   suspend fun encode(source: ProfilePhotoSource): ByteArray =
@@ -35,21 +42,41 @@ class PhotoEncoder(
             val input = ImageDecoder.createSource(resolver, source.uri)
             ImageDecoder.decodeBitmap(input) { decoder, info, _ ->
               val longest = maxOf(info.size.width, info.size.height)
-              decoder.setTargetSampleSize((longest + MAX_SIDE - 1) / MAX_SIDE)
+              decoder.setTargetSampleSize((longest + maxSide - 1) / maxSide)
               decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             }
           }
         }
-    val scale = minOf(1f, MAX_SIDE.toFloat() / maxOf(bitmap.width, bitmap.height))
+    val scale = minOf(1f, maxSide.toFloat() / maxOf(bitmap.width, bitmap.height))
     val resized =
         bitmap.scale(
             maxOf(1, (bitmap.width * scale).toInt()),
             maxOf(1, (bitmap.height * scale).toInt()),
             filter = true,
         )
-    val output = ByteArrayOutputStream()
-    check(resized.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, output))
-    return output.toByteArray().also { require(it.size in 1..MAX_BYTES) }
+    val encoded =
+        if (greyscale)
+            Bitmap.createBitmap(resized.width, resized.height, Bitmap.Config.ARGB_8888).also {
+                target ->
+              val matrix = ColorMatrix().apply { setSaturation(0f) }
+              val paint = Paint().apply { colorFilter = ColorMatrixColorFilter(matrix) }
+              Canvas(target).drawBitmap(resized, 0f, 0f, paint)
+            }
+        else resized
+    try {
+      val output = ByteArrayOutputStream()
+      val qualities = if (greyscale) listOf(90, 80, 70, 60, 50, 40) else listOf(JPEG_QUALITY)
+      for (quality in qualities) {
+        output.reset()
+        check(encoded.compress(Bitmap.CompressFormat.JPEG, quality, output))
+        if (output.size() in 1..MAX_BYTES) return output.toByteArray()
+      }
+      error("Image exceeds the stored photo limit")
+    } finally {
+      if (encoded !== resized) encoded.recycle()
+      if (resized !== bitmap) resized.recycle()
+      if (source is ProfilePhotoSource.Gallery) bitmap.recycle()
+    }
   }
 
   companion object {

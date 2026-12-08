@@ -3,7 +3,8 @@ package com.commando.app.ui.orders
 import android.content.ActivityNotFoundException
 import android.graphics.Bitmap
 import androidx.activity.compose.LocalActivityResultRegistryOwner
-import androidx.activity.result.*
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
@@ -11,12 +12,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.*
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.core.app.ActivityOptionsCompat
+import com.commando.app.FileProviderTestRule
 import com.commando.app.R
 import com.commando.app.model.ProfilePhotoSource
-import io.mockk.*
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -32,11 +40,13 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [34])
 class ReceiptPanelTest {
   @get:Rule val compose = createComposeRule()
+  @get:Rule val providerPaths = FileProviderTestRule()
   private val resources
     get() = RuntimeEnvironment.getApplication().resources
 
   private var action = ""
   private val shown = MutableStateFlow(ReceiptState())
+  private val pendingResults = mutableListOf<() -> Unit>()
   private var repeatResult: (() -> Unit)? = null
 
   private fun render(state: ReceiptState) {
@@ -56,14 +66,14 @@ class ReceiptPanelTest {
   private fun label(id: Int) = compose.onNodeWithText(resources.getString(id))
 
   private fun entry(
+      dispatchImmediately: Boolean = true,
       pick: (Any?) -> Any? = { input ->
-        if (input == null) Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
-        else android.net.Uri.parse("content://receipt")
-      }
+        if (input is android.net.Uri) true else android.net.Uri.parse("content://receipt")
+      },
   ): ReceiptViewModel {
     val model = mockk<ReceiptViewModel>(relaxed = true)
     every { model.state } returns MutableStateFlow(ReceiptState(visible = true, canWrite = true))
-    every { model.photoOwner() } returns "owner"
+    every { model.beginPhotoSelection() } returns "owner"
     val owner =
         object : ActivityResultRegistryOwner {
           override val activityResultRegistry =
@@ -76,7 +86,8 @@ class ReceiptPanelTest {
                 ) {
                   val result = pick(input)
                   repeatResult = { dispatchResult(requestCode, result) }
-                  dispatchResult(requestCode, result)
+                  pendingResults += requireNotNull(repeatResult)
+                  if (dispatchImmediately) repeatResult?.invoke()
                 }
               }
         }
@@ -89,18 +100,59 @@ class ReceiptPanelTest {
   }
 
   @Test
-  fun cameraAndGalleryResultsKeepThePickerOwnersIdentity() {
+  fun cameraAndGalleryResultsKeepTheirSingleUseSelectionToken() {
     val model = entry()
     label(R.string.profile_photo_camera).performClick()
-    verify(exactly = 1) { model.save("owner", any<ProfilePhotoSource.Camera>()) }
+    verify(exactly = 1) {
+      model.save(
+          "owner",
+          match<ProfilePhotoSource.Gallery> {
+            it.uri.authority == "com.android.sample.receipt-files"
+          },
+      )
+    }
     label(R.string.profile_photo_gallery).performClick()
     repeatResult?.invoke()
-    verify(exactly = 1) { model.save("owner", any<ProfilePhotoSource.Gallery>()) }
+    verify(exactly = 1) {
+      model.save("owner", ProfilePhotoSource.Gallery(android.net.Uri.parse("content://receipt")))
+    }
+  }
+
+  @Test
+  fun delayedCameraResultCannotBorrowTheNewerGalleryToken() {
+    val model = entry(dispatchImmediately = false)
+    every { model.beginPhotoSelection() } returnsMany listOf("camera-token", "gallery-token")
+    label(R.string.profile_photo_camera).performClick()
+    label(R.string.profile_photo_gallery).performClick()
+    pendingResults[0]()
+    pendingResults[1]()
+    verify(exactly = 1) {
+      model.save(
+          "camera-token",
+          match<ProfilePhotoSource.Gallery> {
+            it.uri.authority == "com.android.sample.receipt-files"
+          },
+      )
+    }
+    verify(exactly = 0) {
+      model.save(
+          "gallery-token",
+          match<ProfilePhotoSource.Gallery> {
+            it.uri.authority == "com.android.sample.receipt-files"
+          },
+      )
+    }
+    verify(exactly = 1) {
+      model.save(
+          "gallery-token",
+          ProfilePhotoSource.Gallery(android.net.Uri.parse("content://receipt")),
+      )
+    }
   }
 
   @Test
   fun cancellingEitherPickerDoesNotSaveAnImage() {
-    val model = entry { null }
+    val model = entry { if (it is android.net.Uri) false else null }
     label(R.string.profile_photo_camera).performClick()
     label(R.string.profile_photo_gallery).performClick()
     verify(exactly = 0) { model.save(any(), any()) }
@@ -109,7 +161,7 @@ class ReceiptPanelTest {
   @Test
   fun endingTheSessionBeforeThePickerOpensDoesNotSubmit() {
     val model = entry()
-    every { model.photoOwner() } returns null
+    every { model.beginPhotoSelection() } returns null
     label(R.string.profile_photo_camera).performClick()
     verify(exactly = 0) { model.save(any(), any()) }
   }
@@ -142,11 +194,31 @@ class ReceiptPanelTest {
 
   @Test
   fun failureOffersRefreshWithoutClaimingTheReceiptIsAbsent() {
-    render(ReceiptState(visible = true, failed = true))
+    render(
+        ReceiptState(
+            visible = true,
+            failure = ReceiptFailure.Load(com.commando.app.data.repository.OrderError.Unknown),
+        )
+    )
     label(R.string.receipt_failed).assertExists()
     label(R.string.receipt_absent).assertDoesNotExist()
     label(R.string.receipt_refresh).performClick()
     assertEquals("refresh", action)
+  }
+
+  @Test
+  fun saveFailureExplainsThatThePhotoMustBeSelectedAgain() {
+    render(
+        ReceiptState(
+            visible = true,
+            canWrite = true,
+            failure =
+                ReceiptFailure.Save(com.commando.app.data.repository.OrderError.PermissionDenied),
+        )
+    )
+    label(R.string.receipt_save_failed).assertExists()
+    label(R.string.receipt_failed).assertDoesNotExist()
+    label(R.string.receipt_absent).assertDoesNotExist()
   }
 
   @Test
@@ -167,7 +239,12 @@ class ReceiptPanelTest {
   @Test
   @Config(qualifiers = "fr-rFR")
   fun frenchReceiptHasLocalizedFeedback() {
-    render(ReceiptState(visible = true, failed = true))
+    render(
+        ReceiptState(
+            visible = true,
+            failure = ReceiptFailure.Load(com.commando.app.data.repository.OrderError.Unknown),
+        )
+    )
     label(R.string.receipt_title).assertTextEquals("Ticket de caisse")
     label(R.string.receipt_failed).assertExists()
   }

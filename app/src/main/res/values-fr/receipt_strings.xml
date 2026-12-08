@@ -6,4 +6,5 @@
     <string name="receipt_absent">Aucun ticket ajouté pour le moment.</string>
     <string name="receipt_failed">Ticket indisponible. Actualisez avant de réessayer.</string>
     <string name="receipt_refresh">Actualiser le ticket</string>
+    <string name="receipt_save_failed">Impossible d’enregistrer le ticket. Choisissez à nouveau la photo pour réessayer.</string>
 </resources>

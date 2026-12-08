@@ -1,54 +1,114 @@
 package com.commando.app.ui.orders
 
+// AI assistance: OpenAI Codex (receipt rendering, full-resolution picker and eligibility tokens).
+
 import android.content.ActivityNotFoundException
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts.*
+import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
+import androidx.activity.result.contract.ActivityResultContracts.TakePicture
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.*
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import com.commando.app.R
 import com.commando.app.model.ProfilePhotoSource
+import java.io.File
+import java.io.IOException
 
-/** Activity results carry the picker owner's identity to reject photos from an ended session. */
+/**
+ * Picker results carry a single-use eligibility token; camera capture preserves full resolution.
+ */
 @Composable
 internal fun ReceiptEntry(model: ReceiptViewModel) {
   val state by model.state.collectAsState()
-  var selectedBy by rememberSaveable { mutableStateOf<String?>(null) }
-  fun accept(source: ProfilePhotoSource?) {
-    val owner = selectedBy
-    selectedBy = null
-    if (owner != null && source != null) model.save(owner, source)
+  val context = LocalContext.current
+  var cameraUri by rememberSaveable { mutableStateOf<String?>(null) }
+  var cameraToken by rememberSaveable { mutableStateOf<String?>(null) }
+  var galleryToken by rememberSaveable { mutableStateOf<String?>(null) }
+  fun accept(token: String?, source: ProfilePhotoSource?) {
+    if (token != null && source != null) model.save(token, source)
   }
   val camera =
-      rememberLauncherForActivityResult(TakePicturePreview()) {
-        accept(it?.let(ProfilePhotoSource::Camera))
+      rememberLauncherForActivityResult(TakePicture()) { saved ->
+        val uri = cameraUri?.let(Uri::parse)
+        cameraUri = null
+        val token = cameraToken
+        cameraToken = null
+        if (saved && uri != null) accept(token, ProfilePhotoSource.Gallery(uri))
+        else {
+          uri?.let { context.contentResolver.delete(it, null, null) }
+          accept(token, null)
+        }
       }
   val gallery =
       rememberLauncherForActivityResult(PickVisualMedia()) {
-        accept(it?.let(ProfilePhotoSource::Gallery))
+        val token = galleryToken
+        galleryToken = null
+        accept(token, it?.let(ProfilePhotoSource::Gallery))
       }
+  fun launchFailure() {
+    cameraUri?.let { context.contentResolver.delete(Uri.parse(it), null, null) }
+    cameraUri = null
+    cameraToken = null
+    galleryToken = null
+    model.photoFailure()
+  }
   fun launch(useCamera: Boolean) {
-    selectedBy = model.photoOwner() ?: return
+    val token = model.beginPhotoSelection() ?: return
     try {
-      if (useCamera) camera.launch(null)
-      else gallery.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
+      if (useCamera) {
+        cameraToken = token
+        val uri = newReceiptCameraUri(context)
+        cameraUri = uri.toString()
+        camera.launch(uri)
+      } else {
+        galleryToken = token
+        gallery.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
+      }
     } catch (_: ActivityNotFoundException) {
-      selectedBy = null
-      model.photoFailure()
+      launchFailure()
     } catch (_: SecurityException) {
-      selectedBy = null
-      model.photoFailure()
+      launchFailure()
+    } catch (_: IOException) {
+      launchFailure()
     }
   }
   ReceiptPanel(state, model::refresh, { launch(true) }, { launch(false) })
+}
+
+/** Private cache is the only camera path exposed by the non-exported FileProvider. */
+private fun newReceiptCameraUri(context: android.content.Context): Uri {
+  val directory =
+      File(context.cacheDir, "receipt-camera").apply {
+        if (!mkdirs() && !isDirectory) throw IOException("Camera cache is unavailable")
+      }
+  val cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+  directory.listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.delete() }
+  val file = File.createTempFile("receipt-", ".jpg", directory)
+  return FileProvider.getUriForFile(context, "${context.packageName}.receipt-files", file)
 }
 
 /**
@@ -80,7 +140,10 @@ fun ReceiptPanel(
     }
     if (state.failed)
         Text(
-            stringResource(R.string.receipt_failed),
+            stringResource(
+                if (state.failure is ReceiptFailure.Save) R.string.receipt_save_failed
+                else R.string.receipt_failed
+            ),
             Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             color = MaterialTheme.colorScheme.error,
         )

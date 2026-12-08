@@ -40,8 +40,19 @@ import com.commando.app.data.repository.OrderError
 import com.commando.app.data.repository.PaymentError
 import com.commando.app.data.repository.PaymentResult
 import com.commando.app.data.repository.RatingError
-import com.commando.app.model.*
+import com.commando.app.model.COMMANDO_CANCELLATION_GRACE
+import com.commando.app.model.Location
+import com.commando.app.model.Order
+import com.commando.app.model.OrderDecision
+import com.commando.app.model.OrderItem
+import com.commando.app.model.OrderStatus
+import com.commando.app.model.Payment
+import com.commando.app.model.PaymentStatus
+import com.commando.app.model.Rating
 import com.commando.app.model.RefundStatus
+import com.commando.app.model.Trip
+import com.commando.app.model.TripStatus
+import com.commando.app.model.totalCents
 import com.commando.app.ui.chat.OrderChatEntry
 import com.commando.app.ui.theme.RatingAmber
 import com.commando.app.ui.theme.SampleAppTheme
@@ -503,12 +514,7 @@ private fun OrderPaymentStatus(
         if (settlement.refundedCents > 0)
             Text(stringResource(R.string.payment_partial_refunded, money(settlement.refundedCents)))
         val pendingLabel =
-            when (settlement.status) {
-              RefundStatus.PENDING -> R.string.settlement_pending
-              RefundStatus.FAILED -> R.string.settlement_failed
-              RefundStatus.UNCERTAIN -> R.string.settlement_uncertain
-              RefundStatus.CONFIRMED -> null
-            }
+            settlementHint(settlement.status, state.viewerId == state.order.requesterId)
         pendingLabel?.let {
           Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
@@ -565,6 +571,16 @@ private fun OrderPaymentStatus(
 }
 
 /** Selectors shared by refund UI and its tests. */
+/** Owners observe the status; requester recovery and owner preparation are distinct actions. */
+private fun settlementHint(status: RefundStatus, requester: Boolean): Int? =
+    when (status) {
+      RefundStatus.PENDING -> R.string.settlement_pending
+      RefundStatus.FAILED -> R.string.settlement_failed
+      RefundStatus.UNCERTAIN ->
+          if (requester) R.string.settlement_uncertain else R.string.settlement_uncertain_owner
+      RefundStatus.CONFIRMED -> null
+    }
+
 object OrderRefundTestTags {
   const val STATUS = "order_refund_status"
   const val REFRESH = "order_refund_refresh"

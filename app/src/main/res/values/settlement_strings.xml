@@ -3,4 +3,5 @@
     <string name="settlement_failed">Partial refund failed. The Commando can retry when preparing handoff.</string>
     <string name="settlement_uncertain">Partial refund not confirmed. Refresh its status.</string>
     <string name="settlement_refresh_failed">Status refresh failed. The last known payment is shown. Check its status again.</string>
+    <string name="settlement_uncertain_owner">Partial refund not confirmed. Prepare handoff to retry it.</string>
 </resources>

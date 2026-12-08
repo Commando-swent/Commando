@@ -27,8 +27,8 @@ import com.commando.app.data.repository.DeliveryProgressRepository
 import com.commando.app.data.repository.HandoffDetailsRepository
 import com.commando.app.data.repository.OrderProblemRepository
 import com.commando.app.data.repository.PaymentRepository
-import com.commando.app.data.repository.PhotoEncoder
 import com.commando.app.data.repository.RatingRepository
+import com.commando.app.data.repository.ReceiptPhotoEncoder
 import com.commando.app.data.repository.ReceiptRepository
 import com.commando.app.model.OrderStatus
 import com.commando.app.ui.orders.CheckoutScreen
@@ -198,7 +198,13 @@ internal fun NavGraphBuilder.ordersRoutes(
     }
     val state by model.uiState.collectAsState()
     val context = LocalContext.current
-    val encoder = remember(context) { PhotoEncoder(context.applicationContext.contentResolver) }
+    val encoder =
+        remember(context) {
+          ReceiptPhotoEncoder(
+              context.applicationContext.contentResolver,
+              cameraAuthority = "${context.packageName}.receipt-files",
+          )
+        }
     val receipt: ReceiptViewModel? =
         callbacks.receiptFactory?.let { factory ->
           viewModel(viewModelStoreOwner = entry) {

@@ -62,6 +62,7 @@ import com.commando.app.model.OrderItem
 import com.commando.app.model.Product
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
+import com.commando.app.ui.components.CachedDataLabel
 import com.commando.app.ui.components.formatTripTime
 import com.commando.app.ui.orders.money
 import com.commando.app.ui.theme.SampleAppTheme
@@ -136,7 +137,9 @@ fun CatalogueScreen(
   // A failed page waits for its Retry button instead of being requested again on every scroll.
   val canAutoLoad =
       state.tab == CatalogueTab.CATALOGUE &&
+          !state.offline &&
           loaded?.canLoadMore == true &&
+          loaded.confirmedAt == null &&
           loaded.loadMoreError == null
   val snackbar = remember { SnackbarHostState() }
   FavouriteNoticeEffect(state.favouriteNotice, snackbar, browseActions)
@@ -170,6 +173,7 @@ fun CatalogueScreen(
           verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         item(key = "header") { CatalogueHeader(state, onQueryChange, browseActions) }
+        if (state.pendingOrder) item(key = "pending_order") { PendingOrderNote() }
         val rowActions =
             ProductRowActions(onAdd, onIncrease, onDecrease, browseActions.onToggleFavourite)
         if (state.tab == CatalogueTab.FAVOURITES) {
@@ -177,8 +181,14 @@ fun CatalogueScreen(
         } else {
           val content = state.content
           if (content is CatalogueContent.Loaded && content.products.isNotEmpty()) {
-            catalogueProducts(state, content, rowActions, onLoadMore)
+            catalogueProducts(state, content, rowActions, onLoadMore, onRetry)
           } else {
+            // Search is disabled offline: say why, even before any page is loaded. A saved empty
+            // result keeps its confirmation time and, online, its Retry.
+            val confirmedAt = (content as? CatalogueContent.Loaded)?.confirmedAt
+            if (state.offline || confirmedAt != null) {
+              item(key = "offline") { OfflinePagesNote(state.offline, confirmedAt, onRetry) }
+            }
             catalogueStatus(content, onClearSearch, onRetry) {
               browseActions.onSelectCategory(null)
             }
@@ -191,6 +201,19 @@ fun CatalogueScreen(
     }
     CatalogueBottomBar(state, onContinue)
   }
+}
+
+/** Explains the locked basket; Continue opens Review, where the order is retried (#620). */
+@Composable
+private fun PendingOrderNote() {
+  Text(
+      stringResource(R.string.catalogue_pending_order),
+      ListItemPadding.testTag(CatalogueTestTags.PENDING_ORDER).semantics {
+        liveRegion = LiveRegionMode.Polite
+      },
+      style = catalogueText(13),
+      color = MaterialTheme.colorScheme.error,
+  )
 }
 
 /** Shows feedback once; only successful removals expose Undo. */
@@ -344,8 +367,12 @@ private fun LazyListScope.catalogueProducts(
     content: CatalogueContent.Loaded,
     rows: ProductRowActions,
     onLoadMore: () -> Unit,
+    onRetry: () -> Unit,
 ) {
   val loaded = content.products
+  if (state.offline || content.confirmedAt != null) {
+    item(key = "offline") { OfflinePagesNote(state.offline, content.confirmedAt, onRetry) }
+  }
   item(key = "label") { ResultsLabel(content) }
   if (content.category == OTHER_CATEGORY) {
     item(key = "other_hint") {
@@ -386,13 +413,40 @@ private fun LazyListScope.catalogueProducts(
               style = catalogueText(14),
               color = MaterialTheme.colorScheme.error,
           )
-          SecondaryPillButton(
-              stringResource(R.string.catalogue_retry),
-              onLoadMore,
-              Modifier.testTag(CatalogueTestTags.LOAD_MORE),
-          )
+          if (!state.offline)
+              SecondaryPillButton(
+                  stringResource(R.string.catalogue_retry),
+                  onLoadMore,
+                  Modifier.testTag(CatalogueTestTags.LOAD_MORE),
+              )
         }
       }
+}
+
+/** Loaded pages stay usable offline; a session copy also says when it was confirmed (#620). */
+@Composable
+private fun OfflinePagesNote(
+    offline: Boolean,
+    confirmedAt: java.time.Instant?,
+    onRetry: () -> Unit,
+) {
+  val muted = MaterialTheme.colorScheme.onSurfaceVariant
+  Column(
+      ListItemPadding.testTag(CatalogueTestTags.OFFLINE).semantics(mergeDescendants = true) {
+        liveRegion = LiveRegionMode.Polite
+      }
+  ) {
+    confirmedAt?.let { CachedDataLabel(it) }
+    if (offline)
+        Text(stringResource(R.string.catalogue_offline), style = catalogueText(13), color = muted)
+    // Online, a copy is shown because a read failed: it can be read again.
+    else
+        SecondaryPillButton(
+            stringResource(R.string.catalogue_retry),
+            onRetry,
+            Modifier.testTag(CatalogueTestTags.OFFLINE_RETRY),
+        )
+  }
 }
 
 private fun LazyListScope.productRows(
@@ -412,6 +466,8 @@ private fun LazyListScope.productRows(
             if (state.favourites is FavouritesContent.Loaded) state.isFavourite(product.id)
             else null,
         favouriteEnabled = product.id !in state.pendingFavourites,
+        // The basket is locked while an order may already be sent.
+        enabled = !state.pendingOrder,
         onToggleFavourite = { rows.onToggleFavourite(product.id) },
     )
   }

@@ -12,6 +12,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
+import com.commando.app.data.cache.SessionCache
 import com.commando.app.data.repository.PhotoEncoder
 import com.commando.app.data.repository.ProductRepository
 import com.commando.app.data.repository.ProductRepositoryFirestore
@@ -33,6 +34,7 @@ import com.commando.app.ui.trips.TripDetailsViewModel
 import com.commando.app.ui.trips.formatTripDeparture
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
 /**
@@ -45,6 +47,19 @@ internal fun NavGraphBuilder.orderFlowRoutes(
     tripRepository: TripRepository,
     productRepository: ProductRepository?,
     online: StateFlow<Boolean> = MutableStateFlow(true),
+    cache: SessionCache?,
+) {
+  catalogueRoute(navController, orders, tripRepository, productRepository, online, cache)
+  reviewOrderRoute(navController, orders, tripRepository, online)
+}
+
+private fun NavGraphBuilder.catalogueRoute(
+    navController: NavHostController,
+    orders: SessionOrderViewModel,
+    tripRepository: TripRepository,
+    productRepository: ProductRepository?,
+    online: StateFlow<Boolean>,
+    cache: SessionCache?,
 ) {
   composable(
       route = CommandoScreens.Catalogue.route,
@@ -63,6 +78,10 @@ internal fun NavGraphBuilder.orderFlowRoutes(
                 tripRepository,
                 productRepository ?: ProductRepositoryFirestore(),
                 draft,
+                cache = cache,
+                online = online,
+                // Only new orders keep an intent; an edit never locks on one.
+                pendingIntent = if (editId == null) orders.pendingIntent(tripId) else flowOf(false),
             )
           }
       CatalogueRoute(
@@ -79,6 +98,14 @@ internal fun NavGraphBuilder.orderFlowRoutes(
       )
     }
   }
+}
+
+private fun NavGraphBuilder.reviewOrderRoute(
+    navController: NavHostController,
+    orders: SessionOrderViewModel,
+    tripRepository: TripRepository,
+    online: StateFlow<Boolean>,
+) {
   composable(
       route = CommandoScreens.ReviewOrder.route,
       arguments = orderFlowArguments(),

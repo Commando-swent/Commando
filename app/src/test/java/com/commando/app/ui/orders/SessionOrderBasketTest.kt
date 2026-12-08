@@ -13,6 +13,7 @@ import com.commando.app.model.authentication.FakeAuthRepository
 import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -111,5 +112,21 @@ class SessionOrderBasketTest {
     session().draftFor("trip-1").apply { items.forEach(::addItem) }
     advanceUntilIdle()
     assertEquals(items, session().draftFor("trip-1").draft.value.items)
+  }
+
+  /** The Catalogue's lock follows this account's saved intent for that trip only (#620). */
+  @Test
+  fun pendingIntentFollowsTheSavedIntentOfThisAccountAndTrip() = runTest {
+    val draft = OrderDraft("trip-1", listOf(milk), 150)
+    assertEquals(false, session().pendingIntent("trip-1").first())
+    saved[orderIntentKey("trip-1")] = draft.toSavedState("alice", "intent-1")
+    assertEquals(true, session().pendingIntent("trip-1").first())
+    assertEquals(false, session().pendingIntent("trip-2").first())
+    assertEquals(false, session("bob").pendingIntent("trip-1").first())
+    // A saved entry naming another trip never locks this one.
+    saved[orderIntentKey("trip-2")] = draft.toSavedState("alice", "intent-1")
+    assertEquals(false, session().pendingIntent("trip-2").first())
+    saved[orderIntentKey("trip-1")] = null
+    assertEquals(false, session().pendingIntent("trip-1").first())
   }
 }

@@ -320,6 +320,8 @@ internal fun CatalogueProductRow(
     favourite: Boolean? = null,
     favouriteEnabled: Boolean = true,
     onToggleFavourite: () -> Unit = {},
+    /** False disables Add, + and -, such as while an order may already be sent. */
+    enabled: Boolean = true,
 ) {
   val c = MaterialTheme.colorScheme
   Row(
@@ -360,7 +362,7 @@ internal fun CatalogueProductRow(
           color = c.onSurfaceVariant,
       )
     }
-    QuantityControl(product, quantity, onAdd, onIncrease, onDecrease)
+    QuantityControl(product, quantity, onAdd, onIncrease, onDecrease, enabled)
   }
 }
 
@@ -372,6 +374,7 @@ private fun QuantityControl(
     onAdd: () -> Unit,
     onIncrease: () -> Unit,
     onDecrease: () -> Unit,
+    enabled: Boolean,
 ) {
   val c = MaterialTheme.colorScheme
   Row(
@@ -388,6 +391,7 @@ private fun QuantityControl(
           c.onPrimary,
           onAdd,
           Modifier.testTag(CatalogueTestTags.add(product.id)),
+          enabled = enabled,
       )
       return@Row
     }
@@ -401,7 +405,9 @@ private fun QuantityControl(
         if (last) c.errorContainer else c.surfaceContainerHigh,
         if (last) c.onErrorContainer else c.onSurface,
         onDecrease,
+        Modifier.testTag(CatalogueTestTags.decrease(product.id)),
         border = if (last) null else BorderStroke(1.dp, c.outlineVariant),
+        enabled = enabled,
     )
     AnimatedContent(
         targetState = quantity,
@@ -428,7 +434,7 @@ private fun QuantityControl(
         c.onPrimary,
         onIncrease,
         Modifier.testTag(CatalogueTestTags.increase(product.id)),
-        enabled = quantity < Int.MAX_VALUE,
+        enabled = enabled && quantity < Int.MAX_VALUE,
     )
   }
 }

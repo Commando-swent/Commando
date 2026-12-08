@@ -89,6 +89,17 @@ returns `NetworkError`, the screen shows that copy with its `confirmedAt`, also 
 any other error drops it. Reconnecting reads the list again. A list read after the session ended is
 neither saved nor shown. My orders and Order details follow the same rule with their own keys.
 
+## Catalogue pages
+
+<!-- AI assistance: Claude Code (#620). -->
+
+`CatalogueViewModel` keeps each confirmed result, with the pages loaded so far, under its trip,
+store, category and query. When a first-page read fails with `NetworkError` or `Unknown`, it shows
+that copy with its `confirmedAt`; `PermissionDenied` drops it. It reuses the Trip Details entry for
+the trip. Offline, search, category changes and loading more are refused, and reconnecting reads
+the copy again. The basket is not cached here: it lives in the order session's saved state, for the
+same account only.
+
 ## Trips across accounts
 
 <!-- AI assistance: Claude Code (#463). -->

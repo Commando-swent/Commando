@@ -62,7 +62,7 @@ class TripDetailsViewModel(
   val uiState: StateFlow<TripDetailsUiState> = mutableState.asStateFlow()
   private var reloadAfterWrite = false
   private var loadJob: Job? = null
-  private val key = SessionCache.key<Trip>("trip-details/$tripId")
+  private val key = tripDetailsKey(tripId)
   private val session = currentUserId?.let(::SessionGuard)
   private val mutablePublicName = MutableStateFlow<Pair<String, String?>?>(null)
   /** Owner UID paired with its public name; null or a missing name uses the screen's fallback. */
@@ -259,3 +259,6 @@ class TripDetailsViewModel(
     }
   }
 }
+
+/** The session copy of a confirmed trip, shared with the catalogue (#620). */
+internal fun tripDetailsKey(tripId: String) = SessionCache.key<Trip>("trip-details/$tripId")

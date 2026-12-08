@@ -3,6 +3,7 @@ package com.commando.app.ui.orders
 // AI assistance: OpenAI Codex (#232).
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.lifecycle.SavedStateHandle
 import com.commando.app.R
 import com.commando.app.data.repository.*
 import com.commando.app.data.repository.FakeOrderRepository
@@ -64,7 +65,8 @@ class ReviewOrderEditTest {
   private val opened = mutableListOf<String>()
 
   private fun show(repository: OrderRepository) {
-    model = ReviewOrderViewModel(repository, shared, "saved")
+    model =
+        ReviewOrderViewModel(repository, shared, "saved", OrderIntents(SavedStateHandle(), null))
     compose.setContent { SampleAppTheme { ReviewOrderRoute(model, trip, {}, {}, opened::add) } }
   }
 
@@ -120,8 +122,10 @@ class ReviewOrderEditTest {
     var calls = 0
     val repo =
         object : OrderRepository by fake {
-          override suspend fun createOrder(draft: OrderDraft): OrderResult<Order> =
-              error("Editing must not create")
+          override suspend fun createOrder(
+              draft: OrderDraft,
+              intentId: String?,
+          ): OrderResult<Order> = error("Editing must not create")
 
           override suspend fun editOrder(
               orderId: String,

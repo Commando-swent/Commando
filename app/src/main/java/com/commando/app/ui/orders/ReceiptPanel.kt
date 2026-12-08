@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import androidx.core.net.toUri
 import com.commando.app.R
 import com.commando.app.model.ProfilePhotoSource
 import java.io.File
@@ -53,7 +54,7 @@ internal fun ReceiptEntry(model: ReceiptViewModel) {
   }
   val camera =
       rememberLauncherForActivityResult(TakePicture()) { saved ->
-        val uri = cameraUri?.let(Uri::parse)
+        val uri = cameraUri?.toUri()
         cameraUri = null
         val token = cameraToken
         cameraToken = null
@@ -70,7 +71,7 @@ internal fun ReceiptEntry(model: ReceiptViewModel) {
         accept(token, it?.let(ProfilePhotoSource::Gallery))
       }
   fun launchFailure() {
-    cameraUri?.let { context.contentResolver.delete(Uri.parse(it), null, null) }
+    cameraUri?.let { context.contentResolver.delete(it.toUri(), null, null) }
     cameraUri = null
     cameraToken = null
     galleryToken = null
@@ -106,7 +107,13 @@ private fun newReceiptCameraUri(context: android.content.Context): Uri {
         if (!mkdirs() && !isDirectory) throw IOException("Camera cache is unavailable")
       }
   val cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
-  directory.listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.delete() }
+  directory
+      .listFiles()
+      ?.filter { it.lastModified() < cutoff }
+      ?.forEach {
+        if (!it.delete() && it.exists())
+            throw IOException("Expired camera capture could not be removed")
+      }
   val file = File.createTempFile("receipt-", ".jpg", directory)
   return FileProvider.getUriForFile(context, "${context.packageName}.receipt-files", file)
 }

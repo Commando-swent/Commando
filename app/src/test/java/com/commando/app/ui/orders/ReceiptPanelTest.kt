@@ -178,6 +178,33 @@ class ReceiptPanelTest {
   }
 
   @Test
+  fun expiredCameraFilesAreRemovedWithoutDeletingFreshCaptures() {
+    val context = RuntimeEnvironment.getApplication()
+    val directory = java.io.File(context.cacheDir, "receipt-camera").apply { mkdirs() }
+    val old =
+        java.io.File(directory, "expired.jpg").apply {
+          writeText("old")
+          setLastModified(1L)
+        }
+    val fresh = java.io.File(directory, "fresh.jpg").apply { writeText("fresh") }
+    entry()
+    label(R.string.profile_photo_camera).performClick()
+    assertEquals(false, old.exists())
+    assertEquals(true, fresh.exists())
+  }
+
+  @Test
+  fun unavailablePrivateCameraStorageReportsFailureWithoutSaving() {
+    java.io
+        .File(RuntimeEnvironment.getApplication().cacheDir, "receipt-camera")
+        .writeText("not a directory")
+    val model = entry()
+    label(R.string.profile_photo_camera).performClick()
+    verify(exactly = 1) { model.photoFailure() }
+    verify(exactly = 0) { model.save(any(), any()) }
+  }
+
+  @Test
   fun loadingDisablesRefreshAndPhotoActions() {
     render(ReceiptState(visible = true, canWrite = true, loading = true))
     label(R.string.receipt_loading).assertExists()

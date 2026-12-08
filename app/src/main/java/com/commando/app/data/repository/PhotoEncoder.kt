@@ -9,6 +9,7 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.ImageDecoder
 import android.graphics.Paint
+import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
 import com.commando.app.model.ProfilePhotoSource
 import java.io.ByteArrayOutputStream
@@ -56,8 +57,7 @@ class PhotoEncoder(
         )
     val encoded =
         if (greyscale)
-            Bitmap.createBitmap(resized.width, resized.height, Bitmap.Config.ARGB_8888).also {
-                target ->
+            createBitmap(resized.width, resized.height, Bitmap.Config.ARGB_8888).also { target ->
               val matrix = ColorMatrix().apply { setSaturation(0f) }
               val paint = Paint().apply { colorFilter = ColorMatrixColorFilter(matrix) }
               Canvas(target).drawBitmap(resized, 0f, 0f, paint)

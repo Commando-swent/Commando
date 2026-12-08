@@ -49,4 +49,5 @@
     <string name="trips_presets_delete">Delete</string>
     <string name="trips_presets_name_label">Name (up to 40 characters)</string>
     <string name="trips_presets_error">Saved searches could not be updated.</string>
+    <string name="trips_presets_duplicate">You already have a saved search with this name. Choose another name.</string>
 </resources>

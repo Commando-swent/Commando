@@ -20,3 +20,7 @@ data class SavedTripSearch(
 /** The trimmed preset name, or null when it is blank or longer than the maximum. */
 fun normalizedSearchName(name: String): String? =
     name.trim().takeIf { it.isNotEmpty() && it.length <= SAVED_SEARCH_NAME_MAX_LENGTH }
+
+/** True when [a] and [b] name the same preset: case and whitespace are ignored. */
+fun sameSearchName(a: String, b: String): Boolean =
+    a.filterNot(Char::isWhitespace).equals(b.filterNot(Char::isWhitespace), ignoreCase = true)

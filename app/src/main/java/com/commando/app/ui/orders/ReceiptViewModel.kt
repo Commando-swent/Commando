@@ -50,18 +50,18 @@ class ReceiptViewModel(
   init {
     viewModelScope.launch { sessionChanges.collect { if (session.hasEnded(it)) clear() } }
     viewModelScope.launch {
-      details.collect {
-        content = it as? OrderDetailsUiState.Content
-        val current = content
+      details.collect { current ->
         if (
             !valid() ||
-                current?.live != true ||
+                current !is OrderDetailsUiState.Content ||
+                !current.live ||
                 !current.isChatParticipant ||
                 current.viewerId != session.initialUserId ||
                 current.order.id != orderId
         )
             clear()
         else {
+          content = current
           val first = !state.value.visible
           mutable.value =
               state.value.copy(
@@ -79,6 +79,7 @@ class ReceiptViewModel(
 
   private fun clear() {
     generation++
+    content = null
     job?.cancel()
     job = null
     mutable.value = ReceiptState()
@@ -114,7 +115,7 @@ class ReceiptViewModel(
   /** Saves only a photo selected by this still-active Commando session. */
   fun save(selectedBy: String, source: ProfilePhotoSource) {
     if (photoOwner() != selectedBy) return
-    val tripId = content?.trip?.id ?: return
+    val tripId = (content ?: return).trip.id
     mutable.value = state.value.copy(saving = true, failed = false)
     run {
       val bytes = encode(source)

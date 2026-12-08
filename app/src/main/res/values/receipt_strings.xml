@@ -1,9 +1,0 @@
-<resources>
-    <string name="receipt_title">Shopping receipt</string>
-    <string name="receipt_image">Photo of the shopping receipt</string>
-    <string name="receipt_loading">Loading receipt…</string>
-    <string name="receipt_saving">Saving receipt…</string>
-    <string name="receipt_absent">No receipt attached yet.</string>
-    <string name="receipt_failed">Receipt unavailable. Refresh before trying again.</string>
-    <string name="receipt_refresh">Refresh receipt</string>
-</resources>

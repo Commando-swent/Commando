@@ -7,9 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -27,9 +25,7 @@ import com.commando.app.data.repository.DeliveryProgressRepository
 import com.commando.app.data.repository.HandoffDetailsRepository
 import com.commando.app.data.repository.OrderProblemRepository
 import com.commando.app.data.repository.PaymentRepository
-import com.commando.app.data.repository.PhotoEncoder
 import com.commando.app.data.repository.RatingRepository
-import com.commando.app.data.repository.ReceiptRepository
 import com.commando.app.model.OrderStatus
 import com.commando.app.ui.orders.CheckoutScreen
 import com.commando.app.ui.orders.CheckoutViewModel
@@ -51,8 +47,6 @@ import com.commando.app.ui.orders.OrderNegotiationViewModel
 import com.commando.app.ui.orders.OrderProblemPanel
 import com.commando.app.ui.orders.OrderProblemViewModel
 import com.commando.app.ui.orders.ProblemOrder
-import com.commando.app.ui.orders.ReceiptEntry
-import com.commando.app.ui.orders.ReceiptViewModel
 import com.commando.app.ui.orders.ShoppingChecklistScreen
 import com.commando.app.ui.orders.ShoppingChecklistViewModel
 import com.commando.app.ui.orders.withNegotiation
@@ -71,7 +65,6 @@ internal data class OrdersRouteCallbacks(
     val deliveryFactory: ((() -> String?) -> DeliveryProgressRepository)?,
     val problemFactory: ((() -> String?) -> OrderProblemRepository)?,
     val handoffFactory: ((() -> String?) -> HandoffDetailsRepository)? = null,
-    val receiptFactory: ((() -> String?) -> ReceiptRepository)? = null,
 )
 
 /**
@@ -197,25 +190,8 @@ internal fun NavGraphBuilder.ordersRoutes(
       }
     }
     val state by model.uiState.collectAsState()
-    val context = LocalContext.current
-    val encoder = remember(context) { PhotoEncoder(context.applicationContext.contentResolver) }
-    val receipt: ReceiptViewModel? =
-        callbacks.receiptFactory?.let { factory ->
-          viewModel(viewModelStoreOwner = entry) {
-            ReceiptViewModel(
-                orderId,
-                factory,
-                orders::currentUserId,
-                orders.sessionChanges,
-                model.uiState,
-                encoder::encode,
-            )
-          }
-        }
-    receipt?.let { RefreshOnResume(it, it::refresh) }
     val ratingState by model.ratingState.collectAsState()
     OrderDetailsScreen(
-        receipt = receipt?.let { controller -> { ReceiptEntry(controller) } },
         handoff =
             handoff?.let { controller ->
               {

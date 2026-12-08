@@ -613,6 +613,41 @@ class OrderDetailsPaymentScreenTest {
   }
 
   @Test
+  fun failedSettlementRefreshKeepsTheKnownOutcomeAndOffersRetry() {
+    val partial =
+        payment(PaymentStatus.CONFIRMED)
+            .copy(
+                provider = "stripe",
+                settlement = FinalSettlement(700, 0, RefundStatus.UNCERTAIN),
+            )
+    render(
+        requesterView.copy(
+            payment = PaymentResult.Success(partial),
+            paymentRefreshError = PaymentError.UNKNOWN,
+        ),
+        onPaymentRefresh = { events += "refresh" },
+    )
+    val resources = RuntimeEnvironment.getApplication().resources
+    compose
+        .onNodeWithText(resources.getString(R.string.settlement_refresh_failed))
+        .performScrollTo()
+        .assertExists()
+    compose
+        .onNodeWithText(resources.getString(R.string.payment_final_total, "CHF 7.00"))
+        .performScrollTo()
+        .assertExists()
+    compose
+        .onNodeWithText(resources.getString(R.string.settlement_uncertain))
+        .performScrollTo()
+        .assertExists()
+    compose
+        .onNodeWithText(resources.getString(R.string.payment_check_status))
+        .performScrollTo()
+        .performClick()
+    assertEquals(listOf("refresh"), events)
+  }
+
+  @Test
   fun unresolvedPartialRefundNeverUsesCancellationOrConfirmationCopy() {
     val partial =
         payment(PaymentStatus.CONFIRMED)

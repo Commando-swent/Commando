@@ -524,6 +524,12 @@ private fun OrderPaymentStatus(
                 )
               }
     }
+    if (state.paymentRefreshError != null) {
+      Text(
+          stringResource(R.string.settlement_refresh_failed),
+          Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+      )
+    }
     if (state.paymentUnresolved && state.awaitsHandoffPayment) {
       Text(
           stringResource(R.string.payment_cancellation_wait),

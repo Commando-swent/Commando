@@ -437,24 +437,7 @@ class OrderDetailsViewModel(
       mutableState.value = content.copy(refund = RefundUiState.Loading)
     }
     paymentReadJob = viewModelScope.launch {
-      if (reconcileSettlement) {
-        val recovery =
-            try {
-              repository.getRefund(orderId)
-            } catch (cancelled: CancellationException) {
-              throw cancelled
-            } catch (failure: Exception) {
-              currentCoroutineContext().ensureActive()
-              PaymentResult.Error(PaymentError.UNKNOWN)
-            }
-        currentCoroutineContext().ensureActive()
-        if (endSessionIfChanged()) return@launch
-        if (recovery is PaymentResult.Error) {
-          val current = mutableState.value as? OrderDetailsUiState.Content ?: return@launch
-          mutableState.value = current.copy(payment = PaymentResult.Error(recovery.error))
-          return@launch
-        }
-      }
+      if (reconcileSettlement && !recoverSettlement(repository)) return@launch
       val result = readPayment(repository)
       currentCoroutineContext().ensureActive()
       if (endSessionIfChanged()) return@launch
@@ -463,6 +446,25 @@ class OrderDetailsViewModel(
       mutableState.value = updated
       if (loadRefund) refunds?.load(result, updated.canCancel || updated.canCancelAccepted)
     }
+  }
+
+  /** Stops the payment read if recovery fails or its session is no longer current. */
+  private suspend fun recoverSettlement(repository: PaymentRepository): Boolean {
+    val recovery =
+        try {
+          repository.getRefund(orderId)
+        } catch (cancelled: CancellationException) {
+          throw cancelled
+        } catch (failure: Exception) {
+          currentCoroutineContext().ensureActive()
+          PaymentResult.Error(PaymentError.UNKNOWN)
+        }
+    currentCoroutineContext().ensureActive()
+    if (endSessionIfChanged()) return false
+    if (recovery !is PaymentResult.Error) return true
+    val current = mutableState.value as? OrderDetailsUiState.Content ?: return false
+    mutableState.value = current.copy(payment = PaymentResult.Error(recovery.error))
+    return false
   }
 
   /** Reconciles the shared provider status without interrupting other order actions. */

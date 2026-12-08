@@ -16,6 +16,7 @@ import com.commando.app.model.MAX_ORDER_PRODUCTS
 import com.commando.app.model.OrderDraft
 import com.commando.app.model.OrderItem
 import com.commando.app.model.Product
+import com.commando.app.model.ProductPage
 import com.commando.app.model.Trip
 import com.commando.app.model.storeIdFor
 import com.commando.app.ui.orders.OrderDraftState
@@ -328,31 +329,38 @@ class CatalogueViewModel(
           }
       // A new search cancels this job; never append a page to another query's results.
       ensureActive()
-      // No longer readable: neither these pages nor their session copy may stay (same as page 1).
-      if (result is ProductResult.Error && result.error == ProductError.PermissionDenied) {
-        cache?.remove(pagesKey(storeId, loaded.query, loaded.category))
-        mutableState.update { it.copy(content = CatalogueContent.ProductsFailed(result.error)) }
-        return@launch
-      }
-      setLoaded { current ->
-        when (result) {
-          is ProductResult.Success -> {
-            val known = current.products.mapTo(HashSet()) { it.id }
-            val page = result.data.products.filter { it.belongsTo(storeId) && it.id !in known }
-            current.copy(
-                products = current.products + page,
-                nextCursor = result.data.nextCursor,
-                isLoadingMore = false,
-            )
-          }
-          is ProductResult.Error ->
-              current.copy(isLoadingMore = false, loadMoreError = result.error)
-        }
-      }
-      // Outside the state update, which may run more than once.
-      val pages = mutableState.value.content as? CatalogueContent.Loaded
-      if (result is ProductResult.Success && pages != null) confirm(storeId, pages)
+      applyPage(storeId, loaded, result)
     }
+  }
+
+  private fun applyPage(
+      storeId: String,
+      loaded: CatalogueContent.Loaded,
+      result: ProductResult<ProductPage>,
+  ) {
+    // No longer readable: neither these pages nor their session copy may stay (same as page 1).
+    if (result is ProductResult.Error && result.error == ProductError.PermissionDenied) {
+      cache?.remove(pagesKey(storeId, loaded.query, loaded.category))
+      mutableState.update { it.copy(content = CatalogueContent.ProductsFailed(result.error)) }
+      return
+    }
+    setLoaded { current ->
+      when (result) {
+        is ProductResult.Success -> {
+          val known = current.products.mapTo(HashSet()) { it.id }
+          val page = result.data.products.filter { it.belongsTo(storeId) && it.id !in known }
+          current.copy(
+              products = current.products + page,
+              nextCursor = result.data.nextCursor,
+              isLoadingMore = false,
+          )
+        }
+        is ProductResult.Error -> current.copy(isLoadingMore = false, loadMoreError = result.error)
+      }
+    }
+    // Outside the state update, which may run more than once.
+    val pages = mutableState.value.content as? CatalogueContent.Loaded
+    if (result is ProductResult.Success && pages != null) confirm(storeId, pages)
   }
 
   fun add(productId: String) {

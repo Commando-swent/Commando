@@ -49,6 +49,18 @@ internal fun NavGraphBuilder.orderFlowRoutes(
     online: StateFlow<Boolean> = MutableStateFlow(true),
     cache: SessionCache?,
 ) {
+  catalogueRoute(navController, orders, tripRepository, productRepository, online, cache)
+  reviewOrderRoute(navController, orders, tripRepository, online)
+}
+
+private fun NavGraphBuilder.catalogueRoute(
+    navController: NavHostController,
+    orders: SessionOrderViewModel,
+    tripRepository: TripRepository,
+    productRepository: ProductRepository?,
+    online: StateFlow<Boolean>,
+    cache: SessionCache?,
+) {
   composable(
       route = CommandoScreens.Catalogue.route,
       arguments = orderFlowArguments(),
@@ -86,6 +98,14 @@ internal fun NavGraphBuilder.orderFlowRoutes(
       )
     }
   }
+}
+
+private fun NavGraphBuilder.reviewOrderRoute(
+    navController: NavHostController,
+    orders: SessionOrderViewModel,
+    tripRepository: TripRepository,
+    online: StateFlow<Boolean>,
+) {
   composable(
       route = CommandoScreens.ReviewOrder.route,
       arguments = orderFlowArguments(),

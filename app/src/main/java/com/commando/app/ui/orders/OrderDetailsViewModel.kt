@@ -444,14 +444,20 @@ class OrderDetailsViewModel(
       currentCoroutineContext().ensureActive()
       if (endSessionIfChanged()) return@launch
       val current = mutableState.value as? OrderDetailsUiState.Content ?: return@launch
-      val updated =
-          if (reconcileSettlement && result is PaymentResult.Error)
-              current.copy(paymentRefreshError = result.error)
-          else current.copy(payment = result, paymentRefreshError = null)
+      val updated = current.withPaymentRead(result, reconcileSettlement)
       mutableState.value = updated
       if (loadRefund) refunds?.load(result, updated.canCancel || updated.canCancelAccepted)
     }
   }
+
+  /** Keeps retry context on refresh failure and clears it after a successful read. */
+  private fun OrderDetailsUiState.Content.withPaymentRead(
+      result: PaymentResult<Payment?>,
+      retainSettlement: Boolean,
+  ): OrderDetailsUiState.Content =
+      if (retainSettlement && result is PaymentResult.Error)
+          copy(paymentRefreshError = result.error)
+      else copy(payment = result, paymentRefreshError = null)
 
   /** Stops the payment read if recovery fails or its session is no longer current. */
   private suspend fun recoverSettlement(repository: PaymentRepository): Boolean {

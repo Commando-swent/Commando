@@ -139,6 +139,53 @@ class SettlementRefreshTest {
     assertNull((vm.uiState.value as OrderDetailsUiState.Content).paymentRefreshError)
   }
 
+  private fun TestScope.assertOwnerActionsBlocked(model: OrderDetailsViewModel) {
+    val retained = model.uiState.value as OrderDetailsUiState.Content
+    assertEquals(PaymentResult.Success(paid), retained.payment)
+    assertFalse(retained.canMarkReadyForHandoff)
+    assertFalse(retained.canCancelAccepted)
+    val before = reads
+    model.markReadyForHandoff()
+    model.cancel()
+    advanceUntilIdle()
+    assertEquals(before, reads)
+    coVerify(exactly = 0) { (repo as ProviderCheckout).prepareHandoff(any()) }
+    coVerify(exactly = 0) { repo.refundForCancellation(any()) }
+  }
+
+  @Test
+  fun ownerRecoveryFailureRetainsDisplayButBlocksSensitiveActionsUntilVerified() = runTest {
+    user = trip.ownerId
+    val vm = loaded()
+    assertTrue((vm.uiState.value as OrderDetailsUiState.Content).canMarkReadyForHandoff)
+    assertTrue((vm.uiState.value as OrderDetailsUiState.Content).canCancelAccepted)
+    for (error in listOf(PaymentError.PERMISSION_DENIED, PaymentError.INVALID_DATA)) {
+      recovery = { PaymentResult.Error(error) }
+      vm.refreshProviderPayment()
+      advanceUntilIdle()
+      assertOwnerActionsBlocked(vm)
+    }
+    recovery = { PaymentResult.Success(null) }
+    vm.refreshProviderPayment()
+    advanceUntilIdle()
+    val verified = vm.uiState.value as OrderDetailsUiState.Content
+    assertNull(verified.paymentRefreshError)
+    assertTrue(verified.canMarkReadyForHandoff)
+    assertTrue(verified.canCancelAccepted)
+  }
+
+  @Test
+  fun ownerPaymentReadFailureRetainsDisplayButBlocksSensitiveActions() = runTest {
+    user = trip.ownerId
+    val vm = loaded()
+    for (error in listOf(PaymentError.PERMISSION_DENIED, PaymentError.INVALID_DATA)) {
+      coEvery { repo.getPayment(any()) } returns PaymentResult.Error(error)
+      vm.refreshProviderPayment()
+      advanceUntilIdle()
+      assertOwnerActionsBlocked(vm)
+    }
+  }
+
   @Test
   fun accountChangeDuringRecoveryCannotReadTheOldPayment() = runTest {
     val vm = refresh {

@@ -101,7 +101,7 @@ sealed class OrderDetailsUiState {
       val cachedAt: Instant? = null,
       val refund: RefundUiState = RefundUiState.Hidden,
       val providerCheckout: Boolean = false,
-      /** Recovery failed; retain the last authorized payment so the next refresh can retry. */
+      /** Retained payment is display-only while refresh failed; sensitive actions stay disabled. */
       val paymentRefreshError: PaymentError? = null,
   ) : OrderDetailsUiState() {
     private val isEligibleOwner: Boolean
@@ -145,7 +145,8 @@ sealed class OrderDetailsUiState {
     private val paymentAuthorizesHandoff: Boolean
       get() {
         val stored = (payment as? PaymentResult.Success)?.data
-        return (!providerCheckout || stored?.provider == "stripe") &&
+        return paymentRefreshError == null &&
+            (!providerCheckout || stored?.provider == "stripe") &&
             stored.authorizesHandoff(order)
       }
 
@@ -219,6 +220,7 @@ sealed class OrderDetailsUiState {
           isEligibleOwner &&
               order.status == OrderStatus.ACCEPTED &&
               !paymentUnresolved &&
+              paymentRefreshError == null &&
               // Blocked until the payment was read again, for example after reconnecting (#621).
               (!providerCheckout || payment is PaymentResult.Success)
 

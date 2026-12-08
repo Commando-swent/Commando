@@ -90,7 +90,7 @@ class ReceiptViewModelTest {
       advanceUntilIdle()
       vm.refresh()
       vm.photoFailure()
-      vm.save(user!!, source)
+      vm.save("invalid-selection", source)
       assertEquals(ReceiptState(), vm.state.value)
     }
     user = null
@@ -98,7 +98,7 @@ class ReceiptViewModelTest {
     advanceUntilIdle()
     ended.refresh()
     ended.photoFailure()
-    assertNull(ended.photoOwner())
+    assertNull(ended.beginPhotoSelection())
     assertEquals(0, reads)
     assertEquals(0, writes)
   }
@@ -113,7 +113,7 @@ class ReceiptViewModelTest {
     val vm = model()
     runCurrent()
     vm.refresh()
-    assertNull(vm.photoOwner())
+    assertNull(vm.beginPhotoSelection())
     assertEquals(1, reads)
     gate.complete(Unit)
     advanceUntilIdle()
@@ -139,7 +139,7 @@ class ReceiptViewModelTest {
       user = "other"
       OrderResult.Success(Unit)
     }
-    vm.save(user!!, source)
+    vm.save(requireNotNull(vm.beginPhotoSelection()), source)
     advanceUntilIdle()
     assertEquals(ReceiptState(), vm.state.value)
   }
@@ -155,24 +155,23 @@ class ReceiptViewModelTest {
         user = "other"
         throw failure
       }
-      vm.save(trip.ownerId, source)
+      vm.save(requireNotNull(vm.beginPhotoSelection()), source)
       advanceUntilIdle()
       assertEquals(ReceiptState(), vm.state.value)
     }
   }
 
   @Test
-  fun deliveryDuringEncodingPreventsAnUpload() = runTest {
+  fun deliveryDuringEncodingWithoutYieldPreventsAnUpload() = runTest {
     val vm = model()
     advanceUntilIdle()
     sessions.emit(user)
     encode = {
       details.value =
           OrderDetailsUiState.Content(order.copy(status = OrderStatus.DELIVERED), trip, user)
-      yield()
       photo
     }
-    vm.save(user!!, source)
+    vm.save(requireNotNull(vm.beginPhotoSelection()), source)
     advanceUntilIdle()
     assertEquals(0, writes)
     assertFalse(vm.state.value.canWrite)
@@ -184,7 +183,7 @@ class ReceiptViewModelTest {
     val vm = model()
     advanceUntilIdle()
     write = { OrderResult.Error(OrderError.PermissionDenied) }
-    vm.save(user!!, source)
+    vm.save(requireNotNull(vm.beginPhotoSelection()), source)
     advanceUntilIdle()
     assertTrue(vm.state.value.failed)
     assertNull(vm.state.value.image)
@@ -199,7 +198,7 @@ class ReceiptViewModelTest {
     }
     val vm = model()
     advanceUntilIdle()
-    vm.save(user!!, source)
+    vm.save(requireNotNull(vm.beginPhotoSelection()), source)
     runCurrent()
     user = "other"
     sessions.emit(user)
@@ -223,7 +222,7 @@ class ReceiptViewModelTest {
     val vm = model()
     advanceUntilIdle()
     assertTrue(vm.state.value.visible)
-    assertEquals(user, vm.photoOwner())
+    assertNotNull(vm.beginPhotoSelection())
     assertEquals(user, identity?.invoke())
     assertNull(vm.state.value.image)
   }
@@ -235,9 +234,9 @@ class ReceiptViewModelTest {
     val vm = model()
     advanceUntilIdle()
     assertEquals(1, reads)
-    vm.save(user!!, source)
+    vm.save("invalid-selection", source)
     advanceUntilIdle()
-    assertNull(vm.photoOwner())
+    assertNull(vm.beginPhotoSelection())
     assertEquals(0, writes)
   }
 
@@ -264,8 +263,9 @@ class ReceiptViewModelTest {
     }
     val vm = model()
     advanceUntilIdle()
-    vm.save(user!!, source)
-    vm.save(user!!, source)
+    val selection = requireNotNull(vm.beginPhotoSelection())
+    vm.save(selection, source)
+    vm.save(selection, source)
     runCurrent()
     assertTrue(vm.state.value.saving)
     assertEquals(1, writes)
@@ -280,7 +280,7 @@ class ReceiptViewModelTest {
     encode = { error("Unreadable image") }
     val vm = model()
     advanceUntilIdle()
-    vm.save(user!!, source)
+    vm.save(requireNotNull(vm.beginPhotoSelection()), source)
     advanceUntilIdle()
     assertTrue(vm.state.value.failed)
     assertEquals(0, writes)
@@ -295,7 +295,7 @@ class ReceiptViewModelTest {
     }
     val vm = model()
     advanceUntilIdle()
-    vm.save(user!!, source)
+    vm.save(requireNotNull(vm.beginPhotoSelection()), source)
     runCurrent()
     user = "other"
     sessions.emit(user)
@@ -323,6 +323,66 @@ class ReceiptViewModelTest {
     assertEquals(ReceiptState(), vm.state.value)
     vm.refresh()
     assertEquals(1, reads)
+  }
+
+  @Test
+  fun pickerOpenedBeforeDisconnectCannotUploadAfterReconnection() = runTest {
+    val vm = model()
+    advanceUntilIdle()
+    val selection = requireNotNull(vm.beginPhotoSelection())
+    val current = details.value as OrderDetailsUiState.Content
+    details.value = current.copy(live = false)
+    runCurrent()
+    details.value = current
+    advanceUntilIdle()
+    assertTrue(vm.state.value.canWrite)
+    vm.save(selection, source)
+    advanceUntilIdle()
+    assertEquals(0, writes)
+    vm.save(requireNotNull(vm.beginPhotoSelection()), source)
+    advanceUntilIdle()
+    assertEquals(1, writes)
+  }
+
+  @Test
+  fun offlineDuringEncodingWithoutYieldPreventsAnUpload() = runTest {
+    val vm = model()
+    advanceUntilIdle()
+    encode = {
+      details.value = (details.value as OrderDetailsUiState.Content).copy(live = false)
+      photo
+    }
+    vm.save(requireNotNull(vm.beginPhotoSelection()), source)
+    advanceUntilIdle()
+    assertEquals(0, writes)
+    assertEquals(ReceiptState(), vm.state.value)
+  }
+
+  @Test
+  fun deliveryBeforeCollectorRunsRejectsAnAlreadySelectedPhoto() = runTest {
+    val vm = model()
+    advanceUntilIdle()
+    val selection = requireNotNull(vm.beginPhotoSelection())
+    details.value =
+        (details.value as OrderDetailsUiState.Content).copy(
+            order = order.copy(status = OrderStatus.DELIVERED)
+        )
+    vm.save(selection, source)
+    advanceUntilIdle()
+    assertEquals(0, writes)
+    assertFalse(vm.state.value.canWrite)
+  }
+
+  @Test
+  fun consumedPickerTokenCannotUploadAgainAfterTheFirstWriteFinishes() = runTest {
+    val vm = model()
+    advanceUntilIdle()
+    val selection = requireNotNull(vm.beginPhotoSelection())
+    vm.save(selection, source)
+    advanceUntilIdle()
+    vm.save(selection, source)
+    advanceUntilIdle()
+    assertEquals(1, writes)
   }
 
   @Test

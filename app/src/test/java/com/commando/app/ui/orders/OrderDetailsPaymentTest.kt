@@ -189,6 +189,9 @@ class OrderDetailsPaymentTest {
         ((vm.uiState.value as OrderDetailsUiState.Content).payment as PaymentResult.Success).data!!
     assertEquals(RefundStatus.CONFIRMED, paid.settlement!!.status)
     assertEquals(140L, paid.settlement!!.refundedCents)
+    vm.refreshProviderPayment()
+    advanceUntilIdle()
+    assertEquals(before + 1, recoveries)
   }
 
   @Test
@@ -571,6 +574,43 @@ class OrderDetailsPaymentScreenTest {
   private fun status() = compose.onNodeWithTag(OrderDetailsTestTags.PAYMENT_STATUS)
 
   private fun pay() = compose.onNodeWithTag(OrderDetailsTestTags.PAY)
+
+  @Test
+  fun partialRefundStatusAndConfirmedAmountsFollowTheAuthoritativeOutcome() {
+    val outcome = MutableStateFlow(FinalSettlement(700, 0, RefundStatus.PENDING))
+    compose.setContent {
+      val settlement = outcome.collectAsState().value
+      SampleAppTheme {
+        OrderDetailsScreen(
+            requesterView.copy(
+                payment =
+                    PaymentResult.Success(
+                        payment(PaymentStatus.CONFIRMED).copy(settlement = settlement)
+                    )
+            ),
+            {},
+            {},
+            onPaymentRefresh = {},
+        )
+      }
+    }
+    val resources = RuntimeEnvironment.getApplication().resources
+    for ((status, label) in
+        listOf(
+            RefundStatus.PENDING to R.string.settlement_pending,
+            RefundStatus.FAILED to R.string.settlement_failed,
+            RefundStatus.UNCERTAIN to R.string.settlement_uncertain,
+        )) {
+      compose.runOnIdle { outcome.value = FinalSettlement(700, 0, status) }
+      compose.onNodeWithText(resources.getString(label)).performScrollTo().assertExists()
+    }
+    compose.runOnIdle { outcome.value = FinalSettlement(700, 140, RefundStatus.CONFIRMED) }
+    compose
+        .onNodeWithText(resources.getString(R.string.payment_partial_refunded, "CHF 1.40"))
+        .performScrollTo()
+        .assertExists()
+    compose.onNodeWithText(resources.getString(R.string.payment_check_status)).assertDoesNotExist()
+  }
 
   @Test
   fun unresolvedPartialRefundNeverUsesCancellationOrConfirmationCopy() {

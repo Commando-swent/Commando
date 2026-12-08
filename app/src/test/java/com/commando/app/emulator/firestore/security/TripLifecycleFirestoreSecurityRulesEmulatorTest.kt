@@ -27,6 +27,7 @@ import com.google.firebase.firestore.Transaction
 import io.mockk.every
 import io.mockk.mockk
 import java.time.Instant
+import java.util.UUID
 import java.util.concurrent.Executor
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.test.runTest
@@ -132,6 +133,10 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
         val unknown = ownerTrips.transitionTrip("missing-trip", transition)
         assertEquals("$transition on unknown trip", TripResult.Error(NotFound), unknown)
       }
+      assertTrue(
+          "accept",
+          orders(owner).decideOrder(a.id, ACCEPT, a.revision) is OrderResult.Success,
+      )
       val closed = ownerTrips.transitionTrip(trip, CLOSE).successData()
 
       assertEquals(TripStatus.IN_PROGRESS, closed.status)
@@ -147,11 +152,7 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
       assertTrue(trips(requester).getUpcomingTrips().successData().none { it.id == trip })
       assertEquals(TripResult.Error(OrdersStillOpen), ownerTrips.transitionTrip(trip, COMPLETE))
 
-      // Orders of a closed trip can still be settled; each step must succeed on its own.
-      assertTrue(
-          "accept",
-          orders(owner).decideOrder(a.id, ACCEPT, a.revision) is OrderResult.Success,
-      )
+      // Accepted orders of a closed trip can still be settled; pending orders can be rejected.
       seedStripeHandoffPayment(requester, a.id)
       assertTrue("ready", orders(owner).markReadyForHandoff(a.id) is OrderResult.Success)
       assertTrue("receipt", orders(requester).confirmReceipt(a.id) is OrderResult.Success)
@@ -243,6 +244,22 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
       for (client in listOf(owner, requester, outsider)) {
         assertPermissionDenied("witness read") { witness(client, trip).get(Source.SERVER).await() }
       }
+    }
+  }
+
+  @Test
+  fun onlyTheTripOwnerOrTheNamedRequesterCanWriteTheWitness() = runTest {
+    withClients("owner" to true, "requester" to true, "outsider" to true) {
+        (owner, requester, outsider) ->
+      val trip = publishWithOrder(owner, requester)
+      val (order) = ordersOf(owner, trip)
+      val named = mapOf("lastOrderId" to order.id)
+      assertPermissionDenied("outsider") { witness(outsider, trip).set(named).await() }
+      assertPermissionDenied("tripless witness") {
+        witness(requester, UUID.randomUUID().toString()).set(named).await()
+      }
+      witness(owner, trip).set(named).await()
+      witness(requester, trip).set(named).await()
     }
   }
 
@@ -508,10 +525,17 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
 
   /** Publishes a trip through the repository, then seeds [status] as the admin (clients cannot). */
   private suspend fun publish(owner: EmulatorClient, status: String): String {
-    val place = Location("EPFL", 46.5, 6.5)
+    val place = Location("Migros EPFL", 46.5, 6.5)
     val id =
         trips(owner)
-            .publishTrip(NewTrip(place, Instant.now().plusSeconds(TRIP_LEAD_SECONDS), place))
+            .publishTrip(
+                NewTrip(
+                    place,
+                    Instant.now().plusSeconds(TRIP_LEAD_SECONDS),
+                    place,
+                    capacity = 10,
+                )
+            )
             .successData()
             .id
     if (status != "PUBLISHED") updateDocumentAsOwner("trips/$id", mapOf("status" to status))

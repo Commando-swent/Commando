@@ -194,6 +194,10 @@ class OrderNegotiationViewModel(
         clearPending()
         failed(NegotiationNotice.FAILED)
       }
+      OrderError.TripFull -> {
+        clearPending()
+        failed(NegotiationNotice.TRIP_FULL)
+      }
       else -> failed(NegotiationNotice.UNCERTAIN)
     }
   }

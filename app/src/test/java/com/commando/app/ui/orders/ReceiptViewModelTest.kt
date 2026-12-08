@@ -2,14 +2,29 @@ package com.commando.app.ui.orders
 
 import android.graphics.Bitmap
 import com.commando.app.MainDispatcherRule
-import com.commando.app.data.repository.*
-import com.commando.app.model.*
+import com.commando.app.data.repository.OrderError
+import com.commando.app.data.repository.OrderResult
+import com.commando.app.data.repository.ReceiptRepository
+import com.commando.app.model.OrderStatus
+import com.commando.app.model.ProfilePhotoSource
 import java.io.ByteArrayOutputStream
 import java.io.IOException
-import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.test.*
-import org.junit.Assert.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -185,7 +200,7 @@ class ReceiptViewModelTest {
     write = { OrderResult.Error(OrderError.PermissionDenied) }
     vm.save(requireNotNull(vm.beginPhotoSelection()), source)
     advanceUntilIdle()
-    assertTrue(vm.state.value.failed)
+    assertEquals(ReceiptFailure.Save(OrderError.PermissionDenied), vm.state.value.failure)
     assertNull(vm.state.value.image)
   }
 
@@ -245,7 +260,7 @@ class ReceiptViewModelTest {
     load = { OrderResult.Error(OrderError.Unknown) }
     val vm = model()
     advanceUntilIdle()
-    assertTrue(vm.state.value.failed)
+    assertEquals(ReceiptFailure.Load(OrderError.Unknown), vm.state.value.failure)
     load = { OrderResult.Success(null) }
     vm.refresh()
     advanceUntilIdle()

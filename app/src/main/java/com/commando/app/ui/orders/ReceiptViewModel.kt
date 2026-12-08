@@ -1,17 +1,40 @@
 package com.commando.app.ui.orders
 
+// AI assistance: OpenAI Codex (receipt state, lifecycle guards and review regressions).
+
 import android.graphics.BitmapFactory
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.commando.app.data.repository.OrderError
 import com.commando.app.data.repository.OrderResult
 import com.commando.app.data.repository.ReceiptRepository
 import com.commando.app.model.OrderStatus
 import com.commando.app.model.ProfilePhotoSource
 import com.commando.app.ui.session.SessionGuard
-import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Distinguishes failed reads from failed attachment attempts without losing the repository error.
+ */
+sealed interface ReceiptFailure {
+  data class Load(val error: OrderError) : ReceiptFailure
+
+  data class Save(val error: OrderError) : ReceiptFailure
+}
 
 /** Private, server-confirmed image and independent read/write feedback for one order. */
 data class ReceiptState(
@@ -19,9 +42,12 @@ data class ReceiptState(
     val image: ImageBitmap? = null,
     val loading: Boolean = false,
     val saving: Boolean = false,
-    val failed: Boolean = false,
+    val failure: ReceiptFailure? = null,
     val canWrite: Boolean = false,
-)
+) {
+  val failed: Boolean
+    get() = failure != null
+}
 
 /**
  * Owns receipt loading and photo processing for [orderId]. [repositoryFactory] receives a
@@ -100,11 +126,16 @@ class ReceiptViewModel(
   /** Reloads persisted evidence, including after an uncertain write, without repeating it. */
   fun refresh() {
     if (activeContent() == null || !state.value.visible || job?.isActive == true) return
-    mutable.value = state.value.copy(loading = true, failed = false)
+    mutable.value = state.value.copy(loading = true, failure = null)
     run {
       val result = repository.load(orderId)
-      check(result is OrderResult.Success)
-      val image = result.data?.let { decode(it) }
+      currentCoroutineContext().ensureActive()
+      if (result is OrderResult.Error) {
+        if (activeContent() != null)
+            mutable.value = state.value.copy(failure = ReceiptFailure.Load(result.error))
+        return@run
+      }
+      val image = (result as OrderResult.Success).data?.let { decode(it) }
       currentCoroutineContext().ensureActive()
       if (activeContent() != null) mutable.value = state.value.copy(image = image)
     }
@@ -124,13 +155,19 @@ class ReceiptViewModel(
     val current = activeContent() ?: return
     if (!current.canAttachReceipt() || state.value.loading || state.value.saving) return
     val tripId = current.trip.id
-    mutable.value = state.value.copy(saving = true, failed = false)
-    run {
+    mutable.value = state.value.copy(saving = true, failure = null)
+    run(writing = true) {
       val bytes = encode(source)
       currentCoroutineContext().ensureActive()
       val latest = activeContent() ?: return@run
       if (!latest.canAttachReceipt() || latest.trip.id != tripId) return@run
-      check(repository.save(tripId, listOf(orderId), bytes) is OrderResult.Success)
+      val result = repository.save(tripId, listOf(orderId), bytes)
+      currentCoroutineContext().ensureActive()
+      if (result is OrderResult.Error) {
+        if (activeContent() != null)
+            mutable.value = state.value.copy(failure = ReceiptFailure.Save(result.error))
+        return@run
+      }
       val image = decode(bytes)
       currentCoroutineContext().ensureActive()
       if (activeContent() != null) mutable.value = state.value.copy(image = image)
@@ -140,7 +177,8 @@ class ReceiptViewModel(
   /** Displays recoverable picker/camera failures with the same feedback as image failures. */
   fun photoFailure() {
     selectionToken = null
-    if (valid() && state.value.visible) mutable.value = state.value.copy(failed = true)
+    if (activeContent() != null && state.value.visible)
+        mutable.value = state.value.copy(failure = ReceiptFailure.Save(OrderError.Unknown))
   }
 
   private suspend fun decode(bytes: ByteArray): ImageBitmap =
@@ -148,7 +186,7 @@ class ReceiptViewModel(
         checkNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size)).asImageBitmap()
       }
 
-  private fun run(action: suspend () -> Unit) {
+  private fun run(writing: Boolean = false, action: suspend () -> Unit) {
     val started = generation
     job = viewModelScope.launch {
       try {
@@ -156,7 +194,13 @@ class ReceiptViewModel(
       } catch (cancelled: CancellationException) {
         throw cancelled
       } catch (_: Exception) {
-        if (started == generation && valid()) mutable.value = state.value.copy(failed = true)
+        if (started == generation && valid())
+            mutable.value =
+                state.value.copy(
+                    failure =
+                        if (writing) ReceiptFailure.Save(OrderError.Unknown)
+                        else ReceiptFailure.Load(OrderError.Unknown)
+                )
       } finally {
         if (started == generation && valid())
             mutable.value = state.value.copy(loading = false, saving = false)

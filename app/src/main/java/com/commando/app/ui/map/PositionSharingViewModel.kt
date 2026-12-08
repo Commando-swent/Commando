@@ -1,6 +1,6 @@
 package com.commando.app.ui.map
 
-// AI assistance: OpenAI Codex; Claude Code for retrying after network loss (#463).
+// AI assistance: OpenAI Codex; Claude Code for retrying after network loss (#463, #622).
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -140,11 +140,14 @@ class PositionSharingViewModel(
 
   private suspend fun publishWhileActive() {
     var failure: SharingFailureReason? = null
+    var afterLoss = false
+    var lastTripId: String? = null
     try {
       while (currentCoroutineContext().isActive) {
         val result = trips.getMyTrips()
         // A network loss skips this cycle and keeps the current state; the next cycle retries.
         if (result == TripResult.Error(TripError.NetworkError)) {
+          afterLoss = true
           delay(PUBLICATION_INTERVAL_MILLIS)
           continue
         }
@@ -160,10 +163,17 @@ class PositionSharingViewModel(
                     }
                     .minByOrNull { it.scheduledAt }
                 ?: throw SharingFailure(SharingFailureReason.NO_TRIP)
+        // After a connection loss, only the trip already shared resumes; another trip needs a new
+        // start by the owner (#622).
+        if (afterLoss && lastTripId != null && trip.id != lastTripId)
+            throw SharingFailure(SharingFailureReason.NO_TRIP)
+        afterLoss = false
+        lastTripId = trip.id
         try {
           publishPosition(trip)
         } catch (_: PositionUnavailableException) {
           // Offline: retry on the next cycle.
+          afterLoss = true
         }
         delay(PUBLICATION_INTERVAL_MILLIS)
       }

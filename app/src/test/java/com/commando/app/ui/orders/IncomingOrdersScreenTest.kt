@@ -181,7 +181,11 @@ class IncomingOrdersScreenTest {
     card(pending).assertIsDisplayed()
 
     state = IncomingOrdersUiState.Content(emptyList(), confirmedAt = time)
+    // The same empty card as online, with its Refresh, under the saved-copy label.
+    compose.onNodeWithTag(IncomingOrdersTestTags.EMPTY).assertIsDisplayed()
     compose.onNodeWithText("No orders on this trip yet.").assertIsDisplayed()
+    compose.onNodeWithText("Saved copy", substring = true).assertIsDisplayed()
+    compose.onNodeWithTag(IncomingOrdersTestTags.REFRESH).assertIsDisplayed()
 
     state = IncomingOrdersUiState.OfflineUnavailable
     compose

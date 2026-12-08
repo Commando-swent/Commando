@@ -117,7 +117,6 @@ fun IncomingOrdersScreen(
     // A session copy is never shown as current.
     if (state is IncomingOrdersUiState.Content && state.confirmedAt != null) {
       CachedDataLabel(state.confirmedAt)
-      if (state.rows.isEmpty()) Text(stringResource(R.string.incoming_orders_empty))
     }
     when (state) {
       IncomingOrdersUiState.OfflineUnavailable ->
@@ -138,23 +137,18 @@ fun IncomingOrdersScreen(
         }
       }
       is IncomingOrdersUiState.Content ->
-          LazyColumn(
-              verticalArrangement = Arrangement.spacedBy(SECTION_SPACING),
-              contentPadding = PaddingValues(bottom = SCREEN_PADDING),
-          ) {
-            items(state.rows, key = { it.order.id }) { row ->
-              IncomingOrderCard(row) { onOrderClick(row.order.id) }
-            }
-          }
-      IncomingOrdersUiState.Empty ->
-          StateCard(
-              tag = IncomingOrdersTestTags.EMPTY,
-              icon = R.drawable.ic_trip_shopping_bag,
-              message = stringResource(R.string.incoming_orders_empty),
-              action = stringResource(R.string.incoming_orders_refresh),
-              actionTag = IncomingOrdersTestTags.REFRESH,
-              onAction = onRefresh,
-          )
+          // A saved empty copy looks and tests like an empty list read online.
+          if (state.rows.isEmpty()) EmptyOrders(onRefresh)
+          else
+              LazyColumn(
+                  verticalArrangement = Arrangement.spacedBy(SECTION_SPACING),
+                  contentPadding = PaddingValues(bottom = SCREEN_PADDING),
+              ) {
+                items(state.rows, key = { it.order.id }) { row ->
+                  IncomingOrderCard(row) { onOrderClick(row.order.id) }
+                }
+              }
+      IncomingOrdersUiState.Empty -> EmptyOrders(onRefresh)
       is IncomingOrdersUiState.Error ->
           StateCard(
               tag = IncomingOrdersTestTags.ERROR,
@@ -167,6 +161,17 @@ fun IncomingOrdersScreen(
     }
   }
 }
+
+@Composable
+private fun EmptyOrders(onRefresh: () -> Unit) =
+    StateCard(
+        tag = IncomingOrdersTestTags.EMPTY,
+        icon = R.drawable.ic_trip_shopping_bag,
+        message = stringResource(R.string.incoming_orders_empty),
+        action = stringResource(R.string.incoming_orders_refresh),
+        actionTag = IncomingOrdersTestTags.REFRESH,
+        onAction = onRefresh,
+    )
 
 /** One order: its ID, public requester name, status, item count and total. */
 @Composable

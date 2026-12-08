@@ -26,15 +26,21 @@ import com.commando.app.data.repository.OrderResult
 import com.commando.app.data.repository.PaymentError
 import com.commando.app.data.repository.PaymentRepository
 import com.commando.app.data.repository.PaymentResult
+import com.commando.app.data.repository.ProviderCheckout
+import com.commando.app.data.repository.StripeCheckoutAttempt
+import com.commando.app.data.repository.StripeCheckoutOptions
 import com.commando.app.model.OrderStatus
 import com.commando.app.model.Payment
+import com.commando.app.model.PaymentMethod
 import com.commando.app.model.PaymentStatus
 import com.commando.app.ui.orders.OrderPaymentFixture.order
 import com.commando.app.ui.orders.OrderPaymentFixture.payment
 import com.commando.app.ui.orders.OrderPaymentFixture.trip
 import com.commando.app.ui.theme.SampleAppTheme
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -191,6 +197,51 @@ class OrderDetailsHandoffPaymentTest {
     assertTrue(provider.canCancelAccepted)
     // Without provider checkout there is no attempt to wait for.
     assertTrue(ownerAwaitingPayment.copy(payment = null).canCancelAccepted)
+  }
+
+  @Test
+  fun afterReconnectingCancelTurnsOnOnlyOnceThePaymentReadEnds() = runTest {
+    stored = payment(PaymentStatus.CONFIRMED)
+    var gate: CompletableDeferred<Unit>? = null
+    val provider =
+        object : PaymentRepository by payments, ProviderCheckout {
+          override suspend fun getPayment(orderId: String): PaymentResult<Payment?> {
+            gate?.await()
+            return PaymentResult.Success(stored)
+          }
+
+          override suspend fun options(): PaymentResult<StripeCheckoutOptions> =
+              error("Order Details does not open checkout")
+
+          override suspend fun start(
+              orderId: String,
+              method: PaymentMethod,
+          ): PaymentResult<StripeCheckoutAttempt> = error("Order Details cannot start checkout")
+        }
+    val online = MutableStateFlow(true)
+    val vm =
+        OrderDetailsViewModel(
+            order.id,
+            orders,
+            FakeTripRepository(trip.ownerId, initialTrips = listOf(trip)),
+            { trip.ownerId },
+            paymentRepositoryFactory = { _ -> provider },
+            online = online,
+        )
+    advanceUntilIdle()
+    assertTrue(vm.content().canCancelAccepted)
+
+    online.value = false
+    advanceUntilIdle()
+    val read = CompletableDeferred<Unit>()
+    gate = read
+    online.value = true
+    advanceUntilIdle()
+    // The order is read again but its payment is not yet: cancelling stays off.
+    assertFalse(vm.content().canCancelAccepted)
+    read.complete(Unit)
+    advanceUntilIdle()
+    assertTrue(vm.content().canCancelAccepted)
   }
 
   @Test

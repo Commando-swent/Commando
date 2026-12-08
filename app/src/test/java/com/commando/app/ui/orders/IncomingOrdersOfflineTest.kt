@@ -15,12 +15,14 @@ import com.commando.app.model.OrderStatus
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
 import java.time.Instant
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -101,6 +103,29 @@ class IncomingOrdersOfflineTest {
     val live = content(model)
     assertNull(live.confirmedAt)
     assertEquals(OrderStatus.CANCELLED, live.rows.first().order.status)
+  }
+
+  @Test
+  fun aReconnectKeepsKnownNamesUntilTheirLookupEndsAndWhenItFails() = runTest {
+    val model = model()
+    advanceUntilIdle()
+    online.value = false
+    advanceUntilIdle()
+    // Back online, the lookup is still running when the network drops again.
+    val pending = CompletableDeferred<String?>()
+    profiles.read = { pending.await() }
+    online.value = true
+    runCurrent()
+    val names = listOf("Public requester", "Public requester")
+    assertEquals(names, content(model).rows.map { it.requesterName })
+    assertEquals(names, cache.get(incomingOrdersKey(trip.id))?.value?.map { it.requesterName })
+    // A failed lookup keeps the name already known.
+    pending.completeExceptionally(IllegalStateException("offline"))
+    advanceUntilIdle()
+    assertEquals(names, content(model).rows.map { it.requesterName })
+    online.value = false
+    advanceUntilIdle()
+    assertEquals(names, content(model).rows.map { it.requesterName })
   }
 
   @Test

@@ -156,10 +156,16 @@ class IncomingOrdersViewModel(
     return when (state) {
       is IncomingOrdersUiState.Content,
       IncomingOrdersUiState.Empty -> {
-        val rows = (state as? IncomingOrdersUiState.Content)?.rows.orEmpty()
+        // Names already known for a requester stay until this load's lookup replaces them, so a
+        // copy saved before that lookup ends keeps them.
+        val known = cached()?.rows.orEmpty().associate { it.order.requesterId to it.requesterName }
+        val rows =
+            (state as? IncomingOrdersUiState.Content)?.rows.orEmpty().map {
+              it.copy(requesterName = it.requesterName ?: known[it.order.requesterId])
+            }
         // False once the session has ended: this list belongs to the previous account.
-        if (cache.put(key, rows)) state
-        else IncomingOrdersUiState.Error(OrderError.PermissionDenied)
+        if (!cache.put(key, rows)) IncomingOrdersUiState.Error(OrderError.PermissionDenied)
+        else (state as? IncomingOrdersUiState.Content)?.copy(rows = rows) ?: state
       }
       is IncomingOrdersUiState.Error ->
           if (state.error == OrderError.NetworkError) cached() ?: state
@@ -194,7 +200,10 @@ class IncomingOrdersViewModel(
             resolvedNames[requesterId] = name
             val rows =
                 state.rows.map { row ->
-                  row.copy(requesterName = resolvedNames[row.order.requesterId])
+                  // A failed lookup keeps the name already known.
+                  row.copy(
+                      requesterName = resolvedNames[row.order.requesterId] ?: row.requesterName
+                  )
                 }
             mutableState.value = state.copy(rows = rows)
             // Public names are kept with the copy, under its original confirmation time.

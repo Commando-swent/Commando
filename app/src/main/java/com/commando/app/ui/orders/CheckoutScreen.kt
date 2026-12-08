@@ -284,7 +284,13 @@ private data class Notice(
 private fun paymentNotice(state: CheckoutUiState.Content): Notice? =
     when {
       state.deadlinePassed ->
-          Notice(R.string.payment_deadline_passed, R.string.payment_expiry_refresh, false)
+          when (state.status) {
+            PaymentStatus.PENDING ->
+                Notice(R.string.payment_status_pending, R.string.payment_expiry_wait, false)
+            PaymentStatus.UNCERTAIN ->
+                Notice(R.string.payment_uncertain_title, R.string.payment_expiry_wait, false)
+            else -> Notice(R.string.payment_deadline_passed, R.string.payment_expiry_refresh, false)
+          }
       state.error == PaymentError.UNKNOWN ->
           Notice(R.string.payment_uncertain_title, R.string.payment_connection_message, false)
       state.providerFailed ->

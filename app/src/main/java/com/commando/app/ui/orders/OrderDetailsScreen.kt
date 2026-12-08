@@ -237,7 +237,7 @@ fun OrderDetailsScreen(
               onMarkReadyForHandoff,
               onCancel,
               onConfirmReceipt,
-              onRefundRefresh,
+              onPaymentRefresh ?: onRefundRefresh,
               decisionsManaged = negotiation != null,
           )
         }
@@ -334,7 +334,7 @@ private fun OrderStatusActions(
       Text(stringResource(R.string.order_cancel_action))
     }
   }
-  if (state.canMarkReadyForHandoff || (state.awaitsHandoffPayment && !state.deadlinePassed)) {
+  if (state.canMarkReadyForHandoff || state.awaitsHandoffPayment) {
     Button(
         onClick = onMarkReadyForHandoff,
         enabled = state.canMarkReadyForHandoff && !state.isSaving,
@@ -343,10 +343,10 @@ private fun OrderStatusActions(
       Text(stringResource(R.string.order_mark_ready_for_handoff))
     }
   }
-  if (state.awaitsHandoffPayment && !state.deadlinePassed) {
+  if (state.awaitsHandoffPayment) {
     // An unreadable payment may already be confirmed; its status card says so, so only offer
     // refresh.
-    if (state.payment !is PaymentResult.Error)
+    if (!state.deadlinePassed && state.payment !is PaymentResult.Error)
         Text(
             stringResource(R.string.order_handoff_awaits_payment),
             Modifier.testTag(OrderDetailsTestTags.HANDOFF_AWAITS_PAYMENT),
@@ -484,12 +484,7 @@ private fun OrderPaymentStatus(
   OrderDetailsCard {
     OrderDetailsSection(stringResource(R.string.payment_status_label))
     Text(
-        when {
-          state.order.expiredUnpaid -> stringResource(R.string.payment_order_expired)
-          state.deadlinePassed && stored?.status != PaymentStatus.CONFIRMED ->
-              stringResource(R.string.payment_deadline_passed)
-          else -> paymentStatusText(stored, readFailed = payment is PaymentResult.Error)
-        },
+        paymentStatusText(stored, readFailed = payment !is PaymentResult.Success),
         Modifier.testTag(OrderDetailsTestTags.PAYMENT_STATUS).semantics {
           liveRegion = LiveRegionMode.Polite
         },
@@ -508,6 +503,7 @@ private fun OrderPaymentStatus(
                   R.string.payment_expired_owner
               state.order.expiredUnpaid -> R.string.payment_expired_requester
               state.canExpire -> R.string.payment_expiry_eligible
+              state.deadlinePassed && state.paymentUnresolved -> R.string.payment_expiry_wait
               state.deadlinePassed && stored?.status != PaymentStatus.CONFIRMED ->
                   R.string.payment_expiry_refresh
               else -> R.string.payment_deadline_hint
@@ -527,7 +523,7 @@ private fun OrderPaymentStatus(
             Text(stringResource(R.string.payment_partial_refunded, money(paid.amountCents - final)))
           }
     }
-    if (state.paymentUnresolved && state.awaitsHandoffPayment) {
+    if (!state.deadlinePassed && state.paymentUnresolved && state.awaitsHandoffPayment) {
       Text(
           stringResource(R.string.payment_cancellation_wait),
           Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -535,6 +531,7 @@ private fun OrderPaymentStatus(
     }
     if (
         onPaymentRefresh != null &&
+            !(state.deadlinePassed && state.paymentUnresolved && state.awaitsHandoffPayment) &&
             stored?.status != PaymentStatus.CONFIRMED &&
             state.live &&
             state.order.status == OrderStatus.ACCEPTED

@@ -32,6 +32,7 @@ import com.commando.app.model.isActiveForTracking
 import com.commando.app.model.normalizeRatingComment
 import com.commando.app.ui.session.SessionGuard
 import java.time.Instant
+import kotlin.time.toKotlinDuration
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -47,6 +48,19 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+/** Waits for the latest deadline in the caller's scope. Null cancels the previous wait. */
+internal suspend fun <T> MutableStateFlow<T>.onDeadline(
+    now: () -> Instant,
+    deadlineOf: (T) -> Instant?,
+    reached: (T) -> T,
+) {
+  map(deadlineOf).distinctUntilChanged().collectLatest { deadline ->
+    if (deadline == null) return@collectLatest
+    delay(java.time.Duration.between(now(), deadline).toKotlinDuration())
+    update { if (deadlineOf(it) == deadline) reached(it) else it }
+  }
+}
 
 /** Mutually exclusive feedback for the latest order-status operation. */
 sealed interface OrderMutationState {
@@ -163,7 +177,7 @@ sealed class OrderDetailsUiState {
 
     /** The owner sees the handoff action disabled, with its reason, until payment is confirmed. */
     val awaitsHandoffPayment: Boolean
-      get() = isHandoffStage && !paymentAuthorizesHandoff
+      get() = isHandoffStage && !paymentAuthorizesHandoff && (!deadlinePassed || paymentUnresolved)
 
     /**
      * Presentation eligibility; the repository independently authorizes the persisted requester.
@@ -314,18 +328,12 @@ class OrderDetailsViewModel(
 
   init {
     viewModelScope.launch {
-      uiState
-          .map { (it as? OrderDetailsUiState.Content)?.order?.paymentDueAt }
-          .distinctUntilChanged()
-          .collectLatest { deadline ->
-            if (deadline == null || Instant.now() >= deadline) return@collectLatest
-            delay(java.time.Duration.between(Instant.now(), deadline).toMillis() + 1)
-            mutableState.update { state ->
-              if (state is OrderDetailsUiState.Content && state.order.paymentDueAt == deadline)
-                  state.copy(deadlinePassed = true)
-              else state
-            }
-          }
+      mutableState.onDeadline(
+          Instant::now,
+          { (it as? OrderDetailsUiState.Content)?.order?.paymentDueAt },
+      ) {
+        (it as OrderDetailsUiState.Content).copy(deadlinePassed = true)
+      }
     }
     viewModelScope.launch {
       sessionChanges.collect { userId ->

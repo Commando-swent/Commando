@@ -48,6 +48,20 @@ class OrderDetailsScreenTest {
     show(
         OrderDetailsUiState.Content(due, trip, trip.ownerId, payment = PaymentResult.Success(null))
     )
+    val owner = (state.value as OrderDetailsUiState.Content).copy(providerCheckout = true)
+    for ((status, label) in
+        listOf(
+            PaymentStatus.PENDING to R.string.payment_status_pending,
+            PaymentStatus.UNCERTAIN to R.string.payment_status_uncertain,
+        )) {
+      state.value = owner.copy(payment = PaymentResult.Success(OrderPaymentFixture.payment(status)))
+      compose.onNodeWithText(context.getString(label)).assertExists()
+      compose.onNodeWithText(context.getString(R.string.payment_expiry_wait)).assertExists()
+      compose.onNodeWithTag(OrderDetailsTestTags.HANDOFF_PAYMENT_REFRESH).assertIsEnabled()
+      compose.onNodeWithTag(OrderDetailsTestTags.MARK_READY_FOR_HANDOFF).assertIsNotEnabled()
+      compose.onNodeWithText(context.getString(R.string.payment_close_expired)).assertDoesNotExist()
+    }
+    state.value = owner
     compose
         .onNodeWithText(context.getString(R.string.payment_close_expired))
         .performScrollTo()

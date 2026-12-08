@@ -28,6 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -49,6 +50,7 @@ import org.robolectric.annotation.Config
 class CheckoutViewModelTest {
   private var user: String? = order.requesterId
   private val sessions = MutableStateFlow<String?>(order.requesterId)
+  private var now: () -> Instant = Instant::now
 
   @Before fun setUp() = Dispatchers.setMain(StandardTestDispatcher())
 
@@ -65,6 +67,7 @@ class CheckoutViewModelTest {
           { payments },
           { user },
           sessions,
+          now,
       )
 
   private fun CheckoutViewModel.content() = uiState.value as CheckoutUiState.Content
@@ -132,11 +135,15 @@ class CheckoutViewModelTest {
   }
 
   @Test
-  fun overdueCheckoutRefreshesWithoutStartingProvider() = runTest {
-    val stored = order.copy(paymentDueAt = Instant.EPOCH)
+  fun idleCheckoutPublishesCutoffAndOverdueRefreshDoesNotStartProvider() = runTest {
+    now = { Instant.EPOCH.plusMillis(testScheduler.currentTime) }
+    val stored = order.copy(paymentDueAt = Instant.EPOCH.plusMillis(100))
     val provider = SandboxPayments(payments(stored = stored))
     val vm = viewModel(provider, stored)
-    advanceUntilIdle()
+    advanceTimeBy(99)
+    assertTrue(vm.content().canPay)
+    advanceTimeBy(1)
+    runCurrent()
     assertTrue(vm.content().deadlinePassed)
     assertFalse(vm.content().canPay)
     vm.pay()
@@ -145,14 +152,36 @@ class CheckoutViewModelTest {
   }
 
   @Test
+  fun failedCancellationAcrossCutoffPreservesDeadline() = runTest {
+    now = { Instant.EPOCH.plusMillis(testScheduler.currentTime) }
+    val stored = order.copy(paymentDueAt = Instant.EPOCH.plusMillis(100))
+    val provider = SandboxPayments(payments(stored = stored))
+    provider.storedPayment = payment(PaymentStatus.PENDING).copy(provider = "stripe")
+    provider.cancelGate = CompletableDeferred()
+    provider.cancelFailure = PaymentError.UNKNOWN
+    val vm = viewModel(provider, stored)
+    runCurrent()
+    vm.cancelAttempt()
+    runCurrent()
+    advanceTimeBy(100)
+    runCurrent()
+    provider.cancelGate!!.complete(Unit)
+    runCurrent()
+    assertTrue(vm.content().deadlinePassed)
+    assertFalse(vm.content().canResumeProvider)
+    assertEquals(PaymentError.UNKNOWN, vm.content().error)
+    assertFalse(vm.content().processing)
+  }
+
+  @Test
   fun queuedProviderPresentationIsRejectedAtTheDeadline() = runTest {
     val due = Instant.now().plusSeconds(3600)
     val stored = order.copy(paymentDueAt = due)
     val provider = SandboxPayments(payments(stored = stored))
     val vm = viewModel(provider, stored)
-    advanceUntilIdle()
+    runCurrent()
     vm.pay()
-    advanceUntilIdle()
+    runCurrent()
     assertTrue(vm.canPresentProvider(due.minusNanos(1)))
     assertFalse(vm.canPresentProvider(due))
     advanceUntilIdle()

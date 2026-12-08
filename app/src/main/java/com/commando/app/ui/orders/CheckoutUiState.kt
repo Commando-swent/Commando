@@ -39,6 +39,7 @@ sealed interface CheckoutUiState {
       val providerMethods: Set<PaymentMethod>? = null,
       val providerNeedsRefresh: Boolean = false,
       val providerFailed: Boolean = false,
+      val deadlineElapsed: Boolean = false,
   ) : CheckoutUiState {
     val status: PaymentStatus?
       get() = payment?.status
@@ -57,19 +58,14 @@ sealed interface CheckoutUiState {
       get() = error == PaymentError.UNKNOWN
 
     val deadlinePassed: Boolean
-      get() = deadlinePassedAt(Instant.now())
+      get() = deadlineElapsed || error == PaymentError.PAYMENT_DEADLINE_PASSED
 
     internal fun deadlinePassedAt(now: Instant): Boolean =
-        error == PaymentError.PAYMENT_DEADLINE_PASSED ||
-            order.paymentDueAt?.let { now >= it } == true
+        deadlinePassed || order.paymentDueAt?.let { now >= it } == true
 
     /** Existing Stripe requests can reopen the same intent, including after a lost reply. */
     val canResumeProvider: Boolean
-      get() =
-          !deadlinePassed &&
-              providerMethods != null &&
-              !providerNeedsRefresh &&
-              method in providerMethods
+      get() = !deadlinePassed && !providerNeedsRefresh && providerMethods?.contains(method) == true
 
     /** Other errors (ineligible, denied, signed out) have their own states; retrying can't help. */
     val canPay: Boolean

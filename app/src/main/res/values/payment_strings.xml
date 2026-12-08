@@ -6,6 +6,7 @@
     <string name="payment_close_expired">Close expired order</string>
     <string name="payment_expiry_eligible">Close this unpaid order without affecting your reliability score.</string>
     <string name="payment_expiry_refresh">Refresh to check the latest payment and order status.</string>
+    <string name="payment_expiry_wait">The deadline has passed. Refresh to check the payment. This order can only be closed once the payment is resolved.</string>
     <string name="payment_order_expired">Order expired</string>
     <string name="payment_expired_owner">The order was closed for nonpayment. Your reliability score is unchanged.</string>
     <string name="payment_expired_requester">The order was closed because no payment was confirmed by the deadline.</string>

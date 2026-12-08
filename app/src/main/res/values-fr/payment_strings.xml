@@ -6,6 +6,7 @@
     <string name="payment_close_expired">Clôturer la commande expirée</string>
     <string name="payment_expiry_eligible">Clôturez cette commande impayée sans affecter votre score de fiabilité.</string>
     <string name="payment_expiry_refresh">Actualisez pour vérifier le paiement et l’état de la commande.</string>
+    <string name="payment_expiry_wait">L’échéance est passée. Actualisez pour vérifier le paiement. La commande ne peut être clôturée qu’une fois le paiement résolu.</string>
     <string name="payment_order_expired">Commande expirée</string>
     <string name="payment_expired_owner">La commande a été clôturée faute de paiement. Votre score de fiabilité reste inchangé.</string>
     <string name="payment_expired_requester">La commande a été clôturée car aucun paiement n’a été confirmé avant l’échéance.</string>

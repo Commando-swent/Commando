@@ -66,6 +66,8 @@
         <item quantity="other">%1$d+ RÉSULTATS POUR « %2$s »</item>
     </plurals>
     <string name="catalogue_load_more_error">Impossible de charger plus de produits.</string>
+    <string name="catalogue_offline">Vous êtes hors ligne. Votre panier est conservé ; la recherche et les autres produits reviennent une fois reconnecté.</string>
+    <string name="catalogue_pending_order">Une commande pour cette course est peut-être déjà envoyée. Continuez pour la confirmer ; le panier est verrouillé d’ici là.</string>
     <string name="catalogue_loading_more">Chargement d’autres produits…</string>
     <string name="catalogue_loading">CHARGEMENT DES PRODUITS…</string>
     <string name="catalogue_add">Ajouter %1$s à la commande</string>

@@ -10,6 +10,7 @@ import com.commando.app.data.repository.OrderRepository
 import com.commando.app.model.Order
 import com.commando.app.model.OrderDraft
 import com.commando.app.model.authentication.AuthRepository
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -71,6 +72,14 @@ class SessionOrderViewModel(
           }
         }
   }
+
+  /**
+   * Whether this account has an unsettled new order on [tripId]; its basket stays locked (#620).
+   */
+  fun pendingIntent(tripId: String): Flow<Boolean> =
+      savedState.getStateFlow<ArrayList<String>?>(orderIntentKey(tripId), null).map {
+        it?.toSavedDraft(userId)?.second?.tripId == tripId
+      }
 
   private companion object {
     const val BASKET_KEY = "orderBasket"

@@ -1,6 +1,6 @@
 package com.commando.app.ui.orders
 
-// AI assistance: Claude Code (incoming orders #147, checklist entry #193).
+// AI assistance: Claude Code (incoming orders #147, checklist entry #193, offline copy #621).
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.commando.app.R
+import com.commando.app.ui.components.CachedDataLabel
 import com.commando.app.ui.components.SkeletonCard
 import com.commando.app.ui.components.StateCard
 
@@ -44,6 +45,7 @@ object IncomingOrdersTestTags {
   const val RETRY = "incoming_orders_retry"
   const val ORDER_CARD_PREFIX = "incoming_orders_card_"
   const val OPEN_CHECKLIST = "incoming_orders_open_checklist"
+  const val OFFLINE = "incoming_orders_offline"
 }
 
 // Same spacing as the My Orders and My Trips lists.
@@ -112,7 +114,17 @@ fun IncomingOrdersScreen(
         Text(stringResource(R.string.shopping_checklist_open))
       }
     }
+    // A session copy is never shown as current.
+    if (state is IncomingOrdersUiState.Content && state.confirmedAt != null) {
+      CachedDataLabel(state.confirmedAt)
+    }
     when (state) {
+      IncomingOrdersUiState.OfflineUnavailable ->
+          Text(
+              stringResource(R.string.offline_no_copy),
+              Modifier.testTag(IncomingOrdersTestTags.OFFLINE),
+              color = colors.onSurfaceVariant,
+          )
       IncomingOrdersUiState.Loading -> {
         val loading = stringResource(R.string.incoming_orders_loading)
         Column(
@@ -125,23 +137,18 @@ fun IncomingOrdersScreen(
         }
       }
       is IncomingOrdersUiState.Content ->
-          LazyColumn(
-              verticalArrangement = Arrangement.spacedBy(SECTION_SPACING),
-              contentPadding = PaddingValues(bottom = SCREEN_PADDING),
-          ) {
-            items(state.rows, key = { it.order.id }) { row ->
-              IncomingOrderCard(row) { onOrderClick(row.order.id) }
-            }
-          }
-      IncomingOrdersUiState.Empty ->
-          StateCard(
-              tag = IncomingOrdersTestTags.EMPTY,
-              icon = R.drawable.ic_trip_shopping_bag,
-              message = stringResource(R.string.incoming_orders_empty),
-              action = stringResource(R.string.incoming_orders_refresh),
-              actionTag = IncomingOrdersTestTags.REFRESH,
-              onAction = onRefresh,
-          )
+          // A saved empty copy looks and tests like an empty list read online.
+          if (state.rows.isEmpty()) EmptyOrders(onRefresh)
+          else
+              LazyColumn(
+                  verticalArrangement = Arrangement.spacedBy(SECTION_SPACING),
+                  contentPadding = PaddingValues(bottom = SCREEN_PADDING),
+              ) {
+                items(state.rows, key = { it.order.id }) { row ->
+                  IncomingOrderCard(row) { onOrderClick(row.order.id) }
+                }
+              }
+      IncomingOrdersUiState.Empty -> EmptyOrders(onRefresh)
       is IncomingOrdersUiState.Error ->
           StateCard(
               tag = IncomingOrdersTestTags.ERROR,
@@ -154,6 +161,17 @@ fun IncomingOrdersScreen(
     }
   }
 }
+
+@Composable
+private fun EmptyOrders(onRefresh: () -> Unit) =
+    StateCard(
+        tag = IncomingOrdersTestTags.EMPTY,
+        icon = R.drawable.ic_trip_shopping_bag,
+        message = stringResource(R.string.incoming_orders_empty),
+        action = stringResource(R.string.incoming_orders_refresh),
+        actionTag = IncomingOrdersTestTags.REFRESH,
+        onAction = onRefresh,
+    )
 
 /** One order: its ID, public requester name, status, item count and total. */
 @Composable

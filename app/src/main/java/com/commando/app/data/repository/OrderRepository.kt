@@ -68,7 +68,8 @@ interface OrderRepository {
    * Orders of [tripId] for the authenticated owner of that Trip, newest first; equal timestamps are
    * ordered by ID. Requesters and unrelated users are denied, even for orders they placed.
    * Firestore rejects an unconfirmed snapshot before decoding, so incoming orders and the shopping
-   * checklist never render a local overlay as settled server state.
+   * checklist never render a local overlay as settled server state. An unreachable server is
+   * [OrderError.NetworkError].
    */
   suspend fun getOrdersForTrip(tripId: String): OrderResult<List<Order>>
 

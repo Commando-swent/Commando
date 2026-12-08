@@ -169,18 +169,22 @@ internal constructor(
   }
 
   /** Checks trip ownership, then reads the trip's orders from the server; see the interface. */
-  override suspend fun getOrdersForTrip(tripId: String): OrderResult<List<Order>> = session { uid ->
-    if (!tripId.isDocumentId()) return@session failure(OrderError.InvalidData)
-    // Rules enforce ownership independently; this check also covers a readable PUBLISHED trip.
-    if (source.getTrip(tripId)?.get("ownerId") != uid) {
-      return@session failure(OrderError.PermissionDenied)
-    }
-    if (!sameSession(uid)) return@session failure(OrderError.NotAuthenticated)
-    val documents = source.getForTrip(tripId)
-    val orders = documents.map { it.toOrder() ?: return@session failure(OrderError.InvalidData) }
-    if (orders.any { it.tripId != tripId }) return@session failure(OrderError.PermissionDenied)
-    OrderResult.Success(orders.sortedWith(NEWEST_ORDER_FIRST))
-  }
+  override suspend fun getOrdersForTrip(tripId: String): OrderResult<List<Order>> =
+      // An unreachable server is NetworkError, so Incoming orders may show its session copy (#621).
+      session(distinguishNetworkFailure = true) { uid ->
+        if (!tripId.isDocumentId()) return@session failure(OrderError.InvalidData)
+        // Rules enforce ownership independently; this check also covers a readable PUBLISHED trip.
+        if (source.getTrip(tripId)?.get("ownerId") != uid) {
+          return@session failure(OrderError.PermissionDenied)
+        }
+        if (!sameSession(uid)) return@session failure(OrderError.NotAuthenticated)
+        val documents = source.getForTrip(tripId)
+        val orders = documents.map {
+          it.toOrder() ?: return@session failure(OrderError.InvalidData)
+        }
+        if (orders.any { it.tripId != tripId }) return@session failure(OrderError.PermissionDenied)
+        OrderResult.Success(orders.sortedWith(NEWEST_ORDER_FIRST))
+      }
 
   override suspend fun decideOrder(
       orderId: String,

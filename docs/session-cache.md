@@ -79,6 +79,16 @@ propagates to the caller. After a transient reconnect failure, the saved view of
 reconciliation and transition prechecks also require confirmation; they cannot report cached
 success while offline.
 
+## Incoming orders
+
+<!-- AI assistance: Claude Code (#621). -->
+
+Incoming orders keeps the owner's last confirmed list of each trip, with the public requester
+names resolved for it, under `incomingOrdersKey(tripId)`. Offline, or when `getOrdersForTrip`
+returns `NetworkError`, the screen shows that copy with its `confirmedAt`, also when it is empty;
+any other error drops it. Reconnecting reads the list again. A list read after the session ended is
+neither saved nor shown. My orders and Order details follow the same rule with their own keys.
+
 ## Catalogue pages
 
 <!-- AI assistance: Claude Code (#620). -->

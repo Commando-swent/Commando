@@ -63,6 +63,8 @@ class CreateTripViewModelTest {
     viewModel.setStore(STORE)
     viewModel.setDate(TOMORROW)
     viewModel.setTime(LocalTime.of(18, 30))
+    viewModel.setReturnTime(LocalTime.of(19, 30))
+    viewModel.setCapacity("2")
     assertEquals(
         VALID_STATE.copy(handoffLocation = null, canPublish = false),
         viewModel.uiState.value,
@@ -84,6 +86,8 @@ class CreateTripViewModelTest {
             storeError = CreateTripError.STORE_REQUIRED,
             dateError = CreateTripError.DATE_REQUIRED,
             timeError = CreateTripError.TIME_REQUIRED,
+            returnTimeError = CreateTripError.RETURN_TIME_REQUIRED,
+            capacityError = CreateTripError.CAPACITY_INVALID,
             handoffLocationError = CreateTripError.HANDOFF_LOCATION_REQUIRED,
         ),
         viewModel.uiState.value,
@@ -477,11 +481,60 @@ class CreateTripViewModelTest {
   }
 
   @Test
+  fun defaultReturnTimeFollowsTheDepartureUntilTheUserPicksOne() {
+    val viewModel = createViewModel()
+    viewModel.setDate(TOMORROW)
+    viewModel.setTime(LocalTime.of(10, 0))
+    viewModel.setTime(LocalTime.of(12, 0))
+    assertEquals(LocalTime.of(13, 0), viewModel.uiState.value.returnTime)
+    assertNull(viewModel.uiState.value.returnTimeError)
+
+    // A wrapped default is invalid, so its error shows although the field was never touched.
+    viewModel.setTime(LocalTime.of(23, 30))
+    assertEquals(
+        CreateTripError.RETURN_NOT_AFTER_DEPARTURE,
+        viewModel.uiState.value.returnTimeError,
+    )
+
+    viewModel.setReturnTime(LocalTime.of(23, 45))
+    viewModel.setTime(LocalTime.of(22, 0))
+    assertEquals(LocalTime.of(23, 45), viewModel.uiState.value.returnTime)
+  }
+
+  @Test
+  fun storeReturnTimeAndCapacity_reportTheirOwnErrors() {
+    val viewModel = createViewModel()
+    viewModel.toggleStore(STORE)
+    viewModel.toggleStore(STORE)
+    assertEquals(CreateTripError.STORE_REQUIRED, viewModel.uiState.value.storeError)
+    viewModel.toggleStore(Location(name = "Corner shop", latitude = 46.5, longitude = 6.5))
+    assertEquals(CreateTripError.STORE_REQUIRED, viewModel.uiState.value.storeError)
+
+    viewModel.setReturnTime(LocalTime.of(18, 0))
+    assertNull(viewModel.uiState.value.returnTimeError) // No departure to compare yet.
+    viewModel.setDate(TOMORROW)
+    viewModel.setTime(LocalTime.of(18, 30))
+    assertEquals(
+        CreateTripError.RETURN_NOT_AFTER_DEPARTURE,
+        viewModel.uiState.value.returnTimeError,
+    )
+
+    listOf("", "abc", "0", "-1").forEach {
+      viewModel.setCapacity(it)
+      assertEquals(it, CreateTripError.CAPACITY_INVALID, viewModel.uiState.value.capacityError)
+    }
+    viewModel.setCapacity("3")
+    assertNull(viewModel.uiState.value.capacityError)
+  }
+
+  @Test
   fun malformedSavedIntent_isDroppedForAnEmptyForm() {
     // Too short, then the right size with an unreadable departure.
     listOf(
             arrayListOf("me", "trip-1", "not a date"),
             arrayListOf("me", "trip-1", *Array(7) { "?" }),
+            savedIntent(handoff = "Nowhere", storeId = storeIdFor(STORE.name)!!),
+            savedIntent(handoff = HANDOFF.name, storeId = "unknown-store"),
         )
         .forEach {
           val savedState = SavedStateHandle(mapOf(PENDING_KEY to it))
@@ -529,6 +582,8 @@ class CreateTripViewModelTest {
     setStore(STORE)
     setDate(date)
     setTime(time)
+    setReturnTime(time.plusHours(1))
+    setCapacity("2")
     setHandoffLocation(HANDOFF)
   }
 
@@ -591,20 +646,54 @@ class CreateTripViewModelTest {
     val HANDOFF: Location = TripLocations.handoffPoints[0]
     val OTHER_HANDOFF: Location = TripLocations.handoffPoints[1]
 
+    /** A well-formed saved intent except for [handoff] and [storeId]. */
+    fun savedIntent(handoff: String, storeId: String) =
+        arrayListOf(
+            "me",
+            "trip-1",
+            "2026-10-06T16:30:00Z",
+            "2026-10-06T17:30:00Z",
+            "2",
+            handoff,
+            storeId,
+        )
+
     val VALID_STATE =
         CreateTripUiState(
             store = STORE,
             date = TOMORROW,
             time = LocalTime.of(18, 30),
+            returnTime = LocalTime.of(19, 30),
+            capacity = "2",
             handoffLocation = HANDOFF,
             canPublish = true,
         )
 
     // 18:30 on 6 October in Zurich.
-    val NEW_TRIP = NewTrip(STORE, Instant.parse("2026-10-06T16:30:00Z"), HANDOFF)
+    val NEW_TRIP =
+        NewTrip(
+            STORE,
+            Instant.parse("2026-10-06T16:30:00Z"),
+            HANDOFF,
+            listOf("migros"),
+            2,
+            Instant.parse("2026-10-06T17:30:00Z"),
+        )
 
     val PUBLISHED_TRIP = NEW_TRIP.run {
-      Trip("trip-1", "owner-1", store, scheduledAt, handoffLocation, PUBLISHED, NOW, NOW)
+      Trip(
+          "trip-1",
+          "owner-1",
+          store,
+          scheduledAt,
+          handoffLocation,
+          PUBLISHED,
+          NOW,
+          NOW,
+          storeIds,
+          capacity,
+          returnAt = returnAt,
+      )
     }
   }
 }

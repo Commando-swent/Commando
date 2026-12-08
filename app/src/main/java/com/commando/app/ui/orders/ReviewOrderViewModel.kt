@@ -94,7 +94,7 @@ class ReviewOrderViewModel(
     private val repository: OrderRepository,
     private val shared: OrderDraftState,
     private val editOrderId: String? = null,
-    private val savedState: SavedStateHandle = SavedStateHandle(),
+    private val savedState: SavedStateHandle,
     private val userId: String? = null,
     private val online: StateFlow<Boolean> = MutableStateFlow(true),
     private val newIntentId: () -> String = repository::newOrderId,
@@ -168,40 +168,43 @@ class ReviewOrderViewModel(
   fun submit() {
     val state = form.value
     if (state.saving || state.order != null || !state.tripMatches) return
-    val (id, input) =
-        intent
-            ?: run {
-              if (!editable()) return
-              val current = state.copy(draft = shared.draft.value)
-              if (!current.canSubmit) return
-              (if (editOrderId == null) newIntentId() else "") to
-                  current.draft.copy(commissionCents = checkNotNull(current.commissionCents))
-            }
+    val (id, input) = intent ?: newAttempt(state) ?: return
     // The repository never queues an order offline either; this only avoids a doomed attempt.
     if (!online.value) return
     if (editOrderId == null) intent = id to input
     form.value = state.copy(saving = true, error = null)
-    viewModelScope.launch {
-      try {
-        when (
-            val result =
-                if (editOrderId == null) repository.createOrder(input, id)
-                else repository.editOrder(editOrderId, input, checkNotNull(expectedRevision))
-        ) {
-          is OrderResult.Success -> {
-            intent = null
-            if (shared.draft.value == input) shared.clear()
-            form.update { it.copy(order = result.data, draft = input, uncertain = false) }
-          }
-          is OrderResult.Error -> settle(result.error)
+    viewModelScope.launch { send(id, input) }
+  }
+
+  /** A first attempt from the current basket, or null when it cannot be sent. */
+  private fun newAttempt(state: ReviewOrderState): Pair<String, OrderDraft>? {
+    if (!editable()) return null
+    val current = state.copy(draft = shared.draft.value)
+    if (!current.canSubmit) return null
+    return (if (editOrderId == null) newIntentId() else "") to
+        current.draft.copy(commissionCents = checkNotNull(current.commissionCents))
+  }
+
+  private suspend fun send(id: String, input: OrderDraft) {
+    try {
+      when (
+          val result =
+              if (editOrderId == null) repository.createOrder(input, id)
+              else repository.editOrder(editOrderId, input, checkNotNull(expectedRevision))
+      ) {
+        is OrderResult.Success -> {
+          intent = null
+          if (shared.draft.value == input) shared.clear()
+          form.update { it.copy(order = result.data, draft = input, uncertain = false) }
         }
-      } catch (cancelled: CancellationException) {
-        throw cancelled
-      } catch (_: Exception) {
-        settle(OrderError.Unknown)
-      } finally {
-        form.update { it.copy(saving = false) }
+        is OrderResult.Error -> settle(result.error)
       }
+    } catch (cancelled: CancellationException) {
+      throw cancelled
+    } catch (_: Exception) {
+      settle(OrderError.Unknown)
+    } finally {
+      form.update { it.copy(saving = false) }
     }
   }
 

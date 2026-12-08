@@ -1,6 +1,7 @@
 package com.commando.app.ui.orders
 
 // AI assistance: OpenAI Codex. Claude Code: session ended before sign-out (#464).
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import com.commando.app.data.repository.*
@@ -79,7 +80,7 @@ class SessionOrderViewModelTest {
   private fun session() =
       keep(
           "session",
-          SessionOrderViewModel("alice", auth) {
+          SessionOrderViewModel("alice", auth, SavedStateHandle()) {
             FakeOrderRepository(it, now = { time }, newId = { "order % 雪" })
           },
       )
@@ -116,7 +117,12 @@ class SessionOrderViewModelTest {
     val session = session()
     assertThrows(IllegalArgumentException::class.java) { OrderDraftState("") }
     assertThrows(IllegalArgumentException::class.java) {
-      ReviewOrderViewModel(session.repository, session.draftFor(trip.id), "saved")
+      ReviewOrderViewModel(
+          session.repository,
+          session.draftFor(trip.id),
+          "saved",
+          SavedStateHandle(),
+      )
     }
     assertThrows(IllegalArgumentException::class.java) {
       OrderDraftState(trip.id, OrderDraft("different-trip", emptyList()))
@@ -131,7 +137,15 @@ class SessionOrderViewModelTest {
     runCurrent()
     catalogue.add("milk")
     runCurrent()
-    val review = keep("review", ReviewOrderViewModel(session.repository, session.draftFor(trip.id)))
+    val review =
+        keep(
+            "review",
+            ReviewOrderViewModel(
+                session.repository,
+                session.draftFor(trip.id),
+                savedState = SavedStateHandle(),
+            ),
+        )
     runCurrent()
     review.changeQuantity("milk", 1)
     runCurrent()
@@ -163,7 +177,11 @@ class SessionOrderViewModelTest {
     val catalogue = keep("catalogue", CatalogueViewModel(trip.id, trips, products, draft))
     runCurrent()
     catalogue.add("milk")
-    val review = keep("review", ReviewOrderViewModel(session.repository, draft))
+    val review =
+        keep(
+            "review",
+            ReviewOrderViewModel(session.repository, draft, savedState = SavedStateHandle()),
+        )
     runCurrent()
     assertSame(draft, session.draftFor("another-trip"))
     catalogue.add("milk")

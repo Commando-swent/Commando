@@ -164,6 +164,7 @@ private fun NegotiationContent(
           NegotiationNotice.OFFLINE -> R.string.negotiation_offline
           NegotiationNotice.FAILED -> R.string.negotiation_failed
           NegotiationNotice.UNCERTAIN -> R.string.negotiation_uncertain
+          NegotiationNotice.TRIP_FULL -> R.string.order_trip_full
         }
     Text(
         stringResource(text),

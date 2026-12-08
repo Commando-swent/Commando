@@ -213,6 +213,7 @@ class OrderLifecycleJourneyTest {
       assertDeniedStatusWrite(client, pending.id, OrderStatus.READY_FOR_HANDOFF)
       click(OrderDetailsTestTags.ACCEPT)
       assertStatus(OrderStatus.ACCEPTED)
+      val tripWithAcceptedOrder = trip.copy(acceptedOrderCount = 1)
       assertEquals(
           pending.copy(status = OrderStatus.ACCEPTED),
           (orders.getOrderById(pending.id) as OrderResult.Success).data,
@@ -294,7 +295,7 @@ class OrderLifecycleJourneyTest {
       assertEquals(OrderResult.Success(delivered), persisted.getOrderById(pending.id))
       assertEquals(OrderResult.Success(listOf(delivered)), persisted.getMyOrders())
       assertEquals(
-          TripResult.Success(trip),
+          TripResult.Success(tripWithAcceptedOrder),
           TripRepositoryFirestore(AuthRepositoryFirebase(fresh.auth), fresh.firestore)
               .getTripById(trip.id),
       )
@@ -309,7 +310,7 @@ class OrderLifecycleJourneyTest {
       assertStatus(OrderStatus.DELIVERED)
       assertActions()
       assertEquals(OrderResult.Success(delivered), orders.getOrderById(pending.id))
-      assertEquals(TripResult.Success(trip), trips.getTripById(trip.id))
+      assertEquals(TripResult.Success(tripWithAcceptedOrder), trips.getTripById(trip.id))
 
       assertEquals(
           OrderStatus.DELIVERED.name,
@@ -413,7 +414,10 @@ class OrderLifecycleJourneyTest {
           }
         }
     compose
-        .onNode(hasSetTextAction())
+        .onNode(
+            hasSetTextAction() and hasAnyAncestor(hasTestTag(CreateTripScreenTestTags.DATE_PICKER)),
+            useUnmergedTree = true,
+        )
         .performTextReplacement(
             LocalDate.now()
                 .plusDays(TRIP_DAYS_AHEAD)
@@ -422,6 +426,10 @@ class OrderLifecycleJourneyTest {
     clickText(R.string.create_trip_dialog_ok)
     click(CreateTripScreenTestTags.TIME_FIELD)
     clickText(R.string.create_trip_dialog_ok)
+    compose
+        .onNodeWithTag(CreateTripScreenTestTags.CAPACITY_FIELD)
+        .performScrollTo()
+        .performTextInput("1")
     click(CreateTripScreenTestTags.HANDOFF_LOCATION_FIELD)
     click(CreateTripScreenTestTags.locationOption(handoff.name))
     click(CreateTripScreenTestTags.PUBLISH_BUTTON)

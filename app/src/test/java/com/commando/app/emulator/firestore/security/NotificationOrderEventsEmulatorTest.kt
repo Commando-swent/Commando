@@ -361,7 +361,7 @@ class NotificationOrderEventsEmulatorTest {
   private suspend fun place(owner: EmulatorClient, requester: EmulatorClient): Order {
     val id = UUID.randomUUID().toString()
     val time = Instant.now()
-    val location = mapOf("name" to "EPFL", "latitude" to 46.5, "longitude" to 6.5)
+    val location = mapOf("name" to "Migros EPFL", "latitude" to 46.5, "longitude" to 6.5)
     owner.firestore
         .collection("trips")
         .document(id)
@@ -369,9 +369,13 @@ class NotificationOrderEventsEmulatorTest {
             mapOf(
                 "ownerId" to owner.auth.currentUser!!.uid,
                 "store" to location,
+                "storeIds" to listOf("migros"),
+                "capacity" to 10,
+                "acceptedOrderCount" to 0,
                 "handoffLocation" to location,
                 "status" to "PUBLISHED",
                 "scheduledAt" to Timestamp(time.plusSeconds(3600)),
+                "returnAt" to Timestamp(time.plusSeconds(7200)),
                 "createdAt" to Timestamp(time),
                 "updatedAt" to Timestamp(time),
                 "openOrderCount" to 0,

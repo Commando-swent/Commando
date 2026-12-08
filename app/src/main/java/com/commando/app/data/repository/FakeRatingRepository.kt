@@ -185,6 +185,7 @@ class FakeRatingRepository(
         OrderError.HandoffReplacementPending,
         OrderError.HandoffRefundPending,
         OrderError.HandoffRefundFailed,
+        OrderError.TripFull,
         OrderError.InvalidData -> RatingError.InvalidData
         is OrderError.AlreadyDecided,
         OrderError.NetworkError,

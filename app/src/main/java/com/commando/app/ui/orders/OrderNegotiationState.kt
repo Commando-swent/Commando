@@ -10,6 +10,7 @@ enum class NegotiationNotice {
   OFFLINE,
   FAILED,
   UNCERTAIN,
+  TRIP_FULL,
 }
 
 /**

@@ -14,6 +14,7 @@ import com.commando.app.R
 import com.commando.app.model.*
 import com.commando.app.ui.trips.TripDatePickerDialog
 import com.commando.app.ui.trips.TripTimePickerDialog
+import com.commando.app.ui.trips.localizedPlaceName
 import java.time.*
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -125,7 +126,7 @@ internal fun MeetupCard(
   val pending = meetupPending(proposal, clock)
   Column(modifier) {
     Text(stringResource(R.string.chat_meetup_title), style = MaterialTheme.typography.labelMedium)
-    Text(proposal.location)
+    Text(localizedPlaceName(proposal.location))
     Text(meetupTime(proposal.at))
     val label =
         when (proposal.response) {

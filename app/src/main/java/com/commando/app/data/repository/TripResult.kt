@@ -23,6 +23,9 @@ sealed class TripError {
    * READY_FOR_HANDOFF.
    */
   data object OrdersStillOpen : TripError()
+
+  /** Another of the user's saved searches already has this name, ignoring case and spaces. */
+  data object DuplicateName : TripError()
 }
 
 sealed class TripResult<out T> {

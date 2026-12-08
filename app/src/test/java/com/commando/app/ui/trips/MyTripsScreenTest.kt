@@ -147,7 +147,12 @@ class MyTripsScreenTest {
   @Test
   fun viewModelOverloadDisplaysOnlyTheOwnersTrips() {
     val others =
-        migros.copy(id = "others", ownerId = "someone-else", store = Location("Other", 0.0, 0.0))
+        migros.copy(
+            id = "others",
+            ownerId = "someone-else",
+            store = Location("Other", 0.0, 0.0),
+            storeIds = emptyList(),
+        )
     val viewModel =
         MyTripsViewModel(
             FakeTripRepository("owner", now = { now }, initialTrips = listOf(migros, others)),

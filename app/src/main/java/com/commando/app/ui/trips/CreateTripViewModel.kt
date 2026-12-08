@@ -54,6 +54,8 @@ class CreateTripViewModel(
   }
 
   private val touchedFields = mutableSetOf<Field>()
+  // Kept apart from touchedFields: a Publish tap shows every error but must not freeze the default.
+  private var returnTimePicked = false
   /**
    * The trip ID and trip of an attempt whose outcome is unknown. Retries resend exactly this
    * intent, never a new ID per tap, and edits wait until the server settles it.
@@ -80,6 +82,7 @@ class CreateTripViewModel(
     pending?.let { (_, trip) ->
       // Errors are shown if a retry fails definitively and unlocks the form.
       touchedFields += Field.entries
+      returnTimePicked = true
       val local = trip.scheduledAt.atZone(clock.zone)
       mutableState.value =
           validate(
@@ -116,11 +119,15 @@ class CreateTripViewModel(
         // The default follows the departure until the user picks a return time.
         copy(
             time = time,
-            returnTime = if (Field.RETURN_TIME in touchedFields) returnTime else time.plusHours(1),
+            returnTime = if (returnTimePicked) returnTime else time.plusHours(1),
         )
       }
 
-  fun setReturnTime(time: LocalTime) = edit(Field.RETURN_TIME) { copy(returnTime = time) }
+  fun setReturnTime(time: LocalTime) =
+      edit(Field.RETURN_TIME) {
+        returnTimePicked = true
+        copy(returnTime = time)
+      }
 
   fun setCapacity(capacity: String) = edit(Field.CAPACITY) { copy(capacity = capacity) }
 

@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.commando.app.R
+import com.commando.app.data.repository.TripError
 import com.commando.app.model.SAVED_SEARCH_NAME_MAX_LENGTH
 import com.commando.app.model.SavedTripSearch
 import com.commando.app.model.normalizedSearchName
@@ -93,7 +94,10 @@ fun SavedTripSearches(
     }
     if (state.error != null) {
       Text(
-          stringResource(R.string.trips_presets_error),
+          stringResource(
+              if (state.error == TripError.DuplicateName) R.string.trips_presets_duplicate
+              else R.string.trips_presets_error
+          ),
           color = MaterialTheme.colorScheme.error,
           style = MaterialTheme.typography.bodySmall,
           modifier = Modifier.testTag(SavedTripSearchTestTags.ERROR),

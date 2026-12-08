@@ -306,6 +306,7 @@ internal fun PublishErrorBanner(error: TripError) {
         TripError.NotFound,
         TripError.InvalidTransition,
         TripError.OrdersStillOpen,
+        TripError.DuplicateName,
         TripError.Unknown -> R.string.create_trip_publish_failed_unknown
       }
   PublishBanner(

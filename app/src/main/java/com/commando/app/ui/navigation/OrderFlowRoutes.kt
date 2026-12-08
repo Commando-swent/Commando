@@ -121,7 +121,7 @@ internal fun NavGraphBuilder.orderFlowRoutes(
               }
           else null
       val openOrders = {
-        if (editId != null) orders.finishEdit(editId)
+        editId?.let(orders::finishEdit)
         navController.openSavedOrder(editId)
       }
       val locale = LocalConfiguration.current.locales[0]

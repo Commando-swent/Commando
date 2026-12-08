@@ -12,6 +12,7 @@ import com.commando.app.model.Location
 import com.commando.app.model.NewTrip
 import com.commando.app.model.Trip
 import com.commando.app.model.TripLocations
+import com.commando.app.model.TripStatus
 import com.commando.app.model.storeIdFor
 import java.time.Clock
 import java.time.Instant
@@ -54,6 +55,8 @@ class CreateTripViewModel(
   }
 
   private val touchedFields = mutableSetOf<Field>()
+  /** Set by [publishAnyway] for the current inputs; any edit asks again. */
+  private var overlapAccepted = false
   // Kept apart from touchedFields: a Publish tap shows every error but must not freeze the default.
   private var returnTimePicked = false
   /**
@@ -153,12 +156,15 @@ class CreateTripViewModel(
       mutableState.value = checked.copy(isOffline = true)
       return
     }
+    // A retried intent was already checked when it was first sent.
+    val checkOverlap = pending == null && !overlapAccepted
     val tripId = pending?.first ?: UUID.randomUUID().toString()
     // Set before launching so two taps in the same frame cannot publish twice.
     mutableState.value =
         state.copy(isPublishing = true, canPublish = false, publishError = null, isOffline = false)
-    pending = tripId to newTrip
     viewModelScope.launch {
+      if (checkOverlap && warnedAboutOverlap(newTrip)) return@launch
+      pending = tripId to newTrip
       val result =
           try {
             // A timeout may hide a server commit, so it is uncertain like an unknown failure.
@@ -172,6 +178,54 @@ class CreateTripViewModel(
             TripResult.Error(TripError.Unknown)
           }
       onPublishResult(result)
+    }
+  }
+
+  /** Publishes despite the overlap warning, which stays accepted until the next edit. */
+  fun publishAnyway() {
+    overlapAccepted = true
+    mutableState.value = uiState.value.copy(showOverlapWarning = false)
+    publish()
+  }
+
+  /** Closes the overlap warning without publishing, so the user can change the trip. */
+  fun dismissOverlapWarning() {
+    mutableState.value = uiState.value.copy(showOverlapWarning = false)
+  }
+
+  /** Shows the overlap warning and unlocks the form when [trip] overlaps; true if it did. */
+  private suspend fun warnedAboutOverlap(trip: NewTrip): Boolean {
+    if (!overlapsPublishedTrip(trip)) return false
+    mutableState.value =
+        validate(
+            uiState.value.copy(isPublishing = false, showOverlapWarning = true),
+            clock.instant(),
+        )
+    return true
+  }
+
+  /**
+   * True when [trip] overlaps another PUBLISHED trip of this user; closed, completed and cancelled
+   * trips are ignored. The warning is advisory, so a failed or slow read never blocks publishing.
+   */
+  private suspend fun overlapsPublishedTrip(trip: NewTrip): Boolean {
+    val result =
+        try {
+          withTimeoutOrNull(publishTimeout) { repository.getMyTrips() }
+        } catch (cancelled: CancellationException) {
+          currentCoroutineContext().ensureActive()
+          null
+        } catch (_: Exception) {
+          null
+        }
+    val mine = (result as? TripResult.Success)?.data.orEmpty()
+    return mine.any {
+      // shortcut: a legacy trip without a return time is assumed to last NewTrip's default hour.
+      val end = it.returnAt ?: it.scheduledAt.plusSeconds(3_600)
+      it.ownerId == userId &&
+          it.status == TripStatus.PUBLISHED &&
+          it.scheduledAt < trip.returnAt &&
+          trip.scheduledAt < end
     }
   }
 
@@ -193,6 +247,7 @@ class CreateTripViewModel(
     val state = uiState.value
     if (state.isPublishing || state.publishedTrip != null || pending != null) return
     touchedFields += field
+    overlapAccepted = false
     mutableState.value =
         validate(state.change().copy(publishError = null, isOffline = false), clock.instant())
   }

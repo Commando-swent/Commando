@@ -80,6 +80,38 @@ fun CreateTripScreen(
       modifier = modifier,
       snackbarHostState = snackbarHostState,
   )
+  if (state.showOverlapWarning) {
+    OverlapWarningDialog(
+        onPublishAnyway = viewModel::publishAnyway,
+        onGoBack = viewModel::dismissOverlapWarning,
+    )
+  }
+}
+
+/** Warns that the trip overlaps another published one; the user may still publish it. */
+@Composable
+internal fun OverlapWarningDialog(onPublishAnyway: () -> Unit, onGoBack: () -> Unit) {
+  AlertDialog(
+      onDismissRequest = onGoBack,
+      title = { Text(stringResource(R.string.create_trip_overlap_title)) },
+      text = { Text(stringResource(R.string.create_trip_overlap_message)) },
+      confirmButton = {
+        TextButton(
+            onClick = onPublishAnyway,
+            modifier = Modifier.testTag(CreateTripScreenTestTags.OVERLAP_PUBLISH_ANYWAY),
+        ) {
+          Text(stringResource(R.string.create_trip_overlap_publish_anyway))
+        }
+      },
+      dismissButton = {
+        TextButton(
+            onClick = onGoBack,
+            modifier = Modifier.testTag(CreateTripScreenTestTags.OVERLAP_GO_BACK),
+        ) {
+          Text(stringResource(R.string.create_trip_overlap_go_back))
+        }
+      },
+  )
 }
 
 @Composable

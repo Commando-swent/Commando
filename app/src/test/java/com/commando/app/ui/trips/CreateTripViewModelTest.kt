@@ -11,6 +11,7 @@ import com.commando.app.model.Location
 import com.commando.app.model.NewTrip
 import com.commando.app.model.Trip
 import com.commando.app.model.TripLocations
+import com.commando.app.model.TripStatus
 import com.commando.app.model.TripStatus.PUBLISHED
 import com.commando.app.model.TripTransition
 import com.commando.app.model.storeIdFor
@@ -19,6 +20,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +28,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -578,6 +581,128 @@ class CreateTripViewModelTest {
     }
   }
 
+  private fun existingTrip(
+      start: String,
+      end: String?,
+      status: TripStatus = PUBLISHED,
+      ownerId: String = "me",
+  ) =
+      PUBLISHED_TRIP.copy(
+          id = "existing-$start",
+          ownerId = ownerId,
+          scheduledAt = Instant.parse(start),
+          returnAt = end?.let(Instant::parse),
+          status = status,
+      )
+
+  private fun TestScope.publishWith(vararg trips: Trip): CreateTripViewModel {
+    repository.myTrips = { TripResult.Success(trips.toList()) }
+    return createViewModel().apply {
+      fillValidForm()
+      publish()
+      advanceUntilIdle()
+    }
+  }
+
+  @Test
+  fun overlappingPublishedTrip_warnsWithoutPublishing() = runTest {
+    val viewModel = publishWith(existingTrip("2026-10-06T17:00:00Z", "2026-10-06T18:00:00Z"))
+
+    assertTrue(viewModel.uiState.value.showOverlapWarning)
+    assertTrue(viewModel.uiState.value.canPublish)
+    assertTrue(repository.published.isEmpty())
+  }
+
+  @Test
+  fun backToBackTrips_doNotWarn() = runTest {
+    val viewModel =
+        publishWith(
+            existingTrip("2026-10-06T15:30:00Z", "2026-10-06T16:30:00Z"),
+            existingTrip("2026-10-06T17:30:00Z", "2026-10-06T18:30:00Z"),
+        )
+
+    assertFalse(viewModel.uiState.value.showOverlapWarning)
+    assertEquals(listOf(NEW_TRIP), repository.published)
+  }
+
+  @Test
+  fun closedCompletedCancelledAndOtherOwnersTrips_doNotWarn() = runTest {
+    val start = "2026-10-06T17:00:00Z"
+    val end = "2026-10-06T18:00:00Z"
+    val viewModel =
+        publishWith(
+            existingTrip(start, end, TripStatus.IN_PROGRESS),
+            existingTrip(start, end, TripStatus.COMPLETED),
+            existingTrip(start, end, TripStatus.CANCELLED),
+            existingTrip(start, end, ownerId = "someone-else"),
+        )
+
+    assertFalse(viewModel.uiState.value.showOverlapWarning)
+    assertEquals(listOf(NEW_TRIP), repository.published)
+  }
+
+  @Test
+  fun legacyTripWithoutReturnTime_isAssumedToLastOneHour() = runTest {
+    val viewModel = publishWith(existingTrip("2026-10-06T16:00:00Z", null))
+
+    assertTrue(viewModel.uiState.value.showOverlapWarning)
+  }
+
+  @Test
+  fun publishAnyway_publishesTheTripOnce() = runTest {
+    val viewModel = publishWith(existingTrip("2026-10-06T17:00:00Z", "2026-10-06T18:00:00Z"))
+
+    viewModel.publishAnyway()
+    advanceUntilIdle()
+
+    assertFalse(viewModel.uiState.value.showOverlapWarning)
+    assertEquals(listOf(NEW_TRIP), repository.published)
+    assertEquals(PUBLISHED_TRIP, viewModel.uiState.value.publishedTrip)
+  }
+
+  @Test
+  fun goBack_closesTheWarningWithoutPublishing() = runTest {
+    val viewModel = publishWith(existingTrip("2026-10-06T17:00:00Z", "2026-10-06T18:00:00Z"))
+
+    viewModel.dismissOverlapWarning()
+    advanceUntilIdle()
+
+    assertFalse(viewModel.uiState.value.showOverlapWarning)
+    assertTrue(repository.published.isEmpty())
+  }
+
+  @Test
+  fun anEditAfterPublishAnyway_asksAgain() = runTest {
+    repository.result = TripResult.Error(TripError.InvalidData)
+    val viewModel = publishWith(existingTrip("2026-10-06T17:00:00Z", "2026-10-06T18:00:00Z"))
+    viewModel.publishAnyway()
+    advanceUntilIdle()
+
+    viewModel.setCapacity("3")
+    viewModel.publish()
+    advanceUntilIdle()
+
+    assertTrue(viewModel.uiState.value.showOverlapWarning)
+    assertEquals(1, repository.published.size)
+  }
+
+  @Test
+  fun unreadableOrCancelledTripList_doesNotBlockPublishing() = runTest {
+    for (read in
+        listOf<suspend () -> TripResult<List<Trip>>>(
+            { TripResult.Error(TripError.NetworkError) },
+            { throw CancellationException("read cancelled") },
+        )) {
+      repository = RecordingRepository().apply { myTrips = read }
+      val viewModel = createViewModel().apply { fillValidForm() }
+      viewModel.publish()
+      advanceUntilIdle()
+
+      assertFalse(viewModel.uiState.value.showOverlapWarning)
+      assertEquals(listOf(NEW_TRIP), repository.published)
+    }
+  }
+
   private fun createViewModel(
       clock: Clock = Clock.fixed(NOW, ZONE),
       userId: String = "me",
@@ -615,6 +740,9 @@ class CreateTripViewModelTest {
 
     val tripIds = mutableListOf<String>()
 
+    /** The owner's trips read by the overlap check; unset, it fails like an unreachable server. */
+    var myTrips: suspend () -> TripResult<List<Trip>> = { error("not used") }
+
     override suspend fun publishTrip(tripId: String, newTrip: NewTrip): TripResult<Trip> {
       tripIds += tripId
       published += newTrip
@@ -627,7 +755,7 @@ class CreateTripViewModelTest {
 
     override suspend fun getUpcomingTrips() = error("not used")
 
-    override suspend fun getMyTrips() = error("not used")
+    override suspend fun getMyTrips() = myTrips()
 
     override suspend fun transitionTrip(tripId: String, transition: TripTransition) =
         error("not used")

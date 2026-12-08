@@ -45,6 +45,7 @@
     <string name="order_decision_accept">Accept</string>
     <string name="order_decision_reject">Reject</string>
     <string name="order_decision_saved">Order status updated.</string>
+    <string name="order_trip_full">This trip is full. The order was not accepted.</string>
     <string name="order_cancel_action">Cancel order</string>
     <string name="order_cancel_dialog_title">Cancel this order?</string>
     <string name="order_cancel_dialog_message">This action cannot be undone. The commando will no longer be able to accept this order.</string>

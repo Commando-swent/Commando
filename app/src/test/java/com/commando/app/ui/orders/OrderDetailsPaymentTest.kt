@@ -672,6 +672,7 @@ class OrderDetailsPaymentScreenTest {
             OrderError.HandoffReplacementPending to R.string.handoff_replacement_pending,
             OrderError.HandoffRefundPending to R.string.handoff_refund_pending,
             OrderError.HandoffRefundFailed to R.string.handoff_refund_failed,
+            OrderError.TripFull to R.string.order_trip_full,
         )
         .forEach { (error, message) ->
           compose.runOnIdle { mutation.value = OrderMutationState.Failed(error) }

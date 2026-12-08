@@ -66,7 +66,7 @@ function currentOffer(order, trip, revision, persisted) {
   // A pending requester edit advances the order revision without rewriting the old offer.
   const offer = {
     revision, proposerId: order.requesterId, feeCents: order.commissionCents,
-    location: trip.handoffLocation?.name, at: trip.scheduledAt, status: "OPEN",
+    location: trip.handoffLocation?.name, at: trip.returnAt ?? trip.scheduledAt, status: "OPEN",
   };
   requireCondition(validTerms(offer), "failed-precondition", "Invalid initial order terms.");
   return offer;
@@ -125,6 +125,14 @@ async function negotiateOrder(db, uid, input, action) {
       const accepted = decision === "ACCEPT";
       const type = accepted ? "ORDER_ACCEPTED" : "ORDER_REJECTED";
       if (accepted) {
+        if (trip.capacity !== undefined) {
+          requireCondition(Number.isSafeInteger(trip.capacity) && trip.capacity > 0 &&
+            Number.isSafeInteger(trip.acceptedOrderCount) && trip.acceptedOrderCount >= 0,
+          "failed-precondition", "Invalid trip capacity.");
+          requireCondition(trip.acceptedOrderCount < trip.capacity,
+            "resource-exhausted", "Trip is full.");
+          tx.update(tripDoc.ref, { acceptedOrderCount: FieldValue.increment(1) });
+        }
         requireCondition(offer.at.toMillis() > Date.now(), "aborted", "The offer handoff has expired.");
         // A trip moved after the offer must not freeze a handoff that now precedes the trip.
         requireCondition(trip.scheduledAt instanceof Timestamp &&

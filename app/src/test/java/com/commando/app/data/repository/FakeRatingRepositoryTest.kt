@@ -256,6 +256,7 @@ class FakeRatingRepositoryTest {
             OrderError.HandoffReplacementPending,
             OrderError.HandoffRefundPending,
             OrderError.HandoffRefundFailed,
+            OrderError.TripFull,
         )) {
       f.orderResult = OrderResult.Error(error)
       assertEquals(failure(RatingError.InvalidData), f.submit())

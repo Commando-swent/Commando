@@ -3,7 +3,13 @@ package com.commando.app.data.repository
 import com.commando.app.data.cache.FirestoreWriteGate
 import com.commando.app.model.MAX_PRODUCT_PHOTO_BYTES
 import com.google.android.gms.tasks.TaskCompletionSource
+import com.google.android.gms.tasks.Tasks
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.Blob
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.SnapshotMetadata
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.WriteBatch
 import io.mockk.every
 import io.mockk.mockk
@@ -17,6 +23,84 @@ import org.junit.Test
 
 /** Input validation and sign-out admission without touching a Firebase instance. */
 class ReceiptRepositoryFirestoreTest {
+  private val validReceipt =
+      mapOf<String, Any?>(
+          "tripId" to "trip",
+          "photo" to Blob.fromBytes(byteArrayOf(1)),
+          "updatedAt" to Timestamp(0, 0),
+      )
+
+  private fun storedReceipt(fields: Map<String, Any?>?): ReceiptRepositoryFirestore {
+    val database = mockk<FirebaseFirestore>(relaxed = true)
+    val snapshot = mockk<DocumentSnapshot>()
+    with(snapshot) {
+      every { exists() } returns true
+      every { data } returns fields
+      every { getBlob("photo") } returns (fields?.get("photo") as? Blob)
+      every { getString("tripId") } returns (fields?.get("tripId") as? String)
+      every { snapshot.get("updatedAt") } returns fields?.get("updatedAt")
+      every { metadata } returns
+          mockk<SnapshotMetadata> {
+            every { isFromCache } returns false
+            every { hasPendingWrites() } returns false
+          }
+    }
+    every {
+      database
+          .collection("orders")
+          .document("order")
+          .collection("receipts")
+          .document("current")
+          .get(Source.SERVER)
+    } returns Tasks.forResult(snapshot)
+    return ReceiptRepositoryFirestore({ "owner" }, { database })
+  }
+
+  @Test
+  fun malformedStoredReceiptFieldsFailClosed() = runTest {
+    val bad =
+        listOf(
+            null,
+            validReceipt + ("extra" to true),
+            validReceipt - "photo",
+            validReceipt + ("tripId" to null),
+            validReceipt + ("tripId" to ""),
+            validReceipt + ("tripId" to "bad/id"),
+            validReceipt + ("updatedAt" to "local"),
+            validReceipt + ("photo" to null),
+            validReceipt + ("photo" to Blob.fromBytes(byteArrayOf())),
+            validReceipt + ("photo" to Blob.fromBytes(ByteArray(MAX_PRODUCT_PHOTO_BYTES + 1))),
+        )
+    for (fields in bad) assertEquals(
+        OrderResult.Error(OrderError.InvalidData),
+        storedReceipt(fields).load("order"),
+    )
+  }
+
+  @Test
+  fun changingAccountBeforeWriteAdmissionDoesNotCommit() = runTest {
+    var user: String? = "owner"
+    val database = mockk<FirebaseFirestore>(relaxed = true)
+    val batch = mockk<WriteBatch>(relaxed = true)
+    every { database.batch() } answers
+        {
+          user = "other"
+          batch
+        }
+    val repository = ReceiptRepositoryFirestore({ user }, { database }, FirestoreWriteGate())
+    assertEquals(
+        OrderResult.Error(OrderError.NotAuthenticated),
+        repository.save("trip", listOf("order"), byteArrayOf(1)),
+    )
+    verify(exactly = 0) { batch.commit() }
+  }
+
+  @Test
+  fun blankIdentityNeverReadsReceiptData() = runTest {
+    val repository = ReceiptRepositoryFirestore({ " " }, { error("Unexpected database access") })
+    assertEquals(OrderResult.Error(OrderError.NotAuthenticated), repository.load("order"))
+  }
+
   @OptIn(ExperimentalCoroutinesApi::class)
   @Test
   fun pendingWriteCannotPublishSuccessAfterTheAccountChanges() = runTest {

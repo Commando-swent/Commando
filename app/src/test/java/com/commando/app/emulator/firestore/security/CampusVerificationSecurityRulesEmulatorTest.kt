@@ -206,14 +206,18 @@ class CampusVerificationSecurityRulesEmulatorTest {
   }
 
   private fun trip(ownerId: String, status: String): Map<String, Any> {
-    val place = mapOf("name" to "EPFL", "latitude" to 46.5, "longitude" to 6.5)
+    val place = mapOf("name" to "Migros EPFL", "latitude" to 46.5, "longitude" to 6.5)
     val now = Timestamp.now()
     return mapOf(
         "ownerId" to ownerId,
         "store" to place,
+        "storeIds" to listOf("migros"),
+        "capacity" to 10,
+        "acceptedOrderCount" to 0,
         "handoffLocation" to place,
         "status" to status,
         "scheduledAt" to Timestamp(now.seconds + 3600, 0),
+        "returnAt" to Timestamp(now.seconds + 7200, 0),
         "createdAt" to now,
         "updatedAt" to now,
         "openOrderCount" to 0,
@@ -221,7 +225,7 @@ class CampusVerificationSecurityRulesEmulatorTest {
   }
 
   private val location = Location("Migros EPFL", 46.52, 6.57)
-  private val newTrip = NewTrip(location, Instant.now().plusSeconds(3600), location)
+  private val newTrip = NewTrip(location, Instant.now().plusSeconds(3600), location, capacity = 10)
 
   private fun trips(client: EmulatorClient) =
       TripRepositoryFirestore(AuthRepositoryFirebase(client.auth), client.firestore)

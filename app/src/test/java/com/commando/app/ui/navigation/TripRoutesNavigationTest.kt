@@ -452,7 +452,10 @@ class TripRoutesNavigationTest {
     click(HomeTestTags.TRIP_ACTION)
     click(CreateTripScreenTestTags.STORE_FIELD)
     click(CreateTripScreenTestTags.locationOption("Coop Ecublens"))
-    click(CreateTripScreenTestTags.HANDOFF_LOCATION_FIELD)
+    compose
+        .onNodeWithTag(CreateTripScreenTestTags.HANDOFF_LOCATION_FIELD)
+        .performScrollTo()
+        .performClick()
     click(CreateTripScreenTestTags.locationOption("CE building"))
     click(CreateTripScreenTestTags.DATE_FIELD)
     // Any day of next month is in the future; the default 12:00 time is then valid too.
@@ -461,6 +464,10 @@ class TripRoutesNavigationTest {
     confirmDialog()
     click(CreateTripScreenTestTags.TIME_FIELD)
     confirmDialog()
+    compose
+        .onNodeWithTag(CreateTripScreenTestTags.CAPACITY_FIELD)
+        .performScrollTo()
+        .performTextInput("1")
     click(CreateTripScreenTestTags.PUBLISH_BUTTON)
     compose.onNodeWithText(string(R.string.create_trip_published)).assertExists()
     // Virtual time: Home is reached once the short confirmation snackbar has timed out.

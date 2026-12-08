@@ -227,4 +227,46 @@ class ShoppingChecklistOfflineTest {
     assertEquals(emptySet<String>(), viewModel.content().syncing)
     assertEquals(listOf("milk" to true), sent)
   }
+
+  @Test
+  fun aSaveEndingAfterAnOfflineTickOfTheSameItemIsNotResent() = runTest {
+    val viewModel = model()
+    val held = CompletableDeferred<Unit>()
+    gate = held
+    viewModel.setPurchased(item(milk), true)
+    runCurrent()
+    // The connection drops before the reply and milk, still shown unticked, is ticked again.
+    goOffline()
+    viewModel.setPurchased(item(milk), true)
+    held.complete(Unit)
+    advanceUntilIdle()
+    assertEquals(item(milk, purchased = true), viewModel.content().items.last())
+    assertEquals(emptySet<String>(), viewModel.content().syncing)
+    online.value = true
+    advanceUntilIdle()
+    assertEquals(listOf("milk" to true), sent)
+  }
+
+  @Test
+  fun aResendFailingOnTheNetworkStaysPendingAndANewerTickIsKept() = runTest {
+    val viewModel = model()
+    goOffline()
+    viewModel.setPurchased(item(milk), true)
+    refusal = OrderError.NetworkError
+    online.value = true
+    advanceUntilIdle()
+    assertEquals(setOf("milk"), viewModel.content().syncing)
+    assertEquals(item(milk, purchased = true), viewModel.content().items.last())
+    // The connection drops during the next resend and milk, now shown unticked, is ticked again.
+    val held = CompletableDeferred<Unit>()
+    gate = held
+    viewModel.refresh()
+    runCurrent()
+    goOffline()
+    viewModel.setPurchased(item(milk), true)
+    held.complete(Unit)
+    advanceUntilIdle()
+    assertEquals(setOf("milk"), viewModel.content().syncing)
+    assertEquals(listOf("milk" to true, "milk" to true), sent)
+  }
 }

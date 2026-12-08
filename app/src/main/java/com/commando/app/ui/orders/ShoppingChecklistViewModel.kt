@@ -96,6 +96,13 @@ class ShoppingChecklistViewModel(
     val load = ++latestLoad
     if (online?.value == false) {
       mutableState.value = savedCopy()
+      // A cancelled load may still put a failed change back to pending: show it once it ends.
+      previous?.let {
+        viewModelScope.launch {
+          it.join()
+          if (load == latestLoad) mutableState.value = savedCopy()
+        }
+      }
       return
     }
     mutableState.value = ShoppingChecklistUiState.Loading
@@ -149,22 +156,26 @@ class ShoppingChecklistViewModel(
       mutableState.value =
           when (result) {
             is OrderResult.Error -> content.copy(saveError = result.error)
-            is OrderResult.Success -> {
-              val saved = item.copy(purchased = purchased)
-              val confirmed =
-                  content.confirmedItems().map { if (it.productId == item.productId) saved else it }
-              // A change made offline meanwhile now starts from the saved state.
-              pending()[item.productId]?.let {
-                setPending(pending() - item.productId)
-                keepPending(saved, it.purchased)
-              }
-              if (content.confirmedAt == null) cache?.put(copyKey, confirmed)
-              content.copy(saveError = null).withPending(confirmed)
-            }
+            is OrderResult.Success -> applySaved(content, item.copy(purchased = purchased))
           }
     }
     pendingSaves += save
     save.invokeOnCompletion { pendingSaves -= save }
+  }
+
+  /** Shows [saved] as confirmed; a change made offline meanwhile now starts from it. */
+  private fun applySaved(
+      content: ShoppingChecklistUiState.Content,
+      saved: ShoppingChecklistItem,
+  ): ShoppingChecklistUiState.Content {
+    val confirmed =
+        content.confirmedItems().map { if (it.productId == saved.productId) saved else it }
+    pending()[saved.productId]?.let {
+      setPending(pending() - saved.productId)
+      keepPending(saved, it.purchased)
+    }
+    if (content.confirmedAt == null) cache?.put(copyKey, confirmed)
+    return content.copy(saveError = null).withPending(confirmed)
   }
 
   /** Keeps [item]'s change as pending; toggling back to the server state drops it instead. */

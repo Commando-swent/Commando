@@ -778,6 +778,38 @@ class FakeOrderRepositoryTest {
   }
 
   @Test
+  fun unpaidExpiryAtTheDeadlineIsIdempotent() = runTest {
+    userId = "commando"
+    val stored = order().copy(status = OrderStatus.ACCEPTED, paymentDueAt = time)
+    val repo = FakeOrderRepository({ userId }, listOf(stored), { time }, tripRepository = trips())
+    val closed = stored.copy(status = OrderStatus.CANCELLED, expiredUnpaid = true)
+    repeat(2) { assertEquals(OrderResult.Success(closed), repo.expireUnpaidOrder(stored.id)) }
+    assertEquals(OrderResult.Success(closed), repo.getOrderById(stored.id))
+  }
+
+  @Test
+  fun unpaidExpiryRejectsNotYetDueAndHistoricalOrders() = runTest {
+    userId = "commando"
+    for (due in listOf(null, time.plusSeconds(1))) {
+      val stored = order().copy(status = OrderStatus.ACCEPTED, paymentDueAt = due)
+      val repo = FakeOrderRepository({ userId }, listOf(stored), { time }, tripRepository = trips())
+      assertEquals(failure(OrderError.ExpiryUnavailable), repo.expireUnpaidOrder(stored.id))
+      assertEquals(OrderResult.Success(stored), repo.getOrderById(stored.id))
+    }
+  }
+
+  @Test
+  fun unpaidExpiryAuthorizesBeforeReplayingClosedOrders() = runTest {
+    val stored =
+        order().copy(status = OrderStatus.CANCELLED, paymentDueAt = time, expiredUnpaid = true)
+    val repo = FakeOrderRepository({ userId }, listOf(stored), { time }, tripRepository = trips())
+    for (caller in listOf("requester-demo", "outsider")) {
+      userId = caller
+      assertEquals(failure(OrderError.PermissionDenied), repo.expireUnpaidOrder(stored.id))
+    }
+  }
+
+  @Test
   fun commandoCancellationChangesOnlyAcceptedOrdersAndIsIdempotent() = runTest {
     userId = "commando"
     for (status in OrderStatus.entries) {

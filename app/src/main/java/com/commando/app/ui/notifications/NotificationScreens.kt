@@ -298,6 +298,7 @@ private fun NotificationCard(
         NotificationEventType.ORDER_PROBLEM -> R.string.problem_title
         NotificationEventType.COMMANDO_ARRIVED -> R.string.delivery_arrived
         NotificationEventType.ORDER_CANCELLED -> R.string.notifications_cancelled
+        NotificationEventType.ORDER_EXPIRED -> R.string.payment_order_expired
       }
   val message =
       when (event.type) {
@@ -308,6 +309,7 @@ private fun NotificationCard(
         NotificationEventType.ORDER_PROBLEM -> R.string.problem_notification
         NotificationEventType.COMMANDO_ARRIVED -> R.string.delivery_arrival_body
         NotificationEventType.ORDER_CANCELLED -> R.string.notifications_cancelled_body
+        NotificationEventType.ORDER_EXPIRED -> R.string.payment_expired_requester
       }
   val locale = LocalConfiguration.current.locales[0]
   val zone = ZoneId.systemDefault()

@@ -61,6 +61,11 @@ for a pending summary deletion and address the review feedback.
 
 ## Trusted reliability tracking (#387)
 
+Unpaid order expiry (#603) leaves reliability counters untouched. For paid Stripe cancellations,
+the grace period uses the trusted first `cancellationRequestedAt` on the private `stripeRefunds`
+record. Missing historical evidence carries no automatic late penalty. The refund writer owns the
+timestamp and preserves it across retries. Provider settlement time stays independent.
+
 AI assistance: OpenAI Codex contributed this persistence implementation and documentation.
 
 `reliabilitySummaries/{ownerId}` contains exactly integer `completedCount` and

@@ -41,6 +41,28 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "en-rUS")
 class OrderDetailsScreenTest {
+  @Test
+  fun overdueUnpaidOrderOffersPenaltyFreeCloseToOwner() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val due = order.copy(status = OrderStatus.ACCEPTED, paymentDueAt = Instant.EPOCH)
+    show(
+        OrderDetailsUiState.Content(due, trip, trip.ownerId, payment = PaymentResult.Success(null))
+    )
+    compose
+        .onNodeWithText(context.getString(R.string.payment_close_expired))
+        .performScrollTo()
+        .assertIsEnabled()
+    state.value =
+        OrderDetailsUiState.Content(
+            due.copy(status = OrderStatus.CANCELLED, expiredUnpaid = true),
+            trip,
+            due.requesterId,
+        )
+    compose.onNodeWithText(context.getString(R.string.payment_expired_requester)).assertExists()
+    state.value = (state.value as OrderDetailsUiState.Content).copy(viewerId = trip.ownerId)
+    compose.onNodeWithText(context.getString(R.string.payment_expired_owner)).assertExists()
+  }
+
   private val rating = mutableStateOf(RatingDialogState(visible = true))
   private var submissions = 0
 

@@ -135,7 +135,7 @@ internal fun NavGraphBuilder.ordersRoutes(
           )
         }
     RefreshOrderAfterChat(entry, model)
-    if (model.usesProvider) RefreshOnResume(model, model::refreshProviderPayment)
+    if (model.usesProvider) RefreshOnResume(model, model::refreshOrderAndPayment)
     val negotiationModel: OrderNegotiationViewModel? = negotiation?.let { integration ->
       viewModel(viewModelStoreOwner = entry) {
         OrderNegotiationViewModel(
@@ -234,10 +234,11 @@ internal fun NavGraphBuilder.ordersRoutes(
         onBack = { navController.popBackStack() },
         onRetry = model::retry,
         onDecision = model::decide,
+        onExpire = model::expireUnpaidOrder,
         onMarkReadyForHandoff = model::markReadyForHandoff,
         onCancel = model::cancel,
         onRefundRefresh = model::refreshRefund,
-        onPaymentRefresh = if (model.usesProvider) model::refreshProviderPayment else null,
+        onPaymentRefresh = if (model.usesProvider) model::refreshOrderAndPayment else null,
         onConfirmReceipt = model::confirmReceipt,
         onChat = {
           navController.navigate(CommandoScreens.orderChatRoute(orderId)) { launchSingleTop = true }

@@ -1,6 +1,6 @@
 package com.commando.app.data.repository
 
-// AI assistance: OpenAI Codex (#325).
+// AI assistance: OpenAI Codex (#325, #603).
 import com.commando.app.model.*
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FieldValue
@@ -46,8 +46,8 @@ private fun Any?.toNonNegativeIntOrNull(): Int? =
     }
 
 /**
- * Decodes an untrusted snapshot with the existing bounded order validation. Missing revision alone
- * defaults to legacy zero; no identity, money, timestamp or status field is repaired or coerced.
+ * Decodes an untrusted snapshot. A missing revision defaults to zero and a missing deadline means
+ * no expiry. Malformed fields fail decoding.
  */
 internal fun OrderFirestoreDocument.toOrder(): Order? {
   val fields: Map<String, Any?> = data
@@ -56,7 +56,19 @@ internal fun OrderFirestoreDocument.toOrder(): Order? {
   val fee = fields["commissionCents"].toNonNegativeIntOrNull() ?: return null
   val revision = revisionOrNull() ?: return null
   val status = OrderStatus.entries.find { it.name == fields["status"] } ?: return null
-  val created = fields["createdAt"] as? Timestamp ?: return null
+  val created = (fields["createdAt"] as? Timestamp)?.toInstant() ?: return null
+  val paymentDueAt =
+      if ("paymentDueAt" in fields) {
+        (fields["paymentDueAt"] as? Timestamp)?.toInstant()?.takeIf { it > created } ?: return null
+      } else null
+  val expiredUnpaid = "expiredUnpaid" in fields
+  if (
+      expiredUnpaid &&
+          (fields["expiredUnpaid"] != true ||
+              paymentDueAt == null ||
+              status != OrderStatus.CANCELLED)
+  )
+      return null
   val items =
       (fields["items"] as? List<*>)?.map { entry ->
         val item = entry as? Map<*, *> ?: return null
@@ -74,5 +86,16 @@ internal fun OrderFirestoreDocument.toOrder(): Order? {
           !OrderDraft(trip, items, fee).isValid()
   )
       return null
-  return Order(id, trip, requester, items.toList(), fee, status, created.toInstant(), revision)
+  return Order(
+      id,
+      trip,
+      requester,
+      items.toList(),
+      fee,
+      status,
+      created,
+      revision,
+      paymentDueAt,
+      expiredUnpaid,
+  )
 }

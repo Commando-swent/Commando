@@ -95,6 +95,7 @@ object OrderDetailsTestTags {
  * @param onPay Opens checkout for an eligible requester; null hides the entry point.
  * @param onRefundRefresh Reconciles persisted refund status without submitting a refund.
  * @param onPaymentRefresh Reconciles a provider payment from either participant’s screen.
+ * @param onExpire Requests server-validated closure for nonpayment.
  */
 @Composable
 fun OrderDetailsScreen(
@@ -122,6 +123,7 @@ fun OrderDetailsScreen(
     problem: (@Composable () -> Unit)? = null,
     onPaymentRefresh: (() -> Unit)? = null,
     handoff: (@Composable () -> Unit)? = null,
+    onExpire: () -> Unit = {},
 ) {
   val colors = MaterialTheme.colorScheme
   Column(
@@ -164,7 +166,8 @@ fun OrderDetailsScreen(
         )
       }
       when (state) {
-        is OrderDetailsUiState.Content -> OrderStatusBadge(state.order.status)
+        is OrderDetailsUiState.Content ->
+            OrderStatusBadge(state.order.status, state.order.expiredUnpaid)
         OrderDetailsUiState.Loading -> OrderDetailsPlaceholder(Modifier.width(92.dp).height(30.dp))
         else -> Unit
       }
@@ -194,8 +197,18 @@ fun OrderDetailsScreen(
           negotiation?.invoke()
           delivery?.invoke()
           problem?.invoke()
-          state.payment?.let {
-            OrderPaymentStatus(state, it, onPay.takeIf { negotiation == null }, onPaymentRefresh)
+          if (state.payment != null || state.order.paymentDueAt != null) {
+            OrderPaymentStatus(
+                state,
+                state.payment,
+                onPay.takeIf { negotiation == null },
+                onPaymentRefresh,
+            )
+          }
+          if (state.canExpire) {
+            Button(onExpire, Modifier.fillMaxWidth(), enabled = !state.isSaving) {
+              Text(stringResource(R.string.payment_close_expired))
+            }
           }
           OrderRefundStatus(state.refund, onRefundRefresh)
           if (onChat != null && state.isChatParticipant) OrderChatEntry(state, onChat)
@@ -281,6 +294,7 @@ private fun OrderStatusActions(
             when (mutation.error) {
               is OrderError.AlreadyDecided -> R.string.order_status_conflict
               OrderError.TripFull -> R.string.order_trip_full
+              OrderError.ExpiryUnavailable -> R.string.payment_expiry_refresh
               OrderError.PaymentNotConfirmed -> R.string.order_handoff_payment_rejected
               OrderError.HandoffReplacementPending -> R.string.handoff_replacement_pending
               OrderError.HandoffRefundPending -> R.string.handoff_refund_pending
@@ -320,7 +334,7 @@ private fun OrderStatusActions(
       Text(stringResource(R.string.order_cancel_action))
     }
   }
-  if (state.canMarkReadyForHandoff || state.awaitsHandoffPayment) {
+  if (state.canMarkReadyForHandoff || (state.awaitsHandoffPayment && !state.deadlinePassed)) {
     Button(
         onClick = onMarkReadyForHandoff,
         enabled = state.canMarkReadyForHandoff && !state.isSaving,
@@ -329,7 +343,7 @@ private fun OrderStatusActions(
       Text(stringResource(R.string.order_mark_ready_for_handoff))
     }
   }
-  if (state.awaitsHandoffPayment) {
+  if (state.awaitsHandoffPayment && !state.deadlinePassed) {
     // An unreadable payment may already be confirmed; its status card says so, so only offer
     // refresh.
     if (state.payment !is PaymentResult.Error)
@@ -462,7 +476,7 @@ private fun OrderDetailsContent(
 @Composable
 private fun OrderPaymentStatus(
     state: OrderDetailsUiState.Content,
-    payment: PaymentResult<Payment?>,
+    payment: PaymentResult<Payment?>?,
     onPay: (() -> Unit)?,
     onPaymentRefresh: (() -> Unit)?,
 ) {
@@ -470,7 +484,12 @@ private fun OrderPaymentStatus(
   OrderDetailsCard {
     OrderDetailsSection(stringResource(R.string.payment_status_label))
     Text(
-        paymentStatusText(stored, readFailed = payment is PaymentResult.Error),
+        when {
+          state.order.expiredUnpaid -> stringResource(R.string.payment_order_expired)
+          state.deadlinePassed && stored?.status != PaymentStatus.CONFIRMED ->
+              stringResource(R.string.payment_deadline_passed)
+          else -> paymentStatusText(stored, readFailed = payment is PaymentResult.Error)
+        },
         Modifier.testTag(OrderDetailsTestTags.PAYMENT_STATUS).semantics {
           liveRegion = LiveRegionMode.Polite
         },
@@ -480,6 +499,26 @@ private fun OrderPaymentStatus(
         money(state.order.totalCents),
         style = MaterialTheme.typography.titleMedium.copy(fontSize = 26.sp, lineHeight = 35.sp),
     )
+    state.order.paymentDueAt?.let { deadline ->
+      if (state.order.expiredUnpaid || state.order.status == OrderStatus.ACCEPTED) {
+        val date = formatTripDeparture(deadline, LocalConfiguration.current.locales[0])
+        val message =
+            when {
+              state.order.expiredUnpaid && state.viewerId == state.trip.ownerId ->
+                  R.string.payment_expired_owner
+              state.order.expiredUnpaid -> R.string.payment_expired_requester
+              state.canExpire -> R.string.payment_expiry_eligible
+              state.deadlinePassed && stored?.status != PaymentStatus.CONFIRMED ->
+                  R.string.payment_expiry_refresh
+              else -> R.string.payment_deadline_hint
+            }
+        PaymentNotice(
+            stringResource(R.string.payment_deadline_at, date),
+            stringResource(message),
+            isError = state.deadlinePassed && stored?.status != PaymentStatus.CONFIRMED,
+        )
+      }
+    }
     stored?.let { paid ->
       paid.finalAmountCents
           ?.takeIf { it < paid.amountCents }
@@ -646,8 +685,8 @@ internal fun orderStatusLabel(status: OrderStatus): Int =
 
 /** Localized order [status] with status-based colors; shared with incoming orders. */
 @Composable
-internal fun OrderStatusBadge(status: OrderStatus) {
-  val label = orderStatusLabel(status)
+internal fun OrderStatusBadge(status: OrderStatus, expiredUnpaid: Boolean = false) {
+  val label = if (expiredUnpaid) R.string.payment_order_expired else orderStatusLabel(status)
   val colors = MaterialTheme.colorScheme
   val (container, foreground) =
       when (status) {

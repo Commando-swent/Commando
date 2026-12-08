@@ -8,6 +8,9 @@ import com.commando.app.model.OrderDecision.REJECT
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
+import com.google.firebase.functions.FirebaseFunctionsException
+import io.mockk.every
+import io.mockk.mockk
 import java.time.Instant
 import kotlinx.coroutines.*
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -25,6 +28,63 @@ class OrderRepositoryFirestoreTest {
   private val repository = OrderRepositoryFirestore(source, { uid }, { time }, { "b" })
 
   private fun error(error: OrderError) = OrderResult.Error(error)
+
+  @Test
+  fun expiryReadsTheServerSnapshotAfterCallableSuccess() = runTest {
+    val saved = (repository.createOrder(draft) as OrderResult.Success).data
+    uid = "owner"
+    val repo =
+        OrderRepositoryFirestore(
+            source,
+            { uid },
+            expireOrder = { id ->
+              assertEquals(saved.id, id)
+              val document = source.documents.getValue(id)
+              source.documents[id] =
+                  document.copy(
+                      data =
+                          document.data +
+                              mapOf(
+                                  "status" to "CANCELLED",
+                                  "expiredUnpaid" to true,
+                                  "paymentDueAt" to Timestamp(time.epochSecond + 1800, 0),
+                              )
+                  )
+            },
+        )
+    val closed = (repo.expireUnpaidOrder(saved.id) as OrderResult.Success).data
+    assertEquals(OrderStatus.CANCELLED, closed.status)
+    assertTrue(closed.expiredUnpaid)
+  }
+
+  @Test
+  fun expiryMapsCallableFailures() = runTest {
+    val failures =
+        mapOf(
+            FirebaseFunctionsException.Code.UNAUTHENTICATED to OrderError.NotAuthenticated,
+            FirebaseFunctionsException.Code.PERMISSION_DENIED to OrderError.PermissionDenied,
+            FirebaseFunctionsException.Code.NOT_FOUND to OrderError.NotFound,
+            FirebaseFunctionsException.Code.FAILED_PRECONDITION to OrderError.ExpiryUnavailable,
+            FirebaseFunctionsException.Code.INTERNAL to OrderError.Unknown,
+        )
+    for ((failureCode, expected) in failures) {
+      val repo =
+          OrderRepositoryFirestore(
+              source,
+              { uid },
+              expireOrder = {
+                throw mockk<FirebaseFunctionsException> { every { code } returns failureCode }
+              },
+          )
+      assertEquals(error(expected), repo.expireUnpaidOrder("b"))
+    }
+  }
+
+  @Test
+  fun expiryDiscardsCallableSuccessAfterSessionChange() = runTest {
+    val repo = OrderRepositoryFirestore(source, { uid }, expireOrder = { uid = "other" })
+    assertEquals(error(OrderError.NotAuthenticated), repo.expireUnpaidOrder("b"))
+  }
 
   @Test
   fun mappingOrderingAndMalformedSnapshots() = runTest {

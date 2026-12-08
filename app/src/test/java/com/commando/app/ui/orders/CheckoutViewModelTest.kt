@@ -22,6 +22,7 @@ import com.commando.app.model.*
 import com.commando.app.ui.orders.OrderPaymentFixture.order
 import com.commando.app.ui.orders.OrderPaymentFixture.payment
 import com.commando.app.ui.orders.OrderPaymentFixture.trip
+import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -128,6 +129,35 @@ class CheckoutViewModelTest {
       val secret = if (actionable) "pi_demo_secret_fixture" else null
       return PaymentResult.Success(StripeCheckoutAttempt(secret))
     }
+  }
+
+  @Test
+  fun overdueCheckoutRefreshesWithoutStartingProvider() = runTest {
+    val stored = order.copy(paymentDueAt = Instant.EPOCH)
+    val provider = SandboxPayments(payments(stored = stored))
+    val vm = viewModel(provider, stored)
+    advanceUntilIdle()
+    assertTrue(vm.content().deadlinePassed)
+    assertFalse(vm.content().canPay)
+    vm.pay()
+    advanceUntilIdle()
+    assertTrue(provider.attempts.isEmpty())
+  }
+
+  @Test
+  fun queuedProviderPresentationIsRejectedAtTheDeadline() = runTest {
+    val due = Instant.now().plusSeconds(3600)
+    val stored = order.copy(paymentDueAt = due)
+    val provider = SandboxPayments(payments(stored = stored))
+    val vm = viewModel(provider, stored)
+    advanceUntilIdle()
+    vm.pay()
+    advanceUntilIdle()
+    assertTrue(vm.canPresentProvider(due.minusNanos(1)))
+    assertFalse(vm.canPresentProvider(due))
+    advanceUntilIdle()
+    assertEquals(PaymentStatus.PENDING, vm.content().status)
+    assertEquals(1, provider.attempts.size)
   }
 
   @Test

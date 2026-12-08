@@ -179,6 +179,21 @@ class OrderDetailsViewModelTest {
   }
 
   @Test
+  fun elapsedDeadlineDoesNotAuthorizeExpiryWithoutPaymentEvidence() = runTest {
+    val dated = accepted.copy(paymentDueAt = Instant.now().plusSeconds(60))
+    orders.lookup = { OrderResult.Success(dated) }
+    val vm = OrderDetailsViewModel(order.id, orders, trips, { trip.ownerId })
+    runCurrent()
+    assertFalse((vm.uiState.value as OrderDetailsUiState.Content).deadlinePassed)
+    advanceUntilIdle()
+    val expired = vm.uiState.value as OrderDetailsUiState.Content
+    assertTrue(expired.deadlinePassed)
+    vm.expireUnpaidOrder()
+    advanceUntilIdle()
+    assertEquals(expired, vm.uiState.value)
+  }
+
+  @Test
   fun staleStatusNeverGrantsLiveActionsForEitherParticipant() {
     for (status in OrderStatus.entries) {
       for (viewer in listOf(null, "", " ", order.requesterId, trip.ownerId)) {
@@ -2019,6 +2034,8 @@ class OrderDetailsViewModelTest {
       acceptedCancellations++
       return decision()
     }
+
+    override suspend fun expireUnpaidOrder(orderId: String): OrderResult<Order> = decision()
 
     override suspend fun decideOrder(
         orderId: String,

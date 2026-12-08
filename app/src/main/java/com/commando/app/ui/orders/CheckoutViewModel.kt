@@ -18,6 +18,7 @@ import com.commando.app.model.Payment
 import com.commando.app.model.PaymentMethod
 import com.commando.app.model.PaymentStatus
 import com.commando.app.ui.session.SessionGuard
+import java.time.Instant
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -102,6 +103,7 @@ class CheckoutViewModel(
   fun pay() {
     if (endIfChanged()) return
     val content = mutableState.value as? CheckoutUiState.Content ?: return
+    if (content.deadlinePassed) return load()
     if (!content.canPay) return
     provider?.let {
       return payWithProvider(content, it)
@@ -183,8 +185,15 @@ class CheckoutViewModel(
   }
 
   /** Reject a queued presentation after sign-out or after the active checkout was cleared. */
-  internal fun canPresentProvider(): Boolean =
-      !endIfChanged() && (mutableState.value as? CheckoutUiState.Content)?.processing == true
+  internal fun canPresentProvider(now: Instant = Instant.now()): Boolean {
+    if (endIfChanged()) return false
+    val content = mutableState.value as? CheckoutUiState.Content ?: return false
+    if (content.deadlinePassedAt(now)) {
+      load()
+      return false
+    }
+    return content.processing
+  }
 
   private fun load(waitingForProvider: Boolean = false) {
     if (loading || endIfChanged()) return
@@ -233,9 +242,10 @@ class CheckoutViewModel(
         }
     // A confirmed payment stays viewable as a receipt after the order moves on.
     val payable = order.status == OrderStatus.ACCEPTED || payment?.status == PaymentStatus.CONFIRMED
-    if (!payable) return CheckoutUiState.Ineligible
+    if (!payable && !order.expiredUnpaid) return CheckoutUiState.Ineligible
     val content = CheckoutUiState.Content(order, trip, payment)
-    if (provider == null || payment?.status == PaymentStatus.CONFIRMED) return content
+    if (provider == null || content.deadlinePassed || payment?.status == PaymentStatus.CONFIRMED)
+        return content
     return loadProviderOptions(content, provider)
   }
 

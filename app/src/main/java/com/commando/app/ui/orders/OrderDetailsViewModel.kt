@@ -34,13 +34,18 @@ import com.commando.app.ui.session.SessionGuard
 import java.time.Instant
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** Mutually exclusive feedback for the latest order-status operation. */
@@ -98,6 +103,7 @@ sealed class OrderDetailsUiState {
       val cachedAt: Instant? = null,
       val refund: RefundUiState = RefundUiState.Hidden,
       val providerCheckout: Boolean = false,
+      val deadlinePassed: Boolean = order.paymentDueAt?.let { Instant.now() >= it } == true,
   ) : OrderDetailsUiState() {
     private val isEligibleOwner: Boolean
       get() =
@@ -183,6 +189,14 @@ sealed class OrderDetailsUiState {
     val isSaving: Boolean
       get() = mutation == OrderMutationState.Saving
 
+    val canExpire: Boolean
+      get() =
+          isEligibleOwner &&
+              order.status == OrderStatus.ACCEPTED &&
+              deadlinePassed &&
+              payment is PaymentResult.Success &&
+              payment.data?.status.let { it == null || it == PaymentStatus.FAILED }
+
     /** Requester checkout entry; fails closed until the persisted payment was read. */
     val canPay: Boolean
       get() =
@@ -191,6 +205,7 @@ sealed class OrderDetailsUiState {
               viewerId == order.requesterId &&
               order.tripId == trip.id &&
               order.status == OrderStatus.ACCEPTED &&
+              !deadlinePassed &&
               payment is PaymentResult.Success &&
               payment.data?.status != PaymentStatus.CONFIRMED
 
@@ -210,7 +225,12 @@ sealed class OrderDetailsUiState {
      * [OrderRepository.cancelAcceptedOrder] enforces persisted ownership and status.
      */
     val canCancelAccepted: Boolean
-      get() = isEligibleOwner && order.status == OrderStatus.ACCEPTED && !paymentUnresolved
+      get() =
+          isEligibleOwner &&
+              order.status == OrderStatus.ACCEPTED &&
+              !paymentUnresolved &&
+              (!deadlinePassed ||
+                  (payment as? PaymentResult.Success)?.data?.status == PaymentStatus.CONFIRMED)
 
     /** Editing is requester-only and additionally requires an open trip. */
     val canEdit: Boolean
@@ -294,6 +314,20 @@ class OrderDetailsViewModel(
 
   init {
     viewModelScope.launch {
+      uiState
+          .map { (it as? OrderDetailsUiState.Content)?.order?.paymentDueAt }
+          .distinctUntilChanged()
+          .collectLatest { deadline ->
+            if (deadline == null || Instant.now() >= deadline) return@collectLatest
+            delay(java.time.Duration.between(Instant.now(), deadline).toMillis() + 1)
+            mutableState.update { state ->
+              if (state is OrderDetailsUiState.Content && state.order.paymentDueAt == deadline)
+                  state.copy(deadlinePassed = true)
+              else state
+            }
+          }
+    }
+    viewModelScope.launch {
       sessionChanges.collect { userId ->
         if (session.hasEnded(userId)) {
           refunds?.endSession()
@@ -361,6 +395,12 @@ class OrderDetailsViewModel(
    */
   fun retry() {
     load()
+  }
+
+  /** Reloads dated orders with their payment when returning from another screen. */
+  internal fun refreshOrderAndPayment() {
+    val content = mutableState.value as? OrderDetailsUiState.Content
+    if (content?.order?.paymentDueAt != null) load() else refreshProviderPayment()
   }
 
   private fun load() {
@@ -518,6 +558,10 @@ class OrderDetailsViewModel(
         if (it.canCancelAccepted) orderRepository.cancelAcceptedOrder(orderId)
         else orderRepository.cancelOrder(orderId)
       }
+
+  /** Requests server-validated, penalty-free closure of an unpaid order. */
+  fun expireUnpaidOrder() =
+      saveOrder(isAllowed = { it.canExpire }) { orderRepository.expireUnpaidOrder(orderId) }
 
   private suspend fun refundAllowsCancellation(): Boolean {
     paymentReadJob?.join()

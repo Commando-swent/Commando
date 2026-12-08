@@ -1,6 +1,6 @@
 package com.commando.app.data.repository
 
-// AI assistance: OpenAI Codex (#325).
+// AI assistance: OpenAI Codex (#325, #603).
 import com.commando.app.model.*
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FieldValue
@@ -50,6 +50,11 @@ class OrderFirestoreMapperTest {
   }
 
   @Test
+  fun expiryMarkerWithoutDeadlineIsRejected() {
+    assertNull(document.copy(data = data + ("expiredUnpaid" to true)).toOrder())
+  }
+
+  @Test
   fun legacyZeroExplicitRevisionsAndEveryStatusDecodeWithoutLosingTimestampPrecision() {
     assertEquals(expected, document.toOrder())
     for (status in OrderStatus.entries) {
@@ -63,6 +68,21 @@ class OrderFirestoreMapperTest {
       }
     }
     assertEquals(expected, document.copy(data = data + ("futureField" to true)).toOrder())
+  }
+
+  @Test
+  fun acceptedOrderDecodesDeadlineAndDistinguishesMissingFromMalformed() {
+    val accepted = document.copy(data = data + ("status" to "ACCEPTED"))
+    val legacy = expected.copy(status = OrderStatus.ACCEPTED)
+    val deadline = now.plusSeconds(1800)
+    assertEquals(legacy, accepted.toOrder())
+    assertEquals(
+        legacy.copy(paymentDueAt = deadline),
+        accepted.copy(data = accepted.data + ("paymentDueAt" to Timestamp(deadline))).toOrder(),
+    )
+    for (value in listOf(null, deadline, deadline.toString(), Timestamp(now))) {
+      assertNull(accepted.copy(data = accepted.data + ("paymentDueAt" to value)).toOrder())
+    }
   }
 
   @Test

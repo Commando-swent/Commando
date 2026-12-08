@@ -1,6 +1,7 @@
 // AI assistance: OpenAI Codex. Provider payment orchestration for issue #484.
 const { currency, requireCondition, validDocumentId, newReservation, requireSafeCreationRetry } = require("./payment-contract");
 const { frozenAgreement } = require("./order-negotiation");
+const { paymentDeadlineReached } = require("./order-expiry");
 const { createHandoffSettlement } = require("./handoff-settlement");
 const { createRefundService } = require("./refund-service");
 
@@ -17,6 +18,11 @@ function createPaymentService({ db, provider, now = Date.now }) {
   const publicPaymentRef = (id) => db.collection("payments").doc(id);
   const privatePaymentRef = (id) => db.collection("stripePayments").doc(id);
   const beneficiaryRef = (uid) => db.collection("stripeBeneficiaries").doc(uid);
+
+  function requireDeadlineOpen(deadline) {
+    requireCondition(!paymentDeadlineReached(deadline, now()), "failed-precondition",
+      "The payment deadline has passed. Refresh payment status.", { reason: "PAYMENT_DEADLINE_PASSED" });
+  }
 
   async function startOnboarding(uid, contactEmail) {
     const ref = beneficiaryRef(uid);
@@ -67,13 +73,14 @@ function createPaymentService({ db, provider, now = Date.now }) {
       requireCondition(order.requesterId === uid, "permission-denied", "Only the requester can pay.");
       const [previous, publicSnapshot] = await tx.getAll(privatePaymentRef(orderId), publicPaymentRef(orderId));
       const payment = publicSnapshot.data();
+      if (payment?.provider === "stripe" && payment.status === "CONFIRMED" && previous.exists) {
+        return { terminalStatus: payment.status };
+      }
+      requireDeadlineOpen(order.paymentDueAt);
       const retryCanceled = previous.exists && payment?.provider === "stripe" && payment.status === "FAILED";
       if (previous.exists && !retryCanceled) {
         const reservation = previous.data();
         requireCondition(payment?.provider === "stripe", "internal", "Payment state is inconsistent.");
-        if (payment.status === "CONFIRMED") {
-          return { terminalStatus: payment.status };
-        }
         requireCondition(payment.method === method, "failed-precondition",
           "This order already has a payment using a different method.");
         requireCondition(order.status === "ACCEPTED", "failed-precondition", "The order is no longer payable.");
@@ -86,7 +93,7 @@ function createPaymentService({ db, provider, now = Date.now }) {
           reservation.amountCents === agreement.totalCents && payment.amountCents === agreement.totalCents &&
           payment.orderId === orderId && payment.requesterId === uid && reservation.method === payment.method,
         "failed-precondition", "The agreement no longer matches this payment.");
-        return reservation;
+        return { ...reservation, paymentDueAt: order.paymentDueAt };
       }
 
       requireCondition(order.status === "ACCEPTED" && validDocumentId(order.tripId),
@@ -108,13 +115,14 @@ function createPaymentService({ db, provider, now = Date.now }) {
         "failed-precondition", "The accepted total is outside the limits of this payment method.", { reason: "PAYMENT_METHOD_LIMIT" });
       if (!verifiedAccountId) return { accountToVerify: accountId };
       requireCondition(verifiedAccountId === accountId, "aborted", "The beneficiary changed. Try again.");
+      requireDeadlineOpen(order.paymentDueAt);
       const reservation = { ...newReservation(now), accountId, amountCents, method, termsRevision: agreement.revision };
       if (paymentConfiguration) reservation.paymentConfiguration = paymentConfiguration;
       tx.set(privatePaymentRef(orderId), reservation);
       tx.set(publicPaymentRef(orderId), {
         orderId, requesterId: uid, amountCents, method, provider: "stripe", status: "PENDING",
       });
-      return reservation;
+      return { ...reservation, paymentDueAt: order.paymentDueAt };
     });
   }
 
@@ -136,6 +144,7 @@ function createPaymentService({ db, provider, now = Date.now }) {
       intent = await provider.getPayment(reservation.intentId);
     } else {
       requireSafeCreationRetry(reservation, now);
+      requireDeadlineOpen(reservation.paymentDueAt);
       intent = await provider.createPayment(orderId, reservation, methods[method].stripeType);
     }
     const matchesReservation = intent.metadata?.commandoOrderId === orderId &&
@@ -143,6 +152,7 @@ function createPaymentService({ db, provider, now = Date.now }) {
     const status = matchesReservation ? await reconcilePayment(intent) : null;
     requireCondition(status, "internal", "Stripe returned an unrecognized payment.");
     const actionable = ["requires_payment_method", "requires_confirmation", "requires_action"].includes(intent.status);
+    if (status === "PENDING" && actionable) requireDeadlineOpen(reservation.paymentDueAt);
     return { status, clientSecret: status === "PENDING" && actionable ? intent.client_secret : null };
   }
 

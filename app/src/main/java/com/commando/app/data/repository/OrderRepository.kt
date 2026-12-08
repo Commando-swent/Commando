@@ -105,6 +105,9 @@ interface OrderRepository {
    */
   suspend fun cancelAcceptedOrder(orderId: String): OrderResult<Order>
 
+  /** Closes a due, definitively unpaid order as its owner and returns the persisted result. */
+  suspend fun expireUnpaidOrder(orderId: String): OrderResult<Order>
+
   /**
    * Cancels the authenticated requester's pending order without deleting its history.
    *

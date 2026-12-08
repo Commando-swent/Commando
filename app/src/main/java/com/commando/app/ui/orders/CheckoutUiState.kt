@@ -9,6 +9,7 @@ import com.commando.app.model.Payment
 import com.commando.app.model.PaymentMethod
 import com.commando.app.model.PaymentStatus
 import com.commando.app.model.Trip
+import java.time.Instant
 
 /**
  * What the checkout screen renders. It depends only on persisted models, so the screen is built and
@@ -55,14 +56,26 @@ sealed interface CheckoutUiState {
     val needsReconciliation: Boolean
       get() = error == PaymentError.UNKNOWN
 
+    val deadlinePassed: Boolean
+      get() = deadlinePassedAt(Instant.now())
+
+    internal fun deadlinePassedAt(now: Instant): Boolean =
+        error == PaymentError.PAYMENT_DEADLINE_PASSED ||
+            order.paymentDueAt?.let { now >= it } == true
+
     /** Existing Stripe requests can reopen the same intent, including after a lost reply. */
     val canResumeProvider: Boolean
-      get() = providerMethods != null && !providerNeedsRefresh && method in providerMethods
+      get() =
+          !deadlinePassed &&
+              providerMethods != null &&
+              !providerNeedsRefresh &&
+              method in providerMethods
 
     /** Other errors (ineligible, denied, signed out) have their own states; retrying can't help. */
     val canPay: Boolean
       get() =
           !processing &&
+              !deadlinePassed &&
               order.status == OrderStatus.ACCEPTED &&
               status != PaymentStatus.CONFIRMED &&
               (providerMethods == null || method in providerMethods || providerNeedsRefresh) &&

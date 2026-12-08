@@ -67,6 +67,79 @@ class TripRepositoryFirestoreTest {
     assertEquals(Timestamp(currentTime.epochSecond, currentTime.nano), storedData["createdAt"])
     assertEquals(storedData["createdAt"], storedData["updatedAt"])
     assertEquals(0L, storedData["openOrderCount"])
+    assertEquals(listOf("migros"), storedData["storeIds"])
+    assertEquals(1L, storedData["capacity"])
+    assertEquals(0L, storedData["acceptedOrderCount"])
+    assertEquals(
+        Timestamp(newTrip.returnAt.epochSecond, newTrip.returnAt.nano),
+        storedData["returnAt"],
+    )
+  }
+
+  @Test
+  fun publishTrip_withMultipleStoresCapacityAndReturn_persistsAndDecodes() = runTest {
+    val dataSource = InMemoryTripFirestoreDataSource()
+    val departure = currentTime.plusSeconds(3_600)
+    val returnAt = departure.plusSeconds(7_200)
+    val intent =
+        NewTrip(
+            store,
+            departure,
+            handoff,
+            storeIds = listOf("migros", "coop"),
+            capacity = 2,
+            returnAt = returnAt,
+        )
+
+    val trip = createRepository(dataSource).publishTrip("multi", intent).successData()
+
+    assertTrue(trip.isPublicationOf(intent))
+    val stored = checkNotNull(dataSource.documents[trip.id])
+    assertEquals(listOf("migros", "coop"), stored["storeIds"])
+    assertEquals(2L, stored["capacity"])
+  }
+
+  @Test
+  fun legacySingleStoreTrip_decodesAsUnlimited() {
+    val legacy = validStoredTrip() - setOf("storeIds", "capacity", "acceptedOrderCount", "returnAt")
+    val trip = storedDocument("legacy", legacy).toTrip()!!
+
+    assertEquals(listOf("migros"), trip.storeIds)
+    assertEquals(null, trip.capacity)
+    assertEquals(null, trip.returnAt)
+  }
+
+  @Test
+  fun capacityTrip_decodesFirestoreIntsAndRejectsMalformedContract() {
+    val valid = validStoredTrip()
+    val scheduledAt = valid["scheduledAt"]
+    val decoded =
+        storedDocument("ints", valid + mapOf("capacity" to 2, "acceptedOrderCount" to 1)).toTrip()!!
+    assertEquals(2, decoded.capacity)
+    assertEquals(1, decoded.acceptedOrderCount)
+
+    listOf(
+            "non-list storeIds" to (valid + ("storeIds" to "migros")),
+            "non-string store id" to (valid + ("storeIds" to listOf(1))),
+            "missing storeIds" to (valid - "storeIds"),
+            "empty storeIds" to (valid + ("storeIds" to emptyList<String>())),
+            "duplicate storeIds" to (valid + ("storeIds" to listOf("migros", "migros"))),
+            "unsupported store id" to (valid + ("storeIds" to listOf("migros", "other"))),
+            "first store id not the store" to (valid + ("storeIds" to listOf("coop", "migros"))),
+            "missing capacity" to (valid - "capacity"),
+            "zero capacity" to (valid + ("capacity" to 0L)),
+            "negative Int capacity" to (valid + ("capacity" to -1)),
+            "capacity above Int range" to (valid + ("capacity" to Int.MAX_VALUE + 1L)),
+            "non-integer capacity" to (valid + ("capacity" to 1.5)),
+            "missing acceptedOrderCount" to (valid - "acceptedOrderCount"),
+            "negative acceptedOrderCount" to (valid + ("acceptedOrderCount" to -1L)),
+            "acceptedOrderCount above capacity" to (valid + ("acceptedOrderCount" to 2L)),
+            "missing returnAt" to (valid - "returnAt"),
+            "returnAt at departure" to (valid + ("returnAt" to scheduledAt)),
+        )
+        .forEach { (description, data) ->
+          assertEquals(description, null, storedDocument("malformed", data).toTrip())
+        }
   }
 
   @Test
@@ -83,6 +156,12 @@ class TripRepositoryFirestoreTest {
                 validTrip.copy(store = store.copy(longitude = -180.1)),
             "NaN handoff latitude" to
                 validTrip.copy(handoffLocation = handoff.copy(latitude = Double.NaN)),
+            "empty stores" to validTrip.copy(storeIds = emptyList()),
+            "unsupported store" to validTrip.copy(storeIds = listOf("other")),
+            "zero capacity" to
+                validTrip.copy(capacity = 0, returnAt = validTrip.scheduledAt.plusSeconds(1)),
+            "return before departure" to
+                validTrip.copy(capacity = 1, returnAt = validTrip.scheduledAt),
             "schedule equal to now" to validTrip.copy(scheduledAt = currentTime),
         )
 
@@ -98,7 +177,7 @@ class TripRepositoryFirestoreTest {
   fun publishTrip_acceptsCoordinateBoundaries() = runTest {
     val dataSource = InMemoryTripFirestoreDataSource()
     val repository = createRepository(dataSource)
-    val minimum = Location("Southwest", latitude = -90.0, longitude = -180.0)
+    val minimum = Location("Migros Southwest", latitude = -90.0, longitude = -180.0)
     val maximum = Location("Northeast", latitude = 90.0, longitude = 180.0)
 
     assertTrue(
@@ -270,7 +349,13 @@ class TripRepositoryFirestoreTest {
     val truncated = Timestamp(departure.epochSecond, 123_456_000)
     val dataSource =
         InMemoryTripFirestoreDataSource().apply {
-          documents[TRIP_ID] = validStoredTrip() + ("scheduledAt" to truncated)
+          documents[TRIP_ID] =
+              validStoredTrip() +
+                  mapOf(
+                      "scheduledAt" to truncated,
+                      "returnAt" to
+                          Timestamp(departure.plusSeconds(3_600).epochSecond, 123_456_000),
+                  )
         }
     val repository = createRepository(dataSource)
 
@@ -373,7 +458,7 @@ class TripRepositoryFirestoreTest {
   fun getTripById_acceptsFirestoreIntegerCoordinates() = runTest {
     val dataSource = InMemoryTripFirestoreDataSource()
     val integerLocation =
-        mapOf("name" to "Integer coordinates", "latitude" to 46L, "longitude" to 6L)
+        mapOf("name" to "Migros integer coordinates", "latitude" to 46L, "longitude" to 6L)
     dataSource.documents["integer-coordinates"] =
         validStoredTrip() +
             mapOf(
@@ -383,8 +468,8 @@ class TripRepositoryFirestoreTest {
 
     val trip = createRepository(dataSource).getTripById("integer-coordinates").successData()
 
-    assertEquals(Location("Integer coordinates", 46.0, 6.0), trip.store)
-    assertEquals(Location("Integer coordinates", 46.0, 6.0), trip.handoffLocation)
+    assertEquals(Location("Migros integer coordinates", 46.0, 6.0), trip.store)
+    assertEquals(Location("Migros integer coordinates", 46.0, 6.0), trip.handoffLocation)
   }
 
   @Test
@@ -810,7 +895,11 @@ class TripRepositoryFirestoreTest {
       mapOf(
           "ownerId" to ownerId,
           "store" to store.toStoredLocation(),
+          "storeIds" to listOf("migros"),
+          "capacity" to 1L,
+          "acceptedOrderCount" to 0L,
           "scheduledAt" to Timestamp(scheduledAt.epochSecond, scheduledAt.nano),
+          "returnAt" to Timestamp(scheduledAt.plusSeconds(3_600).epochSecond, scheduledAt.nano),
           "handoffLocation" to handoff.toStoredLocation(),
           "status" to status.name,
           "createdAt" to Timestamp(currentTime.minusSeconds(3_600).epochSecond, currentTime.nano),

@@ -31,6 +31,25 @@ class OrderRepositoryFirestoreTest {
   private fun error(error: OrderError) = OrderResult.Error(error)
 
   @Test
+  fun expiryDefaultTransportSendsOnlyOrderId() = runTest {
+    io.mockk.mockkObject(com.google.firebase.functions.FirebaseFunctions.Companion)
+    try {
+      val functions = mockk<com.google.firebase.functions.FirebaseFunctions>()
+      val callable = mockk<com.google.firebase.functions.HttpsCallableReference>()
+      every { com.google.firebase.functions.FirebaseFunctions.getInstance("europe-west6") } returns
+          functions
+      every { functions.getHttpsCallable("expireUnpaidOrder") } returns callable
+      every { callable.call(mapOf("orderId" to "b")) } returns
+          com.google.android.gms.tasks.Tasks.forResult(mockk())
+      repository.createOrder(draft)
+      assertTrue(repository.expireUnpaidOrder("b") is OrderResult.Success)
+      io.mockk.verify(exactly = 1) { callable.call(mapOf("orderId" to "b")) }
+    } finally {
+      io.mockk.unmockkObject(com.google.firebase.functions.FirebaseFunctions.Companion)
+    }
+  }
+
+  @Test
   fun expiryReadsTheServerSnapshotAfterCallableSuccess() = runTest {
     val saved = (repository.createOrder(draft) as OrderResult.Success).data
     uid = "owner"

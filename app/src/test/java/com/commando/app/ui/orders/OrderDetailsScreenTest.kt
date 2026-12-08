@@ -61,6 +61,35 @@ class OrderDetailsScreenTest {
       compose.onNodeWithTag(OrderDetailsTestTags.MARK_READY_FOR_HANDOFF).assertIsNotEnabled()
       compose.onNodeWithText(context.getString(R.string.payment_close_expired)).assertDoesNotExist()
     }
+    for (stored in listOf(null, OrderPaymentFixture.payment(PaymentStatus.CONFIRMED))) {
+      state.value = owner.copy(viewerId = due.requesterId, payment = PaymentResult.Success(stored))
+      val message =
+          if (stored == null) R.string.payment_expiry_refresh else R.string.payment_deadline_hint
+      compose.onNodeWithText(context.getString(message)).assertExists()
+      compose.onNodeWithText(context.getString(R.string.payment_close_expired)).assertDoesNotExist()
+    }
+    state.value =
+        owner.copy(
+            order = due.copy(paymentDueAt = Instant.now().plusSeconds(3600)),
+            deadlinePassed = false,
+        )
+    compose.onNodeWithText(context.getString(R.string.payment_deadline_hint)).assertExists()
+    state.value =
+        owner.copy(
+            deadlinePassed = false,
+            payment = PaymentResult.Success(OrderPaymentFixture.payment(PaymentStatus.PENDING)),
+        )
+    compose.onNodeWithText(context.getString(R.string.payment_cancellation_wait)).assertExists()
+    state.value = (state.value as OrderDetailsUiState.Content).copy(viewerId = due.requesterId)
+    compose
+        .onNodeWithText(context.getString(R.string.payment_cancellation_wait))
+        .assertDoesNotExist()
+    state.value = (state.value as OrderDetailsUiState.Content).copy(deadlinePassed = true)
+    compose.onNodeWithTag(OrderDetailsTestTags.MARK_READY_FOR_HANDOFF).assertDoesNotExist()
+    state.value = owner.copy(mutation = OrderMutationState.Saving)
+    compose.onNodeWithText(context.getString(R.string.payment_close_expired)).assertIsNotEnabled()
+    state.value = owner.copy(order = due.copy(status = OrderStatus.DELIVERED))
+    compose.onNodeWithText(context.getString(R.string.payment_expiry_eligible)).assertDoesNotExist()
     state.value = owner
     compose
         .onNodeWithText(context.getString(R.string.payment_close_expired))

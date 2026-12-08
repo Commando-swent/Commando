@@ -149,6 +149,15 @@ class CheckoutViewModelTest {
     vm.pay()
     advanceUntilIdle()
     assertTrue(provider.attempts.isEmpty())
+    vm.refresh()
+    advanceUntilIdle()
+    assertTrue(vm.content().deadlinePassed)
+    assertFalse(vm.content().canPay)
+    val closed = stored.copy(status = OrderStatus.CANCELLED, expiredUnpaid = true)
+    val reopened = viewModel(provider, closed)
+    advanceUntilIdle()
+    assertTrue(reopened.content().order.expiredUnpaid)
+    assertFalse(reopened.content().canPay)
   }
 
   @Test

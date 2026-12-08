@@ -16,7 +16,7 @@ let db;
 before(() => {
   assert.match(process.env.FIRESTORE_EMULATOR_HOST ?? "", /^(127\.0\.0\.1|localhost):\d+$/);
   assert.match(process.env.FIREBASE_AUTH_EMULATOR_HOST ?? "", /^(127\.0\.0\.1|localhost):\d+$/);
-  app = initializeApp({ projectId: project });
+  app = initializeApp({ projectId: project }, "payment-tests");
   db = getFirestore(app);
 });
 
@@ -1143,4 +1143,19 @@ test("the requester recovers a failed handoff refund without the owner retrying"
   assert.equal(settlement.refundedCents, 300);
   assert.equal((await db.doc("refunds/" + f.orderId).get()).exists, false);
   assert.equal((await f.order.get()).data().status, "ACCEPTED");
+});
+
+test("expiry callable enforces campus authorization and delegates an idempotent close", async () => {
+  const { expireUnpaidOrder: callable } = require("../src/index");
+  const f = await fixture();
+  const request = { data: { orderId: f.orderId }, auth: { uid: f.owner,
+    token: { email: "owner@epfl.ch", email_verified: true } } };
+  await assert.rejects(callable.run({ data: request.data }), { code: "unauthenticated" });
+  await assert.rejects(callable.run({ ...request, auth: { ...request.auth,
+    token: { email: "owner@outside.ch", email_verified: true } } }), { code: "permission-denied" });
+  await assert.rejects(callable.run({ ...request, data: { orderId: f.orderId, amount: 1 } }), { code: "invalid-argument" });
+  await f.order.update({ paymentDueAt: Timestamp.fromMillis(Date.now() - 1) });
+  await callable.run(request);
+  await callable.run(request);
+  assert.equal((await f.order.get()).data().expiredUnpaid, true);
 });

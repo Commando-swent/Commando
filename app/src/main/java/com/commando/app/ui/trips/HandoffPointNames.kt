@@ -14,9 +14,13 @@ private val BUILDING = Regex("([A-Z]+) building")
  * translated when shown; proper names (Rolex Learning Center…) and stores are shown as stored.
  */
 @Composable
-internal fun localizedPlaceName(location: Location): String =
-    if (location.name == METRO_STATION) stringResource(R.string.handoff_point_metro)
+internal fun localizedPlaceName(location: Location): String = localizedPlaceName(location.name)
+
+/** [name] in the app language when it is a known handoff point; any other text is kept as is. */
+@Composable
+internal fun localizedPlaceName(name: String): String =
+    if (name == METRO_STATION) stringResource(R.string.handoff_point_metro)
     else
-        BUILDING.matchEntire(location.name)?.let {
+        BUILDING.matchEntire(name)?.let {
           stringResource(R.string.handoff_point_building, it.groupValues[1])
-        } ?: location.name
+        } ?: name

@@ -34,6 +34,7 @@ import com.commando.app.model.MAX_ORDER_PRODUCTS
 import com.commando.app.model.OrderItem
 import com.commando.app.model.Trip
 import com.commando.app.ui.catalogue.chainName
+import com.commando.app.ui.trips.localizedPlaceName
 import com.commando.app.ui.trips.tripStoreNames
 
 /** Gap between an item and its details (#490), below the 8dp gap between items. */
@@ -162,7 +163,7 @@ private fun ReviewTrip(trip: Trip, subtitle: String?) {
     Label(tripStoreNames(trip), 16, true, c.onPrimaryContainer)
     Label(subtitle ?: trip.scheduledAt.toString(), 12, color = c.onPrimaryContainer)
     Label(
-        stringResource(R.string.order_handoff, trip.handoffLocation.name),
+        stringResource(R.string.order_handoff, localizedPlaceName(trip.handoffLocation)),
         12,
         color = c.onPrimaryContainer,
     )

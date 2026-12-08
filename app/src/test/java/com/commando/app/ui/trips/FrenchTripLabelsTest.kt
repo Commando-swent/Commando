@@ -8,10 +8,16 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.lifecycle.SavedStateHandle
 import com.commando.app.R
+import com.commando.app.data.repository.FakeOrderRepository
 import com.commando.app.data.repository.TripError
 import com.commando.app.model.TripLocations
 import com.commando.app.ui.catalogue.catalogueTrip
+import com.commando.app.ui.orders.OrderDraftState
+import com.commando.app.ui.orders.OrderIntents
+import com.commando.app.ui.orders.ReviewOrderRoute
+import com.commando.app.ui.orders.ReviewOrderViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -46,6 +52,18 @@ class FrenchTripLabelsTest {
     }
     compose.onNodeWithText("Bâtiment BC").assertExists()
     compose.onNodeWithText("BC building").assertDoesNotExist()
+  }
+
+  @Test
+  fun reviewOrderShowsTheHandoffPointInFrench() {
+    val viewModel =
+        ReviewOrderViewModel(
+            FakeOrderRepository({ "requester" }),
+            OrderDraftState(trip.id),
+            intents = OrderIntents(SavedStateHandle(), null),
+        )
+    compose.setContent { MaterialTheme { ReviewOrderRoute(viewModel, trip, {}, {}, {}) } }
+    compose.onNodeWithText("Remise · Bâtiment BC").assertExists()
   }
 
   @Test

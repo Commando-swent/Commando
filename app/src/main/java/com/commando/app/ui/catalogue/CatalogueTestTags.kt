@@ -33,5 +33,7 @@ object CatalogueTestTags {
 
   fun increase(productId: String) = "catalogue_increase_$productId"
 
+  fun decrease(productId: String) = "catalogue_decrease_$productId"
+
   fun quantity(productId: String) = "catalogue_quantity_$productId"
 }

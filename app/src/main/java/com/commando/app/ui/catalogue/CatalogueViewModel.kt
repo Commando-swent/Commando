@@ -197,6 +197,8 @@ class CatalogueViewModel(
   private var categoriesJob: Job? = null
   private var favouritesJob: Job? = null
   private var categoriesFailed = false
+  /** The trip shown is the session copy, read because the trip read failed: re-read it online. */
+  private var tripFromCache = false
   private val removedFavourites = mutableMapOf<String, FavouriteEntry>()
 
   init {
@@ -214,10 +216,12 @@ class CatalogueViewModel(
     viewModelScope.launch {
       online.collect { up ->
         mutableState.update { it.copy(offline = !up) }
+        val loaded = mutableState.value.content as? CatalogueContent.Loaded
+        // Offline, the pages shown are marked with the time the server last confirmed them.
+        if (!up && loaded != null && loaded.confirmedAt == null) markAsCopy(loaded)
         // Back online, a session copy is read again; a read never writes anything.
-        if (up && (mutableState.value.content as? CatalogueContent.Loaded)?.confirmedAt != null) {
-          search(debounce = false)
-        }
+        val copy = (mutableState.value.content as? CatalogueContent.Loaded)?.confirmedAt != null
+        if (up && (copy || tripFromCache)) search(debounce = false)
       }
     }
     viewModelScope.launch {
@@ -324,6 +328,12 @@ class CatalogueViewModel(
           }
       // A new search cancels this job; never append a page to another query's results.
       ensureActive()
+      // No longer readable: neither these pages nor their session copy may stay (same as page 1).
+      if (result is ProductResult.Error && result.error == ProductError.PermissionDenied) {
+        cache?.remove(pagesKey(storeId, loaded.query, loaded.category))
+        mutableState.update { it.copy(content = CatalogueContent.ProductsFailed(result.error)) }
+        return@launch
+      }
       setLoaded { current ->
         when (result) {
           is ProductResult.Success -> {
@@ -405,17 +415,24 @@ class CatalogueViewModel(
 
   private suspend fun loadFirstPage(query: String, category: String?): CatalogueContent {
     val trip =
-        mutableState.value.trip
+        mutableState.value.trip?.takeUnless { tripFromCache }
             ?: when (val result = tripRepository.getTripById(tripId)) {
               is TripResult.Success ->
                   result.data.also {
                     cache?.put(tripDetailsKey(tripId), it)
-                    onTripLoaded(it)
+                    onTripLoaded(it, fromCache = false)
                   }
               is TripResult.Error -> {
                 // Same rule as Trip Details: only a transient failure may show the session copy.
-                if (!result.error.isTransient()) cache?.remove(tripDetailsKey(tripId))
-                cache?.get(tripDetailsKey(tripId))?.value?.also(::onTripLoaded)
+                if (!result.error.isTransient()) {
+                  cache?.remove(tripDetailsKey(tripId))
+                  tripFromCache = false
+                  mutableState.update { it.copy(trip = null) }
+                }
+                mutableState.value.trip?.takeIf { tripFromCache }
+                    ?: cache?.get(tripDetailsKey(tripId))?.value?.also {
+                      onTripLoaded(it, fromCache = true)
+                    }
                     ?: return CatalogueContent.TripFailed(result.error)
               }
             }
@@ -467,7 +484,8 @@ class CatalogueViewModel(
   }
 
   /** Loads category and favourite metadata once beside the first page for a supported trip. */
-  private fun onTripLoaded(trip: Trip) {
+  private fun onTripLoaded(trip: Trip, fromCache: Boolean) {
+    tripFromCache = fromCache
     val storeId = storeIdFor(trip.store.name)
     draft.recoverForTrip(trip.id, storeId)
     mutableState.update {
@@ -638,6 +656,13 @@ class CatalogueViewModel(
   /** Keeps the confirmed pages for this trip, store, category and query for the session. */
   private fun confirm(storeId: String, pages: CatalogueContent.Loaded) {
     cache?.put(pagesKey(storeId, pages.query, pages.category), pages)
+  }
+
+  /** Marks fresh pages as the session copy, with the time the cache confirmed them. */
+  private fun markAsCopy(loaded: CatalogueContent.Loaded) {
+    val storeId = mutableState.value.storeId ?: return
+    val confirmedAt = cache?.get(pagesKey(storeId, loaded.query, loaded.category))?.confirmedAt
+    if (confirmedAt != null) setLoaded { it.copy(confirmedAt = confirmedAt) }
   }
 
   private fun pagesKey(storeId: String, query: String, category: String?) =

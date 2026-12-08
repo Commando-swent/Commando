@@ -94,6 +94,22 @@ class CatalogueOfflineScreenTest {
     compose.onNodeWithTag(CatalogueTestTags.OFFLINE).assertDoesNotExist()
   }
 
+  /** A saved empty result keeps its time and Retry, unlike a catalogue never loaded. */
+  @Test
+  fun aSavedEmptyResultShowsItsConfirmedTimeAndRetry() {
+    products.result = ProductResult.Success(emptyList())
+    val first =
+        CatalogueViewModel(trip.id, trips, products, OrderDraftState(trip.id), 0, cache, online)
+    compose.waitUntil(5_000) { first.uiState.value.content is CatalogueContent.Loaded }
+    products.result = ProductResult.Error(ProductError.NetworkError)
+    show()
+    compose.waitForIdle()
+    compose
+        .onNodeWithTag(CatalogueTestTags.OFFLINE)
+        .assertTextContains("Saved copy · Last confirmed", substring = true)
+    compose.onNodeWithTag(CatalogueTestTags.OFFLINE_RETRY).assertIsEnabled()
+  }
+
   /** Offline with no page loaded, search is disabled and the note still says why (#620). */
   @Test
   fun offlineWithoutPagesStillExplainsTheDisabledSearch() {

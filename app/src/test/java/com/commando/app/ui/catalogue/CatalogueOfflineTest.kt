@@ -7,6 +7,7 @@ import com.commando.app.data.repository.FakeTripRepository
 import com.commando.app.data.repository.ProductError
 import com.commando.app.data.repository.ProductResult
 import com.commando.app.data.repository.TripError
+import com.commando.app.data.repository.TripRepository
 import com.commando.app.ui.orders.OrderDraftState
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -264,7 +265,7 @@ class CatalogueOfflineTest {
   }
 
   @Test
-  fun reconnectingReReadsAStaleCopyButNotFreshPages() = runTest {
+  fun reconnectingReReadsEveryCopy() = runTest {
     viewModel().also { advanceUntilIdle() }
     failNetwork()
     online.value = false
@@ -278,13 +279,98 @@ class CatalogueOfflineTest {
     advanceUntilIdle()
     assertNull(loaded(vm).confirmedAt)
     assertEquals(fresh, loaded(vm).products)
-    // Each of the two models reacted: only the one showing a copy read again.
+    // The first model's fresh pages became a copy when the device went offline: both read again.
+    assertEquals(requests + 2, products.requests.size)
+  }
+
+  @Test
+  fun freshPagesGoingOfflineKeepTheirConfirmedTimeAndAreReReadOnReconnect() = runTest {
+    val vm = viewModel()
+    advanceUntilIdle()
+    vm.loadMore()
+    advanceUntilIdle()
+    assertNull(loaded(vm).confirmedAt)
+    online.value = false
+    advanceUntilIdle()
+    assertNotNull(loaded(vm).confirmedAt)
+    assertEquals(many.take(100), loaded(vm).products)
+    val fresh = migrosProducts(1..3)
+    products.result = ProductResult.Success(fresh)
+    val requests = products.requests.size
+    online.value = true
+    advanceUntilIdle()
     assertEquals(requests + 1, products.requests.size)
+    assertEquals(fresh, loaded(vm).products)
+    assertNull(loaded(vm).confirmedAt)
+  }
+
+  @Test
+  fun permissionDeniedOnALaterPageDropsThePagesAndTheirCopy() = runTest {
+    val vm = viewModel()
+    advanceUntilIdle()
+    products.pageError = ProductError.PermissionDenied
+    vm.loadMore()
+    advanceUntilIdle()
+    assertEquals(CatalogueContent.ProductsFailed(ProductError.PermissionDenied), content(vm))
+    // A later read that fails offline finds no copy of the refused pages.
+    products.pageError = null
+    failNetwork()
+    assertEquals(
+        CatalogueContent.ProductsFailed(ProductError.NetworkError),
+        content(viewModel().also { advanceUntilIdle() }),
+    )
+  }
+
+  @Test
+  fun aCachedTripIsReadAgainOnReconnectAndDroppedIfNoLongerReadable() = runTest {
+    viewModel().also { advanceUntilIdle() }
+    trips.forcedError = TripError.NetworkError
+    online.value = false
+    val vm = viewModel()
+    advanceUntilIdle()
+    assertEquals(migrosTrip, vm.uiState.value.trip)
+    trips.forcedError = TripError.NotFound
+    online.value = true
+    advanceUntilIdle()
+    assertNull(vm.uiState.value.trip)
+    assertEquals(CatalogueContent.TripFailed(TripError.NotFound), content(vm))
+  }
+
+  @Test
+  fun aCachedTripIsReplacedByTheConfirmedTripOnReconnect() = runTest {
+    viewModel().also { advanceUntilIdle() }
+    trips.forcedError = TripError.Unknown
+    online.value = false
+    var reads = 0
+    val counted =
+        object : TripRepository by trips {
+          override suspend fun getTripById(tripId: String) =
+              trips.getTripById(tripId).also { reads++ }
+        }
+    val vm =
+        CatalogueViewModel(
+                migrosTrip.id,
+                counted,
+                products,
+                OrderDraftState(migrosTrip.id),
+                0,
+                cache,
+                online,
+            )
+            .also { store.put("counted", it) }
+    advanceUntilIdle()
+    assertEquals(1, reads)
+    trips.forcedError = null
+    online.value = true
+    advanceUntilIdle()
+    assertEquals(2, reads)
+    assertEquals(migrosTrip, vm.uiState.value.trip)
+    // Confirmed now: a later reconnect re-reads the pages but not the trip.
     online.value = false
     advanceUntilIdle()
     online.value = true
     advanceUntilIdle()
-    assertEquals(requests + 1, products.requests.size)
+    assertEquals(2, reads)
   }
 
   @Test

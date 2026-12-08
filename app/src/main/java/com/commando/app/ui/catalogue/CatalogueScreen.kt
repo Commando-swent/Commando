@@ -183,8 +183,12 @@ fun CatalogueScreen(
           if (content is CatalogueContent.Loaded && content.products.isNotEmpty()) {
             catalogueProducts(state, content, rowActions, onLoadMore, onRetry)
           } else {
-            // Search is disabled offline: say why, even before any page is loaded.
-            if (state.offline) item(key = "offline") { OfflinePagesNote(true, null, onRetry) }
+            // Search is disabled offline: say why, even before any page is loaded. A saved empty
+            // result keeps its confirmation time and, online, its Retry.
+            val confirmedAt = (content as? CatalogueContent.Loaded)?.confirmedAt
+            if (state.offline || confirmedAt != null) {
+              item(key = "offline") { OfflinePagesNote(state.offline, confirmedAt, onRetry) }
+            }
             catalogueStatus(content, onClearSearch, onRetry) {
               browseActions.onSelectCategory(null)
             }
@@ -462,6 +466,8 @@ private fun LazyListScope.productRows(
             if (state.favourites is FavouritesContent.Loaded) state.isFavourite(product.id)
             else null,
         favouriteEnabled = product.id !in state.pendingFavourites,
+        // The basket is locked while an order may already be sent.
+        enabled = !state.pendingOrder,
         onToggleFavourite = { rows.onToggleFavourite(product.id) },
     )
   }

@@ -601,7 +601,8 @@ class MyOrdersViewModelTest {
       }
     }
 
-    override suspend fun createOrder(draft: OrderDraft): OrderResult<Order> = error("Not used")
+    override suspend fun createOrder(draft: OrderDraft, intentId: String?): OrderResult<Order> =
+        error("Not used")
 
     override suspend fun markReadyForHandoff(orderId: String): OrderResult<Order> =
         error("Not used")

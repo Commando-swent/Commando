@@ -66,6 +66,7 @@ object OrderDetailsTestTags {
   const val RATING_COMMENT = "order_details_rating_comment"
   const val PAYMENT_STATUS = "order_details_payment_status"
   const val PAY = "order_details_pay"
+  const val COPY_ACTIONS = "order_details_copy_actions"
 }
 
 /**
@@ -188,6 +189,17 @@ fun OrderDetailsScreen(
       when (state) {
         is OrderDetailsUiState.Content -> {
           state.cachedAt?.let { com.commando.app.ui.components.CachedDataLabel(it) }
+          // A saved copy disables every server action (#621); say why instead of hiding it.
+          if (!state.live) {
+            Text(
+                stringResource(R.string.order_details_copy_actions),
+                Modifier.testTag(OrderDetailsTestTags.COPY_ACTIONS).semantics {
+                  liveRegion = LiveRegionMode.Polite
+                },
+                color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+          }
           OrderDetailsContent(
               state.order,
               state.trip,

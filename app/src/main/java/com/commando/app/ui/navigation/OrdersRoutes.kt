@@ -296,6 +296,8 @@ internal fun NavGraphBuilder.ordersRoutes(
               publicProfiles = session.publicProfiles,
               currentUserId = orders::currentUserId,
               sessionChanges = orders.sessionChanges,
+              cache = session.cache,
+              online = online,
           )
         }
     RefreshOnResume(incomingOrdersViewModel, incomingOrdersViewModel::refresh)

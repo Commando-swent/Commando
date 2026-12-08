@@ -66,6 +66,8 @@
         <item quantity="other">%1$d+ RÉSULTATS POUR « %2$s »</item>
     </plurals>
     <string name="catalogue_load_more_error">Impossible de charger plus de produits.</string>
+    <string name="catalogue_offline">Vous êtes hors ligne. Votre panier est conservé ; la recherche et les autres produits reviennent une fois reconnecté.</string>
+    <string name="catalogue_pending_order">Une commande pour cette course est peut-être déjà envoyée. Continuez pour la confirmer ; le panier est verrouillé d’ici là.</string>
     <string name="catalogue_loading_more">Chargement d’autres produits…</string>
     <string name="catalogue_loading">CHARGEMENT DES PRODUITS…</string>
     <string name="catalogue_add">Ajouter %1$s à la commande</string>
@@ -313,6 +315,8 @@
     <string name="order_view">Voir mes commandes</string>
     <string name="order_submit_help">Démonstration · commandes conservées en mémoire</string>
     <string name="order_persistent_help">Vos commandes sont enregistrées dans votre compte.</string>
+    <string name="order_offline_help">Vous êtes hors ligne. Votre panier est conservé ; envoyez-le une fois reconnecté.</string>
+    <string name="order_uncertain_help">Nous n’avons pas pu confirmer votre commande. Elle est peut-être déjà envoyée : réessayez pour vérifier, elle ne sera pas envoyée deux fois.</string>
     <string name="order_failure_help">Vos articles sont conservés. Corrigez votre commande ou réessayez.</string>
     <string name="order_increase">Augmenter la quantité de %1$s</string>
     <string name="order_decrease">Diminuer la quantité de %1$s ; retirer à une unité</string>
@@ -504,6 +508,7 @@
     <string name="order_decision_accept">Accepter</string>
     <string name="order_decision_reject">Refuser</string>
     <string name="order_decision_saved">Statut de la commande mis à jour.</string>
+    <string name="order_details_copy_actions">Les actions sont indisponibles sur cette copie enregistrée. Elles reviennent une fois la commande confirmée en ligne.</string>
     <string name="order_trip_full">Ce trajet est complet. La commande n’a pas été acceptée.</string>
     <string name="order_details_session_ended">Cette session est terminée. Reconnectez-vous pour consulter vos commandes.</string>
     <string name="order_details_authentication_required">Une authentification est nécessaire. Reconnectez-vous pour consulter cette commande.</string>

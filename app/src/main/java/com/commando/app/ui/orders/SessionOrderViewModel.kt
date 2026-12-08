@@ -1,18 +1,25 @@
 package com.commando.app.ui.orders
 
-// AI assistance: OpenAI Codex. Claude Code: session ended before sign-out (#464).
+// AI assistance: OpenAI Codex. Claude Code: session ended before sign-out (#464); basket saved for
+// this account across process death (#620).
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.commando.app.data.repository.FakeOrderRepository
 import com.commando.app.data.repository.OrderRepository
 import com.commando.app.model.Order
 import com.commando.app.model.OrderDraft
 import com.commando.app.model.authentication.AuthRepository
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 /** Session-scoped repository and carts, retained on rotation and cleared with the App entry. */
 class SessionOrderViewModel(
-    private val userId: String,
+    val userId: String,
     private val auth: AuthRepository,
+    /** Survives process death; only this class and [intents] read or write it. */
+    private val savedState: SavedStateHandle,
     createRepository: (() -> String?) -> OrderRepository,
 ) : ViewModel() {
   private var active = true
@@ -26,6 +33,9 @@ class SessionOrderViewModel(
 
   val sessionChanges =
       auth.observeAuthState().map { it?.uid?.takeIf { id -> active && id == userId } }
+
+  /** Review's new-order intents for this account, kept beyond its own navigation entry. */
+  val intents = OrderIntents(savedState, userId)
 
   val isDemo: Boolean
     get() = repository is FakeOrderRepository
@@ -46,15 +56,36 @@ class SessionOrderViewModel(
   }
 
   /** Drops a completed or abandoned edit without affecting a new-order basket. */
-  fun finishEdit(orderId: String) {
-    editDrafts.remove(orderId)?.clear()
+  fun finishEdit(orderId: String?) {
+    orderId?.let(editDrafts::remove)?.clear()
   }
 
   /** Catalogue and Review must use this same instance, including when returning with Back. */
   fun draftFor(tripId: String): OrderDraftState {
     check(active && auth.currentUser?.uid == userId) { "Order session has ended" }
     return sharedDraft?.also { it.startTrip(tripId) }
-        ?: OrderDraftState(tripId).also { sharedDraft = it }
+        ?: OrderDraftState(tripId).also { draft ->
+          sharedDraft = draft
+          // Only this account's basket comes back; another account's is never shown (#620).
+          savedState.get<ArrayList<String>>(BASKET_KEY)?.toSavedDraft(userId)?.let {
+            draft.restore(it.second)
+          }
+          viewModelScope.launch {
+            draft.draft.collect { savedState[BASKET_KEY] = it.toSavedState(userId) }
+          }
+        }
+  }
+
+  /**
+   * Whether this account has an unsettled new order on [tripId]; its basket stays locked (#620).
+   */
+  fun pendingIntent(tripId: String): Flow<Boolean> =
+      savedState.getStateFlow<ArrayList<String>?>(orderIntentKey(tripId), null).map {
+        it?.toSavedDraft(userId)?.second?.tripId == tripId
+      }
+
+  private companion object {
+    const val BASKET_KEY = "orderBasket"
   }
 
   override fun onCleared() {

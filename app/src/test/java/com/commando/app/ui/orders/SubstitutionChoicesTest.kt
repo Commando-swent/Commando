@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.SavedStateHandle
 import com.commando.app.data.repository.FakeOrderRepository
 import com.commando.app.data.repository.OrderError
 import com.commando.app.data.repository.OrderResult
@@ -68,7 +69,7 @@ class SubstitutionChoicesTest {
     shared.addItem(OrderItem("milk", "Milk", 220, 2))
     shared.addItem(OrderItem("bread", "Bread", 340, 1))
     shared.updateCommission(150)
-    review = ReviewOrderViewModel(orders, shared)
+    review = ReviewOrderViewModel(orders, shared, intents = OrderIntents(SavedStateHandle(), null))
     choices =
         SubstitutionChoicesViewModel(
             lazyOf(substitutions),

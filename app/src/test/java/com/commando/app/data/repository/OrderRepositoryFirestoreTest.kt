@@ -2,6 +2,7 @@ package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex; trip-owner query tests (#147), Commando cancellation (#401): Claude
 // Code.
+// AI assistance: Claude Code (independent tests, #620).
 import com.commando.app.model.*
 import com.commando.app.model.OrderDecision.ACCEPT
 import com.commando.app.model.OrderDecision.REJECT
@@ -221,32 +222,65 @@ class OrderRepositoryFirestoreTest {
   @Test
   fun retryRecoversCommittedOrderAfterConfirmationFailure() = runTest {
     source.confirmationFails = true
-    assertEquals(error(OrderError.Unknown), repository.createOrder(draft))
+    assertEquals(error(OrderError.Unknown), repository.createOrder(draft, "b"))
     assertEquals(1, source.documents.size)
     // Eligibility may have changed after the write; recovery must not resubmit or revalidate it.
     source.trip = null
     source.confirmationFails = false
-    val recovered = repository.createOrder(draft.copy(items = draft.items.toList()))
+    val recovered = repository.createOrder(draft.copy(items = draft.items.toList()), "b")
     assertEquals(OrderResult.Success(source.documents.getValue("b").toOrder()!!), recovered)
     assertEquals(1, source.writes)
   }
 
+  /** Same requester and trip: an order edited or no longer pending resolves its intent (#620). */
   @Test
-  fun uncertainWritesKeepTheirIdButConfirmedPurchasesAndAccountsAreDistinct() = runTest {
+  fun anOrderChangedAfterItCommittedStillResolvesItsIntent() = runTest {
+    repository.createOrder(draft, "intent")
+    val original = source.documents.getValue("intent")
+    source.documents["intent"] =
+        original.copy(data = original.data + ("revision" to 1L) + ("commissionCents" to 300L))
+    assertEquals(
+        300,
+        (repository.createOrder(draft, "intent") as OrderResult.Success).data.commissionCents,
+    )
+    source.documents["intent"] = original.copy(data = original.data + ("status" to "CANCELLED"))
+    assertTrue(repository.createOrder(draft, "intent") is OrderResult.Success)
+    // Still pending and unrevised: other data is another intent's, never this one's.
+    source.documents["intent"] = original.copy(data = original.data + ("commissionCents" to 300L))
+    assertEquals(error(OrderError.InvalidData), repository.createOrder(draft, "intent"))
+    assertEquals(1, source.writes)
+  }
+
+  @Test
+  fun sameIntentIsWrittenOnceAndOtherDataOrAccountsAreRefused() = runTest {
     var sequence = 0
     val repo = OrderRepositoryFirestore(source, { uid }, { time }, { "order-${sequence++}" })
     source.confirmationFails = true
-    assertEquals(error(OrderError.Unknown), repo.createOrder(draft))
+    assertEquals(error(OrderError.Unknown), repo.createOrder(draft, "intent"))
     source.beforeRead = { throw IllegalStateException("Still offline") }
-    assertEquals(error(OrderError.Unknown), repo.createOrder(draft))
-    assertEquals(1, source.writes)
+    assertEquals(error(OrderError.Unknown), repo.createOrder(draft, "intent"))
     source.beforeRead = {}
     source.confirmationFails = false
+    assertEquals("intent", (repo.createOrder(draft, "intent") as OrderResult.Success).data.id)
+    assertEquals(1, source.writes)
+    // The same ID never stands for other data or another account's order, and is never rewritten.
+    val stored = source.documents.getValue("intent")
+    for (other in
+        listOf(
+            draft.copy(items = listOf(item.copy(quantity = 3))),
+            draft.copy(items = listOf(item, OrderItem("bread", "Bread", 300, 1))),
+            draft.copy(tripId = "other-trip"),
+            draft.copy(commissionCents = 151),
+        )) {
+      assertEquals(error(OrderError.InvalidData), repo.createOrder(other, "intent"))
+    }
     uid = "bob"
-    assertEquals("bob", (repo.createOrder(draft) as OrderResult.Success).data.requesterId)
+    assertEquals(error(OrderError.InvalidData), repo.createOrder(draft, "intent"))
+    assertEquals(stored, source.documents.getValue("intent"))
     uid = "alice"
+    // Without an intent, each call is a new order.
     assertEquals("order-0", (repo.createOrder(draft) as OrderResult.Success).data.id)
-    assertEquals("order-2", (repo.createOrder(draft) as OrderResult.Success).data.id)
+    assertEquals("order-1", (repo.createOrder(draft) as OrderResult.Success).data.id)
     assertEquals(3, source.writes)
   }
 
@@ -277,6 +311,10 @@ class OrderRepositoryFirestoreTest {
     assertEquals(1, source.tripQueries)
     uid = null
     assertEquals(error(OrderError.NotAuthenticated), repository.getOrdersForTrip("trip"))
+    // An unreachable server is a network failure, so Incoming orders may show its copy (#621).
+    uid = "owner"
+    source.beforeRead = { throw FirebaseFirestoreException("offline", Code.UNAVAILABLE) }
+    assertEquals(error(OrderError.NetworkError), repository.getOrdersForTrip("trip"))
   }
 
   @Test
@@ -717,6 +755,38 @@ class OrderRepositoryFirestoreTest {
         error(OrderError.NotAuthenticated),
         repository.editOrder(saved.id, draft, saved.revision),
     )
+  }
+
+  @Test
+  fun sessionChangeWhileReadingAnExistingIntentIsNotASuccess() = runTest {
+    assertTrue(repository.createOrder(draft, "intent") is OrderResult.Success)
+    source.beforeRead = { uid = "bob" }
+    assertEquals(error(OrderError.NotAuthenticated), repository.createOrder(draft, "intent"))
+    assertEquals(1, source.writes)
+  }
+
+  @Test
+  fun malformedIntentIdsAreRefusedBeforeAnyRead() = runTest {
+    var reads = 0
+    source.beforeRead = { reads++ }
+    for (id in listOf("", "a/b")) {
+      assertEquals(error(OrderError.InvalidData), repository.createOrder(draft, id))
+    }
+    assertEquals(0, reads)
+    assertEquals(0, source.writes)
+  }
+
+  @Test
+  fun unreadableExistingIntentIsReportedWithoutWriting() = runTest {
+    source.documents["intent"] = OrderFirestoreDocument("intent", mapOf("status" to "PENDING"))
+    val result = repository.createOrder(draft, "intent")
+    assertTrue(result is OrderResult.Error)
+    assertEquals(0, source.writes)
+  }
+
+  @Test
+  fun newOrderIdUsesTheInjectedGenerator() {
+    assertEquals("b", repository.newOrderId())
   }
 
   private inner class MemorySource : OrderFirestoreDataSource {

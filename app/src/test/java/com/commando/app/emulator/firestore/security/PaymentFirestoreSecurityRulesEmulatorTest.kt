@@ -671,17 +671,14 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
                 "termsRevision" to order.revision.toLong(),
                 "capturedCents" to order.totalCents,
                 "finalAmountCents" to order.totalCents - 25,
-                "refundedCents" to 0L,
+                "refundedCents" to 25L,
             ),
         )
         assertEquals(
             null,
             (repo(owner).getPayment(order.id) as PaymentResult.Success).data!!.finalAmountCents,
         )
-        updateDocumentAsOwner(
-            "orderSettlements/${order.id}",
-            mapOf("status" to "CONFIRMED", "refundedCents" to 25L),
-        )
+        updateDocumentAsOwner("orderSettlements/${order.id}", mapOf("status" to "CONFIRMED"))
         val paid = (repo(owner).getPayment(order.id) as PaymentResult.Success).data!!
         assertEquals(order.totalCents - 25, paid.finalAmountCents)
         val settlementPath = "orderSettlements/${order.id}"

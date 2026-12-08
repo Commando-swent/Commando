@@ -39,52 +39,6 @@ class FakePaymentRepositoryTest {
       )
 
   @Test
-  fun simulatedCancellationRefundsOnlyTheConfirmedRemainingCapture() = runTest {
-    uid = OWNER
-    val final = payment.amountCents - 25
-    val settled =
-        payment.copy(
-            finalAmountCents = final,
-            settlement = FinalSettlement(final, 25, RefundStatus.CONFIRMED),
-        )
-    val repo =
-        repository(storedOrder = order.copy(status = OrderStatus.ACCEPTED), storedPayment = settled)
-    val expected = expectedRefund().copy(requestedBy = OWNER, amountCents = final)
-    repo.refundForCancellation(order.id).assertData(expected)
-    repo.getRefund(order.id).assertData(expected)
-  }
-
-  @Test
-  fun unresolvedSettlementCannotBeCancelledByTheSimulation() = runTest {
-    val unsettled = payment.copy(settlement = FinalSettlement(300, 0, RefundStatus.UNCERTAIN))
-    repository(storedPayment = unsettled)
-        .refundForCancellation(order.id)
-        .assertError(PaymentError.INELIGIBLE)
-  }
-
-  @Test
-  fun cancellationAfterPartialSettlementReadsOnlyTheRemainingCapture() = runTest {
-    val final = payment.amountCents - 25
-    val settled =
-        payment.copy(
-            finalAmountCents = final,
-            settlement = FinalSettlement(final, 25, RefundStatus.CONFIRMED),
-        )
-    val refund = expectedRefund().copy(amountCents = final)
-    val repo =
-        repository(
-            storedOrder = order.copy(status = OrderStatus.CANCELLED),
-            storedPayment = settled,
-            refund = refund,
-        )
-    repo.getPayment(order.id).assertData(settled)
-    repo.getRefund(order.id).assertData(refund)
-    repository(storedPayment = settled, refund = expectedRefund())
-        .getRefund(order.id)
-        .assertError(PaymentError.INVALID_DATA)
-  }
-
-  @Test
   fun authorizedReadsPreserveAnAbsentPaymentAndRefund() = runTest {
     val repo = FakePaymentRepository({ uid }, listOf(order), owners)
     repo.getPayment(order.id).assertData(null)

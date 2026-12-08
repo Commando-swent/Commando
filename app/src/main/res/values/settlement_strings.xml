@@ -1,5 +1,0 @@
-<resources>
-    <string name="settlement_pending">Partial refund processing</string>
-    <string name="settlement_failed">Partial refund failed. The Commando can retry when preparing handoff.</string>
-    <string name="settlement_uncertain">Partial refund not confirmed. Refresh its status.</string>
-</resources>

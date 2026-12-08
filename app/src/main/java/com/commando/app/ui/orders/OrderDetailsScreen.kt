@@ -41,6 +41,7 @@ import com.commando.app.data.repository.PaymentError
 import com.commando.app.data.repository.PaymentResult
 import com.commando.app.data.repository.RatingError
 import com.commando.app.model.*
+import com.commando.app.model.RefundStatus
 import com.commando.app.ui.chat.OrderChatEntry
 import com.commando.app.ui.theme.RatingAmber
 import com.commando.app.ui.theme.SampleAppTheme
@@ -493,12 +494,33 @@ private fun OrderPaymentStatus(
         style = MaterialTheme.typography.titleMedium.copy(fontSize = 26.sp, lineHeight = 35.sp),
     )
     stored?.let { paid ->
-      paid.finalAmountCents
-          ?.takeIf { it < paid.amountCents }
-          ?.let { final ->
-            Text(stringResource(R.string.payment_final_total, money(final)))
-            Text(stringResource(R.string.payment_partial_refunded, money(paid.amountCents - final)))
-          }
+      if (paid.settlement != null) {
+        val settlement = paid.settlement
+        Text(stringResource(R.string.payment_final_total, money(settlement.finalAmountCents)))
+        if (settlement.refundedCents > 0)
+            Text(stringResource(R.string.payment_partial_refunded, money(settlement.refundedCents)))
+        val pendingLabel =
+            when (settlement.status) {
+              RefundStatus.PENDING -> R.string.settlement_pending
+              RefundStatus.FAILED -> R.string.settlement_failed
+              RefundStatus.UNCERTAIN -> R.string.settlement_uncertain
+              RefundStatus.CONFIRMED -> null
+            }
+        pendingLabel?.let {
+          Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        }
+      } else
+          paid.finalAmountCents
+              ?.takeIf { it < paid.amountCents }
+              ?.let { final ->
+                Text(stringResource(R.string.payment_final_total, money(final)))
+                Text(
+                    stringResource(
+                        R.string.payment_partial_refunded,
+                        money(paid.amountCents - final),
+                    )
+                )
+              }
     }
     if (state.paymentUnresolved && state.awaitsHandoffPayment) {
       Text(
@@ -508,7 +530,8 @@ private fun OrderPaymentStatus(
     }
     if (
         onPaymentRefresh != null &&
-            stored?.status != PaymentStatus.CONFIRMED &&
+            (stored?.status != PaymentStatus.CONFIRMED ||
+                stored.settlement?.status?.let { it != RefundStatus.CONFIRMED } == true) &&
             state.live &&
             state.order.status == OrderStatus.ACCEPTED
     ) {
@@ -559,10 +582,10 @@ private fun OrderRefundStatus(
         content.refund == null -> R.string.refund_required
         else ->
             when (content.refund.status) {
-              com.commando.app.model.RefundStatus.CONFIRMED -> R.string.refund_confirmed
-              com.commando.app.model.RefundStatus.PENDING -> R.string.refund_pending
-              com.commando.app.model.RefundStatus.FAILED -> R.string.refund_failed
-              com.commando.app.model.RefundStatus.UNCERTAIN -> R.string.refund_uncertain
+              RefundStatus.CONFIRMED -> R.string.refund_confirmed
+              RefundStatus.PENDING -> R.string.refund_pending
+              RefundStatus.FAILED -> R.string.refund_failed
+              RefundStatus.UNCERTAIN -> R.string.refund_uncertain
             }
       }
   OrderDetailsCard(modifier.testTag(OrderRefundTestTags.STATUS)) {

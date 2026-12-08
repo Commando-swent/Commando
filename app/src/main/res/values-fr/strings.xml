@@ -553,6 +553,8 @@
         <item quantity="other">%1$d sur %2$d achetés</item>
     </plurals>
     <string name="shopping_checklist_quantity">Qté %1$d</string>
+    <string name="shopping_checklist_syncing">Synchronisation</string>
+    <string name="shopping_checklist_overridden">Certains articles ont changé pendant que vous étiez hors ligne : vos modifications sur ces articles n\'ont pas été enregistrées. Leur dernier état est affiché.</string>
     <string name="position_sharing_title">Partager ma position en direct</string>
     <string name="position_sharing_off">Le partage est désactivé</string>
     <string name="position_sharing_starting">Connexion au partage de position…</string>

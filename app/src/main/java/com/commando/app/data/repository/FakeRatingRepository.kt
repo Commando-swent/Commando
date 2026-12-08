@@ -200,6 +200,7 @@ class FakeRatingRepository(
         TripError.NetworkError,
         TripError.InvalidTransition,
         TripError.OrdersStillOpen,
+        TripError.DuplicateName,
         TripError.Unknown -> RatingError.Unknown
       }
 }

@@ -18,7 +18,6 @@ import com.commando.app.model.OrderItem
 import com.commando.app.model.Product
 import com.commando.app.model.ProductPage
 import com.commando.app.model.Trip
-import com.commando.app.model.storeIdFor
 import com.commando.app.ui.orders.OrderDraftState
 import com.commando.app.ui.trips.tripDetailsKey
 import java.time.Instant
@@ -131,6 +130,8 @@ data class CatalogueUiState(
     val pendingFavourites: Set<String> = emptySet(),
     /** Feedback still to show, in order: the latest failure and add, and each pending Undo. */
     val favouriteNotices: List<FavouriteNotice> = emptyList(),
+    /** Chain whose catalogue is shown; null means the trip's first store. */
+    val selectedStoreId: String? = null,
 ) {
   /** The notice the snackbar shows now; the next one waits until it is dismissed. */
   val favouriteNotice: FavouriteNotice?
@@ -139,8 +140,12 @@ data class CatalogueUiState(
   val products: List<Product>
     get() = (content as? CatalogueContent.Loaded)?.products.orEmpty()
 
+  /** Every chain the trip visits, the named store's first; one for a legacy trip. */
+  val storeIds: List<String>
+    get() = trip?.storeIds.orEmpty()
+
   val storeId: String?
-    get() = trip?.let { storeIdFor(it.store.name) }
+    get() = selectedStoreId ?: storeIds.firstOrNull()
 
   val showsFavourites: Boolean
     get() = storeId != null && favourites !is FavouritesContent.Unsupported
@@ -248,6 +253,29 @@ class CatalogueViewModel(
     search(debounce = false)
   }
 
+  /**
+   * Shows [storeId]'s catalogue from its first page. Products already selected from any store stay
+   * in the draft; replies still in flight for the previous store are cancelled and never shown.
+   */
+  fun selectStore(storeId: String) {
+    val state = mutableState.value
+    if (storeId == state.storeId || storeId !in state.storeIds) return
+    categoriesJob?.cancel()
+    favouritesJob?.cancel()
+    // Undo would restore a removal into the new store's favourites, so it ends with the old store.
+    mutableState.update {
+      it.copy(
+          selectedStoreId = storeId,
+          category = null,
+          categories = emptyList(),
+          favouriteNotices = it.favouriteNotices.filterNot { n -> n is FavouriteNotice.Removed },
+      )
+    }
+    loadCategories(storeId)
+    loadFavourites(storeId)
+    search(debounce = false)
+  }
+
   fun selectTab(tab: CatalogueTab) {
     if (tab == CatalogueTab.FAVOURITES && !mutableState.value.showsFavourites) return
     mutableState.update { it.copy(tab = tab) }
@@ -307,7 +335,7 @@ class CatalogueViewModel(
   fun loadMore() {
     val loaded = mutableState.value.content as? CatalogueContent.Loaded ?: return
     val cursor = loaded.nextCursor
-    val storeId = mutableState.value.trip?.let { storeIdFor(it.store.name) }
+    val storeId = mutableState.value.storeId
     // A pending search will replace these results; never extend them with another page.
     if (searchJob?.isActive == true || !online.value || loaded.confirmedAt != null) return
     if (!loaded.canLoadMore || cursor == null || storeId == null) return
@@ -447,7 +475,7 @@ class CatalogueViewModel(
               }
             }
     val storeId =
-        storeIdFor(trip.store.name) ?: return CatalogueContent.UnsupportedStore(trip.store.name)
+        mutableState.value.storeId ?: return CatalogueContent.UnsupportedStore(trip.store.name)
     val result =
         try {
           productRepository.searchProducts(
@@ -496,8 +524,8 @@ class CatalogueViewModel(
   /** Loads category and favourite metadata once beside the first page for a supported trip. */
   private fun onTripLoaded(trip: Trip, fromCache: Boolean) {
     tripFromCache = fromCache
-    val storeId = storeIdFor(trip.store.name)
-    draft.recoverForTrip(trip.id, storeId)
+    val storeId = trip.storeIds.firstOrNull()
+    draft.recoverForTrip(trip.id, trip.storeIds)
     mutableState.update {
       it.copy(
           trip = trip,
@@ -523,6 +551,8 @@ class CatalogueViewModel(
           } catch (_: Exception) {
             null
           }
+      // A store switch cancels this read; its categories belong to the previous store.
+      ensureActive()
       categoriesFailed = categories == null
       mutableState.update { it.copy(categories = categories.orEmpty().distinct()) }
     }
@@ -592,6 +622,7 @@ class CatalogueViewModel(
           entry,
           result is ProductResult.Success,
           reportSuccess,
+          storeId,
       )
     }
   }
@@ -603,13 +634,15 @@ class CatalogueViewModel(
       entry: FavouriteEntry,
       saved: Boolean,
       reportSuccess: Boolean,
+      storeId: String,
   ) {
     if (saved && favourite) removedFavourites.remove(productId)
     if (saved && !favourite) removedFavourites[productId] = entry
     mutableState.update {
       it.copy(
+          // After a store switch, never roll back into another store's favourites.
           favourites =
-              if (saved) it.favourites
+              if (saved || it.storeId != storeId) it.favourites
               else it.favourites.withFavourite(productId, !favourite, entry),
           pendingFavourites = it.pendingFavourites - productId,
           favouriteNotices =

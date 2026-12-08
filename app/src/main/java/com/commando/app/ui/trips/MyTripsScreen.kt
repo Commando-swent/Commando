@@ -169,7 +169,7 @@ private fun TripCard(trip: Trip, onClick: () -> Unit) {
       TripStatusBadge(trip)
       TripDepartureRow(trip.scheduledAt)
       Text(
-          stringResource(R.string.my_trips_handoff, trip.handoffLocation.name),
+          stringResource(R.string.my_trips_handoff, localizedPlaceName(trip.handoffLocation)),
           color = colors.onSurfaceVariant,
           style = MaterialTheme.typography.bodySmall,
       )

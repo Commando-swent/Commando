@@ -33,6 +33,9 @@ import com.commando.app.data.repository.OrderError
 import com.commando.app.model.MAX_ORDER_PRODUCTS
 import com.commando.app.model.OrderItem
 import com.commando.app.model.Trip
+import com.commando.app.ui.catalogue.chainName
+import com.commando.app.ui.trips.localizedPlaceName
+import com.commando.app.ui.trips.tripStoreNames
 
 /** Gap between an item and its details (#490), below the 8dp gap between items. */
 private val ITEM_DETAILS_SPACING = 4.dp
@@ -157,10 +160,10 @@ private fun reviewErrorMessage(state: ReviewOrderState): Int {
 private fun ReviewTrip(trip: Trip, subtitle: String?) {
   val c = MaterialTheme.colorScheme
   Panel(c.primaryContainer) {
-    Label(trip.store.name, 16, true, c.onPrimaryContainer)
+    Label(tripStoreNames(trip), 16, true, c.onPrimaryContainer)
     Label(subtitle ?: trip.scheduledAt.toString(), 12, color = c.onPrimaryContainer)
     Label(
-        stringResource(R.string.order_handoff, trip.handoffLocation.name),
+        stringResource(R.string.order_handoff, localizedPlaceName(trip.handoffLocation)),
         12,
         color = c.onPrimaryContainer,
     )
@@ -198,12 +201,15 @@ private fun ReviewItems(
     }
   } else {
     Label(R.string.order_items, 11, color = c.onSurfaceVariant)
+    // Each row names its chain once the basket spans several stores of a multi-store trip.
+    val multiStore = state.draft.items.distinctBy { productStoreId(it.productId) }.size > 1
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
       state.draft.items.forEach { item ->
         key(item.productId) {
           // Item and its details form one group, closer than two items are to each other.
           Column(verticalArrangement = Arrangement.spacedBy(ITEM_DETAILS_SPACING)) {
-            ProductRow(item, state.editable, onQuantity)
+            val store = if (multiStore) chainName(productStoreId(item.productId)) else null
+            ProductRow(item, store, state.editable, onQuantity)
             itemDetails(item, state.editable)
           }
         }
@@ -341,6 +347,7 @@ private fun ReviewSavingIndicator() {
 @Composable
 private fun ProductRow(
     item: OrderItem,
+    store: String?,
     enabled: Boolean,
     onQuantity: (String, Int) -> Unit,
 ) {
@@ -355,6 +362,7 @@ private fun ProductRow(
     OrderIcon(R.drawable.order_bag, 24)
     Column(Modifier.weight(1f)) {
       Label(item.name, 15, true)
+      store?.let { Label(it, 12, color = c.onSurfaceVariant) }
       Label(stringResource(R.string.order_each, money(item.unitPriceCents)), 12, true, c.primary)
     }
     Row(

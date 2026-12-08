@@ -163,7 +163,7 @@ internal fun LocationPickerField(
     PickerField(
         label = label,
         icon = icon,
-        value = selected?.name,
+        value = selected?.let { localizedPlaceName(it) },
         placeholder = placeholder,
         helper = helper,
         error = error,
@@ -176,7 +176,7 @@ internal fun LocationPickerField(
     DropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
       options.forEach { location ->
         DropdownMenuItem(
-            text = { Text(location.name) },
+            text = { Text(localizedPlaceName(location)) },
             onClick = {
               expanded = false
               onSelected(location)

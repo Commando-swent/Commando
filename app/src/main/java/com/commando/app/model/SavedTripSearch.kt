@@ -20,3 +20,13 @@ data class SavedTripSearch(
 /** The trimmed preset name, or null when it is blank or longer than the maximum. */
 fun normalizedSearchName(name: String): String? =
     name.trim().takeIf { it.isNotEmpty() && it.length <= SAVED_SEARCH_NAME_MAX_LENGTH }
+
+/**
+ * True when [a] and [b] name the same preset: case, surrounding spaces and repeated spaces are
+ * ignored, but a space between words is kept ("Work trip" is not "Worktrip").
+ */
+fun sameSearchName(a: String, b: String): Boolean = spaced(a).equals(spaced(b), ignoreCase = true)
+
+private val SPACES = Regex("\\s+")
+
+private fun spaced(name: String) = name.trim().replace(SPACES, " ")

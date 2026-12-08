@@ -66,6 +66,7 @@ import com.commando.app.ui.components.CachedDataLabel
 import com.commando.app.ui.components.formatTripTime
 import com.commando.app.ui.orders.money
 import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.trips.tripStoreNames
 import java.time.Instant
 import java.time.ZoneId
 import kotlinx.coroutines.flow.first
@@ -102,6 +103,7 @@ fun CatalogueRoute(
               onRetryFavourites = viewModel::retryFavourites,
               onUndoFavourite = viewModel::undoFavourite,
               onDismissFavouriteNotice = viewModel::dismissFavouriteNotice,
+              onSelectStore = viewModel::selectStore,
           ),
   )
 }
@@ -114,6 +116,7 @@ data class CatalogueBrowseActions(
     val onRetryFavourites: () -> Unit = {},
     val onUndoFavourite: (FavouriteNotice) -> Unit = {},
     val onDismissFavouriteNotice: (FavouriteNotice) -> Unit = {},
+    val onSelectStore: (String) -> Unit = {},
 )
 
 @Composable
@@ -251,6 +254,15 @@ private fun CatalogueHeader(
 ) {
   Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
     state.trip?.let { TripSummary(it) }
+    // A legacy or single-store trip keeps the single-catalogue layout.
+    if (state.storeIds.size > 1) {
+      StoreTabs(
+          state.storeIds,
+          state.storeId,
+          actions.onSelectStore,
+          Modifier.padding(horizontal = 24.dp),
+      )
+    }
     if (state.showsFavourites) {
       CatalogueTabs(
           state.tab,
@@ -322,7 +334,7 @@ private fun TripSummary(trip: Trip) {
   ) {
     CatalogueIcon(R.drawable.ic_catalogue_store, 18.dp, c.onSurfaceVariant)
     Text(
-        stringResource(R.string.catalogue_trip_summary, trip.store.name, departure),
+        stringResource(R.string.catalogue_trip_summary, tripStoreNames(trip), departure),
         style = catalogueText(13, FontWeight.Medium),
         color = c.onSurfaceVariant,
         maxLines = 2,

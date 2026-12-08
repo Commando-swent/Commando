@@ -1,6 +1,6 @@
 package com.commando.app.ui.orders
 
-// AI assistance: Claude Code.
+// AI assistance: Claude Code; offline states (#621).
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -9,6 +9,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.commando.app.data.repository.OrderError
 import com.commando.app.model.ShoppingChecklistItem
+import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -77,5 +78,37 @@ class ShoppingChecklistScreenTest {
     tag(ShoppingChecklistTestTags.ERROR).assertIsDisplayed()
     tag(ShoppingChecklistTestTags.RETRY).performClick()
     compose.runOnIdle { assertEquals(2, refreshes) }
+  }
+
+  @Test
+  fun offlineStatesShowTheCopyTheSyncingItemsAndWhatTheServerOverrode() {
+    val savedAt = Instant.parse("2026-10-06T12:00:00Z")
+    var state by
+        mutableStateOf<ShoppingChecklistUiState>(
+            ShoppingChecklistUiState.Content(
+                listOf(bread, milk),
+                confirmedAt = savedAt,
+                syncing = setOf("milk"),
+            )
+        )
+    compose.setContent {
+      MaterialTheme { ShoppingChecklistScreen(state, { refreshes++ }, { _, _ -> }) }
+    }
+    compose.onNodeWithText("Saved copy", substring = true).assertIsDisplayed()
+    // The status is part of the row, so screen readers announce it with the item.
+    row(milk).assert(hasText("Syncing"))
+    row(bread).assert(hasText("Syncing").not())
+    tag(ShoppingChecklistTestTags.OVERRIDDEN).assertDoesNotExist()
+
+    state = ShoppingChecklistUiState.Content(listOf(milk), overridden = setOf("milk"))
+    tag(ShoppingChecklistTestTags.OVERRIDDEN).assertIsDisplayed()
+    row(milk).assert(hasText("Syncing").not())
+
+    state = ShoppingChecklistUiState.Content(emptyList(), confirmedAt = savedAt)
+    tag(ShoppingChecklistTestTags.EMPTY).assertIsDisplayed()
+    compose.onNodeWithText("Saved copy", substring = true).assertIsDisplayed()
+
+    state = ShoppingChecklistUiState.OfflineUnavailable
+    tag(ShoppingChecklistTestTags.OFFLINE).assertTextEquals("No saved copy is available offline.")
   }
 }

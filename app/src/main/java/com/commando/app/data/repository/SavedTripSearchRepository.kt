@@ -13,10 +13,16 @@ interface SavedTripSearchRepository {
   /** The user's presets, oldest first, then by ID. */
   suspend fun getSavedSearches(): TripResult<List<SavedTripSearch>>
 
-  /** Saves [criteria] under the trimmed [name]; a blank or too long name is InvalidData. */
+  /**
+   * Saves [criteria] under the trimmed [name]; a blank or too long name is InvalidData, and a name
+   * the user already uses (ignoring case and spaces) is DuplicateName.
+   */
   suspend fun saveSearch(name: String, criteria: TripSearchCriteria): TripResult<SavedTripSearch>
 
-  /** Renames preset [id]; an unknown ID is NotFound, an invalid name InvalidData. */
+  /**
+   * Renames preset [id]; an unknown ID is NotFound, an invalid name InvalidData, and another
+   * preset's name DuplicateName.
+   */
   suspend fun renameSearch(id: String, name: String): TripResult<Unit>
 
   /** Deletes preset [id]; deleting an already missing preset succeeds. */

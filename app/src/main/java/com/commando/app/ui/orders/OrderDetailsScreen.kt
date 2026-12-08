@@ -45,6 +45,7 @@ import com.commando.app.ui.chat.OrderChatEntry
 import com.commando.app.ui.theme.RatingAmber
 import com.commando.app.ui.theme.SampleAppTheme
 import com.commando.app.ui.trips.formatTripDeparture
+import com.commando.app.ui.trips.localizedPlaceName
 import java.time.Instant
 
 /** Stable action selectors, independent of the presentation language. */
@@ -439,7 +440,7 @@ private fun OrderDetailsContent(
                 Triple(
                     R.drawable.ic_trip_map_pin,
                     R.string.order_details_handoff,
-                    trip.handoffLocation.name,
+                    localizedPlaceName(trip.handoffLocation),
                 ),
         )
     fields.forEachIndexed { index, (icon, label, value) ->

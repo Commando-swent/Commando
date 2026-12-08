@@ -900,6 +900,7 @@ class CommandoAppTest {
         migros.copy(
             id = "coop-trip",
             store = Location("Coop Renens", 46.53, 6.64),
+            storeIds = listOf("coop"),
             scheduledAt = tripTime.plusSeconds(7200),
         )
     // Expanded filters push later cards below the fold, so scroll the list before asserting.
@@ -1923,6 +1924,7 @@ class CommandoAppTest {
         migros.copy(
             id = "coop-trip",
             store = Location("Coop Renens", 46.53, 6.64),
+            storeIds = listOf("coop"),
             scheduledAt = tripTime.plusSeconds(7200),
         )
     return FakeTripRepository(uid, now = { tripTime }, initialTrips = listOf(migros, coop)) to

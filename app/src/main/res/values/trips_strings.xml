@@ -7,6 +7,13 @@
     <string name="trips_retry">Retry</string>
     <string name="trips_departure">Departure: %1$s</string>
     <string name="trips_handoff">%1$s · Handoff point</string>
+    <string name="trips_return">Back by %1$s</string>
+    <string name="trips_full">Full · no places left</string>
+    <string name="trips_closed">Closed to new orders</string>
+    <plurals name="trips_places_left">
+        <item quantity="one">%d place left</item>
+        <item quantity="other">%d places left</item>
+    </plurals>
     <string name="trips_location_label">Delivery location</string>
     <string name="trips_location_placeholder">All locations</string>
     <string name="trips_location_helper">Trips within %1$d m of this point</string>
@@ -42,4 +49,7 @@
     <string name="trips_presets_delete">Delete</string>
     <string name="trips_presets_name_label">Name (up to 40 characters)</string>
     <string name="trips_presets_error">Saved searches could not be updated.</string>
+    <string name="trips_presets_duplicate">You already have a saved search with this name. Choose another name.</string>
+    <string name="handoff_point_metro">EPFL metro station</string>
+    <string name="handoff_point_building">%1$s building</string>
 </resources>

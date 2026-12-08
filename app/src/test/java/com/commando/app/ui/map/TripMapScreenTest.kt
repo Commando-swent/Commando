@@ -44,7 +44,12 @@ class TripMapScreenTest {
           now,
           now,
       )
-  private val second = trip.copy(id = "second", store = TripLocations.stores.last())
+  private val second =
+      trip.copy(
+          id = "second",
+          store = TripLocations.stores.last(),
+          storeIds = listOfNotNull(storeIdFor(TripLocations.stores.last().name)),
+      )
   private var state by mutableStateOf<TripMapUiState>(TripMapUiState.Content(listOf(trip, second)))
   private var details: String? = null
   private var refreshes = 0

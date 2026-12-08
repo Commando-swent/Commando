@@ -50,6 +50,7 @@ import com.commando.app.model.PaymentStatus
 import com.commando.app.model.itemCount
 import com.commando.app.model.totalCents
 import com.commando.app.ui.trips.formatTripDeparture
+import com.commando.app.ui.trips.localizedPlaceName
 
 /** Stable checkout semantics tags shared by screen and navigation regression tests. */
 object CheckoutTestTags {
@@ -189,7 +190,7 @@ private fun ColumnScope.PaymentForm(
       SecondaryText(
           stringResource(
               R.string.payment_handoff,
-              (state.agreedTerms?.location ?: state.trip.handoffLocation.name),
+              localizedPlaceName(state.agreedTerms?.location ?: state.trip.handoffLocation.name),
           )
       )
     }
@@ -371,7 +372,10 @@ private fun ColumnScope.ConfirmedPayment(state: CheckoutUiState.Content, onDone:
       val location =
           state.agreedTerms?.location
               ?: state.trip.handoffLocation.name.takeUnless { state.handoffUnverified }
-      SecondaryText(listOfNotNull(state.trip.store.name, location).joinToString(" · "))
+      SecondaryText(
+          listOfNotNull(state.trip.store.name, location?.let { localizedPlaceName(it) })
+              .joinToString(" · ")
+      )
     }
   }
   PaymentBottomBar(

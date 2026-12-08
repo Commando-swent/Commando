@@ -24,5 +24,7 @@
     <string name="substitution_photo_replace">Remplacer</string>
     <string name="substitution_photo_preparing">Préparation de la photo…</string>
     <string name="substitution_photo_failed">Cette photo n’a pas pu être utilisée. Essayez-en une autre.</string>
+    <string name="substitution_photo_camera_unavailable">L’appareil photo n’a pas pu s’ouvrir. Choisissez une photo dans la galerie.</string>
+    <string name="substitution_photo_gallery_unavailable">La galerie n’a pas pu s’ouvrir. Prenez plutôt une photo.</string>
     <string name="substitution_photo_privacy">Seuls vous et votre Commando pouvez voir cette photo.</string>
 </resources>

@@ -30,8 +30,8 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Tests of [ReferencePhotoSection] with a fake activity result registry: what the camera and
- * gallery pickers return, pickers that cannot start, and the preview of a photo that cannot be
- * decoded (#579). Native graphics, so undecodable bytes really fail to decode.
+ * gallery pickers return, the message shown when a picker cannot start, and the preview of a photo
+ * that cannot be decoded (#579). Native graphics, so undecodable bytes really fail to decode.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -91,19 +91,31 @@ class ReferencePhotoSectionTest {
     assertEquals(2, sources.size)
     assertSame(bitmap, (sources[0] as ProfilePhotoSource.Camera).bitmap)
     assertEquals(uri, (sources[1] as ProfilePhotoSource.Gallery).uri)
+    compose.onNodeWithTag(SubstitutionTestTags.PHOTO_SOURCE_UNAVAILABLE).assertDoesNotExist()
   }
 
   @Test
-  fun pickerThatCannotStart_leavesTheDraftUnchanged() {
-    show { _, camera ->
-      if (camera) throw ActivityNotFoundException("No camera app")
-      else throw SecurityException("Picker not allowed")
+  fun pickerThatCannotStart_suggestsTheOtherSourceAndLeavesTheDraftUnchanged() {
+    var galleryWorks = false
+    show { code, camera ->
+      when {
+        camera -> throw ActivityNotFoundException("No camera app")
+        galleryWorks -> dispatchResult(code, null)
+        else -> throw SecurityException("Picker not allowed")
+      }
     }
 
     pick(camera = true)
+    compose
+        .onNodeWithText("The camera could not open. Choose a photo from the gallery.")
+        .assertExists()
+    pick(camera = false)
+    compose.onNodeWithText("The gallery could not open. Take a photo instead.").assertExists()
+    galleryWorks = true
     pick(camera = false)
 
     assertTrue(sources.isEmpty())
+    compose.onNodeWithTag(SubstitutionTestTags.PHOTO_SOURCE_UNAVAILABLE).assertDoesNotExist()
     compose.onNodeWithTag(SubstitutionTestTags.PHOTO_ADD).assertExists()
   }
 

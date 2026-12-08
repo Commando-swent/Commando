@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,7 +58,8 @@ private val PROGRESS_SIZE = 20.dp
 /**
  * "Reference photo · optional" part of the "If unavailable" sheet (frame A 02, #579): adds,
  * replaces or removes the draft's photo. A picked photo goes to [onSource]; [onRemove] clears it. A
- * cancelled picker or a camera that cannot start leaves the draft unchanged.
+ * cancelled picker leaves the draft unchanged silently; a picker that cannot start leaves it
+ * unchanged and suggests the other source.
  */
 @Composable
 internal fun ReferencePhotoSection(
@@ -66,7 +68,9 @@ internal fun ReferencePhotoSection(
     onRemove: () -> Unit,
 ) {
   val colors = MaterialTheme.colorScheme
-  val pick = rememberPhotoPicker(onSource)
+  // True when the camera could not start, false for the gallery, null when both did.
+  var unavailable by rememberSaveable { mutableStateOf<Boolean?>(null) }
+  val pick = rememberPhotoPicker(onSource) { camera -> unavailable = camera }
   var menuOpen by remember { mutableStateOf(false) }
   Column(verticalArrangement = Arrangement.spacedBy(SECTION_SPACING)) {
     Text(
@@ -140,6 +144,7 @@ internal fun ReferencePhotoSection(
                   text = { Text(stringResource(label)) },
                   onClick = {
                     menuOpen = false
+                    unavailable = null
                     pick(camera)
                   },
                   modifier = Modifier.testTag(SubstitutionTestTags.photoSource(camera)),
@@ -156,6 +161,19 @@ internal fun ReferencePhotoSection(
             style = MaterialTheme.typography.bodySmall,
             color = colors.error,
         )
+    unavailable?.let { camera ->
+      Text(
+          stringResource(
+              if (camera) R.string.substitution_photo_camera_unavailable
+              else R.string.substitution_photo_gallery_unavailable
+          ),
+          Modifier.testTag(SubstitutionTestTags.PHOTO_SOURCE_UNAVAILABLE).semantics {
+            liveRegion = LiveRegionMode.Polite
+          },
+          style = MaterialTheme.typography.bodySmall,
+          color = colors.error,
+      )
+    }
     Text(
         stringResource(R.string.substitution_photo_privacy),
         style = MaterialTheme.typography.bodySmall,
@@ -166,9 +184,13 @@ internal fun ReferencePhotoSection(
 
 /**
  * Camera and gallery pickers; the returned function starts the camera when its argument is true.
+ * [onUnavailable] receives that argument when no app can serve the request.
  */
 @Composable
-private fun rememberPhotoPicker(onSource: (ProfilePhotoSource) -> Unit): (Boolean) -> Unit {
+private fun rememberPhotoPicker(
+    onSource: (ProfilePhotoSource) -> Unit,
+    onUnavailable: (camera: Boolean) -> Unit,
+): (Boolean) -> Unit {
   val gallery =
       rememberLauncherForActivityResult(PickVisualMedia()) { uri ->
         uri?.let { onSource(ProfilePhotoSource.Gallery(it)) }
@@ -178,14 +200,14 @@ private fun rememberPhotoPicker(onSource: (ProfilePhotoSource) -> Unit): (Boolea
         bitmap?.let { onSource(ProfilePhotoSource.Camera(it)) }
       }
   return { useCamera ->
-    // Same guard as the profile photo: no camera or picker app leaves the choice unchanged.
+    // Same guard as the profile photo: no camera or picker app leaves the draft unchanged.
     try {
       if (useCamera) camera.launch(null)
       else gallery.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
     } catch (_: ActivityNotFoundException) {
-      // Nothing to do: the draft keeps its photo.
+      onUnavailable(useCamera)
     } catch (_: SecurityException) {
-      // Nothing to do: the draft keeps its photo.
+      onUnavailable(useCamera)
     }
   }
 }

@@ -24,5 +24,7 @@
     <string name="substitution_photo_replace">Replace</string>
     <string name="substitution_photo_preparing">Preparing the photo…</string>
     <string name="substitution_photo_failed">This photo could not be used. Try another one.</string>
+    <string name="substitution_photo_camera_unavailable">The camera could not open. Choose a photo from the gallery.</string>
+    <string name="substitution_photo_gallery_unavailable">The gallery could not open. Take a photo instead.</string>
     <string name="substitution_photo_privacy">Only you and your Commando can see this photo.</string>
 </resources>

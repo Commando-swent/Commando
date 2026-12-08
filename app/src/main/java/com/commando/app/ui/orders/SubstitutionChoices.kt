@@ -68,6 +68,7 @@ object SubstitutionTestTags {
   const val PHOTO_REMOVE = "substitution_photo_remove"
   const val PHOTO_PREPARING = "substitution_photo_preparing"
   const val PHOTO_ERROR = "substitution_photo_error"
+  const val PHOTO_SOURCE_UNAVAILABLE = "substitution_photo_source_unavailable"
   const val PHOTO_SOURCE_PREFIX = "substitution_photo_source_"
   const val ROW_PHOTO_PREFIX = "substitution_row_photo_"
 

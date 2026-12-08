@@ -34,6 +34,7 @@ import com.commando.app.model.isActiveForTracking
 import com.commando.app.model.normalizeRatingComment
 import com.commando.app.ui.session.SessionGuard
 import java.time.Instant
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -440,6 +441,8 @@ class OrderDetailsViewModel(
         val recovery =
             try {
               repository.getRefund(orderId)
+            } catch (cancelled: CancellationException) {
+              throw cancelled
             } catch (failure: Exception) {
               currentCoroutineContext().ensureActive()
               PaymentResult.Error(PaymentError.UNKNOWN)

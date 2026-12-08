@@ -74,6 +74,7 @@ import com.commando.app.data.repository.ProfilePhotoRepository
 import com.commando.app.data.repository.PublicProfileRepository
 import com.commando.app.data.repository.RatingRepository
 import com.commando.app.data.repository.RatingRepositoryFirestore
+import com.commando.app.data.repository.ReceiptRepository
 import com.commando.app.data.repository.SavedTripSearchRepository
 import com.commando.app.data.repository.ShoppingChecklistRepository
 import com.commando.app.data.repository.TripRepository
@@ -138,6 +139,7 @@ fun CommandoApp(
     deliveryFactory: ((() -> String?) -> DeliveryProgressRepository)? = null,
     handoffFactory: ((() -> String?) -> HandoffDetailsRepository)? = null,
     problemFactory: ((() -> String?) -> OrderProblemRepository)? = null,
+    receiptFactory: ((() -> String?) -> ReceiptRepository)? = null,
 ) {
   val context = LocalContext.current
   val clearSessionError = stringResource(R.string.auth_google_clear_error)
@@ -249,6 +251,7 @@ fun CommandoApp(
               deliveryFactory = deliveryFactory,
               handoffFactory = handoffFactory,
               problemFactory = problemFactory,
+              receiptFactory = receiptFactory,
               chatRepositoryFactory = chatRepositoryFactory,
               savedSearches = session.savedSearches,
               userId = user.uid,
@@ -305,6 +308,7 @@ private fun AuthenticatedApp(
     deliveryFactory: ((() -> String?) -> DeliveryProgressRepository)?,
     handoffFactory: ((() -> String?) -> HandoffDetailsRepository)?,
     problemFactory: ((() -> String?) -> OrderProblemRepository)?,
+    receiptFactory: ((() -> String?) -> ReceiptRepository)?,
     chatRepositoryFactory: ((() -> String?) -> OrderChatRepository)?,
     savedSearches: SavedTripSearchRepository,
     userId: String,
@@ -462,6 +466,7 @@ private fun AuthenticatedApp(
                   paymentRepositoryFactory = paymentRepositoryFactory,
                   deliveryFactory = deliveryFactory,
                   problemFactory = problemFactory,
+                  receiptFactory = receiptFactory,
                   handoffFactory = handoffFactory,
                   onBrowseTrips = {
                     appViewModel.switchMode(AppMode.Requester)

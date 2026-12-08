@@ -1,0 +1,9 @@
+<resources>
+    <string name="receipt_title">Ticket de caisse</string>
+    <string name="receipt_image">Photo du ticket de caisse</string>
+    <string name="receipt_loading">Chargement du ticket…</string>
+    <string name="receipt_saving">Enregistrement du ticket…</string>
+    <string name="receipt_absent">Aucun ticket ajouté pour le moment.</string>
+    <string name="receipt_failed">Ticket indisponible. Actualisez avant de réessayer.</string>
+    <string name="receipt_refresh">Actualiser le ticket</string>
+</resources>

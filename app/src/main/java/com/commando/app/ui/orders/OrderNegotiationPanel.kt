@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import com.commando.app.R
 import com.commando.app.model.*
 import com.commando.app.ui.trips.formatTripDeparture
+import com.commando.app.ui.trips.localizedPlaceName
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -100,7 +101,7 @@ private fun NegotiationContent(
     Text(stringResource(R.string.negotiation_fee))
     Text(money(offer.terms.feeCents), style = MaterialTheme.typography.titleLarge)
     Text(stringResource(R.string.chat_meetup_location))
-    Text(offer.terms.location)
+    Text(localizedPlaceName(offer.terms.location))
     Text(stringResource(R.string.chat_meetup_time))
     Text(formatTripDeparture(offer.terms.at, LocalConfiguration.current.locales[0], clock.zone))
     val label =

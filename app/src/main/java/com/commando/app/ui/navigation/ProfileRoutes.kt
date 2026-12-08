@@ -50,6 +50,7 @@ import com.commando.app.ui.profile.PublicNameWritesViewModel
 import com.commando.app.ui.profile.UsualDeliveryLocationScreen
 import com.commando.app.ui.profile.UsualDeliveryLocationViewModel
 import com.commando.app.ui.profile.rememberProfilePhotoActions
+import com.commando.app.ui.trips.localizedPlaceName
 
 /**
  * The app-level account actions Profile triggers: [signOut] reports a failure through
@@ -113,7 +114,7 @@ internal fun NavGraphBuilder.profileRoutes(
           profileViewModel.beginEditing()
           navController.navigate(CommandoScreens.EditProfile.name) { launchSingleTop = true }
         },
-        usualLocation = usual.location?.name,
+        usualLocation = usual.location?.let { localizedPlaceName(it) },
         onUsualLocation = { navController.openScreen(CommandoScreens.UsualDeliveryLocation) },
     )
   }

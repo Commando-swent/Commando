@@ -502,6 +502,24 @@ class CreateTripViewModelTest {
   }
 
   @Test
+  fun offlinePublish_keepsTheDefaultReturnTimeFollowingTheDeparture() {
+    online.value = false
+    val viewModel = createViewModel()
+    viewModel.setStore(STORE)
+    viewModel.setDate(TOMORROW)
+    viewModel.setTime(LocalTime.of(10, 0))
+    viewModel.setCapacity("2")
+    viewModel.setHandoffLocation(HANDOFF)
+    viewModel.publish()
+    assertTrue(viewModel.uiState.value.isOffline)
+
+    viewModel.setTime(LocalTime.of(12, 0))
+
+    assertEquals(LocalTime.of(13, 0), viewModel.uiState.value.returnTime)
+    assertTrue(viewModel.uiState.value.canPublish)
+  }
+
+  @Test
   fun storeReturnTimeAndCapacity_reportTheirOwnErrors() {
     val viewModel = createViewModel()
     viewModel.toggleStore(STORE)

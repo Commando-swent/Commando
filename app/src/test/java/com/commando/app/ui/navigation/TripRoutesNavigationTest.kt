@@ -77,7 +77,12 @@ class TripRoutesNavigationTest {
           time,
           "alice",
       )
-  private val coop = migros.copy(id = "coop", store = Location("Coop Renens", 46.53, 6.64))
+  private val coop =
+      migros.copy(
+          id = "coop",
+          store = Location("Coop Renens", 46.53, 6.64),
+          storeIds = listOf("coop"),
+      )
   // Same chain as the preset, but over 1 km from CE building, so only the point hides it.
   private val farCoop = coop.copy(id = "far-coop", handoffLocation = Location("Far", 46.53, 6.58))
   private val carolsCoop = coop.copy(id = "carols-coop", ownerId = "carol")

@@ -3,9 +3,11 @@ package com.commando.app.ui.orders
 import com.commando.app.MainDispatcherRule
 import com.commando.app.data.repository.*
 import com.commando.app.model.*
+import io.mockk.*
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Rule
@@ -22,97 +24,88 @@ class SettlementRefreshTest {
   private var user: String? = order.requesterId
   private var reads = 0
   private var recovery: suspend () -> PaymentResult<Refund?> = { PaymentResult.Success(null) }
-  private val paid =
+  private var paid =
       OrderPaymentFixture.payment(PaymentStatus.CONFIRMED)
           .copy(provider = "stripe", settlement = FinalSettlement(700, 0, RefundStatus.UNCERTAIN))
   private val trips = FakeTripRepository(trip.ownerId, initialTrips = listOf(trip))
   private val orders = FakeOrderRepository({ user }, listOf(order), tripRepository = trips)
-  private val provider =
-      object :
-          PaymentRepository by FakePaymentRepository(
-              { user },
-              listOf(order),
-              mapOf(trip.id to trip.ownerId),
-          ),
-          ProviderCheckout {
-        override suspend fun options(): PaymentResult<StripeCheckoutOptions> = error("Unused")
+  private val repo =
+      mockk<PaymentRepository>(relaxed = true, moreInterfaces = arrayOf(ProviderCheckout::class))
 
-        override suspend fun start(
-            orderId: String,
-            method: PaymentMethod,
-        ): PaymentResult<StripeCheckoutAttempt> = error("Unused")
+  init {
+    every { (repo as ProviderCheckout).changes(any()) } returns emptyFlow()
+    coEvery { repo.getPayment(any()) } answers { PaymentResult.Success(paid).also { reads++ } }
+    coEvery { repo.getRefund(any()) } coAnswers { recovery() }
+  }
 
-        override suspend fun getPayment(orderId: String): PaymentResult<Payment?> {
-          reads++
-          return PaymentResult.Success(paid)
-        }
+  private val vm by lazy {
+    OrderDetailsViewModel(
+        order.id,
+        orders,
+        trips,
+        { user },
+        paymentRepositoryFactory = { repo },
+    )
+  }
 
-        override suspend fun getRefund(orderId: String) = recovery()
-      }
+  private fun paymentState(model: OrderDetailsViewModel) =
+      (model.uiState.value as OrderDetailsUiState.Content).payment
 
-  private fun TestScope.loaded() =
-      OrderDetailsViewModel(
-              order.id,
-              orders,
-              trips,
-              { user },
-              paymentRepositoryFactory = { provider },
-          )
-          .also { advanceUntilIdle() }
+  private fun TestScope.loaded() = vm.also { advanceUntilIdle() }
 
-  private fun TestScope.failedRefresh(
-      error: PaymentError,
-      action: suspend () -> PaymentResult<Refund?>,
-  ) {
+  private fun TestScope.refresh(
+      action: suspend () -> PaymentResult<Refund?>
+  ): OrderDetailsViewModel {
     val vm = loaded()
     val before = reads
     recovery = action
     vm.refreshProviderPayment()
     advanceUntilIdle()
-    assertEquals(
-        PaymentResult.Error(error),
-        (vm.uiState.value as OrderDetailsUiState.Content).payment,
-    )
     assertEquals(before, reads)
+    return vm
+  }
+
+  @Test
+  fun confirmedSettlementRefreshDoesNotRepeatRecovery() = runTest {
+    val vm = loaded()
+    var recoveries = 0
+    recovery = {
+      recoveries++
+      PaymentResult.Success(null)
+    }
+    paid = paid.copy(settlement = FinalSettlement(700, 140, RefundStatus.CONFIRMED))
+    repeat(2) {
+      vm.refreshProviderPayment()
+      advanceUntilIdle()
+    }
+    assertEquals(1, recoveries)
+    assertEquals(PaymentResult.Success(paid), paymentState(vm))
   }
 
   @Test
   fun definitiveRecoveryFailureDoesNotReadOrConfirmThePayment() = runTest {
-    failedRefresh(PaymentError.PERMISSION_DENIED) {
-      PaymentResult.Error(PaymentError.PERMISSION_DENIED)
-    }
+    val vm = refresh { PaymentResult.Error(PaymentError.PERMISSION_DENIED) }
+    assertEquals(PaymentResult.Error(PaymentError.PERMISSION_DENIED), paymentState(vm))
   }
 
   @Test
   fun transportFailureIsUnavailableInsteadOfAConfirmedRefund() = runTest {
-    failedRefresh(PaymentError.UNKNOWN) { throw IOException("Disconnected") }
+    val vm = refresh { throw IOException("Disconnected") }
+    assertEquals(PaymentResult.Error(PaymentError.UNKNOWN), paymentState(vm))
   }
 
   @Test
   fun accountChangeDuringRecoveryCannotReadTheOldPayment() = runTest {
-    val vm = loaded()
-    val before = reads
-    recovery = {
+    val vm = refresh {
       user = "other"
       PaymentResult.Success(null)
     }
-    vm.refreshProviderPayment()
-    advanceUntilIdle()
     assertEquals(OrderDetailsUiState.SessionEnded, vm.uiState.value)
-    assertEquals(before, reads)
   }
 
   @Test
   fun cancelledRecoveryDoesNotPublishAnErrorOrReadAgain() = runTest {
-    val vm = loaded()
-    val before = reads
-    recovery = { throw CancellationException() }
-    vm.refreshProviderPayment()
-    advanceUntilIdle()
-    assertEquals(
-        PaymentResult.Success(paid),
-        (vm.uiState.value as OrderDetailsUiState.Content).payment,
-    )
-    assertEquals(before, reads)
+    val vm = refresh { throw CancellationException() }
+    assertEquals(PaymentResult.Success(paid), paymentState(vm))
   }
 }

@@ -123,6 +123,7 @@ fun OrderDetailsScreen(
     delivery: (@Composable () -> Unit)? = null,
     problem: (@Composable () -> Unit)? = null,
     onPaymentRefresh: (() -> Unit)? = null,
+    receipt: (@Composable () -> Unit)? = null,
     handoff: (@Composable () -> Unit)? = null,
 ) {
   val colors = MaterialTheme.colorScheme
@@ -207,6 +208,7 @@ fun OrderDetailsScreen(
           negotiation?.invoke()
           delivery?.invoke()
           problem?.invoke()
+          receipt?.invoke()
           state.payment?.let {
             OrderPaymentStatus(state, it, onPay.takeIf { negotiation == null }, onPaymentRefresh)
           }

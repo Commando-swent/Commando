@@ -24,6 +24,7 @@ import com.commando.app.R
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
 import com.commando.app.ui.navigation.NavigationTestTags
+import com.commando.app.ui.trips.localizedPlaceName
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -182,7 +183,10 @@ private fun HomeTripCard(trip: Trip) {
       Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Image(painterResource(R.drawable.home_handoff), null, Modifier.size(20.dp))
         Column {
-          Text(trip.handoffLocation.name, style = MaterialTheme.typography.labelMedium)
+          Text(
+              localizedPlaceName(trip.handoffLocation),
+              style = MaterialTheme.typography.labelMedium,
+          )
           Text(
               stringResource(R.string.home_trip_handoff),
               color = colors.onSurfaceVariant,

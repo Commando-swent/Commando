@@ -52,6 +52,7 @@ import com.commando.app.model.distanceTo
 import com.commando.app.model.hasValidCoordinates
 import com.commando.app.model.nearbyTrips
 import com.commando.app.ui.components.formatTripTime
+import com.commando.app.ui.trips.localizedPlaceName
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -199,7 +200,10 @@ fun TripMapScreen(
       }
       selectedPoint?.let {
         TextButton(onClearPoint, Modifier.testTag(TripMapTestTags.CLEAR_FILTER)) {
-          Text(stringResource(R.string.trip_map_clear_filter, it.name), fontSize = 12.sp)
+          Text(
+              stringResource(R.string.trip_map_clear_filter, localizedPlaceName(it)),
+              fontSize = 12.sp,
+          )
         }
       }
     }
@@ -255,7 +259,7 @@ fun TripMapScreen(
                       stringResource(
                           R.string.trip_map_off_map,
                           trip.store.name,
-                          trip.handoffLocation.name,
+                          localizedPlaceName(trip.handoffLocation),
                       )
                   )
                 }
@@ -488,7 +492,7 @@ private fun Trip.mapSummary(
       id,
       store.name,
       departure,
-      handoffLocation.name,
+      localizedPlaceName(handoffLocation),
       position.x.toFloat(),
       position.y.toFloat(),
       isSample = false,

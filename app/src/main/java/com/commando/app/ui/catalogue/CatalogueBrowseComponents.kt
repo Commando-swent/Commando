@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -125,13 +126,8 @@ internal fun CatalogueTabs(
     onSelect: (CatalogueTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-  val c = MaterialTheme.colorScheme
   Row(
-      modifier
-          .fillMaxWidth()
-          .background(c.surfaceContainer, RoundedCornerShape(24.dp))
-          .border(1.dp, c.outlineVariant, RoundedCornerShape(24.dp))
-          .padding(4.dp),
+      modifier.segmentedRow(MaterialTheme.colorScheme),
       horizontalArrangement = Arrangement.spacedBy(4.dp),
   ) {
     TabSegment(
@@ -154,6 +150,40 @@ internal fun CatalogueTabs(
     )
   }
 }
+
+/**
+ * One segment per chain of a multi-store trip, styled like [CatalogueTabs]. Switching keeps the
+ * products already selected from every chain in the order.
+ */
+@Composable
+internal fun StoreTabs(
+    storeIds: List<String>,
+    selected: String?,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+  Row(
+      modifier.segmentedRow(MaterialTheme.colorScheme),
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
+  ) {
+    storeIds.forEach { storeId ->
+      TabSegment(
+          icon = R.drawable.ic_catalogue_store,
+          label = chainName(storeId),
+          selected = storeId == selected,
+          count = null,
+          onClick = { onSelect(storeId) },
+          modifier = Modifier.weight(1f).testTag(CatalogueTestTags.store(storeId)),
+      )
+    }
+  }
+}
+
+private fun Modifier.segmentedRow(c: ColorScheme): Modifier =
+    fillMaxWidth()
+        .background(c.surfaceContainer, RoundedCornerShape(24.dp))
+        .border(1.dp, c.outlineVariant, RoundedCornerShape(24.dp))
+        .padding(4.dp)
 
 @Composable
 private fun TabSegment(

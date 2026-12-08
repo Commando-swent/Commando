@@ -175,6 +175,29 @@ class SavedTripSearchRepositoryLocalTest {
   }
 
   @Test
+  fun aNameAlreadyUsedIsRefusedIgnoringCaseAndSpacesWithoutWriting() = runTest {
+    val repository = repo()
+    val coop = repository.saveSearch("Weekend Coop", custom).ok()
+    clock = t0.plusSeconds(1)
+    val other = repository.saveSearch("Other", TripSearchCriteria()).ok()
+    val stored = prefs.getString("alice", null)
+    val duplicate = TripResult.Error(TripError.DuplicateName)
+
+    assertEquals(duplicate, repository.saveSearch("  weekend  coop ", custom))
+    assertEquals(duplicate, repository.saveSearch("WEEKEND \t COOP", TripSearchCriteria()))
+    assertEquals(duplicate, repository.renameSearch(other.id, "weekend Coop"))
+    assertEquals(stored, prefs.getString("alice", null))
+
+    // A preset may keep its own name with another case; another user may reuse the name.
+    assertEquals(TripResult.Success(Unit), repository.renameSearch(coop.id, "WEEKEND COOP"))
+    assertEquals("WEEKEND COOP", repo().getSavedSearches().ok().first().name)
+    // The space between words counts: removing it gives another name.
+    assertEquals("WeekendCoop", repository.saveSearch("WeekendCoop", custom).ok().name)
+    uid = "bob"
+    assertEquals("Weekend Coop", repository.saveSearch("Weekend Coop", custom).ok().name)
+  }
+
+  @Test
   fun deleteRemovesOnlyThatPresetAndIgnoresMissingIds() = runTest {
     val repository = repo()
     assertEquals(TripResult.Success(Unit), repository.deleteSearch("missing"))

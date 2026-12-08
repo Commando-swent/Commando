@@ -37,6 +37,7 @@ import com.commando.app.ui.components.SkeletonCard
 import com.commando.app.ui.components.StateCard
 import com.commando.app.ui.components.TripDepartureRow
 import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.trips.localizedPlaceName
 import java.time.Instant
 
 object MyOrdersTestTags {
@@ -207,7 +208,7 @@ private fun OrderCard(row: MyOrderRow, onClick: () -> Unit) {
       if (trip != null) {
         TripDepartureRow(trip.scheduledAt)
         Text(
-            stringResource(R.string.my_orders_handoff, trip.handoffLocation.name),
+            stringResource(R.string.my_orders_handoff, localizedPlaceName(trip.handoffLocation)),
             color = colors.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall,
         )

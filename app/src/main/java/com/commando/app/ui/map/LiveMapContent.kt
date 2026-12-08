@@ -13,6 +13,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.commando.app.R
 import com.commando.app.model.Location
+import com.commando.app.ui.trips.localizedPlaceName
 
 private val LIVE_MARKER_SIZE = 48.dp
 
@@ -130,7 +131,7 @@ internal fun LiveMapSummary(
                             stringResource(
                                 R.string.live_map_trip,
                                 trip.store.name,
-                                trip.handoffLocation.name,
+                                localizedPlaceName(trip.handoffLocation),
                             )
                         )
                       }

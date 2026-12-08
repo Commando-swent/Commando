@@ -23,6 +23,8 @@ object CatalogueTestTags {
 
   fun category(value: String) = "catalogue_category_$value"
 
+  fun store(storeId: String) = "catalogue_store_$storeId"
+
   fun favourite(productId: String) = "catalogue_favourite_$productId"
 
   fun unavailable(productId: String) = "catalogue_unavailable_$productId"

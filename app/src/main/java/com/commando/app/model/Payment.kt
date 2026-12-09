@@ -24,6 +24,14 @@ data class Payment(
     val status: PaymentStatus,
     val provider: String? = null,
     val finalAmountCents: Long? = null,
+    val settlement: FinalSettlement? = null,
+)
+
+/** Authoritative final amount and confirmed refunded cents; an unresolved status is not success. */
+data class FinalSettlement(
+    val finalAmountCents: Long,
+    val refundedCents: Long,
+    val status: RefundStatus,
 )
 
 /** Same order, requester and stored total, including commission; status is checked separately. */

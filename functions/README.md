@@ -192,3 +192,18 @@ script at Functions on port `49101`, Auth on `49199` and Firestore on `49180`.
 
 AI assistance: OpenAI Codex helped implement the Stripe integration, tests and
 documentation. Review the code and run the team sandbox before release.
+
+## Sandbox settlement smoke test (#571)
+
+With the Stripe sandbox onboarding and webhook setup above, make a negotiated payment
+and confirm the requester receives the order. Verify the connected test account shows a
+single transfer for the final CHF amount. To test a partial refund, accept a lower-priced
+substitution before marking the order ready and verify Stripe confirms the difference before
+receipt. Open Profile → Earnings in Commando mode, check the amount and the Stripe transfer
+status, then open Order Details from the payout notification. Replay the webhook and verify
+that the transfer and notification IDs remain unchanged. Stripe's payout schedule handles
+movement from the connected account balance to the bank.
+
+For an ambiguous attempt beyond the safe retry window, compare the reserved operation ID
+in Firestore with Stripe object metadata before taking any manual action. The backend
+does not create a new payment or transfer from an expired key.

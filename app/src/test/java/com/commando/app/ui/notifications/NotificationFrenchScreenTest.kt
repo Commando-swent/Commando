@@ -71,9 +71,8 @@ class NotificationFrenchScreenTest {
         .onNodeWithText(compose.activity.getString(R.string.notifications_rejected))
         .assertIsDisplayed()
     compose.onNodeWithTag(NotificationTestTags.READ + rejected.event.id).assertDoesNotExist()
-    compose
-        .onNodeWithTag(NotificationTestTags.LIST)
-        .performScrollToKey(notifications.last().event.id)
+    val cancelled = notifications.single { it.event.type == NotificationEventType.ORDER_CANCELLED }
+    compose.onNodeWithTag(NotificationTestTags.LIST).performScrollToKey(cancelled.event.id)
     compose
         .onNodeWithText(compose.activity.getString(R.string.notifications_cancelled))
         .assertIsDisplayed()
@@ -190,6 +189,15 @@ class NotificationFrenchScreenTest {
         NotificationEventType.ORDER_PROBLEM,
         R.string.problem_title,
         R.string.problem_notification,
+    )
+  }
+
+  @Test
+  fun payoutNotificationShowsItsExplanationInFrench() {
+    showEvent(
+        NotificationEventType.PAYOUT_SENT,
+        R.string.earnings_notification_title,
+        R.string.earnings_notification_body,
     )
   }
 

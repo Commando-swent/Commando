@@ -1221,6 +1221,31 @@ test("payout waits for delivery, resolution of an open problem, and the expected
   assert.equal(f.keys.length, 1);
 });
 
+test("Firestore earnings are beneficiary-only and payout data cannot be written by an Android client", async () => {
+  const f = await fixture();
+  const owner = await signIn();
+  await db.doc("orderPayouts/" + f.orderId).set({
+    orderId: f.orderId, amountCents: f.amount, commandoId: owner.localId, status: "SENT",
+  });
+  const path = "orderPayouts/" + f.orderId;
+  assert.equal((await clientRead(path, owner.idToken)).status, 200);
+  assert.equal((await clientRead(path, f.requester.idToken)).status, 403);
+  const base = "http://" + process.env.FIRESTORE_EMULATOR_HOST +
+    "/v1/projects/" + project + "/databases/(default)/documents";
+  const headers = { Authorization: "Bearer " + owner.idToken, "Content-Type": "application/json" };
+  const query = await fetch(base + ":runQuery", { method: "POST", headers, body: JSON.stringify({
+    structuredQuery: { from: [{ collectionId: "orderPayouts" }], where: { fieldFilter: {
+      field: { fieldPath: "commandoId" }, op: "EQUAL", value: { stringValue: owner.localId },
+    } } },
+  }) });
+  assert.equal(query.status, 200);
+  const matches = await query.json();
+  assert.equal(matches.filter((result) => result.document).length, 1);
+  assert.equal((await fetch(base + "/" + path, { method: "DELETE", headers })).status, 403);
+  await db.doc("stripeOrderPayouts/" + f.orderId).set({ accountId: "acct_fixture" });
+  assert.equal((await clientRead("stripeOrderPayouts/" + f.orderId, owner.idToken)).status, 403);
+});
+
 test("a lost cancellation response is reconciled from the now-cancelled Stripe intent", async () => {
   const f = await fixture();
   await f.service.startOnboarding(f.owner, "commando@example.test");

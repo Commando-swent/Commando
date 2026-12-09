@@ -242,3 +242,17 @@ refund, the backend refunds the full capture through the reserved operation in
 `stripeLateCaptureRefunds/{orderId}`. Only the backend can read or write it. Webhook retries and
 refund events reconcile the same operation. A terminal provider failure or a missing result
 after the idempotency window requires manual reconciliation in Stripe.
+
+The receipt-confirmation transition to `DELIVERED` triggers payout. The backend checks the
+Stripe capture, confirmed settlement, current beneficiary, and problem-report status while
+reserving the transfer. It verifies the captured and refunded cents against Stripe before
+creating the transfer. `stripeOrderPayouts/{orderId}` stores the private operation and provider
+IDs. The operation never creates again after the safe idempotency window, but can reconcile a
+transfer found by its exact group and metadata. The recipient's `orderPayouts/{orderId}` holds only
+the order and beneficiary IDs, final CHF cents, status and update timestamp. The beneficiary can
+query their history from the server. Firebase clients cannot write either collection.
+
+`PENDING` is awaiting provider reconciliation, `SENT` means Stripe accepted the transfer to
+the connected account, and `NO_PAYOUT` means the settled amount was zero. Bank disbursement
+follows the connected account's Stripe payout schedule. The backend writes
+`orderEvents/{orderId}_PAYOUT_SENT` atomically with `SENT`, so inbox taps open Order Details.

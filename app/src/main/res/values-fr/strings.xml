@@ -661,4 +661,18 @@
     <string name="problem_resolved">Résolu par réception ou remboursement confirmé.</string>
     <string name="problem_notification">Un participant a signalé un problème. Ouvrez la commande.</string>
     <string name="problem_error">Signalement non confirmé. Actualisez avant de réessayer.</string>
+    <string name="earnings_title">Gains</string>
+    <string name="earnings_total">Total gagné : %1$s</string>
+    <string name="earnings_empty">Tu n’as pas encore de commande réglée.</string>
+    <string name="earnings_unavailable">Les gains sont temporairement indisponibles.</string>
+    <string name="earnings_refresh">Actualiser</string>
+    <string name="earnings_pending">Versement en attente</string>
+    <string name="earnings_sent">Envoyé à Stripe</string>
+    <string name="earnings_no_payout">Aucun versement dû</string>
+    <string name="earnings_order">Commande %1$s</string>
+    <string name="earnings_amount_status">%1$s · %2$s</string>
+    <string name="earnings_notification_title">Gains envoyés</string>
+    <string name="earnings_notification_body">Les gains de cette commande ont été envoyés sur ton compte Stripe.</string>
+    <string name="earnings_activity">Historique des commandes</string>
+    <string name="earnings_total_pending">Versements en attente : %1$s</string>
 </resources>

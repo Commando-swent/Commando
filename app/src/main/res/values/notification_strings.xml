@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- AI assistance: OpenAI Codex; order cancellation strings (#401): Claude Code. -->
 <resources>
+    <string name="notification_final_amount">Final amount available</string>
+    <string name="notification_final_amount_body">Your final amount has been calculated. Open the order to see the details.</string>
+    <string name="notification_partial_refund">Partial refund confirmed</string>
+    <string name="notification_partial_refund_body">Your partial refund has been confirmed. Open the order to see the amount.</string>
     <string name="notifications_title">Notifications</string>
     <string name="notifications_history">Past order events. Open Order Details to see the current status.</string>
     <string name="notifications_preferences">Notification preferences</string>

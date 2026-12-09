@@ -49,13 +49,14 @@ internal fun WriteBatch.moveOpenOrderCount(
 /** Runs [test] with one client per configuration, signed in as a verified campus user if `true`. */
 internal suspend fun withClients(
     vararg configurations: Pair<String, Boolean>,
+    firestoreEndpointOverride: Pair<String, Int>? = null,
     test: suspend (List<EmulatorClient>) -> Unit,
 ) {
   val (firestoreEndpoint, authEndpoint) = requireEmulatorEndpoints()
   val clients = mutableListOf<EmulatorClient>()
   try {
     configurations.mapTo(clients) { (name, authenticate) ->
-      createClient(name, firestoreEndpoint, authEndpoint, authenticate)
+      createClient(name, firestoreEndpointOverride ?: firestoreEndpoint, authEndpoint, authenticate)
     }
     test(clients)
   } finally {

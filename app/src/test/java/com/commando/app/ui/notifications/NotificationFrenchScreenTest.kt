@@ -73,7 +73,9 @@ class NotificationFrenchScreenTest {
     compose.onNodeWithTag(NotificationTestTags.READ + rejected.event.id).assertDoesNotExist()
     compose
         .onNodeWithTag(NotificationTestTags.LIST)
-        .performScrollToKey(notifications.last().event.id)
+        .performScrollToKey(
+            notifications.first { it.event.type == NotificationEventType.ORDER_CANCELLED }.event.id
+        )
     compose
         .onNodeWithText(compose.activity.getString(R.string.notifications_cancelled))
         .assertIsDisplayed()

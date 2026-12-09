@@ -3,6 +3,7 @@ package com.commando.app.model
 // AI assistance: Claude Code; OpenAI Codex (#593 paid, store-grouped checklist).
 import java.time.Instant
 
+/** Order statuses whose products the trip owner still has to buy. */
 val SHOPPING_ELIGIBLE_STATUSES: Set<OrderStatus> = setOf(OrderStatus.ACCEPTED)
 
 /** Purchase progress for one immutable `(orderId, productId)` line. */
@@ -20,7 +21,16 @@ data class PaidShoppingOrder(
     val replacements: Map<String, ReplacementProposal> = emptyMap(),
 )
 
-/** One checkable product or accepted replacement inside a store section. */
+/**
+ * One checkable product or accepted replacement inside a store section: the paid lines of the same
+ * product, name and unit price, so an accepted replacement gets its own row.
+ *
+ * @property key stable row identity, also used for pending offline changes.
+ * @property storeId the store of [productId], its prefix before `:`.
+ * @property requiredQuantity sum of the quantities of its [lines].
+ * @property purchasedQuantity sum of the quantities of its purchased [lines].
+ * @property lines one per order, each with its own progress and server version.
+ */
 data class ShoppingChecklistItem(
     val key: String,
     val storeId: String,
@@ -31,6 +41,11 @@ data class ShoppingChecklistItem(
     val purchasedQuantity: Long,
     val lines: List<ShoppingChecklistLine>,
 ) {
+  /**
+   * True when every line is purchased. A line paid after the row was ticked unchecks it while the
+   * others keep their progress; the row has one checkbox, so ticking it buys all lines and
+   * unticking it unbuys all of them.
+   */
   val purchased: Boolean
     get() = purchasedQuantity == requiredQuantity
 }
@@ -41,7 +56,13 @@ data class ShoppingChecklist(
     val totalAmountCents: Long,
 )
 
-/** Builds rows only from provider-confirmed Stripe orders; simulated payments never contribute. */
+/**
+ * Builds the checklist of [tripId] from its ACCEPTED, Stripe-confirmed [paidOrders]; simulated
+ * payments never contribute. A line with a pending, declined or expired replacement is left out; an
+ * accepted one is shown under the replacement's name and price. [progress] maps a product ID to its
+ * stored lines by [lineIdentity]. Rows are sorted by store, then name; the total uses each order's
+ * final amount once settled.
+ */
 fun buildShoppingChecklist(
     tripId: String,
     paidOrders: List<PaidShoppingOrder>,

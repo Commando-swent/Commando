@@ -153,7 +153,8 @@ class ShoppingChecklistViewModel(
     val save = viewModelScope.launch {
       val result = checklistRepository.setPurchased(tripId, item, purchased, operationId)
       if (result == OrderResult.Error(OrderError.NetworkError)) {
-        // Kept with its ID: if this save landed after all, resending it replays its receipt.
+        // Kept with its ID: a save that landed is skipped by the next load as already on the
+        // server; one that commits only after that load read the list replays its receipt.
         keepPending(item, purchased, operationId)
         return@launch
       }

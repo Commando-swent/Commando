@@ -92,10 +92,11 @@ class FakeShoppingChecklistRepository(private val currentUserId: () -> String?) 
       action: (Pair<String, String>) -> OrderResult<T>,
   ): OrderResult<T> = mutex.withLock {
     val userId = currentUserId()
+    val error = forcedError
     when {
       userId.isNullOrBlank() -> OrderResult.Error(OrderError.NotAuthenticated)
       !tripId.isDocumentId() -> OrderResult.Error(OrderError.InvalidData)
-      forcedError != null -> OrderResult.Error(forcedError!!)
+      error != null -> OrderResult.Error(error)
       else -> action(userId to tripId)
     }
   }

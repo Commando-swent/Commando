@@ -45,7 +45,8 @@ other writes do not yet (see Limits).
   shown as "Syncing": leaving the screen keeps it; sign-out or process death drops it.
 - The next load (reconnection, resume or retry) reads the server after any earlier load, then sends
   each pending change once if its row is unchanged, versions included; a network failure puts it
-  back. A resend reuses the operation ID, so a save that landed unseen replays its receipt. If the
+  back. A save that landed unseen is seen as already done and not resent; one that commits only
+  after the load read the row is resent with its operation ID and replays its receipt. If the
   row changed (another tick, or a newly paid order line) or is gone, the server wins and a note
   says the changes were not saved.
 

@@ -145,7 +145,6 @@ class ShoppingChecklistRepositoryFirestoreTest {
                         "respondedAt" to Timestamp(now),
                     ),
                 ),
-                snapshot("malformed", mapOf("productId" to "migros:milk")),
             ),
     )
     stubPaidOrder(simulated, provider = null)
@@ -204,6 +203,17 @@ class ShoppingChecklistRepositoryFirestoreTest {
     stubGroups()
     stubDocument("payments", "a", mapOf("orderId" to "a"))
     assertEquals(invalid, repository().getChecklist(trip, listOf(order("a", milk))))
+  }
+
+  @Test
+  fun malformedReplacementIsInvalidData() = runTest {
+    stubGroups()
+    val paid = order("a", milk)
+    stubPaidOrder(
+        paid,
+        proposals = listOf(snapshot("malformed", mapOf("productId" to "migros:milk"))),
+    )
+    assertEquals(invalid, repository().getChecklist(trip, listOf(paid)))
   }
 
   @Test

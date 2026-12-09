@@ -49,6 +49,8 @@ class ShoppingChecklistRepositoryFirestore(
           }
           OrderResult.Success(buildShoppingChecklist(tripId, paid, progress, clock.instant()))
         } catch (_: PaymentFailure) {
+          // Fails closed: a corrupt payment, settlement or replacement could show unpaid or
+          // wrong items, and skipping its order would silently hide items its requester paid.
           OrderResult.Error(OrderError.InvalidData)
         }
       }
@@ -108,7 +110,8 @@ class ShoppingChecklistRepositoryFirestore(
             .get(Source.SERVER)
             .await()
             .documents
-            .mapNotNull { it.toReplacementProposal() }
+            // An unreadable proposal fails the load: dropping it shows a line the callable refuses.
+            .map { it.toReplacementProposal() ?: throw PaymentFailure(PaymentError.INVALID_DATA) }
             .associateBy { it.productId }
     return PaidShoppingOrder(order, payment, replacements)
   }

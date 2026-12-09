@@ -86,6 +86,40 @@ class SessionOrderViewModelTest {
       )
 
   @Test
+  fun substitutionChoicesFollowTheBasketOrItsUnsettledIntent() = runTest {
+    val session = session()
+    val milk = OrderItem("milk", "Milk", 220, 1)
+    val photo = ReferencePhoto(byteArrayOf(1))
+    val choices =
+        SubstitutionDraft(
+            mapOf("milk" to SubstitutionPreference.ASK_ME, "eggs" to SubstitutionPreference.SKIP),
+            mapOf("milk" to photo),
+        )
+    val drafts = session.substitutionDrafts
+    val cart = session.draftFor(trip.id)
+    cart.addItem(milk)
+    drafts[trip.id] = choices
+    advanceUntilIdle()
+
+    cart.addItem(milk.copy(quantity = 2)) // Eggs is not in the basket.
+    advanceUntilIdle()
+    assertEquals(choices.only(setOf("milk")), drafts[trip.id])
+
+    // An unsettled order keeps its choices for the retry, even when another trip is opened.
+    session.intents.set(trip.id, "order-1" to OrderDraft(trip.id, listOf(milk), 100))
+    session.draftFor("other trip")
+    advanceUntilIdle()
+    assertSame(photo, drafts[trip.id].photos["milk"])
+
+    // Without it, the abandoned basket loses them: adding milk again starts without a photo.
+    session.intents.set(trip.id, null)
+    session.draftFor("third trip")
+    session.draftFor(trip.id).addItem(milk)
+    advanceUntilIdle()
+    assertEquals(SubstitutionDraft(), drafts[trip.id])
+  }
+
+  @Test
   fun signingOutEndsTheSessionIdentityUntilItFails() {
     val session = session()
     session.signingOut = true // Every session repository refuses to write while it is null.

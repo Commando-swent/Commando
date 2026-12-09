@@ -7,6 +7,7 @@ import com.commando.app.data.repository.OrderError
 import com.commando.app.data.repository.OrderResult
 import com.commando.app.data.repository.SubstitutionRepository
 import com.commando.app.model.Order
+import com.commando.app.model.OrderDraft
 import com.commando.app.model.ProfilePhotoSource
 import com.commando.app.model.SubstitutionPreference
 import com.commando.app.model.preferenceFor
@@ -62,12 +63,20 @@ data class SubstitutionSheetState(
 data class SubstitutionDraft(
     val preferences: Map<String, SubstitutionPreference> = emptyMap(),
     val photos: Map<String, ReferencePhoto> = emptyMap(),
-)
+) {
+  /** The choices of [productIds] only. */
+  fun only(productIds: Set<String>) =
+      SubstitutionDraft(
+          preferences.filterKeys(productIds::contains),
+          photos.filterKeys(productIds::contains),
+      )
+}
 
 /**
  * Each trip's [SubstitutionDraft], kept by the order session so that leaving Review, or retrying a
- * restored order intent from a new Review, keeps the choices until the order is placed (#579). In
- * memory only: photos are too large for saved state.
+ * restored order intent from a new Review, keeps the choices until the order is placed (#579). They
+ * follow the basket or the trip's unsettled order intent (see [retain]). In memory only: photos are
+ * too large for saved state.
  */
 class SubstitutionDrafts {
   private val byTrip = mutableMapOf<String, SubstitutionDraft>()
@@ -76,6 +85,21 @@ class SubstitutionDrafts {
 
   operator fun set(tripId: String, draft: SubstitutionDraft) {
     if (draft == SubstitutionDraft()) byTrip.remove(tripId) else byTrip[tripId] = draft
+  }
+
+  /**
+   * Keeps the choices of trips with an unsettled order intent ([pending]) and of [basket]'s items,
+   * so an abandoned basket loses its choices and a product added again starts without them.
+   */
+  fun retain(basket: OrderDraft, pending: (tripId: String) -> Boolean) {
+    val inBasket = basket.items.map { it.productId }.toSet()
+    byTrip.keys.toList().forEach { trip ->
+      when {
+        pending(trip) -> Unit
+        trip == basket.tripId -> this[trip] = this[trip].only(inBasket)
+        else -> byTrip.remove(trip)
+      }
+    }
   }
 
   fun clear() = byTrip.clear()

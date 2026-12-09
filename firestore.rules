@@ -791,6 +791,18 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time;
     }
 
+    // #593: trusted callable writes per-order-line progress. Direct client writes are denied so a
+    // grouped toggle is not constrained by Rules document-access calls and cannot forge paid lines.
+    match /shoppingChecklists/{tripId}/lineGroups/{key} {
+      allow get, list: if isAuthenticated() && ownsTrip(tripId);
+      allow create, update, delete: if false;
+    }
+
+    // Durable idempotency receipts are backend-only and may contain another requester's order ID.
+    match /shoppingChecklists/{tripId}/operations/{operationId} {
+      allow read, write: if false;
+    }
+
     // Grocery substitutions (#490), AI assistance: Claude Code. Only the order's requester and
     // the owner of its trip read preferences, photos and proposals. Item documents are keyed by
     // the SHA-256 of an ordered product ID, as in the checklist (#193).

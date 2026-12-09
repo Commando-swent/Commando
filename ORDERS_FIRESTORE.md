@@ -168,6 +168,29 @@ other products, there is no product limit, and unchecking before any save is a n
 reads and writes only to the owner of `trips/{tripId}`, with exact fields, a key matching the
 product ID's hash, a positive integer quantity and a server timestamp.
 
+## Paid multi-store shopping progress (#593)
+
+Per-order-line progress is written only by `setShoppingChecklistPurchased`:
+
+- `shoppingChecklists/{tripId}/lineGroups/{itemKey}`, where `itemKey` is lowercase SHA-256 of the
+  globally unique `<storeId>:<productId>` order snapshot ID. It stores `productId`, derived `storeId`,
+  server `updatedAt`, and `lines`, a map keyed by lowercase SHA-256 of `orderId + "/" + productId`.
+  Each line has immutable `orderId`, boolean `purchased`, positive integer `version`, stable
+  `lastOperationId` and server `updatedAt`. Absence means unpurchased version zero.
+- `shoppingChecklists/{tripId}/operations/{operationId}` is an immutable backend-only receipt with
+  `actorId`, `itemKey`, sorted `lineKeys`, boolean `purchased`, `expectedVersions`, `resultVersions` (by order ID)
+  and server `createdAt`.
+
+In one transaction, the callable first returns the durable receipt of a replayed operation ID, even
+after later operations or a later change to the order; reusing the ID for a different payload is
+rejected. Otherwise it reads and verifies the authenticated trip owner, immutable order lines and
+provider-confirmed Stripe payments, then updates one line-group document and creates its receipt, so
+an order changed before the commit retries the transaction. All lines in the displayed group change
+atomically. A CAS mismatch changes nothing. Trip status is not checked: the owner keeps ticking while
+the trip is closed or completed, and a trip is only cancelled once none of its orders is ACCEPTED.
+Client rules allow the owner to read line groups and deny every direct write and every receipt read,
+avoiding Rules document-access and multi-write limits.
+
 ## Structured chat delay notices
 
 Delay notices reuse `orders/{orderId}/messages/{messageId}` with immutable `senderId`, `createdAt`, `text` and `delayMinutes` (whole minutes late, 1–240). The structured duration drives localized rendering; the fixed readable `text` fallback keeps older text-only clients useful.

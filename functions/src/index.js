@@ -10,6 +10,7 @@ const { updateDeliveryProgress } = require("./delivery-progress");
 const { negotiateOrder } = require("./order-negotiation");
 const { createPaymentService } = require("./payment-service");
 const { createStripeProvider, verifyStripeEvent } = require("./stripe-provider");
+const { setShoppingChecklistPurchased } = require("./shopping-checklist");
 
 initializeApp();
 
@@ -56,6 +57,8 @@ for (const [name, collection] of [["resolveProblemOnReceipt", "orders"], ["resol
     (event) => resolveOrderProblem(getFirestore(), event.params.orderId));
 }
 exports.updateDeliveryProgress = endpoint((_payments, uid, data) => updateDeliveryProgress(getFirestore(), uid, data), false);
+exports.setShoppingChecklistPurchased = endpoint(
+  (_payments, uid, data) => setShoppingChecklistPurchased(getFirestore(), uid, data), false);
 exports.proposeOrderTerms = endpoint((_payments, uid, data) => negotiateOrder(getFirestore(), uid, data, "propose"), false);
 exports.respondToOrderTerms = endpoint((_payments, uid, data) => negotiateOrder(getFirestore(), uid, data, "respond"), false);
 exports.startStripeOnboarding = endpoint((payments, uid, _data, email) => payments.startOnboarding(uid, email));

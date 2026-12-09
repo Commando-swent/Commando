@@ -92,6 +92,7 @@
     <string name="earnings_sent">Sent to Stripe</string>
     <string name="earnings_no_payout">No transfer due</string>
     <string name="earnings_order">Order %1$s</string>
+    <string name="earnings_updated">Updated %1$s</string>
     <string name="earnings_amount_status">%1$s · %2$s</string>
     <string name="earnings_notification_title">Earnings sent</string>
     <string name="earnings_notification_body">Your earnings for this order were sent to your Stripe account.</string>

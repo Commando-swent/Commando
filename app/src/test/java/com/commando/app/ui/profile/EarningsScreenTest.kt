@@ -26,7 +26,7 @@ class EarningsScreenTest {
 
   @Test
   fun settledOrderShowsFinalAmountAndOpensItsDetails() {
-    val row = OrderEarnings("test-order", 975, EarningsStatus.SENT, Instant.EPOCH)
+    val row = OrderEarnings("test-123456", 975, EarningsStatus.SENT, Instant.EPOCH)
     val pending = OrderEarnings("pending-order", 250, EarningsStatus.PENDING, Instant.EPOCH)
     val noPayout = OrderEarnings("zero-order", 0, EarningsStatus.NO_PAYOUT, Instant.EPOCH)
     var opened: String? = null
@@ -70,7 +70,7 @@ class EarningsScreenTest {
             useUnmergedTree = true,
         )
         .assertIsDisplayed()
-    compose.onNodeWithText(context.getString(R.string.earnings_order, row.orderId)).performClick()
+    compose.onNodeWithText(context.getString(R.string.earnings_order, "123456")).performClick()
     compose.runOnIdle { assertEquals(row.orderId, opened) }
   }
 

@@ -983,7 +983,6 @@ service cloud.firestore {
                 && request.auth.uid == trip.ownerId && data.recipientId == order.requesterId))));
     }
 
-    // Trusted callable owns delivery writes and its atomic arrival event (#573).
     // Only the beneficiary can query their sanitized earnings. Stripe operation data stays private.
     match /orderPayouts/{orderId} {
       allow read: if isAuthenticated() && resource.data.commandoId == request.auth.uid;
@@ -995,6 +994,7 @@ service cloud.firestore {
       allow list, write: if false;
     }
 
+    // Trusted callable owns delivery writes and its atomic arrival event (#573).
     match /deliveryProgress/{orderId} {
       allow get: if substitutionParticipant(orderId);
       allow list, write: if false;

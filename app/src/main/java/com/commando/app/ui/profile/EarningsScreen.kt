@@ -13,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -22,6 +23,9 @@ import com.commando.app.R
 import com.commando.app.data.repository.EarningsStatus
 import com.commando.app.data.repository.OrderEarnings
 import com.commando.app.ui.orders.money
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 /** Stable semantics for the earnings UI tests. */
 internal object EarningsTestTags {
@@ -100,6 +104,8 @@ private fun EarningsSummary(state: EarningsState.Content, modifier: Modifier = M
   }
 }
 
+private const val ORDER_REFERENCE_LENGTH = 6
+
 @Composable
 private fun EarningsRow(order: OrderEarnings, onOrder: () -> Unit, modifier: Modifier = Modifier) {
   val status =
@@ -108,11 +114,21 @@ private fun EarningsRow(order: OrderEarnings, onOrder: () -> Unit, modifier: Mod
         EarningsStatus.SENT -> R.string.earnings_sent
         EarningsStatus.NO_PAYOUT -> R.string.earnings_no_payout
       }
+  val updated =
+      DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
+          .withLocale(LocalConfiguration.current.locales[0])
+          .withZone(ZoneId.systemDefault())
+          .format(order.updatedAt)
   TextButton(onClick = onOrder, modifier = modifier.fillMaxWidth()) {
     Column(Modifier.fillMaxWidth()) {
       Text(
-          stringResource(R.string.earnings_order, order.orderId),
+          stringResource(R.string.earnings_order, order.orderId.takeLast(ORDER_REFERENCE_LENGTH)),
           style = MaterialTheme.typography.labelLarge,
+      )
+      Text(
+          stringResource(R.string.earnings_updated, updated),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
       Text(
           stringResource(

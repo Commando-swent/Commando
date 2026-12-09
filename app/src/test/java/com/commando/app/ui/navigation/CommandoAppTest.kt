@@ -346,7 +346,7 @@ class CommandoAppTest {
     compose.onNodeWithText(label(R.string.earnings_title)).performScrollTo().performClick()
     compose.onNodeWithText(label(R.string.earnings_refresh)).performScrollTo().performClick()
     compose
-        .onNodeWithText(compose.activity.getString(R.string.earnings_order, orderId))
+        .onNodeWithText(compose.activity.getString(R.string.earnings_order, "-order"))
         .performScrollTo()
         .performClick()
     compose.onNodeWithText(label(R.string.order_details_title)).assertIsDisplayed()

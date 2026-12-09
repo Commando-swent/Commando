@@ -670,6 +670,7 @@
     <string name="earnings_sent">Envoyé à Stripe</string>
     <string name="earnings_no_payout">Aucun versement dû</string>
     <string name="earnings_order">Commande %1$s</string>
+    <string name="earnings_updated">Mise à jour le %1$s</string>
     <string name="earnings_amount_status">%1$s · %2$s</string>
     <string name="earnings_notification_title">Gains envoyés</string>
     <string name="earnings_notification_body">Les gains de cette commande ont été envoyés sur ton compte Stripe.</string>

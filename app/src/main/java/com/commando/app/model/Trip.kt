@@ -1,6 +1,7 @@
 package com.commando.app.model
 
 // AI assistance: Claude Code (#429).
+import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 
@@ -49,13 +50,16 @@ data class Trip(
                       intent.returnAt.truncatedTo(ChronoUnit.MICROS)))
 }
 
+/** Assumed trip length when no return time is set, for new and legacy trips alike. */
+val DEFAULT_TRIP_DURATION: Duration = Duration.ofHours(1)
+
 data class NewTrip(
     val store: Location,
     val scheduledAt: Instant,
     val handoffLocation: Location,
     val storeIds: List<String> = listOfNotNull(storeIdFor(store.name)),
     val capacity: Int = 1,
-    val returnAt: Instant = scheduledAt.plusSeconds(3_600),
+    val returnAt: Instant = scheduledAt.plus(DEFAULT_TRIP_DURATION),
 )
 
 data class Location(val name: String, val latitude: Double, val longitude: Double)

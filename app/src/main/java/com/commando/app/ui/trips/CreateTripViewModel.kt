@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.commando.app.data.repository.TripError
 import com.commando.app.data.repository.TripRepository
 import com.commando.app.data.repository.TripResult
+import com.commando.app.model.DEFAULT_TRIP_DURATION
 import com.commando.app.model.Location
 import com.commando.app.model.NewTrip
 import com.commando.app.model.Trip
@@ -220,8 +221,8 @@ class CreateTripViewModel(
         }
     val mine = (result as? TripResult.Success)?.data.orEmpty()
     return mine.any {
-      // shortcut: a legacy trip without a return time is assumed to last NewTrip's default hour.
-      val end = it.returnAt ?: it.scheduledAt.plusSeconds(3_600)
+      // shortcut: a legacy trip without a return time is assumed to last the default duration.
+      val end = it.returnAt ?: it.scheduledAt.plus(DEFAULT_TRIP_DURATION)
       it.ownerId == userId &&
           it.status == TripStatus.PUBLISHED &&
           it.scheduledAt < trip.returnAt &&

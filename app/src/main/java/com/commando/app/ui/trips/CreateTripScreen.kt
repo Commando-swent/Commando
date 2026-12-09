@@ -90,9 +90,14 @@ fun CreateTripScreen(
 
 /** Warns that the trip overlaps another published one; the user may still publish it. */
 @Composable
-internal fun OverlapWarningDialog(onPublishAnyway: () -> Unit, onGoBack: () -> Unit) {
+internal fun OverlapWarningDialog(
+    onPublishAnyway: () -> Unit,
+    onGoBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
   AlertDialog(
       onDismissRequest = onGoBack,
+      modifier = modifier,
       title = { Text(stringResource(R.string.create_trip_overlap_title)) },
       text = { Text(stringResource(R.string.create_trip_overlap_message)) },
       confirmButton = {

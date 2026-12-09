@@ -238,7 +238,8 @@ class NotificationFirestoreSecurityRulesEmulatorTest {
             NotificationPreferences(false, true) to
                 setOf(ORDER_ACCEPTED, ORDER_REJECTED, ORDER_READY_FOR_HANDOFF, ORDER_CANCELLED) +
                     COMMANDO_ARRIVED +
-                    ORDER_PROBLEM,
+                    ORDER_PROBLEM +
+                    PAYOUT_SENT,
             NotificationPreferences(true, false) to setOf(ORDER_PLACED),
         )) {
       withClients("recipient" to true) { (client) ->

@@ -71,3 +71,36 @@ test("Stripe adapter maps beneficiaries, enabled methods and operation identity"
     metadata: { commandoOrderId: "order", commandoOperationId: "refund-op", commandoPaymentOperationId: "pay-op" },
   }, { idempotencyKey: "commando-refund-refund-op" }]);
 });
+
+test("the payout uses the source charge and reconciles only the exact sandbox operation", async () => {
+  const operation = { operationId: "payout-op", paymentOperationId: "pay-op",
+    amountCents: 975, accountId: "acct_1", chargeId: "ch_1" };
+  const transfer = { id: "tr_1", metadata: { commandoOrderId: "order",
+    commandoOperationId: operation.operationId } };
+  const intent = { id: "pi_1", metadata: { commandoOrderId: "order",
+    commandoOperationId: operation.paymentOperationId } };
+  const stripe = {
+    paymentIntents: { list(filter) {
+      assert.deepEqual(filter, { created: { gte: 40 }, limit: 100 });
+      return [{ ...intent, metadata: {} }, intent];
+    } },
+    transfers: {
+      list(filter) {
+        assert.deepEqual(filter, { transfer_group: "commando-pay-op", limit: 100 });
+        return [{ ...transfer, metadata: {} }, transfer];
+      },
+      create(params, options) {
+        assert.deepEqual(params, { amount: 975, currency: "chf", destination: "acct_1",
+          source_transaction: "ch_1", transfer_group: "commando-pay-op", metadata: transfer.metadata });
+        assert.deepEqual(options, { idempotencyKey: "commando-transfer-payout-op" });
+        return transfer;
+      },
+    },
+  };
+  const provider = createStripeProvider("sk_test_fixture", {}, undefined, () => stripe);
+  assert.equal(await provider.findPayment("order", { operationId: "pay-op", reservedAt: 100000 }), intent);
+  assert.equal(await provider.findPayment("other", { operationId: "pay-op", reservedAt: 100000 }), null);
+  assert.equal(await provider.createTransfer("order", operation), transfer);
+  assert.equal(await provider.findTransfer("order", operation), transfer);
+  assert.equal(await provider.findTransfer("other", operation), null);
+});

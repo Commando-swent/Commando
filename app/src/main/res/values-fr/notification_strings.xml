@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- AI assistance: OpenAI Codex; order cancellation strings (#401): Claude Code. -->
 <resources>
+    <string name="notification_final_amount">Montant final disponible</string>
+    <string name="notification_final_amount_body">Votre montant final a été calculé. Ouvrez la commande pour consulter les détails.</string>
+    <string name="notification_partial_refund">Remboursement partiel confirmé</string>
+    <string name="notification_partial_refund_body">Votre remboursement partiel est confirmé. Ouvrez la commande pour consulter le montant.</string>
     <string name="notifications_title">Notifications</string>
     <string name="notifications_history">Historique des événements. Ouvrez les détails de la commande pour voir son état actuel.</string>
     <string name="notifications_preferences">Préférences de notifications</string>

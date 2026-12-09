@@ -69,6 +69,10 @@ function createHandoffSettlement({ db, provider, now = Date.now }) {
         capturedCents: captured.amountCents, finalAmountCents: amount, refundedCents: 0,
         status: refundCents === 0 ? "CONFIRMED" : "PENDING", updatedAt: FieldValue.serverTimestamp() };
       tx.set(summaryDoc.ref, record);
+      if (!summary) tx.create(ref("orderEvents", orderId + "_ORDER_FINAL_AMOUNT"), {
+        orderId, recipientId: order.requesterId, type: "ORDER_FINAL_AMOUNT",
+        occurredAt: FieldValue.serverTimestamp(),
+      });
       if (refundCents === 0) return { summary: record };
       const attempt = { ...newReservation(now), amountCents: refundCents,
         paymentOperationId: paymentOp.operationId, intentId: paymentOp.intentId };
@@ -80,6 +84,7 @@ function createHandoffSettlement({ db, provider, now = Date.now }) {
   async function reconcileHandoffRefund(refund, expectedOperation) {
     const id = refund?.metadata?.commandoOrderId;
     if (!validDocumentId(id) || !validDocumentId(refund.id) || refund.currency !== currency ||
+      !Number.isSafeInteger(refund.amount) || refund.amount <= 0 ||
       refund.livemode === true || (expectedOperation && id !== expectedOperation.orderId)) return null;
     return db.runTransaction(async (tx) => {
       const [operationDoc, summaryDoc] = await tx.getAll(ref("stripeHandoffRefunds", id), ref("orderSettlements", id));
@@ -99,6 +104,10 @@ function createHandoffSettlement({ db, provider, now = Date.now }) {
       if (!op.refundId) tx.update(operationDoc.ref, { refundId: refund.id });
       tx.update(summaryDoc.ref, { status, refundedCents: status === "CONFIRMED" ? refund.amount : 0,
         updatedAt: FieldValue.serverTimestamp() });
+      if (status === "CONFIRMED") tx.create(ref("orderEvents", id + "_ORDER_PARTIAL_REFUND"), {
+        orderId: id, recipientId: summary.requesterId, type: "ORDER_PARTIAL_REFUND",
+        occurredAt: FieldValue.serverTimestamp(),
+      });
       return status;
     });
   }

@@ -1,11 +1,15 @@
 package com.commando.app.ui.orders
 
-// AI assistance: Claude Code.
+// AI assistance: Claude Code (#490, #579).
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -18,6 +22,7 @@ import com.commando.app.data.repository.OrderResult
 import com.commando.app.data.repository.SubstitutionRepository
 import com.commando.app.model.Location
 import com.commando.app.model.OrderItem
+import com.commando.app.model.ProfilePhotoSource
 import com.commando.app.model.REPLACEMENT_ANSWER_WINDOW_MINUTES
 import com.commando.app.model.SubstitutionPreference.ASK_ME
 import com.commando.app.model.SubstitutionPreference.SKIP
@@ -29,6 +34,7 @@ import io.mockk.coVerify
 import io.mockk.confirmVerified
 import io.mockk.mockk
 import java.time.Instant
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.map
 import org.junit.Rule
 import org.junit.Test
@@ -62,6 +68,8 @@ class SubstitutionChoicesTest {
           time,
           time,
       )
+  private val jpeg = byteArrayOf(1, 2, 3)
+  private var encodePhoto: suspend (ProfilePhotoSource) -> ByteArray = { jpeg }
   private lateinit var choices: SubstitutionChoicesViewModel
   private lateinit var review: ReviewOrderViewModel
 
@@ -74,7 +82,7 @@ class SubstitutionChoicesTest {
         SubstitutionChoicesViewModel(
             lazyOf(substitutions),
             review.uiState.map { it.order },
-            { byteArrayOf(1) },
+            { encodePhoto(it) },
         )
     compose.setContent {
       SampleAppTheme {
@@ -92,6 +100,20 @@ class SubstitutionChoicesTest {
   }
 
   private fun tag(tag: String) = compose.onNodeWithTag(tag)
+
+  /** The row merges its children, so its photo state is only found in the unmerged tree. */
+  private fun assertRowPhoto(productId: String, text: String) {
+    compose
+        .onNode(
+            hasAnyAncestor(hasTestTag(SubstitutionTestTags.rowPhoto(productId))) and hasText(text),
+            useUnmergedTree = true,
+        )
+        .assertExists()
+  }
+
+  private fun pickPhoto() = compose.runOnIdle {
+    choices.attachPhoto(ProfilePhotoSource.Gallery(mockk()))
+  }
 
   private fun submit() {
     tag(ReviewOrderTags.SUBMIT).performClick()
@@ -204,5 +226,80 @@ class SubstitutionChoicesTest {
     tag(SubstitutionTestTags.row("milk"))
         .assertTextContains("Si indisponible :")
         .assertTextContains("Me demander")
+  }
+
+  @Test
+  fun photoAddedInTheSheetShowsOnTheRowAndSkipItDropsIt() {
+    show()
+    assertRowPhoto("milk", "Add photo")
+    tag(SubstitutionTestTags.row("milk")).performClick()
+    compose.onNodeWithText("Reference photo · optional").assertExists()
+    compose.onNodeWithText("Only you and your Commando can see this photo.").assertExists()
+    tag(SubstitutionTestTags.PHOTO_ADD).assertTextContains("Take or choose a photo").performClick()
+    tag(SubstitutionTestTags.photoSource(camera = true)).assertTextContains("Take a photo")
+    tag(SubstitutionTestTags.photoSource(camera = false)).performClick()
+    tag(SubstitutionTestTags.photoSource(camera = false)).assertDoesNotExist()
+
+    pickPhoto()
+    tag(SubstitutionTestTags.PHOTO_REPLACE).assertExists()
+    compose.onNodeWithText("Photo added").assertExists()
+    tag(SubstitutionTestTags.SAVE).performClick()
+    assertRowPhoto("milk", "Photo added")
+    tag(SubstitutionTestTags.row("milk")).assertTextContains("Photo added")
+
+    tag(SubstitutionTestTags.row("milk")).performClick()
+    tag(SubstitutionTestTags.option(SKIP)).performClick()
+    tag(SubstitutionTestTags.PHOTO_ADD).assertDoesNotExist()
+    tag(SubstitutionTestTags.PHOTO_REPLACE).assertDoesNotExist()
+    tag(SubstitutionTestTags.SAVE).performClick()
+    assertRowPhoto("milk", "No photo needed")
+  }
+
+  @Test
+  fun removeClearsThePhotoAndAnUnusablePhotoShowsAnError() {
+    show()
+    tag(SubstitutionTestTags.row("milk")).performClick()
+    pickPhoto()
+    tag(SubstitutionTestTags.PHOTO_REMOVE).assertTextContains("Remove photo").performClick()
+    tag(SubstitutionTestTags.PHOTO_ADD).assertExists()
+    encodePhoto = { error("Unreadable image") }
+    pickPhoto()
+    tag(SubstitutionTestTags.PHOTO_ERROR)
+        .assertTextEquals("This photo could not be used. Try another one.")
+  }
+
+  @Test
+  fun photoBeingPreparedDisablesSave() {
+    encodePhoto = { awaitCancellation() }
+    show()
+    tag(SubstitutionTestTags.row("milk")).performClick()
+    tag(SubstitutionTestTags.SAVE).assertIsEnabled()
+    pickPhoto()
+    tag(SubstitutionTestTags.PHOTO_PREPARING).assertTextContains("Preparing the photo…")
+    tag(SubstitutionTestTags.SAVE).assertIsNotEnabled()
+  }
+
+  @Test
+  fun placedOrderUploadsThePhoto() {
+    coEvery { substitutions.saveReferencePhoto(any(), any(), any()) } returns
+        OrderResult.Success(Unit)
+    show()
+    tag(SubstitutionTestTags.row("milk")).performClick()
+    pickPhoto()
+    tag(SubstitutionTestTags.SAVE).performClick()
+    submit()
+    compose.waitUntil { choices.uiState.value.saveStatus == SubstitutionSaveStatus.SAVED }
+    coVerify(exactly = 1) { substitutions.saveReferencePhoto("order-1", "milk", jpeg) }
+    confirmVerified(substitutions)
+  }
+
+  @Test
+  @Config(qualifiers = "fr-rCH-w412dp-h917dp-mdpi")
+  fun photoSectionIsLocalizedInFrench() {
+    show()
+    assertRowPhoto("milk", "Ajouter une photo")
+    tag(SubstitutionTestTags.row("milk")).performClick()
+    compose.onNodeWithText("Photo de référence · facultative").assertExists()
+    tag(SubstitutionTestTags.PHOTO_ADD).assertTextContains("Prendre ou choisir une photo")
   }
 }

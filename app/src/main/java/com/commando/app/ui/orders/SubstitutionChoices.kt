@@ -1,6 +1,6 @@
 package com.commando.app.ui.orders
 
-// AI assistance: Claude Code.
+// AI assistance: Claude Code (#490, #579).
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -49,11 +50,12 @@ private val ROW_SPACING = 6.dp
 private val ICON_SIZE = 16.dp
 private val CHIP_HEIGHT = 32.dp
 private val STATUS_SPACING = 8.dp
+private val ROW_THUMBNAIL_SIZE = 24.dp
 
 /** Border width shared by the row and the unselected sheet options. */
 internal val ROW_BORDER = 1.dp
 
-/** Test tags of the substitution row, sheet and save status (#490). */
+/** Test tags of the substitution row, sheet, reference photo and save status (#490, #579). */
 object SubstitutionTestTags {
   const val ROW_PREFIX = "substitution_row_"
   const val SHEET = "substitution_sheet"
@@ -61,17 +63,32 @@ object SubstitutionTestTags {
   const val SAVE = "substitution_save"
   const val STATUS = "substitution_status"
   const val RETRY = "substitution_retry"
+  const val PHOTO_ADD = "substitution_photo_add"
+  const val PHOTO_REPLACE = "substitution_photo_replace"
+  const val PHOTO_REMOVE = "substitution_photo_remove"
+  const val PHOTO_PREPARING = "substitution_photo_preparing"
+  const val PHOTO_ERROR = "substitution_photo_error"
+  const val PHOTO_SOURCE_UNAVAILABLE = "substitution_photo_source_unavailable"
+  const val PHOTO_SOURCE_PREFIX = "substitution_photo_source_"
+  const val ROW_PHOTO_PREFIX = "substitution_row_photo_"
 
   /** Clickable "If unavailable: <choice> >" row of [productId]. */
   fun row(productId: String) = ROW_PREFIX + productId
 
   /** Sheet option for [preference], e.g. `substitution_option_SKIP`. */
   fun option(preference: SubstitutionPreference) = OPTION_PREFIX + preference.name
+
+  /** Menu item starting the camera ([camera] true) or the gallery picker. */
+  fun photoSource(camera: Boolean) = PHOTO_SOURCE_PREFIX + if (camera) "camera" else "gallery"
+
+  /** Photo state at the end of the row of [productId]. */
+  fun rowPhoto(productId: String) = ROW_PHOTO_PREFIX + productId
 }
 
 /**
- * "If unavailable" row under [item] on Review order: the current choice, opening the item's sheet,
- * which this row hosts while it is open. Disabled when [enabled] is false.
+ * "If unavailable" row under [item] on Review order: the current choice and its reference photo
+ * state, opening the item's sheet, which this row hosts while it is open. Disabled when [enabled]
+ * is false.
  */
 @Composable
 fun SubstitutionChoiceRow(
@@ -82,13 +99,19 @@ fun SubstitutionChoiceRow(
   val state by viewModel.uiState.collectAsState()
   val colors = MaterialTheme.colorScheme
   val shape = RoundedCornerShape(ROW_CORNER)
-  val value =
+  val skip = state.preferences.preferenceFor(item.productId) == SubstitutionPreference.SKIP
+  val photo = state.photos[item.productId]
+  val value = stringResource(if (skip) R.string.substitution_skip else R.string.substitution_ask_me)
+  val photoState =
       stringResource(
-          if (state.preferences.preferenceFor(item.productId) == SubstitutionPreference.SKIP)
-              R.string.substitution_skip
-          else R.string.substitution_ask_me
+          when {
+            skip -> R.string.substitution_photo_not_needed
+            photo != null -> R.string.substitution_photo_added
+            else -> R.string.substitution_photo_none
+          }
       )
-  val description = stringResource(R.string.substitution_row_description, item.name, value)
+  val description =
+      stringResource(R.string.substitution_row_description, item.name, value, photoState)
   Row(
       Modifier.fillMaxWidth()
           .heightIn(min = ROW_MIN_HEIGHT)
@@ -114,6 +137,21 @@ fun SubstitutionChoiceRow(
         color = colors.primary,
     )
     RowIcon(R.drawable.substitution_chevron)
+    Spacer(Modifier.weight(1f))
+    Row(
+        Modifier.testTag(SubstitutionTestTags.rowPhoto(item.productId)),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(ROW_SPACING),
+    ) {
+      if (photo != null) PhotoThumbnail(photo, ROW_THUMBNAIL_SIZE)
+      else if (!skip) RowIcon(R.drawable.profile_camera)
+      Text(
+          if (skip || photo != null) photoState
+          else stringResource(R.string.substitution_photo_row_add),
+          style = MaterialTheme.typography.bodySmall,
+          color = colors.onSurfaceVariant,
+      )
+    }
   }
   state.sheet
       ?.takeIf { it.productId == item.productId }

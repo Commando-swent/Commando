@@ -12,3 +12,22 @@ The production `AppScaffold` and `ProfileScreen` are rendered with sample accoun
 AI assistance: OpenAI Codex prepared the reproduction, layout fix, regression tests and captures.
 
 The JVM regression also reserves 48 dp of additional bottom inset at maximum text size. It fails against main with the same full-visibility assertion and passes with the fix, so the CI regression does not depend on the runner’s default screen/navigation configuration.
+
+## Normal-size Android device captures (PR #642 follow-up)
+
+`device-profile.png`, `device-settings.png` and `device-error.png` are direct,
+unretouched screenshots from the Android 14 / API 34 emulator at 1080 × 2400 px,
+420 dpi, 100% system font scale and gesture navigation. They show the production
+ProfileScreen and AppScaffold from code revision `e8547fcd` executing on Android.
+No mockup, generated image, crop or Robolectric rendering is used for these files.
+
+The test profile (Alex Morgan / alex@epfl.ch) is sample data. The failure capture
+comes from a controlled network-error callback after tapping Sign out; it is not
+a real account/sign-out operation. The native capture asserts that the entire
+error message and fixed Sign out button are visible. A separate capture shows
+Help and the lower settings before the failure. Button ripple animations finish
+before capture. The temporary capture harness is not shipped in the application.
+
+The older compact/200% images above remain stress-test evidence and are not
+normal-font examples of the app. The PR now leads with these normal-size native
+captures instead of a clipped stress-case comparison.

@@ -82,6 +82,22 @@ class NotificationFrenchScreenTest {
   }
 
   @Test
+  fun finalAmountShowsFrenchWording() =
+      showEvent(
+          NotificationEventType.ORDER_FINAL_AMOUNT,
+          R.string.notification_final_amount,
+          R.string.notification_final_amount_body,
+      )
+
+  @Test
+  fun partialRefundShowsFrenchWording() =
+      showEvent(
+          NotificationEventType.ORDER_PARTIAL_REFUND,
+          R.string.notification_partial_refund,
+          R.string.notification_partial_refund_body,
+      )
+
+  @Test
   fun handoffShowsFrenchReadyWording() =
       showEvent(
           NotificationEventType.ORDER_READY_FOR_HANDOFF,

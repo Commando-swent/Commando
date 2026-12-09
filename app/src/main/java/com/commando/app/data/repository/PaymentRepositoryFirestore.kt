@@ -115,7 +115,6 @@ internal fun Payment.withSettlement(order: Order, settlement: FirestoreDocument?
           fields.paymentField<Long>("termsRevision") == order.revision.toLong() &&
           fields.paymentField<Long>("capturedCents") == amountCents &&
           final in 0..amountCents &&
-          refunded in 0..(amountCents - final) &&
           if (settlementStatus == RefundStatus.CONFIRMED) refunded == amountCents - final
           else refunded == 0L
   )

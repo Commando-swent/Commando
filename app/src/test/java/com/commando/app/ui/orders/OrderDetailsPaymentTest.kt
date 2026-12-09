@@ -146,6 +146,55 @@ class OrderDetailsPaymentTest {
       }
 
   @Test
+  fun settlementRefreshReconcilesBeforeReadingItsUpdatedAmount() = runTest {
+    var settlement = FinalSettlement(700, 0, RefundStatus.UNCERTAIN)
+    var recoveries = 0
+    var recoverOnRead = false
+    val provider =
+        object : PaymentRepository by fake(), ProviderCheckout {
+          override suspend fun options(): PaymentResult<StripeCheckoutOptions> = error("Unused")
+
+          override suspend fun start(
+              orderId: String,
+              method: PaymentMethod,
+          ): PaymentResult<StripeCheckoutAttempt> = error("Unused")
+
+          override suspend fun getPayment(orderId: String) =
+              PaymentResult.Success(
+                  payment(PaymentStatus.CONFIRMED)
+                      .copy(provider = "stripe", settlement = settlement)
+              )
+
+          override suspend fun getRefund(orderId: String): PaymentResult<Refund?> {
+            recoveries++
+            if (recoverOnRead) settlement = FinalSettlement(700, 140, RefundStatus.CONFIRMED)
+            return PaymentResult.Success(null)
+          }
+        }
+    val vm =
+        OrderDetailsViewModel(
+            order.id,
+            orders(),
+            FakeTripRepository(trip.ownerId, initialTrips = listOf(trip)),
+            { user },
+            paymentRepositoryFactory = { provider },
+        )
+    advanceUntilIdle()
+    val before = recoveries
+    recoverOnRead = true
+    vm.refreshProviderPayment()
+    advanceUntilIdle()
+    assertEquals(before + 1, recoveries)
+    val paid =
+        ((vm.uiState.value as OrderDetailsUiState.Content).payment as PaymentResult.Success).data!!
+    assertEquals(RefundStatus.CONFIRMED, paid.settlement!!.status)
+    assertEquals(140L, paid.settlement!!.refundedCents)
+    vm.refreshProviderPayment()
+    advanceUntilIdle()
+    assertEquals(before + 1, recoveries)
+  }
+
+  @Test
   fun providerRefreshCannotReadWhileLoadingOfflineOrSignedOut() = runTest {
     val online = MutableStateFlow(true)
     val provider =
@@ -525,6 +574,134 @@ class OrderDetailsPaymentScreenTest {
   private fun status() = compose.onNodeWithTag(OrderDetailsTestTags.PAYMENT_STATUS)
 
   private fun pay() = compose.onNodeWithTag(OrderDetailsTestTags.PAY)
+
+  @Test
+  fun partialRefundStatusAndConfirmedAmountsFollowTheAuthoritativeOutcome() {
+    val outcome = MutableStateFlow(FinalSettlement(700, 0, RefundStatus.PENDING))
+    compose.setContent {
+      val settlement = outcome.collectAsState().value
+      SampleAppTheme {
+        OrderDetailsScreen(
+            requesterView.copy(
+                payment =
+                    PaymentResult.Success(
+                        payment(PaymentStatus.CONFIRMED).copy(settlement = settlement)
+                    )
+            ),
+            {},
+            {},
+            onPaymentRefresh = {},
+        )
+      }
+    }
+    val resources = RuntimeEnvironment.getApplication().resources
+    for ((status, label) in
+        listOf(
+            RefundStatus.PENDING to R.string.settlement_pending,
+            RefundStatus.FAILED to R.string.settlement_failed,
+            RefundStatus.UNCERTAIN to R.string.settlement_uncertain,
+        )) {
+      compose.runOnIdle { outcome.value = FinalSettlement(700, 0, status) }
+      compose.onNodeWithText(resources.getString(label)).performScrollTo().assertExists()
+    }
+    compose.runOnIdle { outcome.value = FinalSettlement(700, 140, RefundStatus.CONFIRMED) }
+    compose
+        .onNodeWithText(resources.getString(R.string.payment_partial_refunded, "CHF 1.40"))
+        .performScrollTo()
+        .assertExists()
+    compose.onNodeWithText(resources.getString(R.string.payment_check_status)).assertDoesNotExist()
+  }
+
+  @Test
+  fun failedSettlementRefreshKeepsTheKnownOutcomeAndOffersRetry() {
+    val partial =
+        payment(PaymentStatus.CONFIRMED)
+            .copy(
+                provider = "stripe",
+                settlement = FinalSettlement(700, 0, RefundStatus.UNCERTAIN),
+            )
+    render(
+        requesterView.copy(
+            payment = PaymentResult.Success(partial),
+            paymentRefreshError = PaymentError.UNKNOWN,
+        ),
+        onPaymentRefresh = { events += "refresh" },
+    )
+    val resources = RuntimeEnvironment.getApplication().resources
+    compose
+        .onNodeWithText(resources.getString(R.string.settlement_refresh_failed))
+        .performScrollTo()
+        .assertExists()
+    compose
+        .onNodeWithText(resources.getString(R.string.payment_final_total, "CHF 7.00"))
+        .performScrollTo()
+        .assertExists()
+    compose
+        .onNodeWithText(resources.getString(R.string.settlement_uncertain))
+        .performScrollTo()
+        .assertExists()
+    compose
+        .onNodeWithText(resources.getString(R.string.payment_check_status))
+        .performScrollTo()
+        .performClick()
+    assertEquals(listOf("refresh"), events)
+  }
+
+  @Test
+  fun unresolvedPartialRefundNeverUsesCancellationOrConfirmationCopy() {
+    val partial =
+        payment(PaymentStatus.CONFIRMED)
+            .copy(
+                provider = "stripe",
+                settlement = FinalSettlement(700, 0, RefundStatus.UNCERTAIN),
+            )
+    render(
+        requesterView.copy(payment = PaymentResult.Success(partial)),
+        onPaymentRefresh = { events += "refresh" },
+    )
+    val resources = RuntimeEnvironment.getApplication().resources
+    compose
+        .onNodeWithText(resources.getString(R.string.settlement_uncertain))
+        .performScrollTo()
+        .assertExists()
+    compose
+        .onNodeWithText(resources.getString(R.string.payment_partial_refunded, "CHF 0.00"))
+        .assertDoesNotExist()
+    compose
+        .onNodeWithText(resources.getString(R.string.payment_check_status))
+        .performScrollTo()
+        .performClick()
+    assertEquals(listOf("refresh"), events)
+  }
+
+  @Test
+  fun ownerUncertainSettlementExplainsPreparationAndStillAllowsAStatusRead() {
+    render(
+        requesterView.copy(
+            viewerId = trip.ownerId,
+            payment =
+                PaymentResult.Success(
+                    payment(PaymentStatus.CONFIRMED)
+                        .copy(
+                            provider = "stripe",
+                            settlement = FinalSettlement(700, 0, RefundStatus.UNCERTAIN),
+                        )
+                ),
+        ),
+        onPaymentRefresh = { events += "refresh" },
+    )
+    val resources = RuntimeEnvironment.getApplication().resources
+    compose
+        .onNodeWithText(resources.getString(R.string.settlement_uncertain_owner))
+        .performScrollTo()
+        .assertExists()
+    compose.onNodeWithText(resources.getString(R.string.settlement_uncertain)).assertDoesNotExist()
+    compose
+        .onNodeWithText(resources.getString(R.string.payment_check_status))
+        .performScrollTo()
+        .performClick()
+    assertEquals(listOf("refresh"), events)
+  }
 
   @Test
   fun providerSettlementShowsFinalAmountAndPartialRefund() {

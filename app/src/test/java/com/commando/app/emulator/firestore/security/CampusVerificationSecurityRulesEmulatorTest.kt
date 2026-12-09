@@ -8,7 +8,6 @@ import com.google.firebase.Timestamp
 import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.Source
-import java.security.MessageDigest
 import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.tasks.await
@@ -58,7 +57,7 @@ class CampusVerificationSecurityRulesEmulatorTest {
     }
   }
 
-  /** Covers trips, orders, chat, payments, positions, checklists and profile/preferences writes. */
+  /** Covers trips, orders, chat, payments, positions and profile/preferences writes. */
   @Test
   fun coreWritesNeedAVerifiedExactCampusEmail() = runTest {
     val clients = listOf("campus", "unverified", "gmail", "sub", "suffix", "prefix")
@@ -138,16 +137,6 @@ class CampusVerificationSecurityRulesEmulatorTest {
                           .set(db.document("commandoPositions/$uid"), fix)
                           .set(db.document("commandoPositions/$uid/discovery/consent"), consent)
                           .commit()
-                          .await()
-                    },
-                "checklist item" to
-                    {
-                      val key =
-                          MessageDigest.getInstance("SHA-256")
-                              .digest("milk".toByteArray())
-                              .joinToString("") { "%02x".format(it) }
-                      db.document("shoppingChecklists/$own/items/$key")
-                          .set(mapOf("productId" to "milk", "quantity" to 1, "updatedAt" to now))
                           .await()
                     },
                 "notification preferences" to

@@ -8,9 +8,10 @@ import com.commando.app.data.repository.OrderError
 import com.commando.app.data.repository.OrderRepository
 import com.commando.app.data.repository.OrderResult
 import com.commando.app.data.repository.ShoppingChecklistRepository
+import com.commando.app.model.ShoppingChecklist
 import com.commando.app.model.ShoppingChecklistItem
-import com.commando.app.model.buildShoppingChecklist
 import java.time.Instant
+import java.util.UUID
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -31,10 +32,12 @@ sealed class ShoppingChecklistUiState {
 
   /**
    * The products to buy; [saveError] is set when the last toggle could not be saved. [confirmedAt]
-   * marks a saved copy; [syncing] lists unsent offline changes, [overridden] those the server beat.
+   * marks a saved copy; [syncing] lists the item keys with unsent offline changes, [overridden]
+   * those the server beat.
    */
   data class Content(
       val items: List<ShoppingChecklistItem>,
+      val totalAmountCents: Long,
       val saveError: OrderError? = null,
       val confirmedAt: Instant? = null,
       val syncing: Set<String> = emptySet(),
@@ -59,8 +62,9 @@ sealed class ShoppingChecklistUiState {
  * Nothing loads until [refresh] is called; navigation calls it whenever the screen resumes.
  *
  * Offline (#621), the last confirmed list from [cache] is shown, and a toggle is kept there as a
- * pending change, sent once back online if its item is unchanged; otherwise the server wins.
- * [cache] belongs to one account, so another account never sees or sends these changes.
+ * pending change with its operation ID, sent once back online if its item is unchanged; otherwise
+ * the server wins. [cache] belongs to one account, so another account never sees or sends these
+ * changes.
  */
 class ShoppingChecklistViewModel(
     private val orderRepository: OrderRepository,
@@ -76,6 +80,7 @@ class ShoppingChecklistViewModel(
   private var loadJob: Job? = null
   private var latestLoad = 0
   private val pendingSaves = mutableSetOf<Job>()
+  private val savingItems = mutableSetOf<String>()
   /** A save that failed while a reload was in progress, shown once the list is back. */
   private var unreportedSaveError: OrderError? = null
   private val copyKey = checklistCopyKey(tripId)
@@ -119,7 +124,8 @@ class ShoppingChecklistViewModel(
       } else if (
           state is ShoppingChecklistUiState.Content || state is ShoppingChecklistUiState.Empty
       ) {
-        state = sendPending((state as? ShoppingChecklistUiState.Content)?.items.orEmpty())
+        val fresh = state as? ShoppingChecklistUiState.Content
+        state = sendPending(ShoppingChecklist(fresh?.items.orEmpty(), fresh?.totalAmountCents ?: 0))
         ensureActive()
       }
       mutableState.value =
@@ -131,20 +137,25 @@ class ShoppingChecklistViewModel(
   }
 
   /**
-   * Saves [item] as purchased or not; the item changes only once the save succeeded. Toggles send
-   * the new value, so a repeated tap before the reply writes the same value again.
+   * Saves [item] as purchased or not; the item changes only once the save succeeded. Taps on an
+   * item whose save is still in flight are ignored, so one toggle sends one operation. A refused
+   * save reloads the list, so a retry sends the server's current versions.
    */
   fun setPurchased(item: ShoppingChecklistItem, purchased: Boolean) {
     val shown = mutableState.value as? ShoppingChecklistUiState.Content ?: return
     // Offline, or while earlier changes wait, the change is kept to be sent once back online.
-    if (online?.value == false || item.productId in shown.syncing) {
+    if (online?.value == false || item.key in shown.syncing) {
       keepPending(item, purchased)
       return
     }
+    if (!savingItems.add(item.key)) return
+    val operationId = UUID.randomUUID().toString()
     val save = viewModelScope.launch {
-      val result = checklistRepository.setPurchased(tripId, item, purchased)
+      val result = checklistRepository.setPurchased(tripId, item, purchased, operationId)
       if (result == OrderResult.Error(OrderError.NetworkError)) {
-        keepPending(item, purchased)
+        // Kept with its ID: a save that landed is skipped by the next load as already on the
+        // server; one that commits only after that load read the list replays its receipt.
+        keepPending(item, purchased, operationId)
         return@launch
       }
       // While a refresh is loading, it waits for this save, reads its result and shows its error.
@@ -153,14 +164,22 @@ class ShoppingChecklistViewModel(
         if (result is OrderResult.Error) unreportedSaveError = result.error
         return@launch
       }
-      mutableState.value =
-          when (result) {
-            is OrderResult.Error -> content.copy(saveError = result.error)
-            is OrderResult.Success -> applySaved(content, item.copy(purchased = purchased))
-          }
+      when (result) {
+        is OrderResult.Error -> {
+          // A refused save (e.g. stale versions, a line no longer eligible) would fail the same
+          // way on retry, so the list is read again and shown with this error.
+          unreportedSaveError = result.error
+          refresh()
+        }
+        is OrderResult.Success ->
+            mutableState.value = applySaved(content, item.withPurchased(purchased, result.data))
+      }
     }
     pendingSaves += save
-    save.invokeOnCompletion { pendingSaves -= save }
+    save.invokeOnCompletion {
+      pendingSaves -= save
+      savingItems -= item.key
+    }
   }
 
   /** Shows [saved] as confirmed; a change made offline meanwhile now starts from it. */
@@ -168,23 +187,29 @@ class ShoppingChecklistViewModel(
       content: ShoppingChecklistUiState.Content,
       saved: ShoppingChecklistItem,
   ): ShoppingChecklistUiState.Content {
-    val confirmed =
-        content.confirmedItems().map { if (it.productId == saved.productId) saved else it }
-    pending()[saved.productId]?.let {
-      setPending(pending() - saved.productId)
+    val confirmed = content.confirmedItems().map { if (it.key == saved.key) saved else it }
+    pending()[saved.key]?.let {
+      setPending(pending() - saved.key)
       keepPending(saved, it.purchased)
     }
-    if (content.confirmedAt == null) cache?.put(copyKey, confirmed)
+    if (content.confirmedAt == null) {
+      cache?.put(copyKey, ShoppingChecklist(confirmed, content.totalAmountCents))
+    }
     return content.copy(saveError = null).withPending(confirmed)
   }
 
   /** Keeps [item]'s change as pending; toggling back to the server state drops it instead. */
-  private fun keepPending(item: ShoppingChecklistItem, purchased: Boolean) {
+  private fun keepPending(
+      item: ShoppingChecklistItem,
+      purchased: Boolean,
+      operationId: String = UUID.randomUUID().toString(),
+  ) {
     val ticks = pending()
-    val base = ticks[item.productId]?.base ?: item
+    val tick = ticks[item.key]
+    val base = tick?.base ?: item
     setPending(
-        if (purchased == base.purchased) ticks - item.productId
-        else ticks + (item.productId to PendingTick(base, purchased))
+        if (purchased == base.purchased) ticks - item.key
+        else ticks + (item.key to PendingTick(base, purchased, tick?.operationId ?: operationId))
     )
     val content = mutableState.value as? ShoppingChecklistUiState.Content ?: return
     mutableState.value = content.withPending(content.confirmedItems(ticks))
@@ -193,50 +218,56 @@ class ShoppingChecklistViewModel(
   /** The items as last confirmed by the server, without the pending changes shown over them. */
   private fun ShoppingChecklistUiState.Content.confirmedItems(
       ticks: Map<String, PendingTick> = pending()
-  ) = items.map { ticks[it.productId]?.base ?: it }
+  ) = items.map { ticks[it.key]?.base ?: it }
 
   /**
    * Sends each pending change once, against the list just read from the server: a change whose item
-   * is gone or differs from the state it was made on is dropped, as the server version wins.
+   * is gone or differs from the state it was made on (e.g. a newer version) is dropped, as the
+   * server version wins.
    */
-  private suspend fun sendPending(fresh: List<ShoppingChecklistItem>): ShoppingChecklistUiState {
-    var items = fresh
+  private suspend fun sendPending(fresh: ShoppingChecklist): ShoppingChecklistUiState {
+    var items = fresh.items
     val overridden = mutableSetOf<String>()
     var error: OrderError? = null
-    for (productId in pending().keys) {
+    for (key in pending().keys) {
       // A newer load takes over; a change dropped meanwhile is not sent.
       currentCoroutineContext().ensureActive()
-      val tick = pending()[productId] ?: continue
-      val current = items.firstOrNull { it.productId == productId }
+      val tick = pending()[key] ?: continue
+      val current = items.firstOrNull { it.key == key }
       // Removed before sending, so a change is never sent twice.
-      setPending(pending() - productId)
+      setPending(pending() - key)
       // Already on the server, e.g. a save that landed after a timeout.
       if (current?.purchased == tick.purchased) continue
       if (current != tick.base) {
-        overridden += productId
+        overridden += key
         continue
       }
       // The save may commit even if this load is cancelled, so its result is always applied.
       val result =
           withContext(NonCancellable) {
-            checklistRepository.setPurchased(tripId, current, tick.purchased)
+            checklistRepository.setPurchased(tripId, current, tick.purchased, tick.operationId)
           }
       when {
         result is OrderResult.Success -> items = items.map {
-              if (it.productId == productId) it.copy(purchased = tick.purchased) else it
+              if (it.key == key) it.withPurchased(tick.purchased, result.data) else it
             }
         // Back to pending, unless a newer change was made meanwhile.
-        result == OrderResult.Error(OrderError.NetworkError) && productId !in pending() ->
-            setPending(pending() + (productId to tick))
+        result == OrderResult.Error(OrderError.NetworkError) && key !in pending() ->
+            setPending(pending() + (key to tick))
         result is OrderResult.Error -> error = result.error
       }
     }
     currentCoroutineContext().ensureActive()
-    cache?.put(copyKey, items)
+    cache?.put(copyKey, ShoppingChecklist(items, fresh.totalAmountCents))
     if (items.isEmpty() && overridden.isEmpty() && error == null) {
       return ShoppingChecklistUiState.Empty
     }
-    return ShoppingChecklistUiState.Content(items, error, overridden = overridden)
+    return ShoppingChecklistUiState.Content(
+            items,
+            fresh.totalAmountCents,
+            error,
+            overridden = overridden,
+        )
         .withPending(items)
   }
 
@@ -245,8 +276,12 @@ class ShoppingChecklistViewModel(
       orElse: ShoppingChecklistUiState = ShoppingChecklistUiState.OfflineUnavailable
   ): ShoppingChecklistUiState =
       cache?.get(copyKey)?.let {
-        ShoppingChecklistUiState.Content(it.value, confirmedAt = it.confirmedAt)
-            .withPending(it.value)
+        ShoppingChecklistUiState.Content(
+                it.value.items,
+                it.value.totalAmountCents,
+                confirmedAt = it.confirmedAt,
+            )
+            .withPending(it.value.items)
       } ?: orElse
 
   /** Shows [confirmed] with the pending changes applied and marked as syncing. */
@@ -257,15 +292,14 @@ class ShoppingChecklistViewModel(
     return copy(
         items =
             confirmed.map { item ->
-              ticks[item.productId]?.let { item.copy(purchased = it.purchased) } ?: item
+              ticks[item.key]?.let { item.withPurchased(it.purchased) } ?: item
             },
-        syncing =
-            ticks.keys.filterTo(mutableSetOf()) { id -> confirmed.any { it.productId == id } },
+        syncing = ticks.keys.filterTo(mutableSetOf()) { key -> confirmed.any { it.key == key } },
     )
   }
 
   // Without a session cache (demo), nothing is kept offline.
-  private fun pending() = cache?.get(pendingKey)?.value.orEmpty()
+  private fun pending(): Map<String, PendingTick> = cache?.get(pendingKey)?.value.orEmpty()
 
   private fun setPending(ticks: Map<String, PendingTick>) {
     if (ticks.isEmpty()) cache?.remove(pendingKey) else cache?.put(pendingKey, ticks)
@@ -278,14 +312,13 @@ class ShoppingChecklistViewModel(
               is OrderResult.Error -> return ShoppingChecklistUiState.Error(result.error)
               is OrderResult.Success -> result.data
             }
-        val progress =
-            when (val result = checklistRepository.getPurchasedQuantities(tripId)) {
+        val checklist =
+            when (val result = checklistRepository.getChecklist(tripId, orders)) {
               is OrderResult.Error -> return ShoppingChecklistUiState.Error(result.error)
               is OrderResult.Success -> result.data
             }
-        val items = buildShoppingChecklist(tripId, orders, progress)
-        if (items.isEmpty()) ShoppingChecklistUiState.Empty
-        else ShoppingChecklistUiState.Content(items)
+        if (checklist.items.isEmpty()) ShoppingChecklistUiState.Empty
+        else ShoppingChecklistUiState.Content(checklist.items, checklist.totalAmountCents)
       } catch (_: Exception) {
         // Rethrows if this load was cancelled; any other failure becomes a retryable error.
         currentCoroutineContext().ensureActive()
@@ -293,11 +326,28 @@ class ShoppingChecklistViewModel(
       }
 }
 
-/** An offline change: the item as last confirmed by the server, and the requested state. */
-internal data class PendingTick(val base: ShoppingChecklistItem, val purchased: Boolean)
+/** An offline change: the item as last confirmed, the requested state and its operation ID. */
+internal data class PendingTick(
+    val base: ShoppingChecklistItem,
+    val purchased: Boolean,
+    val operationId: String,
+)
 
 internal fun checklistCopyKey(tripId: String) =
-    SessionCache.key<List<ShoppingChecklistItem>>("shopping-checklist/$tripId")
+    SessionCache.key<ShoppingChecklist>("shopping-checklist/$tripId")
 
 internal fun checklistPendingKey(tripId: String) =
     SessionCache.key<Map<String, PendingTick>>("shopping-checklist-pending/$tripId")
+
+/** This row with every line [purchased], and the [versions] the server returned, if any. */
+private fun ShoppingChecklistItem.withPurchased(
+    purchased: Boolean,
+    versions: Map<String, Long> = emptyMap(),
+) =
+    copy(
+        purchasedQuantity = if (purchased) requiredQuantity else 0,
+        lines =
+            lines.map {
+              it.copy(purchased = purchased, version = versions[it.orderId] ?: it.version)
+            },
+    )

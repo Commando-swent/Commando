@@ -38,14 +38,17 @@ other writes do not yet (see Limits).
 
 ## Shopping checklist (#621)
 
-- A tick is a transaction, so it is never queued; offline it fails with `NetworkError`.
+- A tick is one call to the `setShoppingChecklistPurchased` callable (#593), so it is never queued;
+  offline it fails with `NetworkError`.
 - Offline, the screen shows the account's last confirmed list with its time. A tick made offline,
-  or failing on the network, is kept as pending in the session cache and shown as "Syncing": leaving
-  the screen keeps it; sign-out or process death drops it.
+  or failing on the network, is kept as pending in the session cache with its operation ID and
+  shown as "Syncing": leaving the screen keeps it; sign-out or process death drops it.
 - The next load (reconnection, resume or retry) reads the server after any earlier load, then sends
-  each pending change once if its item is unchanged; a network failure puts it back. If the item
-  changed or is gone, the server wins and a note says the changes were not saved. A tick only sets
-  checked or unchecked, so a resend cannot double anything; two devices of one owner may race.
+  each pending change once if its row is unchanged, versions included; a network failure puts it
+  back. A save that landed unseen is seen as already done and not resent; one that commits only
+  after the load read the row is resent with its operation ID and replays its receipt. If the
+  row changed (another tick, or a newly paid order line) or is gone, the server wins and a note
+  says the changes were not saved.
 
 ## Limits
 

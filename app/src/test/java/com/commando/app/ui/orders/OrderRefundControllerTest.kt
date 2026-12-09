@@ -31,11 +31,16 @@ class OrderRefundControllerTest {
   fun unconfirmedPaymentNeverAuthorizesCancellation() = runTest {
     for (status in listOf(PaymentStatus.PENDING, PaymentStatus.UNCERTAIN)) {
       val f = Fixture(this)
+      f.controller.load(PaymentResult.Success(PaymentFixtures.captured.copy(status = status)), true)
+      advanceUntilIdle()
+      assertEquals(RefundUiState.Hidden, f.state)
+      assertEquals(0, f.reads + f.requests)
       assertFalse(
           f.controller.beforeCancellation(
               PaymentResult.Success(PaymentFixtures.captured.copy(status = status))
           )
       )
+      assertEquals(PaymentError.NOT_CAPTURED, (f.state as RefundUiState.Content).error)
       assertEquals(0, f.requests)
     }
   }

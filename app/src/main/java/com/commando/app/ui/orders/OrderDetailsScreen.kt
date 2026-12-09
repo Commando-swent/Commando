@@ -207,7 +207,7 @@ fun OrderDetailsScreen(
               termsInNegotiation = negotiation != null,
               handoff = handoff,
           )
-          negotiation?.invoke()
+          if (state.order.paymentDueAt == null) negotiation?.invoke()
           delivery?.invoke()
           problem?.invoke()
           OrderPaymentSection(
@@ -217,6 +217,7 @@ fun OrderDetailsScreen(
               onExpire,
               onRefundRefresh,
           )
+          if (state.order.paymentDueAt != null) negotiation?.invoke()
           if (onChat != null && state.isChatParticipant) OrderChatEntry(state, onChat)
           if (state.canRate) state.submittedRating?.let { SubmittedOrderRating(it) }
           if (ratingState.submitted || ratingState.error == RatingError.AlreadyRated) {

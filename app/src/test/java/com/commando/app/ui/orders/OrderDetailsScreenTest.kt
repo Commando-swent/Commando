@@ -42,6 +42,34 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34], qualifiers = "en-rUS")
 class OrderDetailsScreenTest {
   @Test
+  fun datedOrdersShowDeadlineBeforeTheGuardedNegotiationEntry() {
+    val due =
+        order.copy(status = OrderStatus.ACCEPTED, paymentDueAt = Instant.now().plusSeconds(3600))
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    compose.setContent {
+      SampleAppTheme {
+        OrderDetailsScreen(
+            OrderDetailsUiState.Content(
+                due,
+                trip,
+                due.requesterId,
+                payment = PaymentResult.Success(null),
+            ),
+            {},
+            {},
+            negotiation = { androidx.compose.material3.Text("Guarded checkout entry") },
+        )
+      }
+    }
+    val deadline = compose.onNodeWithText(context.getString(R.string.payment_deadline_hint))
+    deadline.performScrollTo()
+    val deadlinePosition = deadline.fetchSemanticsNode().positionInRoot.y
+    val entry = compose.onNodeWithText("Guarded checkout entry")
+    org.junit.Assert.assertTrue(deadlinePosition < entry.fetchSemanticsNode().positionInRoot.y)
+    entry.performScrollTo().assertIsDisplayed()
+  }
+
+  @Test
   fun overdueUnpaidOrderOffersPenaltyFreeCloseToOwner() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val due = order.copy(status = OrderStatus.ACCEPTED, paymentDueAt = Instant.EPOCH)

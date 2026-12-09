@@ -1165,3 +1165,14 @@ test("concurrent cancellation request timestamps share the first committed value
   for (const value of observed) assert.deepEqual(value, first);
   assert.equal(new Set(f.refundAttempts).size, 1);
 });
+
+
+test("reading cancellation status never reserves a cancellation request timestamp", async () => {
+  const f = await capturedRefundFixture();
+  for (const uid of [f.owner, f.requester.localId]) {
+    assert.deepEqual(await f.service.getRefundStatus(uid, f.orderId), { status: null });
+    assert.equal((await f.refundOperation.get()).exists, false);
+    assert.equal((await f.refund.get()).exists, false);
+  }
+  assert.equal(f.refundAttempts.length, 0);
+});

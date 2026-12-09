@@ -40,6 +40,11 @@ class ShoppingChecklistTest {
           replacements,
       )
 
+  private fun build(
+      vararg orders: PaidShoppingOrder,
+      progress: Map<String, Map<String, ShoppingChecklistLine>> = emptyMap(),
+  ) = buildShoppingChecklist(tripId, orders.toList(), progress, now)
+
   /** Paid order [id] of milk, with an oat drink proposed instead and answered with [response]. */
   private fun swapped(id: String, response: ReplacementResponse, proposedAt: Instant = now) =
       paid(
@@ -61,13 +66,7 @@ class ShoppingChecklistTest {
   @Test
   fun groupsProviderConfirmedLinesByStoreAndProduct() {
     val coopBread = OrderItem("coop:bread", "Bread", 300, 1)
-    val result =
-        buildShoppingChecklist(
-            tripId,
-            listOf(paid(order("a", milk, coopBread)), paid(order("b", milk.copy(quantity = 3)))),
-            emptyMap(),
-            now,
-        )
+    val result = build(paid(order("a", milk, coopBread)), paid(order("b", milk.copy(quantity = 3))))
 
     assertEquals(listOf("coop", "migros"), result.items.map { it.storeId })
     assertEquals(listOf(1L, 5L), result.items.map { it.requiredQuantity })
@@ -77,8 +76,8 @@ class ShoppingChecklistTest {
   @Test
   fun excludesUnpaidSimulatedPendingAndUncertainOrders() {
     val confirmed = order("confirmed", milk)
-    val candidates =
-        listOf(
+    val result =
+        build(
             paid(confirmed),
             paid(order("simulated", milk), provider = null),
             paid(order("pending", milk), status = PaymentStatus.PENDING),
@@ -92,8 +91,6 @@ class ShoppingChecklistTest {
               it.copy(payment = it.payment.copy(requesterId = "other"))
             },
         )
-
-    val result = buildShoppingChecklist(tripId, candidates, emptyMap(), now)
 
     assertEquals(listOf(confirmed.id), result.items.single().lines.map { it.orderId })
     assertEquals(350L, result.totalAmountCents)
@@ -112,11 +109,8 @@ class ShoppingChecklistTest {
                 )
         )
 
-    val before = buildShoppingChecklist(tripId, listOf(paid(old)), oldProgress, now).items.single()
-    val after =
-        buildShoppingChecklist(tripId, listOf(paid(old), paid(late)), oldProgress, now)
-            .items
-            .single()
+    val before = build(paid(old), progress = oldProgress).items.single()
+    val after = build(paid(old), paid(late), progress = oldProgress).items.single()
 
     assertTrue(before.purchased)
     assertEquals(2L, after.purchasedQuantity)
@@ -127,16 +121,11 @@ class ShoppingChecklistTest {
   @Test
   fun acceptedReplacementUsesItsNameAndPriceWhileSkippedItemsDisappear() {
     val result =
-        buildShoppingChecklist(
-            tripId,
-            listOf(
-                swapped("accepted", ReplacementResponse.ACCEPTED),
-                swapped("declined", ReplacementResponse.DECLINED),
-                swapped("expired", ReplacementResponse.PENDING, now.minusSeconds(301)),
-                swapped("pending", ReplacementResponse.PENDING),
-            ),
-            emptyMap(),
-            now,
+        build(
+            swapped("accepted", ReplacementResponse.ACCEPTED),
+            swapped("declined", ReplacementResponse.DECLINED),
+            swapped("expired", ReplacementResponse.PENDING, now.minusSeconds(301)),
+            swapped("pending", ReplacementResponse.PENDING),
         )
 
     val item = result.items.single()
@@ -147,8 +136,6 @@ class ShoppingChecklistTest {
 
   @Test
   fun authoritativeFinalAmountOverridesCapturedAmount() {
-    val order = order("settled", milk)
-    val result = buildShoppingChecklist(tripId, listOf(paid(order, final = 200)), emptyMap(), now)
-    assertEquals(200L, result.totalAmountCents)
+    assertEquals(200L, build(paid(order("settled", milk), final = 200)).totalAmountCents)
   }
 }

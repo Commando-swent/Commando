@@ -15,6 +15,7 @@ import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Source
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.functions.FirebaseFunctionsException
+import com.google.firebase.functions.FirebaseFunctionsException.Code
 import com.google.firebase.functions.HttpsCallableResult
 import io.mockk.every
 import io.mockk.mockk
@@ -37,6 +38,7 @@ class ShoppingChecklistRepositoryFirestoreTest {
   private val firestore = mockk<FirebaseFirestore>()
   private val functions = mockk<FirebaseFunctions>()
   private val payload = slot<Any>()
+  private val invalid = OrderResult.Error(OrderError.InvalidData)
 
   private fun repository() =
       ShoppingChecklistRepositoryFirestore(
@@ -99,14 +101,11 @@ class ShoppingChecklistRepositoryFirestoreTest {
     } returns Tasks.forResult(query(*proposals.toTypedArray()))
   }
 
+  private fun groups() =
+      firestore.collection("shoppingChecklists").document(trip).collection("lineGroups")
+
   private fun stubGroups(vararg groups: DocumentSnapshot) {
-    every {
-      firestore
-          .collection("shoppingChecklists")
-          .document(trip)
-          .collection("lineGroups")
-          .get(Source.SERVER)
-    } returns Tasks.forResult(query(*groups))
+    every { groups().get(Source.SERVER) } returns Tasks.forResult(query(*groups))
   }
 
   private fun line(orderId: String, productId: String, purchased: Boolean, version: Any?) =
@@ -204,10 +203,7 @@ class ShoppingChecklistRepositoryFirestoreTest {
   fun malformedPaymentIsInvalidData() = runTest {
     stubGroups()
     stubDocument("payments", "a", mapOf("orderId" to "a"))
-    assertEquals(
-        OrderResult.Error(OrderError.InvalidData),
-        repository().getChecklist(trip, listOf(order("a", milk))),
-    )
+    assertEquals(invalid, repository().getChecklist(trip, listOf(order("a", milk))))
   }
 
   @Test
@@ -218,32 +214,19 @@ class ShoppingChecklistRepositoryFirestoreTest {
             // Offline, so the ViewModel shows the saved copy (#621).
             FirebaseFirestoreException.Code.UNAVAILABLE to OrderError.NetworkError,
         )) {
-      every {
-        firestore
-            .collection("shoppingChecklists")
-            .document(trip)
-            .collection("lineGroups")
-            .get(Source.SERVER)
-      } returns Tasks.forException(FirebaseFirestoreException("failed", code))
+      every { groups().get(Source.SERVER) } returns
+          Tasks.forException(FirebaseFirestoreException("failed", code))
       assertEquals(OrderResult.Error(error), repository().getChecklist(trip, emptyList()))
     }
   }
 
   @Test
   fun signedOutOrInvalidTripNeverTouchesFirestore() = runTest {
-    assertEquals(
-        OrderResult.Error(OrderError.InvalidData),
-        repository().getChecklist("a/b", emptyList()),
-    )
+    assertEquals(invalid, repository().getChecklist("a/b", emptyList()))
     user = null
-    assertEquals(
-        OrderResult.Error(OrderError.NotAuthenticated),
-        repository().getChecklist(trip, emptyList()),
-    )
-    assertEquals(
-        OrderResult.Error(OrderError.NotAuthenticated),
-        repository().setPurchased(trip, item(), true, "operation"),
-    )
+    val signedOut = OrderResult.Error(OrderError.NotAuthenticated)
+    assertEquals(signedOut, repository().getChecklist(trip, emptyList()))
+    assertEquals(signedOut, save())
     verify(exactly = 0) { firestore.collection(any()) }
     verify(exactly = 0) { functions.getHttpsCallable(any()) }
   }
@@ -253,13 +236,15 @@ class ShoppingChecklistRepositoryFirestoreTest {
           arrayOf(ShoppingChecklistLine("a", 2, false, 1), ShoppingChecklistLine("b", 1))
   ) = ShoppingChecklistItem("key", "migros", "migros:milk", "Milk", 150, 3, 0, lines.toList())
 
+  private suspend fun save() = repository().setPurchased(trip, item(), true, "operation")
+
   private fun respond(data: Any?) {
     every {
       functions.getHttpsCallable("setShoppingChecklistPurchased").call(capture(payload))
     } returns Tasks.forResult(mockk<HttpsCallableResult> { every { getData() } returns data })
   }
 
-  private fun fail(code: FirebaseFunctionsException.Code, cause: Throwable? = null) {
+  private fun fail(code: Code, cause: Throwable? = null) {
     // The SDK's constructors are internal; the one taking a cause requires it to be non-null.
     val arguments = listOf("fixture", code, null) + listOfNotNull(cause)
     val constructor =
@@ -277,9 +262,7 @@ class ShoppingChecklistRepositoryFirestoreTest {
   fun setPurchasedSendsTheExactIntentAndMapsVersionsByOrder() = runTest {
     respond(mapOf("resultVersions" to mapOf("a" to 2, "b" to 1L)))
 
-    val result = repository().setPurchased(trip, item(), true, "operation")
-
-    assertEquals(OrderResult.Success(mapOf("a" to 2L, "b" to 1L)), result)
+    assertEquals(OrderResult.Success(mapOf("a" to 2L, "b" to 1L)), save())
     assertEquals(
         mapOf(
             "tripId" to trip,
@@ -306,10 +289,7 @@ class ShoppingChecklistRepositoryFirestoreTest {
             mapOf("resultVersions" to mapOf("a" to 2L)),
         )) {
       respond(response)
-      assertEquals(
-          OrderResult.Error(OrderError.InvalidData),
-          repository().setPurchased(trip, item(), true, "operation"),
-      )
+      assertEquals(invalid, save())
     }
   }
 
@@ -317,35 +297,22 @@ class ShoppingChecklistRepositoryFirestoreTest {
   fun callableFailuresAreMapped() = runTest {
     for ((code, error) in
         listOf(
-            FirebaseFunctionsException.Code.UNAUTHENTICATED to OrderError.NotAuthenticated,
-            FirebaseFunctionsException.Code.PERMISSION_DENIED to OrderError.PermissionDenied,
-            FirebaseFunctionsException.Code.INVALID_ARGUMENT to OrderError.InvalidData,
-            FirebaseFunctionsException.Code.FAILED_PRECONDITION to OrderError.InvalidData,
-            FirebaseFunctionsException.Code.ABORTED to OrderError.Unknown,
+            Code.UNAUTHENTICATED to OrderError.NotAuthenticated,
+            Code.PERMISSION_DENIED to OrderError.PermissionDenied,
+            Code.INVALID_ARGUMENT to OrderError.InvalidData,
+            Code.FAILED_PRECONDITION to OrderError.InvalidData,
+            Code.ABORTED to OrderError.Unknown,
+            Code.INTERNAL to OrderError.Unknown,
             // Offline, so the ViewModel keeps the tick pending (#621).
-            FirebaseFunctionsException.Code.UNAVAILABLE to OrderError.NetworkError,
-            FirebaseFunctionsException.Code.DEADLINE_EXCEEDED to OrderError.NetworkError,
+            Code.UNAVAILABLE to OrderError.NetworkError,
+            Code.DEADLINE_EXCEEDED to OrderError.NetworkError,
         )) {
       fail(code)
-      assertEquals(
-          OrderResult.Error(error),
-          repository().setPurchased(trip, item(), true, "operation"),
-      )
+      assertEquals(OrderResult.Error(error), save())
     }
-  }
-
-  @Test
-  fun aLostConnectionWrappedAsInternalIsANetworkError() = runTest {
-    fail(FirebaseFunctionsException.Code.INTERNAL, IOException("offline"))
-    assertEquals(
-        OrderResult.Error(OrderError.NetworkError),
-        repository().setPurchased(trip, item(), true, "operation"),
-    )
-    fail(FirebaseFunctionsException.Code.INTERNAL)
-    assertEquals(
-        OrderResult.Error(OrderError.Unknown),
-        repository().setPurchased(trip, item(), true, "operation"),
-    )
+    // A lost connection surfaces as INTERNAL wrapping the IOException.
+    fail(Code.INTERNAL, IOException("offline"))
+    assertEquals(OrderResult.Error(OrderError.NetworkError), save())
   }
 
   @Test
@@ -355,9 +322,6 @@ class ShoppingChecklistRepositoryFirestoreTest {
           user = "other"
           Tasks.forResult(mockk<HttpsCallableResult> { every { getData() } returns null })
         }
-    assertEquals(
-        OrderResult.Error(OrderError.NotAuthenticated),
-        repository().setPurchased(trip, item(), true, "operation"),
-    )
+    assertEquals(OrderResult.Error(OrderError.NotAuthenticated), save())
   }
 }

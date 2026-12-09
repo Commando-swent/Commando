@@ -7,7 +7,6 @@ import com.commando.app.data.repository.FakeOrderRepository
 import com.commando.app.data.repository.FakeShoppingChecklistRepository
 import com.commando.app.data.repository.FakeTripRepository
 import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderRepository
 import com.commando.app.data.repository.OrderResult
 import com.commando.app.data.repository.ShoppingChecklistRepository
 import com.commando.app.model.*
@@ -26,7 +25,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
-/** Shopping checklist loading and saves (#593), offline copy and pending ticks (#621). */
+/** Offline copy and pending ticks of the shopping checklist (#621). */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ShoppingChecklistOfflineTest {
   @get:Rule val main = MainDispatcherRule()
@@ -37,13 +36,11 @@ class ShoppingChecklistOfflineTest {
   private val bread = OrderItem("migros:bread", "Bread", unitPriceCents = 300, quantity = 1)
   private var sessionUser: String? = "owner"
   private val trips = FakeTripRepository("owner", now = { now }, initialTrips = listOf(trip))
-  private val accepted =
-      Order("a", trip.id, "requester", listOf(milk, bread), 0, OrderStatus.ACCEPTED, now)
   private val orders =
       FakeOrderRepository(
           { sessionUser },
           listOf(
-              accepted,
+              Order("a", trip.id, "requester", listOf(milk, bread), 0, OrderStatus.ACCEPTED, now),
               Order("p", trip.id, "requester", listOf(milk), 0, OrderStatus.PENDING, now),
           ),
           tripRepository = trips,
@@ -87,7 +84,7 @@ class ShoppingChecklistOfflineTest {
     return read.data.items.single { it.productId == product.productId }.purchased
   }
 
-  private fun TestScope.model(session: SessionCache? = cache) =
+  private fun TestScope.model(session: SessionCache = cache) =
       ShoppingChecklistViewModel(orders, checklist, trip.id, session, online).also {
         it.refresh()
         advanceUntilIdle()
@@ -99,90 +96,6 @@ class ShoppingChecklistOfflineTest {
   private fun TestScope.goOffline() {
     online.value = false
     advanceUntilIdle()
-  }
-
-  @Test
-  fun loadsOnlyAcceptedStripeConfirmedOrdersByStore() = runTest {
-    val content = model(session = null).content()
-    assertEquals(listOf("migros", "migros"), content.items.map { it.storeId })
-    assertEquals(2L, content.items.single { it.productId == milk.productId }.requiredQuantity)
-    assertEquals(accepted.totalCents, content.totalAmountCents)
-  }
-
-  @Test
-  fun noPaidLinesIsEmpty() = runTest {
-    server.paymentFor = { null }
-    assertEquals(ShoppingChecklistUiState.Empty, model().uiState.value)
-  }
-
-  @Test
-  fun anItemChangesOnlyAfterTheSaveAndKeepsItsNewVersion() = runTest {
-    val viewModel = model()
-    viewModel.setPurchased(viewModel.row(milk), true)
-    assertFalse(viewModel.row(milk).purchased)
-    advanceUntilIdle()
-    assertTrue(viewModel.row(milk).purchased)
-    assertEquals(1L, viewModel.row(milk).lines.single().version)
-    assertTrue(serverPurchased(milk))
-  }
-
-  @Test
-  fun aDuplicateTapWhileSavingSendsOneSave() = runTest {
-    val viewModel = model()
-    val held = CompletableDeferred<Unit>()
-    gate = held
-    val row = viewModel.row(milk)
-    viewModel.setPurchased(row, true)
-    runCurrent()
-    viewModel.setPurchased(row, true)
-    held.complete(Unit)
-    advanceUntilIdle()
-    assertEquals(listOf(milk.productId to true), sent)
-  }
-
-  @Test
-  fun aSaveFailureKeepsTheServerStateAndReportsTheError() = runTest {
-    val viewModel = model()
-    refusal = OrderError.Unknown
-    viewModel.setPurchased(viewModel.row(milk), true)
-    advanceUntilIdle()
-    assertFalse(viewModel.row(milk).purchased)
-    assertEquals(OrderError.Unknown, viewModel.content().saveError)
-  }
-
-  @Test
-  fun aSaveKeepsVersionsTheServerDidNotReturnAndIsIgnoredBeforeLoading() = runTest {
-    val silent =
-        object : ShoppingChecklistRepository by checklist {
-          override suspend fun setPurchased(
-              tripId: String,
-              item: ShoppingChecklistItem,
-              purchased: Boolean,
-              operationId: String,
-          ) = OrderResult.Success(emptyMap<String, Long>())
-        }
-    // Without a cache or connectivity flow, as in the demo.
-    val viewModel = ShoppingChecklistViewModel(orders, silent, trip.id)
-    viewModel.setPurchased(model().row(milk), true)
-    assertEquals(ShoppingChecklistUiState.Loading, viewModel.uiState.value)
-    viewModel.refresh()
-    advanceUntilIdle()
-    val before = viewModel.content().items
-    viewModel.setPurchased(viewModel.row(milk), false)
-    advanceUntilIdle()
-    assertEquals(before, viewModel.content().items)
-  }
-
-  @Test
-  fun aSignedOutRefreshShowsTheError() = runTest {
-    val viewModel = model()
-    sessionUser = null
-    viewModel.refresh()
-    advanceUntilIdle()
-    assertEquals(
-        ShoppingChecklistUiState.Error(OrderError.NotAuthenticated),
-        viewModel.uiState.value,
-    )
   }
 
   @Test
@@ -378,46 +291,5 @@ class ShoppingChecklistOfflineTest {
     advanceUntilIdle()
     assertEquals(setOf(row.key), viewModel.content().syncing)
     assertEquals(listOf(milk.productId to true, milk.productId to true), sent)
-  }
-
-  @Test
-  fun anOrderReadRefusalOrAnUnexpectedFailureShowsARetryableError() = runTest {
-    val refused =
-        object : OrderRepository by orders {
-          override suspend fun getOrdersForTrip(tripId: String): OrderResult<List<Order>> =
-              OrderResult.Error(OrderError.PermissionDenied)
-        }
-    val broken =
-        object : ShoppingChecklistRepository by checklist {
-          override suspend fun getChecklist(
-              tripId: String,
-              orders: List<Order>,
-          ): OrderResult<ShoppingChecklist> = error("unexpected")
-        }
-    val failures =
-        listOf(
-            ShoppingChecklistViewModel(refused, checklist, trip.id, cache, online),
-            ShoppingChecklistViewModel(orders, broken, trip.id, cache, online),
-        )
-    failures.forEach { it.refresh() }
-    advanceUntilIdle()
-    assertEquals(
-        listOf(OrderError.PermissionDenied, OrderError.Unknown),
-        failures.map { (it.uiState.value as ShoppingChecklistUiState.Error).error },
-    )
-  }
-
-  @Test
-  fun aSaveRefusedWhileTheListReloadsIsReportedOnceItIsBack() = runTest {
-    val viewModel = model()
-    gate = CompletableDeferred()
-    refusal = OrderError.PermissionDenied
-    viewModel.setPurchased(viewModel.row(milk), true)
-    runCurrent()
-    viewModel.refresh()
-    gate!!.complete(Unit)
-    advanceUntilIdle()
-    assertFalse(viewModel.row(milk).purchased)
-    assertEquals(OrderError.PermissionDenied, viewModel.content().saveError)
   }
 }

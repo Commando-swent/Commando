@@ -535,6 +535,7 @@ private fun OrderPaymentStatus(
       Text(
           stringResource(R.string.settlement_refresh_failed),
           Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+          color = MaterialTheme.colorScheme.error,
       )
     }
     if (state.paymentUnresolved && state.awaitsHandoffPayment) {
@@ -570,7 +571,6 @@ private fun OrderPaymentStatus(
   }
 }
 
-/** Selectors shared by refund UI and its tests. */
 /** Owners observe the status; requester recovery and owner preparation are distinct actions. */
 private fun settlementHint(status: RefundStatus, requester: Boolean): Int? =
     when (status) {
@@ -581,6 +581,7 @@ private fun settlementHint(status: RefundStatus, requester: Boolean): Int? =
       RefundStatus.CONFIRMED -> null
     }
 
+/** Selectors shared by refund UI and its tests. */
 object OrderRefundTestTags {
   const val STATUS = "order_refund_status"
   const val REFRESH = "order_refund_refresh"
@@ -682,8 +683,9 @@ internal fun OrderDetailsCard(
   }
 }
 
+/** Accessible section heading; [label] is localized by the caller. */
 @Composable
-private fun OrderDetailsSection(label: String) {
+internal fun OrderDetailsSection(label: String) {
   Text(
       label,
       Modifier.semantics { heading() },

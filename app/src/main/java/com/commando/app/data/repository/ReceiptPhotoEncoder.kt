@@ -5,6 +5,7 @@ import android.content.ContentResolver
 import com.commando.app.model.ProfilePhotoSource
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
 /**
@@ -26,8 +27,6 @@ class ReceiptPhotoEncoder(
                 cameraAuthority != null &&
                 source.uri.authority == cameraAuthority
         )
-            withContext(kotlinx.coroutines.NonCancellable + ioDispatcher) {
-              resolver.delete(source.uri, null, null)
-            }
+            withContext(NonCancellable + ioDispatcher) { resolver.delete(source.uri, null, null) }
       }
 }

@@ -39,3 +39,11 @@ Capture validation: one temporary Android instrumentation capture passed;
 encoded-size/dimension checks passed, requester upload actions were absent,
 and the screenshot was visually inspected. The temporary capture harness and
 original image are not shipped in the application.
+
+## Follow-up review screenshots
+
+All nine native API 34 capture cases passed after the follow-up review fixes.
+The receipt now uses the shared OrderDetailsCard and section-label style, with
+localized uppercase headings. The French settlement refresh failure uses the
+same theme error color as receipt failures. Every capture above was refreshed.
+The public-photo provenance and isolated-fixture limitations still apply.

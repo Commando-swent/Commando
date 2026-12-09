@@ -1,5 +1,5 @@
 <resources>
-    <string name="receipt_title">Ticket de caisse</string>
+    <string name="receipt_title">TICKET DE CAISSE</string>
     <string name="receipt_image">Photo du ticket de caisse</string>
     <string name="receipt_loading">Chargement du ticket…</string>
     <string name="receipt_saving">Enregistrement du ticket…</string>

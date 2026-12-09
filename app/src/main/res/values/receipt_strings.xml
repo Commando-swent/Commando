@@ -1,5 +1,5 @@
 <resources>
-    <string name="receipt_title">Shopping receipt</string>
+    <string name="receipt_title">SHOPPING RECEIPT</string>
     <string name="receipt_image">Photo of the shopping receipt</string>
     <string name="receipt_loading">Loading receipt…</string>
     <string name="receipt_saving">Saving receipt…</string>

@@ -1,5 +1,7 @@
 package com.commando.app.ui.orders
 
+// AI assistance: OpenAI Codex (receipt picker, cache and panel regressions).
+
 import android.content.ActivityNotFoundException
 import android.graphics.Bitmap
 import androidx.activity.compose.LocalActivityResultRegistryOwner
@@ -25,6 +27,7 @@ import com.commando.app.model.ProfilePhotoSource
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -193,6 +196,30 @@ class ReceiptPanelTest {
     assertEquals(true, fresh.exists())
   }
 
+  private fun cleanupWithFailedFirstDeletion(delete: () -> Boolean) {
+    val directory = mockk<File>()
+    val stuck = mockk<File>()
+    val removable = mockk<File>()
+    every { directory.listFiles() } returns arrayOf(stuck, removable)
+    every { stuck.lastModified() } returns 1L
+    every { stuck.delete() } answers { delete() }
+    every { stuck.exists() } returns true
+    every { removable.lastModified() } returns 1L
+    every { removable.delete() } returns true
+    removeExpiredReceiptCaptures(directory, 2L)
+    verify(exactly = 1) { removable.delete() }
+  }
+
+  @Test
+  fun failedExpiryDeletionDoesNotSkipOtherExpiredFiles() {
+    cleanupWithFailedFirstDeletion { false }
+  }
+
+  @Test
+  fun deniedExpiryDeletionDoesNotSkipOtherExpiredFiles() {
+    cleanupWithFailedFirstDeletion { throw SecurityException() }
+  }
+
   @Test
   fun unavailablePrivateCameraStorageReportsFailureWithoutSaving() {
     java.io
@@ -272,7 +299,7 @@ class ReceiptPanelTest {
             failure = ReceiptFailure.Load(com.commando.app.data.repository.OrderError.Unknown),
         )
     )
-    label(R.string.receipt_title).assertTextEquals("Ticket de caisse")
+    label(R.string.receipt_title).assertTextEquals("TICKET DE CAISSE")
     label(R.string.receipt_failed).assertExists()
   }
 }

@@ -3,14 +3,14 @@ package com.commando.app.ui.orders
 // AI assistance: OpenAI Codex (receipt rendering, full-resolution picker and eligibility tokens).
 
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.net.Uri
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.TakePicture
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.CircularProgressIndicator
@@ -101,21 +101,28 @@ internal fun ReceiptEntry(model: ReceiptViewModel) {
 }
 
 /** Private cache is the only camera path exposed by the non-exported FileProvider. */
-private fun newReceiptCameraUri(context: android.content.Context): Uri {
+private fun newReceiptCameraUri(context: Context): Uri {
   val directory =
       File(context.cacheDir, "receipt-camera").apply {
         if (!mkdirs() && !isDirectory) throw IOException("Camera cache is unavailable")
       }
   val cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
-  directory
-      .listFiles()
-      ?.filter { it.lastModified() < cutoff }
-      ?.forEach {
-        if (!it.delete() && it.exists())
-            throw IOException("Expired camera capture could not be removed")
-      }
+  removeExpiredReceiptCaptures(directory, cutoff)
   val file = File.createTempFile("receipt-", ".jpg", directory)
   return FileProvider.getUriForFile(context, "${context.packageName}.receipt-files", file)
+}
+
+/** Expiry cleanup is best-effort; one inaccessible file must not block a new capture. */
+internal fun removeExpiredReceiptCaptures(directory: File, cutoff: Long) {
+  directory.listFiles()?.forEach { file ->
+    try {
+      if (file.lastModified() < cutoff && !file.delete() && file.exists()) {
+        Log.w("ReceiptCamera", "Could not remove an expired receipt capture")
+      }
+    } catch (_: SecurityException) {
+      Log.w("ReceiptCamera", "Access denied while removing an expired receipt capture")
+    }
+  }
 }
 
 /**
@@ -131,8 +138,8 @@ fun ReceiptPanel(
     modifier: Modifier = Modifier,
 ) {
   if (!state.visible) return
-  Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    Text(stringResource(R.string.receipt_title), style = MaterialTheme.typography.titleMedium)
+  OrderDetailsCard(modifier) {
+    OrderDetailsSection(stringResource(R.string.receipt_title))
     if (state.loading || state.saving) {
       CircularProgressIndicator()
       Text(stringResource(if (state.saving) R.string.receipt_saving else R.string.receipt_loading))

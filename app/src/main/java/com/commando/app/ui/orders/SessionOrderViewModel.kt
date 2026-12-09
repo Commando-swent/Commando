@@ -37,6 +37,9 @@ class SessionOrderViewModel(
   /** Review's new-order intents for this account, kept beyond its own navigation entry. */
   val intents = OrderIntents(savedState, userId)
 
+  /** Review's committed substitution choices by trip, so a retried intent still saves them. */
+  val substitutionDrafts = SubstitutionDrafts()
+
   val isDemo: Boolean
     get() = repository is FakeOrderRepository
 
@@ -94,5 +97,6 @@ class SessionOrderViewModel(
     sharedDraft = null
     editDrafts.values.forEach { it.clear() }
     editDrafts.clear()
+    substitutionDrafts.clear()
   }
 }

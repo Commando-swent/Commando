@@ -58,6 +58,29 @@ data class SubstitutionSheetState(
     val photoFailed: Boolean = false,
 )
 
+/** Committed choices of one new order: [preferences] and reference [photos] by product ID. */
+data class SubstitutionDraft(
+    val preferences: Map<String, SubstitutionPreference> = emptyMap(),
+    val photos: Map<String, ReferencePhoto> = emptyMap(),
+)
+
+/**
+ * Each trip's [SubstitutionDraft], kept by the order session so that leaving Review, or retrying a
+ * restored order intent from a new Review, keeps the choices until the order is placed (#579). In
+ * memory only: photos are too large for saved state.
+ */
+class SubstitutionDrafts {
+  private val byTrip = mutableMapOf<String, SubstitutionDraft>()
+
+  operator fun get(tripId: String) = byTrip[tripId] ?: SubstitutionDraft()
+
+  operator fun set(tripId: String, draft: SubstitutionDraft) {
+    if (draft == SubstitutionDraft()) byTrip.remove(tripId) else byTrip[tripId] = draft
+  }
+
+  fun clear() = byTrip.clear()
+}
+
 /**
  * The requester's choices on Review order: [preferences] and reference [photos] by product ID (an
  * item without a preference uses the default, see `preferenceFor`), the open [sheet] if any, and
@@ -74,14 +97,18 @@ data class SubstitutionChoicesUiState(
  * Keeps the per-item choices while the order is reviewed, and saves the "Skip it" ones and the
  * reference photos once [placedOrder] emits the placed order. [repository] is resolved only when
  * there is something to write; [encodePhoto] turns a picked photo into a stored JPEG off the main
- * thread and throws when it cannot.
+ * thread and throws when it cannot. Committed choices are kept in [drafts] under [tripId] until the
+ * order is placed, so a new Review of the same trip starts from them.
  */
 class SubstitutionChoicesViewModel(
     private val repository: Lazy<SubstitutionRepository>,
     placedOrder: Flow<Order?>,
     private val encodePhoto: suspend (ProfilePhotoSource) -> ByteArray,
+    private val drafts: SubstitutionDrafts = SubstitutionDrafts(),
+    private val tripId: String = "",
 ) : ViewModel() {
-  private val state = MutableStateFlow(SubstitutionChoicesUiState())
+  private val state =
+      MutableStateFlow(drafts[tripId].let { SubstitutionChoicesUiState(it.preferences, it.photos) })
 
   /** Read-only choices, sheet draft and save progress. */
   val uiState: StateFlow<SubstitutionChoicesUiState> = state.asStateFlow()
@@ -166,6 +193,7 @@ class SubstitutionChoicesViewModel(
           sheet = null,
       )
     }
+    drafts[tripId] = state.value.let { SubstitutionDraft(it.preferences, it.photos) }
   }
 
   /** Closes the open sheet without committing (scrim, handle or Back). */
@@ -192,6 +220,8 @@ class SubstitutionChoicesViewModel(
     placedOrderId = order.id
     dismissSheet()
     val (preferences, photos) = state.value.let { it.preferences to it.photos }
+    // The placed order owns these choices now; the next order on this trip starts empty.
+    drafts[tripId] = SubstitutionDraft()
     order.items
         .filter {
           preferences.preferenceFor(it.productId) == SubstitutionPreference.SKIP ||

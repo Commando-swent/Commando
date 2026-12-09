@@ -474,6 +474,22 @@ class PositionSharingViewModelTest {
   }
 
   @Test
+  fun aFailedFirstPublishForAnotherTripDoesNotLetItResume() = modelTest {
+    val model = model()
+    model.start(true)
+    runCurrent()
+    // The shared trip ends online; the first publication for the next trip fails offline.
+    val later = trip.copy(id = "later", scheduledAt = trip.scheduledAt.plusSeconds(3600))
+    owned.value = TripResult.Success(listOf(trip.copy(status = TripStatus.COMPLETED), later))
+    positions.offlineOnce = true
+    cycle()
+    cycle()
+    assertEquals(PositionSharingState.Failed(SharingFailureReason.NO_TRIP), model.uiState.value)
+    assertEquals(2, positions.attempts.size)
+    assertEquals("trip", positions.tripId)
+  }
+
+  @Test
   fun aNewStartThatBeginsOfflinePublishesTheOwnersCurrentTrip() = modelTest {
     val model = model()
     model.start(true)

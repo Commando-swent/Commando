@@ -104,13 +104,22 @@ function createOrderPayout({ db, getProvider, now = Date.now }) {
       const existing = await provider.findTransfer(orderId, reserved);
       if (existing) return reconcile(orderId, reserved, existing);
     }
-    requireCondition(now() - reserved.reservedAt < creationRetryWindowMs, "failed-precondition",
-      "The Stripe transfer needs manual reconciliation.");
     const chargeId = await identifyCharge(provider, orderId, reserved);
-    requireCondition(!reserved.chargeId || reserved.chargeId === chargeId,
-      "data-loss", "The charge for this payout changed.");
-    const operation = { ...reserved, chargeId };
-    if (!reserved.chargeId) await ref("stripeOrderPayouts", orderId).update({ chargeId });
+    const operation = await db.runTransaction(async (tx) => {
+      const record = await tx.get(ref("stripeOrderPayouts", orderId));
+      const current = record.data();
+      requireCondition(current?.operationId === reserved.operationId &&
+        (!current.chargeId || current.chargeId === chargeId),
+        "data-loss", "The charge for this payout changed.");
+      if (current.chargeId) return current;
+      const transferStartedAt = now();
+      tx.update(record.ref, { chargeId, transferStartedAt });
+      return { ...current, chargeId, transferStartedAt };
+    });
+    if (operation.transferId) return;
+    // Earlier reservations with a pinned charge used reservedAt as their retry clock.
+    requireCondition(now() - (operation.transferStartedAt ?? operation.reservedAt) < creationRetryWindowMs,
+      "failed-precondition", "The Stripe transfer needs manual reconciliation.");
     const transfer = await provider.createTransfer(orderId, operation);
     await reconcile(orderId, operation, transfer);
   }

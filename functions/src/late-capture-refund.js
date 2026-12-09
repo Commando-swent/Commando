@@ -33,7 +33,7 @@ function createLateCaptureRefund({ db, provider, now }) {
   async function reconcile(refund) {
     const orderId = refund?.metadata?.commandoOrderId;
     if (!validDocumentId(orderId) || !validDocumentId(refund.id) ||
-        refund.currency !== currency || refund.livemode === true) return null;
+        refund.currency !== currency || refund.livemode !== false) return null;
     return db.runTransaction(async (tx) => {
       const snapshot = await tx.get(ref(orderId));
       const operation = snapshot.data();

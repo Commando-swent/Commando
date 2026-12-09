@@ -16,12 +16,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
@@ -71,6 +74,21 @@ fun ProfileScreen(
     onMyReviews: (() -> Unit)? = null,
     onEarnings: (() -> Unit)? = null,
 ) {
+  val settingsScroll = rememberProfileScrollState()
+  val lifecycle = LocalLifecycleOwner.current.lifecycle
+  var errorRevealed by rememberSaveable(signOutError) { mutableStateOf(false) }
+  LaunchedEffect(signOutError, settingsScroll, lifecycle) {
+    if (signOutError != null) {
+      lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+        if (!errorRevealed) {
+          // Reveal each new failure once; later resumes preserve the user's chosen offset.
+          withFrameNanos {}
+          settingsScroll.scrollTo(settingsScroll.maxValue)
+          errorRevealed = true
+        }
+      }
+    }
+  }
   Column(
       modifier
           .fillMaxSize()
@@ -93,7 +111,7 @@ fun ProfileScreen(
       }
     }
     Column(
-        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberProfileScrollState()),
+        Modifier.weight(1f).fillMaxWidth().clipToBounds().verticalScroll(settingsScroll),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
       when (uiState) {
@@ -197,16 +215,19 @@ fun ProfileScreen(
           Spacer(Modifier.height(16.dp))
         }
       }
+      if (signOutError != null) {
+        // Provider details are never displayed, even when an exception contains a private cause.
+        Text(
+            stringResource(R.string.nav_sign_out_error),
+            modifier =
+                Modifier.padding(vertical = 12.dp).testTag(NavigationTestTags.SIGN_OUT_ERROR),
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodySmall,
+        )
+      }
     }
-    if (signOutError != null) {
-      // Provider details are never displayed, even when an exception contains a private cause.
-      Text(
-          stringResource(R.string.nav_sign_out_error),
-          modifier = Modifier.padding(vertical = 12.dp).testTag(NavigationTestTags.SIGN_OUT_ERROR),
-          color = MaterialTheme.colorScheme.error,
-          style = MaterialTheme.typography.bodySmall,
-      )
-    }
+    // Keep the fixed action outside a clipped viewport, with a non-scrolling separation.
+    Spacer(Modifier.height(12.dp))
     OutlinedButton(
         onClick = onSignOut,
         enabled = !signingOut,

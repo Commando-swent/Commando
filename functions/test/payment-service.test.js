@@ -76,7 +76,7 @@ async function fixture(firestore = db) {
       if (this.failBeforeRefund) throw new Error("Refund transport unavailable");
       if (!refunds.has(operation.operationId)) refunds.set(operation.operationId, {
         id: "re_" + operation.operationId, payment_intent: operation.intentId,
-        amount: operation.amountCents, currency: "chf", status: this.refundStatus,
+        amount: operation.amountCents, currency: "chf", livemode: false, status: this.refundStatus,
         metadata: { commandoOrderId: id, commandoOperationId: operation.operationId,
           commandoPaymentOperationId: operation.paymentOperationId },
       });
@@ -122,6 +122,7 @@ async function fixture(firestore = db) {
     async start(method = "CARD") { return service.startPayment(requester.localId, orderId, method); },
     getIntent() { return [...intents.values()][0]; },
     dropNextResponse() { loseCreateResponse = true; },
+    now: () => time,
     advance(hours) { time += hours * 3_600_000; },
   };
 }
@@ -1081,6 +1082,104 @@ test("the requester recovers a failed handoff refund without the owner retrying"
   assert.equal((await f.order.get()).data().status, "ACCEPTED");
 });
 
+// AI assistance: OpenAI Codex. First authorized cancellation time is independent of Stripe delay.
+test("cancellation request timestamp is committed before the provider call", async () => {
+  const f = await capturedRefundFixture();
+  const create = f.provider.createRefund.bind(f.provider);
+  let first;
+  f.provider.createRefund = async (...args) => {
+    first = (await f.refundOperation.get()).data().cancellationRequestedAt;
+    assert.ok(first instanceof Timestamp);
+    return create(...args);
+  };
+  await f.service.startRefund(f.owner, f.orderId);
+  assert.deepEqual((await f.refundOperation.get()).data().cancellationRequestedAt, first);
+  assert.equal((await f.refund.get()).data().cancellationRequestedAt, undefined);
+});
+
+test("cancellation request timestamp survives retries and delayed webhook reconciliation", async () => {
+  const f = await capturedRefundFixture();
+  f.provider.refundStatus = "pending";
+  await f.service.startRefund(f.owner, f.orderId);
+  const first = (await f.refundOperation.get()).data().cancellationRequestedAt;
+  assert.ok(first instanceof Timestamp);
+  f.advance(24);
+  await f.service.startRefund(f.owner, f.orderId);
+  await f.service.getRefundStatus(f.owner, f.orderId);
+  const refund = structuredClone([...f.refunds.values()][0]);
+  assert.equal(await f.service.reconcileRefund({ ...refund, status: "succeeded" }), "CONFIRMED");
+  await f.service.startRefund(f.owner, f.orderId);
+  assert.deepEqual((await f.refundOperation.get()).data().cancellationRequestedAt, first);
+});
+
+test("cancellation request timestamp survives a definitive-failure replacement attempt", async () => {
+  const f = await capturedRefundFixture();
+  f.provider.refundStatus = "failed";
+  await f.service.startRefund(f.owner, f.orderId);
+  const first = (await f.refundOperation.get()).data();
+  assert.ok(first.cancellationRequestedAt instanceof Timestamp);
+  f.provider.refundStatus = "succeeded";
+  await f.service.startRefund(f.owner, f.orderId);
+  const replacement = (await f.refundOperation.get()).data();
+  assert.notEqual(replacement.operationId, first.operationId);
+  assert.deepEqual(replacement.cancellationRequestedAt, first.cancellationRequestedAt);
+});
+
+test("cancellation request timestamp is not written for an unauthorized caller", async () => {
+  const f = await capturedRefundFixture();
+  await assert.rejects(f.service.startRefund(f.requester.localId, f.orderId), { code: "failed-precondition" });
+  assert.equal((await f.refundOperation.get()).exists, false);
+  assert.equal(f.refundAttempts.length, 0);
+});
+
+test("cancellation request timestamp is not invented for a legacy replacement", async () => {
+  const f = await capturedRefundFixture();
+  f.provider.refundStatus = "failed";
+  await f.service.startRefund(f.owner, f.orderId);
+  await f.refundOperation.update({ cancellationRequestedAt: FieldValue.delete() });
+  f.provider.refundStatus = "succeeded";
+  await f.service.startRefund(f.owner, f.orderId);
+  assert.equal((await f.refundOperation.get()).data().cancellationRequestedAt, undefined);
+});
+
+test("cancellation request timestamp corruption fails closed before provider access", async () => {
+  const f = await capturedRefundFixture();
+  f.provider.refundStatus = "failed";
+  await f.service.startRefund(f.owner, f.orderId);
+  await f.refundOperation.update({ cancellationRequestedAt: "invalid" });
+  const count = f.refundAttempts.length;
+  await assert.rejects(f.service.startRefund(f.owner, f.orderId), { code: "data-loss" });
+  assert.equal(f.refundAttempts.length, count);
+});
+
+
+test("concurrent cancellation request timestamps share the first committed value", async () => {
+  const f = await capturedRefundFixture();
+  const create = f.provider.createRefund.bind(f.provider);
+  const observed = [];
+  f.provider.createRefund = async (...args) => {
+    observed.push((await f.refundOperation.get()).data().cancellationRequestedAt);
+    return create(...args);
+  };
+  await Promise.all([f.service.startRefund(f.owner, f.orderId), f.service.startRefund(f.owner, f.orderId)]);
+  const first = (await f.refundOperation.get()).data().cancellationRequestedAt;
+  assert.ok(first instanceof Timestamp);
+  assert.ok(observed.length > 0);
+  for (const value of observed) assert.deepEqual(value, first);
+  assert.equal(new Set(f.refundAttempts).size, 1);
+});
+
+
+test("reading cancellation status never reserves a cancellation request timestamp", async () => {
+  const f = await capturedRefundFixture();
+  for (const uid of [f.owner, f.requester.localId]) {
+    assert.deepEqual(await f.service.getRefundStatus(uid, f.orderId), { status: null });
+    assert.equal((await f.refundOperation.get()).exists, false);
+    assert.equal((await f.refund.get()).exists, false);
+  }
+  assert.equal(f.refundAttempts.length, 0);
+});
+
 test("abandoning a lost Stripe creation reply recovers and cancels that same intent", async () => {
   const f = await fixture();
   await f.service.startOnboarding(f.owner, "commando@example.test");
@@ -1106,6 +1205,28 @@ test("an expired attempt is reconciled by lookup and cancelled without replaying
   assert.deepEqual(await f.service.getPaymentStatus(f.owner, f.orderId), { status: "FAILED" });
   assert.equal(f.getIntent().status, "canceled");
   assert.equal(f.attempts.length, 1);
+});
+
+test("a missing expired intent releases the order for a new payment after the grace period", async () => {
+  const f = await fixture();
+  await f.service.startOnboarding(f.owner, "commando@example.test");
+  const create = f.provider.createPayment;
+  f.provider.createPayment = async () => { throw new Error("Stripe rejected creation"); };
+  f.provider.findPayment = async () => null;
+  await assert.rejects(f.start(), /Stripe rejected creation/);
+  const expired = (await f.operation.get()).data();
+
+  f.advance(23);
+  const cancel = () => f.service.cancelPayment(f.requester.localId, f.orderId);
+  assert.deepEqual(await cancel(), { status: "PENDING" });
+  f.advance(1);
+  assert.deepEqual(await cancel(), { status: "FAILED" });
+  assert.equal(f.intents.size, 0);
+
+  f.provider.createPayment = create;
+  assert.equal((await f.start()).status, "PENDING");
+  assert.notEqual((await f.operation.get()).data().operationId, expired.operationId);
+  assert.equal(f.intents.size, 1);
 });
 
 test("a verified success after cancellation refunds the capture once despite duplicate events", async () => {
@@ -1161,7 +1282,7 @@ async function payoutFixture() {
       return transfers.get(operation.operationId);
     },
   });
-  const payouts = createOrderPayout({ db: payoutDb, getProvider: () => f.provider });
+  const payouts = createOrderPayout({ db: payoutDb, getProvider: () => f.provider, now: f.now });
   return { ...f, transfers, keys, charge, loseTransferReply() { loseReply = true; },
     send: () => payouts.send(f.orderId), record: payoutDb.doc("orderPayouts/" + f.orderId),
     settlement: payoutDb.doc("orderSettlements/" + f.orderId),
@@ -1193,6 +1314,7 @@ test("a lost transfer response is reconciled by lookup without another transfer 
   await assert.rejects(f.send(), /Lost transfer reply/);
   assert.equal((await f.record.get()).data().status, "PENDING");
   assert.equal((await f.event.get()).exists, false);
+  f.advance(24);
   await f.send();
   assert.equal(f.keys.length, 1);
   assert.equal((await f.record.get()).data().status, "SENT");
@@ -1216,6 +1338,7 @@ test("payout waits for delivery, resolution of an open problem, and the expected
   f.charge.amount_refunded = 0;
   await assert.rejects(f.send(), { code: "failed-precondition", message: /settled amount/ });
   assert.equal(f.keys.length, 0);
+  f.advance(24);
   f.charge.amount_refunded = 300;
   await f.send();
   assert.equal(f.keys.length, 1);
@@ -1293,6 +1416,7 @@ test("a late capture waits for Stripe recovery and never creates again past the 
   const refund = [...f.refunds.values()][0];
   assert.equal((await record.get()).data().refundId, refund.id);
   assert.equal(await f.service.reconcileLateRefund({ ...refund, amount: f.amount - 1 }), null);
+  assert.equal(await f.service.reconcileLateRefund({ ...refund, livemode: undefined }), null);
   assert.equal(await f.service.reconcileLateRefund({ ...refund, status: "failed" }), "FAILED");
   assert.equal(await f.service.reconcileLateRefund(refund), "FAILED");
 

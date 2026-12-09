@@ -14,3 +14,28 @@ These are isolated presentation fixtures, not a live camera/gallery upload, Fire
 - `settlement-refresh-error-fr.png`: uncertain settlement and failed refresh, preserving the known payment and retry action, in French.
 
 AI assistance: OpenAI Codex prepared the sample-state capture harness and this documentation.
+
+## Real photographed receipt sample
+
+`requester-real-receipt.png` was captured on the API 34 emulator with the
+production Order Details screen and ReceiptPanel, in read-only requester mode.
+The input is an actual photograph, not the synthetic ticket in the earlier
+state fixtures. The native capture used the production ReceiptPhotoEncoder:
+maximum side 1600 pixels, greyscale JPEG, 148,234 bytes (below 200 KiB).
+The exact encoded image is `real-receipt-encoded.jpg`.
+
+Source: [Grocery Store Receipt in Vienna](https://commons.wikimedia.org/wiki/File:Grocery_Store_Receipt_in_Vienna.jpg)
+by Grandmaster Huon, licensed [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+Encoding removes source EXIF metadata. Only the encoded image and device capture
+are included here.
+
+This is an isolated UI fixture with a public example receipt in EUR; it is not
+Yasmine's purchase and does not correspond to the fixture order's CHF amounts.
+Receipt amounts are not extracted by OCR. This capture does not demonstrate
+upload persistence, camera/gallery interaction or a Stripe sandbox payment;
+those paths have separate tests and the integrated sandbox journey is pending.
+
+Capture validation: one temporary Android instrumentation capture passed;
+encoded-size/dimension checks passed, requester upload actions were absent,
+and the screenshot was visually inspected. The temporary capture harness and
+original image are not shipped in the application.

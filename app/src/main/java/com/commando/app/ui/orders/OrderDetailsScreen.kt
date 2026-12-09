@@ -219,15 +219,7 @@ fun OrderDetailsScreen(
           )
           if (state.order.paymentDueAt != null) negotiation?.invoke()
           if (onChat != null && state.isChatParticipant) OrderChatEntry(state, onChat)
-          if (state.canRate) state.submittedRating?.let { SubmittedOrderRating(it) }
-          if (ratingState.submitted || ratingState.error == RatingError.AlreadyRated) {
-            Text(
-                stringResource(
-                    if (ratingState.submitted) R.string.rating_success else R.string.rating_already
-                ),
-                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
-          }
+          OrderRatingFeedback(state, ratingState)
           // A requester edit advances the order revision and supersedes any open offer.
           if (state.canEdit && onEdit != null) {
             OutlinedButton(
@@ -279,6 +271,22 @@ fun OrderDetailsScreen(
   }
   if (state is OrderDetailsUiState.Content && ratingState.visible)
       RatingDialog(ratingState, onRatingScore, onRatingComment, onRatingSubmit, onRatingDismiss)
+}
+
+@Composable
+private fun OrderRatingFeedback(
+    state: OrderDetailsUiState.Content,
+    ratingState: RatingDialogState,
+) {
+  if (state.canRate) state.submittedRating?.let { SubmittedOrderRating(it) }
+  if (ratingState.submitted || ratingState.error == RatingError.AlreadyRated) {
+    Text(
+        stringResource(
+            if (ratingState.submitted) R.string.rating_success else R.string.rating_already
+        ),
+        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    )
+  }
 }
 
 @Composable

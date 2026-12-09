@@ -1,6 +1,6 @@
 # Safe writes across connection loss
 
-<!-- AI assistance: Claude Code drafted this page (#394) and the position and account sections (#622). -->
+<!-- AI assistance: Claude Code drafted this page (#394), the checklist section (#621) and the position and account sections (#622). -->
 
 Command'o must not queue writes offline. Chat messages and trip publication follow these rules;
 other writes do not yet (see Limits).
@@ -36,6 +36,17 @@ other writes do not yet (see Limits).
 | Trip publication | `CreateTripViewModel` (saved state, same account only) | `FirebaseTripFirestoreDataSource.createTripIfAbsent` |
 | Order creation | `ReviewOrderViewModel` (order session saved state, same account and trip only) | `FirebaseOrderFirestoreDataSource.create` (transaction) |
 
+## Shopping checklist (#621)
+
+- A tick is a transaction, so it is never queued; offline it fails with `NetworkError`.
+- Offline, the screen shows the account's last confirmed list with its time. A tick made offline,
+  or failing on the network, is kept as pending in the session cache and shown as "Syncing": leaving
+  the screen keeps it; sign-out or process death drops it.
+- The next load (reconnection, resume or retry) reads the server after any earlier load, then sends
+  each pending change once if its item is unchanged; a network failure puts it back. If the item
+  changed or is gone, the server wins and a note says the changes were not saved. A tick only sets
+  checked or unchecked, so a resend cannot double anything; two devices of one owner may race.
+
 ## Limits
 
 - Leaving the trip form drops its pending intent; process death keeps it (#429).
@@ -43,8 +54,8 @@ other writes do not yet (see Limits).
   death keep it; sign-out, a swipe-away, force stop or reboot drop it (#620).
 - An uncertain order locks the basket: the only action is Retry, which resends the same ID and data.
   Send is disabled offline and nothing is sent on reconnection (#620).
-- Checklist and profile photo writes can still be queued offline, as can the two position writes
-  below that are queued on purpose.
+- Profile photo writes can still be queued offline, as can the two position writes below that are
+  queued on purpose.
 - Order creation reads the trip owner before its transaction, so the trip is not a precondition and
   concurrent orders on one trip do not abort each other over it.
 

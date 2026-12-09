@@ -15,8 +15,11 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.Source
 import java.time.Instant
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -43,6 +46,28 @@ class ShoppingChecklistFirestoreSecurityRulesEmulatorTest {
       // A new repository with SERVER reads proves the progress is stored, not cached.
       val fresh = ShoppingChecklistRepositoryFirestore({ uid }, owner.firestore)
       assertEquals(OrderResult.Success(mapOf("bread" to 1L)), get(fresh, trip))
+    }
+  }
+
+  @Test
+  fun anOfflineTickIsNeverQueuedForLater() = runTest {
+    withClients("owner" to true) { (owner) ->
+      val trip = publish(owner)
+      val uid = owner.auth.currentUser!!.uid
+      val repository = ShoppingChecklistRepositoryFirestore({ uid }, owner.firestore)
+      owner.firestore.disableNetwork().await()
+      val saved =
+          withContext(Dispatchers.Default) {
+            withTimeout(20_000) { repository.setPurchased(trip, milk, true) }
+          }
+      // disableNetwork does not gate transaction RPCs, so the tick may land at once or fail, but
+      // nothing may stay queued: a queued write would keep this pending until the network returns.
+      withContext(Dispatchers.Default) {
+        withTimeout(5_000) { owner.firestore.waitForPendingWrites().await() }
+      }
+      owner.firestore.enableNetwork().await()
+      val expected = if (saved is OrderResult.Success) mapOf("milk" to 3L) else emptyMap()
+      assertEquals(OrderResult.Success(expected), get(repository, trip))
     }
   }
 

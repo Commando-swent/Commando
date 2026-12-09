@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -74,12 +75,16 @@ fun ProfileScreen(
 ) {
   val settingsScroll = rememberProfileScrollState()
   val lifecycle = LocalLifecycleOwner.current.lifecycle
+  var errorRevealed by rememberSaveable(signOutError) { mutableStateOf(false) }
   LaunchedEffect(signOutError, settingsScroll, lifecycle) {
     if (signOutError != null) {
       lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-        // Let the restored viewport finish layout before revealing the retry feedback.
-        withFrameNanos {}
-        settingsScroll.scrollTo(settingsScroll.maxValue)
+        if (!errorRevealed) {
+          // Reveal each new failure once; later resumes preserve the user's chosen offset.
+          withFrameNanos {}
+          settingsScroll.scrollTo(settingsScroll.maxValue)
+          errorRevealed = true
+        }
       }
     }
   }

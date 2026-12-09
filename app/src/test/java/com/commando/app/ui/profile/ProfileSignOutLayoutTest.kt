@@ -5,14 +5,19 @@ import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import com.commando.app.model.authentication.AuthException
 import com.commando.app.ui.navigation.*
 import com.commando.app.ui.theme.SampleAppTheme
@@ -58,9 +63,10 @@ class ProfileSignOutLayoutTest {
         }
       }
     }
-    val last = compose.onNodeWithTag(ProfileTestTags.HELP).performScrollTo().assertIsDisplayed()
     val button = compose.onNodeWithTag(NavigationTestTags.SIGN_OUT_BUTTON)
-    if (!button.isDisplayed()) button.performScrollTo()
+    assertWholeButtonVisible(button)
+    val last = compose.onNodeWithTag(ProfileTestTags.HELP).performScrollTo().assertIsDisplayed()
+    assertWholeButtonVisible(button)
     last.assertIsDisplayed()
     button.assertIsDisplayed()
     val rowBounds = last.fetchSemanticsNode().boundsInRoot
@@ -107,4 +113,86 @@ class ProfileSignOutLayoutTest {
   @Test
   fun extraBottomInsetWithMaximumTextKeepsSettingsAndRetryFullyVisible() =
       verifySettingsAndSignOut(2f, true, 48.dp)
+
+  private fun assertWholeButtonVisible(button: SemanticsNodeInteraction) {
+    button.assertIsDisplayed()
+    val node = button.fetchSemanticsNode()
+    assertTrue(
+        "Fixed sign-out button is clipped",
+        node.boundsInRoot.height + 1f >= node.size.height,
+    )
+  }
+
+  private fun showDynamicError(error: MutableState<AuthException?>) {
+    compose.setContent {
+      val density = LocalDensity.current
+      CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
+        SampleAppTheme {
+          AppScaffold(CommandoScreens.Profile, AppMode.Requester, {}, {}, {}) { padding ->
+            ProfileScreen(
+                ProfileUiState.Content("Alex Morgan", "alex@epfl.ch"),
+                {},
+                {},
+                Modifier.padding(padding),
+                signOutError = error.value,
+                onHelp = {},
+                onLanguage = {},
+                onNotifications = {},
+                onNotificationPreferences = {},
+                onOrderHistory = {},
+                onMyReviews = {},
+                onUsualLocation = {},
+                onPayouts = {},
+            )
+          }
+        }
+      }
+    }
+  }
+
+  private fun scrollToStart() {
+    compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) {
+      it(0f, -10000f)
+    }
+    compose.waitForIdle()
+  }
+
+  @Test
+  fun aNewFailureIsRevealedWithoutManualScrolling() {
+    val error = mutableStateOf<AuthException?>(null)
+    showDynamicError(error)
+    compose.runOnIdle { error.value = AuthException.Network() }
+    compose.onNodeWithTag(NavigationTestTags.SIGN_OUT_ERROR).assertIsDisplayed()
+    assertWholeButtonVisible(compose.onNodeWithTag(NavigationTestTags.SIGN_OUT_BUTTON))
+  }
+
+  @Test
+  fun resumingWithTheSameFailurePreservesTheChosenScrollPosition() {
+    val error = mutableStateOf<AuthException?>(null)
+    showDynamicError(error)
+    compose.runOnIdle { error.value = AuthException.Network() }
+    compose.onNodeWithTag(NavigationTestTags.SIGN_OUT_ERROR).assertIsDisplayed()
+    scrollToStart()
+    val scroll = compose.onNode(hasScrollAction())
+    val before =
+        scroll.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+    compose.onNodeWithTag(NavigationTestTags.SIGN_OUT_ERROR).assertIsNotDisplayed()
+    compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+    compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+    compose.waitForIdle()
+    val after =
+        scroll.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+    assertEquals("A retained failure must not override scroll restoration", before, after, 1f)
+  }
+
+  @Test
+  fun aDifferentFailureIsRevealedAgain() {
+    val error = mutableStateOf<AuthException?>(null)
+    showDynamicError(error)
+    compose.runOnIdle { error.value = AuthException.Network() }
+    compose.onNodeWithTag(NavigationTestTags.SIGN_OUT_ERROR).assertIsDisplayed()
+    scrollToStart()
+    compose.runOnIdle { error.value = AuthException.Network() }
+    compose.onNodeWithTag(NavigationTestTags.SIGN_OUT_ERROR).assertIsDisplayed()
+  }
 }

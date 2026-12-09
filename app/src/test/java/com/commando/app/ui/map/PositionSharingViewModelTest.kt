@@ -499,11 +499,19 @@ class PositionSharingViewModelTest {
     // Both trips are still eligible, but the new one departs earlier.
     val earlier = trip.copy(id = "earlier", scheduledAt = trip.scheduledAt.minusSeconds(1800))
     owned.value = TripResult.Success(listOf(earlier, trip))
+    // The resumed trip keeps the share on the following cycles too.
+    for (attempts in 2..3) {
+      cycle()
+      assertEquals(PositionSharingState.Live, model.uiState.value)
+      assertEquals(0, positions.stops)
+      assertEquals(attempts, positions.attempts.size)
+      assertEquals("trip", positions.tripId)
+    }
+    // Once the resumed trip ends, sharing stops instead of moving to the other trip.
+    owned.value = TripResult.Success(listOf(earlier, trip.copy(status = TripStatus.COMPLETED)))
     cycle()
-    assertEquals(PositionSharingState.Live, model.uiState.value)
-    assertEquals(0, positions.stops)
-    assertEquals(2, positions.attempts.size)
-    assertEquals("trip", positions.tripId)
+    assertEquals(PositionSharingState.Failed(SharingFailureReason.NO_TRIP), model.uiState.value)
+    assertEquals(3, positions.attempts.size)
   }
 
   @Test

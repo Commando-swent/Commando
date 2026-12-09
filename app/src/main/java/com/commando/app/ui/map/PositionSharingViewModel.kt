@@ -140,41 +140,29 @@ class PositionSharingViewModel(
 
   private suspend fun publishWhileActive() {
     var failure: SharingFailureReason? = null
-    var afterLoss = false
     var lastTripId: String? = null
+    // After a connection loss, sharing stays on the trip last published successfully (#622).
+    var pinnedTripId: String? = null
     try {
       while (currentCoroutineContext().isActive) {
         val result = trips.getMyTrips()
         // A network loss skips this cycle and keeps the current state; the next cycle retries.
         if (result == TripResult.Error(TripError.NetworkError)) {
-          afterLoss = true
+          pinnedTripId = pinnedTripId ?: lastTripId
           delay(PUBLICATION_INTERVAL_MILLIS)
           continue
         }
         val owned =
             (result as? TripResult.Success)?.data
                 ?: throw SharingFailure(SharingFailureReason.PUBLISH)
-        val mine = owned.filter { it.ownerId == session.initialUserId }
-        val upcoming = mine.filter {
-          it.status == TripStatus.PUBLISHED && it.scheduledAt > clock.instant()
-        }
-        // After a connection loss, the trip last published successfully resumes while it is still
-        // eligible, whatever the ranking; another trip needs a new start by the owner (#622).
         val trip =
-            if (afterLoss && lastTripId != null) {
-              mine.firstOrNull { it.id == lastTripId && it.status == TripStatus.IN_PROGRESS }
-                  ?: upcoming.firstOrNull { it.id == lastTripId }
-            } else {
-              mine.firstOrNull { it.status == TripStatus.IN_PROGRESS }
-                  ?: upcoming.minByOrNull { it.scheduledAt }
-            } ?: throw SharingFailure(SharingFailureReason.NO_TRIP)
-        afterLoss = false
+            tripToShare(owned, pinnedTripId) ?: throw SharingFailure(SharingFailureReason.NO_TRIP)
         try {
           publishPosition(trip)
           lastTripId = trip.id
         } catch (_: PositionUnavailableException) {
           // Offline: retry on the next cycle.
-          afterLoss = true
+          pinnedTripId = pinnedTripId ?: lastTripId
         }
         delay(PUBLICATION_INTERVAL_MILLIS)
       }
@@ -190,6 +178,23 @@ class PositionSharingViewModel(
         if (deleted) failure?.let { mutableState.value = PositionSharingState.Failed(it) }
       }
     }
+  }
+
+  /**
+   * The owner's trip to share: the in-progress trip, else the next upcoming one. Once
+   * [pinnedTripId] is set after a connection loss, only that trip is shared while it stays
+   * eligible, whatever the ranking, until the owner starts sharing again; another trip needs a new
+   * start (#622).
+   */
+  private fun tripToShare(owned: List<Trip>, pinnedTripId: String?): Trip? {
+    val eligible = owned.filter {
+      it.ownerId == session.initialUserId &&
+          (it.status == TripStatus.IN_PROGRESS ||
+              (it.status == TripStatus.PUBLISHED && it.scheduledAt > clock.instant()))
+    }
+    if (pinnedTripId != null) return eligible.firstOrNull { it.id == pinnedTripId }
+    return eligible.firstOrNull { it.status == TripStatus.IN_PROGRESS }
+        ?: eligible.minByOrNull { it.scheduledAt }
   }
 
   private suspend fun publishPosition(trip: Trip) {

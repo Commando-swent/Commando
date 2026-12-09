@@ -69,7 +69,8 @@ other writes do not yet (see Limits).
   publishing. The first successful read decides: a trip that ended, was cancelled or departed
   stops sharing and deletes the position, even if the owner has another upcoming trip: after a
   loss (a failed read or an offline publication), sharing never moves to another trip until the
-  owner starts it again. The same active trip allows the next publication. A sign-out,
+  owner starts it again. The trip last published keeps the share on every later cycle while it
+  stays eligible, even if another trip now departs earlier. A sign-out,
   an account switch or a manual stop during that read discards its late result, and reconnecting
   never restarts a stopped share. The rules still refuse a publication whose trip became
   ineligible between the read and the write. `ConnectivityMonitor` plays no part in this.

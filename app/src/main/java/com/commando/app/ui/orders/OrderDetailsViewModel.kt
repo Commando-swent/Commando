@@ -429,6 +429,11 @@ class OrderDetailsViewModel(
     // Only a displayed dialog can hold a refresh to preserve its input.
     if (isLoading || session.ended || content?.isSaving == true) return
     if (content?.live == true && mutableRating.value.visible) return
+    val retainSettlement =
+        usesProvider &&
+            (content?.payment as? PaymentResult.Success)?.data?.settlement?.status?.let {
+              it != RefundStatus.CONFIRMED
+            } == true
     // Set before launching so rapid retries cannot start simultaneous loads.
     invalidateRatingRead()
     invalidatePaymentRead()
@@ -438,9 +443,19 @@ class OrderDetailsViewModel(
           val state = fetchOrder()
           currentCoroutineContext().ensureActive()
           if (endSessionIfChanged()) return@launch
-          mutableState.value = rememberDetails(state)
+          val refreshed =
+              if (retainSettlement && state is OrderDetailsUiState.Content && state.live)
+                  state.copy(
+                      payment = content!!.payment,
+                      refund =
+                          content.refund.takeUnless { it == RefundUiState.Loading }
+                              ?: RefundUiState.Hidden,
+                      paymentRefreshError = content.paymentRefreshError,
+                  )
+              else state
+          mutableState.value = rememberDetails(refreshed)
           if ((mutableState.value as? OrderDetailsUiState.Content)?.live == true) {
-            loadPayment()
+            loadPayment(loadRefund = !retainSettlement, reconcileSettlement = retainSettlement)
             loadSubmittedRating()
           }
         }

@@ -63,8 +63,10 @@ for a pending summary deletion and address the review feedback.
 
 Unpaid order expiry (#603) leaves reliability counters untouched. For paid Stripe cancellations,
 the grace period uses the trusted first `cancellationRequestedAt` on the private `stripeRefunds`
-record. Missing historical evidence carries no automatic late penalty. The refund writer owns the
-timestamp and preserves it across retries. Provider settlement time stays independent.
+record. If that field or private record is absent, historical cancellations use the final server
+`request.time`, preserving the previous grace-period policy. Present null, malformed or future
+timestamps block cancellation. The refund writer preserves the first timestamp across retries;
+provider settlement time stays independent. Missing historical acceptance events remain penalty-free.
 
 AI assistance: OpenAI Codex contributed this persistence implementation and documentation.
 

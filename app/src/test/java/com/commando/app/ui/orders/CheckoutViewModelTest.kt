@@ -161,6 +161,28 @@ class CheckoutViewModelTest {
   }
 
   @Test
+  fun successfulStartAcrossCutoffCannotPresentOrStartAgain() = runTest {
+    now = { Instant.EPOCH.plusMillis(testScheduler.currentTime) }
+    val stored = order.copy(paymentDueAt = Instant.EPOCH.plusMillis(100))
+    val provider = SandboxPayments(payments(stored = stored))
+    provider.startGate = CompletableDeferred()
+    val vm = viewModel(provider, stored)
+    runCurrent()
+    vm.pay()
+    runCurrent()
+    advanceTimeBy(100)
+    provider.startGate!!.complete(Unit)
+    runCurrent()
+    assertFalse(vm.canPresentProvider())
+    runCurrent()
+    assertTrue(vm.content().deadlinePassed)
+    assertEquals(PaymentStatus.PENDING, vm.content().status)
+    vm.pay()
+    runCurrent()
+    assertEquals(1, provider.attempts.size)
+  }
+
+  @Test
   fun failedCancellationAcrossCutoffPreservesDeadline() = runTest {
     now = { Instant.EPOCH.plusMillis(testScheduler.currentTime) }
     val stored = order.copy(paymentDueAt = Instant.EPOCH.plusMillis(100))

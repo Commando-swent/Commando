@@ -6,15 +6,20 @@ package com.commando.app.data.repository
 import com.commando.app.model.*
 import com.commando.app.model.OrderDecision.ACCEPT
 import com.commando.app.model.OrderDecision.REJECT
+import com.google.android.gms.tasks.Tasks
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
+import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.functions.FirebaseFunctionsException
+import com.google.firebase.functions.HttpsCallableReference
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import io.mockk.verify
 import java.time.Instant
 import kotlinx.coroutines.*
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -32,20 +37,18 @@ class OrderRepositoryFirestoreTest {
 
   @Test
   fun expiryDefaultTransportSendsOnlyOrderId() = runTest {
-    io.mockk.mockkObject(com.google.firebase.functions.FirebaseFunctions.Companion)
+    mockkObject(FirebaseFunctions.Companion)
     try {
-      val functions = mockk<com.google.firebase.functions.FirebaseFunctions>()
-      val callable = mockk<com.google.firebase.functions.HttpsCallableReference>()
-      every { com.google.firebase.functions.FirebaseFunctions.getInstance("europe-west6") } returns
-          functions
+      val functions = mockk<FirebaseFunctions>()
+      val callable = mockk<HttpsCallableReference>()
+      every { FirebaseFunctions.getInstance("europe-west6") } returns functions
       every { functions.getHttpsCallable("expireUnpaidOrder") } returns callable
-      every { callable.call(mapOf("orderId" to "b")) } returns
-          com.google.android.gms.tasks.Tasks.forResult(mockk())
+      every { callable.call(mapOf("orderId" to "b")) } returns Tasks.forResult(mockk())
       repository.createOrder(draft)
       assertTrue(repository.expireUnpaidOrder("b") is OrderResult.Success)
-      io.mockk.verify(exactly = 1) { callable.call(mapOf("orderId" to "b")) }
+      verify(exactly = 1) { callable.call(mapOf("orderId" to "b")) }
     } finally {
-      io.mockk.unmockkObject(com.google.firebase.functions.FirebaseFunctions.Companion)
+      unmockkObject(FirebaseFunctions.Companion)
     }
   }
 

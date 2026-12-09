@@ -160,13 +160,14 @@ function createPaymentService({ db, provider, now = Date.now }) {
 
   async function canPresent(orderId, reservation) {
     const [order, operation] = await db.getAll(orderRef(orderId), privatePaymentRef(orderId));
+    requireDeadlineOpen(order.data()?.paymentDueAt);
     return order.data()?.status === "ACCEPTED" && operation.data()?.operationId === reservation.operationId &&
       !operation.data()?.abandoned;
   }
 
   async function recoverIntent(orderId, reservation, mayCreate) {
     if (reservation.intentId) return provider.getPayment(reservation.intentId);
-    if (mayCreate && reservation.termsRevision !== undefined &&
+    if (mayCreate && !paymentDeadlineReached(reservation.paymentDueAt, now()) && reservation.termsRevision !== undefined &&
         now() - reservation.reservedAt < creationRetryWindowMs) {
       try {
         return await provider.createPayment(orderId, reservation, methods[reservation.method].stripeType);
@@ -233,7 +234,8 @@ function createPaymentService({ db, provider, now = Date.now }) {
     if (!["PENDING", "UNCERTAIN"].includes(payment.status)) return { status: payment.status };
     const operation = (await privatePaymentRef(orderId).get()).data();
     if (!operation) return { status: payment.status };
-    if (operation.abandoned || now() - operation.reservedAt >= creationRetryWindowMs) {
+    if (operation.abandoned || paymentDeadlineReached(order.paymentDueAt, now()) ||
+        now() - operation.reservedAt >= creationRetryWindowMs) {
       return abandonPayment(orderId, operation.operationId);
     }
     const intent = await recoverIntent(orderId, operation, false);
@@ -250,7 +252,7 @@ function createPaymentService({ db, provider, now = Date.now }) {
       if (current?.operationId !== operationId || !["PENDING", "UNCERTAIN"].includes(payment.data()?.status) ||
           order.data()?.status !== "ACCEPTED") return null;
       if (!current.abandoned) tx.update(stored.ref, { abandoned: true });
-      return current;
+      return { ...current, paymentDueAt: order.data().paymentDueAt };
     });
     if (!operation) return { status: (await publicPaymentRef(orderId).get()).data()?.status ?? null };
 

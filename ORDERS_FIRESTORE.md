@@ -74,7 +74,14 @@ behavior and never expire for nonpayment. A present malformed deadline fails dec
 At the deadline, the Commando can call `expireUnpaidOrder({orderId})` for a definitively unpaid
 accepted order. The transaction sets `expiredUnpaid: true`, releases trip counters and publishes
 requester `ORDER_EXPIRED` without a reliability write. Exact replay returns the stored result.
-Unresolved payments require reconciliation via #571, including late-capture refunds.
+The Commando first refreshes payment status to recover abandoned checkout via #571. Missing
+intent IDs require lookup; a definitive empty lookup releases versioned attempts only after the existing
+24-hour safety window. Unresolved payments and late-capture refunds block a new expiry.
+
+The order fake checks public payment identity, Stripe failure, refund absence and modeled settlement
+evidence. Its models do not contain private Stripe reservations or late-capture refund records,
+the trip open-order counter, or atomic expiry events. A matching FAILED Stripe fixture therefore
+assumes definitive provider recovery; Functions and production-rule tests verify those guarantees.
 
 Before activating enforcement, complete the existing Stripe checkout
 cutover (`paymentConfig/checkout.stripeRequired: true`) so direct SDK acceptance cannot create an

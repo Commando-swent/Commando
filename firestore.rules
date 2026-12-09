@@ -391,11 +391,12 @@ service cloud.firestore {
 
     function cancellationRefundMatchesAmount(orderId, refund, payment) {
       let path = /databases/$(database)/documents/orderSettlements/$(orderId);
-      return !existsAfter(path) ? refund.amountCents == payment.amountCents
-        : getAfter(path).data.status == "CONFIRMED"
-          && getAfter(path).data.capturedCents == payment.amountCents
-          && refund.amountCents == getAfter(path).data.finalAmountCents
-          && payment.amountCents == refund.amountCents + getAfter(path).data.refundedCents;
+      let settlement = getAfter(path);
+      return settlement == null ? refund.amountCents == payment.amountCents
+        : settlement.data.status == "CONFIRMED"
+          && settlement.data.capturedCents == payment.amountCents
+          && refund.amountCents == settlement.data.finalAmountCents
+          && payment.amountCents == refund.amountCents + settlement.data.refundedCents;
     }
 
     function refundMatchesPayment(orderId, refund, payment, order) {
@@ -429,15 +430,14 @@ service cloud.firestore {
 
     function isLateCancellation(orderId) {
       let path = /databases/$(database)/documents/orderEvents/$(orderId + "_ORDER_ACCEPTED");
-      let payment = /databases/$(database)/documents/payments/$(orderId);
-      let refund = /databases/$(database)/documents/stripeRefunds/$(orderId);
-      let paid = exists(payment) && get(payment).data.get("provider", "") == "stripe"
-        && get(payment).data.status == "CONFIRMED";
-      let requestedAt = paid
-        ? (exists(refund) ? get(refund).data.get("cancellationRequestedAt", null) : null)
-        : request.time;
+      let payment = get(/databases/$(database)/documents/payments/$(orderId));
+      let paid = payment != null && payment.data.get("provider", "") == "stripe"
+        && payment.data.status == "CONFIRMED";
+      let refund = paid ? get(/databases/$(database)/documents/stripeRefunds/$(orderId)) : null;
+      let requestedAt = refund != null ? refund.data.get("cancellationRequestedAt", request.time) : request.time;
+      // Null means invalid evidence, never an early cancellation. Absence alone uses request.time.
       return requestedAt is timestamp && requestedAt <= request.time
-        && exists(path) && requestedAt >= cancellationGraceEnds(orderId);
+        ? exists(path) && requestedAt >= cancellationGraceEnds(orderId) : null;
     }
 
     function reliabilityCountersIncrement(ownerId, completed) {
@@ -468,14 +468,15 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/trips/$(before.tripId)).data.ownerId == ownerId
         && request.auth.uid == (completed ? before.requesterId : ownerId)
         && (completed || (before.status == "ACCEPTED" && after.status == "CANCELLED"
-          && isLateCancellation(orderId)))
+          && isLateCancellation(orderId) == true))
         && witness.keys().hasAll(["lastOrderId"]) && witness.keys().hasOnly(["lastOrderId"])
         && witness.lastOrderId == orderId && reliabilityCountersIncrement(ownerId, completed);
     }
 
     function recordsReliability(orderId, order, completed) {
       let owner = get(/databases/$(database)/documents/trips/$(order.tripId)).data.ownerId;
-      return getAfter(/databases/$(database)/documents/reliabilitySummaryWrites/$(owner)).data.lastOrderId == orderId
+      let witness = getAfter(/databases/$(database)/documents/reliabilitySummaryWrites/$(owner));
+      return witness != null && witness.data.lastOrderId == orderId
         && reliabilityCountersIncrement(owner, completed);
     }
 
@@ -628,10 +629,10 @@ service cloud.firestore {
         && paidCancellationAllowed(orderId, resource.data)
         && movesOpenOrderCount(resource.data.tripId, orderId, -1)
         && hasCancellationEvents(orderId, resource.data)
-        && ((!isLateCancellation(orderId)
-          && (!exists(/databases/$(database)/documents/orderEvents/$(orderId + "_ORDER_ACCEPTED"))
-            || get(/databases/$(database)/documents/orderEvents/$(orderId + "_ORDER_ACCEPTED")).data.occurredAt <= request.time))
-          || recordsReliability(orderId, resource.data, false));
+        && (recordsReliability(orderId, resource.data, false)
+          || (isLateCancellation(orderId) == false
+            && (!exists(/databases/$(database)/documents/orderEvents/$(orderId + "_ORDER_ACCEPTED"))
+              || get(/databases/$(database)/documents/orderEvents/$(orderId + "_ORDER_ACCEPTED")).data.occurredAt <= request.time)));
 
       allow update: if isCampusVerified()
         && !(resource.data.status == "PENDING" && request.resource.data.status == "ACCEPTED")

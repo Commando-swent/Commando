@@ -23,19 +23,23 @@ async function expireUnpaidOrder(db, uid, orderId, now = Date.now) {
     requireCondition(order.status === "ACCEPTED" && paymentDeadlineReached(order.paymentDueAt, now()),
       "failed-precondition", "This order cannot expire yet.");
 
-    const [paymentDoc, attemptDoc, refund, settlement] = await tx.getAll(
+    const [paymentDoc, attemptDoc, refund, settlement, lateRefund] = await tx.getAll(
       db.doc(`payments/${orderId}`), db.doc(`stripePayments/${orderId}`),
-      db.doc(`refunds/${orderId}`), db.doc(`orderSettlements/${orderId}`));
+      db.doc(`refunds/${orderId}`), db.doc(`orderSettlements/${orderId}`),
+      db.doc(`stripeLateCaptureRefunds/${orderId}`));
     const payment = paymentDoc.data();
     const attempt = attemptDoc.data();
-    // The existing Stripe reconciler writes FAILED only for a canceled intent.
-    const canceled = payment?.status === "FAILED" && payment.provider === "stripe" &&
+    // FAILED may mean a canceled intent, a definitively missing intent, or a late capture.
+    // Only recovery's released attempts without any refund/settlement evidence may expire.
+    const released = payment?.status === "FAILED" && payment.provider === "stripe" &&
       payment.orderId === orderId && payment.requesterId === order.requesterId &&
       ["CARD", "TWINT"].includes(payment.method) &&
       Number.isSafeInteger(payment.amountCents) && payment.amountCents > 0 &&
-      validDocumentId(attempt?.operationId) && validDocumentId(attempt.intentId) &&
+      validDocumentId(attempt?.operationId) && (validDocumentId(attempt.intentId) ||
+        (attempt.intentId === undefined && attempt.abandoned === true &&
+          Number.isSafeInteger(attempt.termsRevision) && attempt.termsRevision >= 0)) &&
       attempt.method === payment.method && attempt.amountCents === payment.amountCents;
-    requireCondition(((!payment && !attempt) || canceled) && !refund.exists && !settlement.exists,
+    requireCondition(((!payment && !attempt) || released) && !refund.exists && !settlement.exists && !lateRefund.exists,
       "failed-precondition", "Refresh payment status before closing this order.");
 
     requireCondition(Number.isSafeInteger(trip.openOrderCount) && trip.openOrderCount > 0,

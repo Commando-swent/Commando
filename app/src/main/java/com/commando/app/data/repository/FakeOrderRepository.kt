@@ -12,6 +12,7 @@ import com.commando.app.model.PaymentStatus
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
 import com.commando.app.model.authorizesHandoff
+import com.commando.app.model.matchesOrder
 import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -219,12 +220,21 @@ class FakeOrderRepository(
     if (order.expiredUnpaid) return@withSession OrderResult.Success(order.snapshot())
     val payment = paymentRepository?.getPayment(orderId) ?: PaymentResult.Success(null)
     if (currentUserId() != uid) return@withSession OrderResult.Error(OrderError.NotAuthenticated)
+    val refund = paymentRepository?.getRefund(orderId) ?: PaymentResult.Success(null)
+    if (currentUserId() != uid) return@withSession OrderResult.Error(OrderError.NotAuthenticated)
     if (
         orders[orderId] != order ||
             order.status != OrderStatus.ACCEPTED ||
             order.paymentDueAt?.let { now() >= it } != true ||
             payment !is PaymentResult.Success ||
-            payment.data?.status.let { it != null && it != PaymentStatus.FAILED }
+            refund != PaymentResult.Success(null) ||
+            payment.data?.let {
+              it.status != PaymentStatus.FAILED ||
+                  it.provider != "stripe" ||
+                  !it.matchesOrder(order) ||
+                  it.settlement != null ||
+                  it.finalAmountCents != null
+            } == true
     )
         return@withSession OrderResult.Error(OrderError.ExpiryUnavailable)
     val closed = order.copy(status = OrderStatus.CANCELLED, expiredUnpaid = true)

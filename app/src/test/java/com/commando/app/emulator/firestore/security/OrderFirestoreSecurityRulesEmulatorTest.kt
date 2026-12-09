@@ -5,11 +5,6 @@ package com.commando.app.emulator.firestore.security
 // Claude Code; order intent reuse (#620): Claude Code.
 // AI assistance: OpenAI Codex for payment deadline rules regressions (#603).
 import com.commando.app.data.repository.*
-import com.commando.app.data.repository.FirebaseOrderFirestoreDataSource
-import com.commando.app.data.repository.NEWEST_ORDER_FIRST
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderRepositoryFirestore
-import com.commando.app.data.repository.OrderResult
 import com.commando.app.model.*
 import com.commando.app.model.OrderDecision.ACCEPT
 import com.commando.app.model.OrderDecision.REJECT
@@ -1649,33 +1644,52 @@ class OrderFirestoreSecurityRulesEmulatorTest {
 
   @Test fun delayedRefundKeepsAnEarlyCancellationFree() = paidCancellationAt(1, false)
 
+  @Test fun legacyRefundWithoutTrustedRequestTimeKeepsLatePenalty() = paidCancellationAt(null, true)
+
   @Test
-  fun legacyRefundWithoutTrustedRequestTimeCarriesNoPenalty() = paidCancellationAt(null, false)
+  fun legacyPrivateRefundWithoutTrustedRequestTimeKeepsLatePenalty() =
+      paidCancellationAt(null, true, storedLegacy = true)
+
+  @Test
+  fun earlyLegacyRefundWithoutTrustedRequestTimeRemainsFree() = paidCancellationAt(null, false)
 
   @Test fun latePaidCancellationIsCountedOnce() = paidCancellationAt(600, true)
 
-  private fun paidCancellationAt(seconds: Long?, late: Boolean) =
+  @Test fun malformedCancellationTimestampIsDenied() = invalidCancellationTimestamp("invalid")
+
+  @Test fun nullCancellationTimestampIsDenied() = invalidCancellationTimestamp(null)
+
+  @Test
+  fun futureCancellationTimestampIsDenied() =
+      invalidCancellationTimestamp(Timestamp(Instant.now().plusSeconds(86_400)))
+
+  private fun invalidCancellationTimestamp(value: Any?) =
       withReliability { owner, requester, order ->
         seedStripeHandoffPayment(requester, order.id)
-        createDocumentAsOwner(
-            "refunds",
-            order.id,
-            mapOf(
-                "operationId" to "refund-${order.id}",
-                "orderId" to order.id,
-                "paymentId" to order.id,
-                "requesterId" to order.requesterId,
-                "requestedBy" to owner.auth.currentUser!!.uid,
-                "amountCents" to order.totalCents,
-                "status" to "CONFIRMED",
-                "updatedAt" to Timestamp.now(),
-            ),
+        seedCancellationRefund(owner, order)
+        createDocumentAsOwner("stripeRefunds", order.id, mapOf("cancellationRequestedAt" to value))
+        val trip = owner.firestore.collection("trips").document(order.tripId)
+        val before = trip.get(Source.SERVER).await().data
+        assertEquals(
+            OrderResult.Error(OrderError.PermissionDenied),
+            orders(owner).cancelAcceptedOrder(order.id),
         )
-        if (seconds != null)
+        assertPermissionDenied { writeDecision(owner, order.id, "CANCELLED") }
+        assertEquals(OrderResult.Success(order), orders(owner).getOrderById(order.id))
+        assertEquals(before, trip.get(Source.SERVER).await().data)
+        assertFalse(reliability(owner).get(Source.SERVER).await().exists())
+      }
+
+  private fun paidCancellationAt(seconds: Long?, late: Boolean, storedLegacy: Boolean = false) =
+      withReliability(late = seconds != null || late) { owner, requester, order ->
+        seedStripeHandoffPayment(requester, order.id)
+        seedCancellationRefund(owner, order)
+        if (seconds != null || storedLegacy)
             createDocumentAsOwner(
                 "stripeRefunds",
                 order.id,
-                mapOf("cancellationRequestedAt" to Timestamp(seconds, 0)),
+                if (seconds == null) emptyMap()
+                else mapOf("cancellationRequestedAt" to Timestamp(seconds, 0)),
             )
         repeat(2) { assertTrue(orders(owner).cancelAcceptedOrder(order.id) is OrderResult.Success) }
         assertEquals(
@@ -1683,6 +1697,22 @@ class OrderFirestoreSecurityRulesEmulatorTest {
             reliability(owner).get(Source.SERVER).await().data,
         )
       }
+
+  private fun seedCancellationRefund(owner: EmulatorClient, order: Order) =
+      createDocumentAsOwner(
+          "refunds",
+          order.id,
+          mapOf(
+              "operationId" to "refund-${order.id}",
+              "orderId" to order.id,
+              "paymentId" to order.id,
+              "requesterId" to order.requesterId,
+              "requestedBy" to owner.auth.currentUser!!.uid,
+              "amountCents" to order.totalCents,
+              "status" to "CONFIRMED",
+              "updatedAt" to Timestamp.now(),
+          ),
+      )
 
   @Test
   fun cancellationNineMinutesAfterAcceptancePreservesCounters() =

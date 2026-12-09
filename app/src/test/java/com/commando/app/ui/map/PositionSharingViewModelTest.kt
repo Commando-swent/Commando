@@ -526,6 +526,32 @@ class PositionSharingViewModelTest {
   }
 
   @Test
+  fun changingVisibilityAfterAReconnectKeepsTheResumedTrip() = modelTest {
+    val model = model()
+    model.start(true)
+    runCurrent()
+    owned.value = TripResult.Error(TripError.NetworkError)
+    cycle(2)
+    val earlier = trip.copy(id = "earlier", scheduledAt = trip.scheduledAt.minusSeconds(1800))
+    owned.value = TripResult.Success(listOf(earlier, trip))
+    cycle(2)
+    assertEquals("trip", positions.tripId)
+    // Turning on nearby discovery restarts the loop; it stays on the resumed trip.
+    model.setDiscoveryEnabled(true)
+    runCurrent()
+    assertEquals(DiscoverySharingState.DISCOVERABLE, model.discoveryState.value)
+    assertEquals(1, positions.discoveryWrites)
+    assertEquals("trip", positions.tripId)
+    cycle()
+    assertEquals("trip", positions.tripId)
+    // Only a new start by the owner returns to the next trip.
+    model.stop().await()
+    model.start(true)
+    runCurrent()
+    assertEquals("earlier", positions.tripId)
+  }
+
+  @Test
   fun aNewStartThatBeginsOfflinePublishesTheOwnersCurrentTrip() = modelTest {
     val model = model()
     model.start(true)

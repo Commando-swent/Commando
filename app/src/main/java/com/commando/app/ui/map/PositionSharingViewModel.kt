@@ -74,6 +74,13 @@ class PositionSharingViewModel(
   private var dirty = false
   private var discoveryConsent = false
   private var sharedTripId: String? = null
+  /** The trip last published successfully in this sharing session. */
+  private var lastTripId: String? = null
+  /**
+   * After a connection loss, the trip this sharing session stays on (#622). It survives a restart
+   * of the publication loop by [setDiscoveryEnabled]; [start] and a stop clear it.
+   */
+  private var pinnedTripId: String? = null
 
   init {
     viewModelScope.launch { sessionChanges.collect { if (session.hasEnded(it)) stop().await() } }
@@ -87,6 +94,8 @@ class PositionSharingViewModel(
         discoveryConsent = false
         worker?.cancelAndJoin()
         worker = null
+        lastTripId = null
+        pinnedTripId = null
         if (!permissionGranted) {
           if (dirty && !cleanup()) return@withLock
           mutableState.value = PositionSharingState.Failed(SharingFailureReason.PERMISSION)
@@ -130,6 +139,8 @@ class PositionSharingViewModel(
     discoveryConsent = false
     worker?.cancelAndJoin()
     worker = null
+    lastTripId = null
+    pinnedTripId = null
     if (dirty) cleanup()
     else {
       mutableDiscovery.value = DiscoverySharingState.UNAVAILABLE
@@ -140,9 +151,6 @@ class PositionSharingViewModel(
 
   private suspend fun publishWhileActive() {
     var failure: SharingFailureReason? = null
-    var lastTripId: String? = null
-    // After a connection loss, sharing stays on the trip last published successfully (#622).
-    var pinnedTripId: String? = null
     try {
       while (currentCoroutineContext().isActive) {
         val result = trips.getMyTrips()

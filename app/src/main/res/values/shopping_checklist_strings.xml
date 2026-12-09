@@ -8,11 +8,16 @@
     <string name="shopping_checklist_error">Something went wrong while loading the shopping list.</string>
     <string name="shopping_checklist_retry">Retry</string>
     <string name="shopping_checklist_save_error">This item could not be saved. Please try again.</string>
+    <string name="shopping_checklist_paid_total">Confirmed paid total: %1$s</string>
     <plurals name="shopping_checklist_progress">
         <item quantity="one">%1$d of %2$d purchased</item>
         <item quantity="other">%1$d of %2$d purchased</item>
     </plurals>
-    <string name="shopping_checklist_quantity">Qty %1$d</string>
+    <string name="shopping_checklist_quantity_and_price">Qty %1$d · %2$s each</string>
+    <plurals name="shopping_checklist_item_description">
+        <item quantity="one">%1$s, quantity %2$d, %3$s each, %4$d purchased</item>
+        <item quantity="other">%1$s, quantity %2$d, %3$s each, %4$d purchased</item>
+    </plurals>
     <string name="shopping_checklist_syncing">Syncing</string>
     <string name="shopping_checklist_overridden">Some items changed while you were offline, so your changes to them were not saved. Their latest state is shown.</string>
 </resources>

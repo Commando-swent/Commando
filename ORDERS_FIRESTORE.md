@@ -170,6 +170,11 @@ product ID's hash, a positive integer quantity and a server timestamp.
 
 ## Paid multi-store shopping progress (#593)
 
+The old `shoppingChecklists/{tripId}/items/*` documents stay stored but are ignored; rules now keep
+them readable to the trip owner and deny every write. This deliberately
+resets visible progress at rollout: product totals cannot be assigned safely to individual paid order
+lines, and migrating them could mark a late-confirmed quantity as purchased.
+
 Per-order-line progress is written only by `setShoppingChecklistPurchased`:
 
 - `shoppingChecklists/{tripId}/lineGroups/{itemKey}`, where `itemKey` is lowercase SHA-256 of the

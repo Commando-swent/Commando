@@ -5,7 +5,6 @@ import com.commando.app.data.repository.*
 import com.commando.app.data.repository.OrderError
 import com.commando.app.data.repository.OrderRepositoryFirestore
 import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.ShoppingChecklistRepositoryFirestore
 import com.commando.app.data.repository.TripError.*
 import com.commando.app.data.repository.TripRepositoryFirestore
 import com.commando.app.data.repository.TripResult
@@ -312,23 +311,6 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
       // A status that no longer matches is neither written nor reported as open orders.
       val stale = firestore.transitionTrip(trip, "IN_PROGRESS", "COMPLETED", true)!!
       assertEquals(false to false, stale.written to stale.ordersOpen)
-    }
-  }
-
-  @Test
-  fun owner_keepsUsingTheShoppingChecklistAfterCloseAndComplete() = runTest {
-    withClients("owner" to true) { (owner) ->
-      val trip = publish(owner, "PUBLISHED")
-      val checklist =
-          ShoppingChecklistRepositoryFirestore({ owner.auth.currentUser?.uid }, owner.firestore)
-      val item = ShoppingChecklistItem("milk", "Milk", requiredQuantity = 2, purchased = false)
-      for (status in listOf("IN_PROGRESS", "COMPLETED")) {
-        updateDocumentAsOwner("trips/$trip", mapOf("status" to status))
-        val saved = checklist.setPurchased(trip, item, purchased = true)
-        assertTrue("$status save", saved is OrderResult.Success)
-        val progress = checklist.getPurchasedQuantities(trip) as OrderResult.Success
-        assertEquals(status, mapOf("milk" to 2L), progress.data)
-      }
     }
   }
 

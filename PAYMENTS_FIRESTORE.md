@@ -187,8 +187,9 @@ event writes `CONFIRMED`. Status reads and PaymentSheet completion can request a
 
 `startStripePayment` blocks unresolved reservations without `termsRevision` before contacting Stripe.
 Confirmed status, historical reads, verified webhook reconciliation and cancellation of known intents
-remain available. Without an `intentId`, retain the original operation ID and pending or uncertain
-status. Contact support for recovery under #571. Checkout cannot recreate the intent to recover it.
+remain available. Without an `intentId`, recovery looks up the original provider intent and
+retains the pending or uncertain status if its outcome cannot be proved. Checkout does not
+recreate an unversioned intent.
 
 `orderSettlements/{orderId}` is participant-readable and server-writable.
 It stores the order and requester IDs, agreed revision, captured cents, final
@@ -223,3 +224,21 @@ never returned as a cancellation refund.
    from older builds. Order rejection remains available. The updated Android
    build uses the negotiation callable for acceptance and Stripe for checkout.
    Do not enable #587 while the compatibility window is still open.
+
+## Recovering checkout and paying delivered orders (#571)
+
+AI assistance: OpenAI Codex.
+
+A requester can abandon a Stripe attempt from checkout. The backend first marks the
+reservation as abandoned to stop presenting a new client secret. If the provider response
+did not contain an intent ID, the backend retries the original creation key inside the safe
+23-hour window or finds the original intent by its metadata. Participant status refreshes
+also reconcile expired attempts. Processing intents and attempts whose existence Stripe
+cannot resolve keep blocking cancellation. After the safe window, a missing lookup never
+causes another creation. A failed, provider-cancelled attempt may be replaced by checkout.
+
+If a verified success reaches an already cancelled order without an ordinary cancellation
+refund, the backend refunds the full capture through the reserved operation in
+`stripeLateCaptureRefunds/{orderId}`. Only the backend can read or write it. Webhook retries and
+refund events reconcile the same operation. A terminal provider failure or a missing result
+after the idempotency window requires manual reconciliation in Stripe.

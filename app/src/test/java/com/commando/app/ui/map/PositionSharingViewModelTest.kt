@@ -244,7 +244,14 @@ class PositionSharingViewModelTest {
   @Test
   fun inProgressTripIsPreferredOverAFuturePublishedTrip() = modelTest {
     owned.value =
-        TripResult.Success(listOf(trip, trip.copy(id = "active", status = TripStatus.IN_PROGRESS)))
+        TripResult.Success(
+            listOf(
+                trip,
+                // Another owner's trip is never shared, even in progress.
+                trip.copy(id = "theirs", ownerId = "someone", status = TripStatus.IN_PROGRESS),
+                trip.copy(id = "active", status = TripStatus.IN_PROGRESS),
+            )
+        )
     val model = model()
     model.start(true)
     runCurrent()
@@ -499,8 +506,12 @@ class PositionSharingViewModelTest {
     // Both trips are still eligible, but the new one departs earlier.
     val earlier = trip.copy(id = "earlier", scheduledAt = trip.scheduledAt.minusSeconds(1800))
     owned.value = TripResult.Success(listOf(earlier, trip))
+    // A first publication that fails offline keeps the same trip pinned.
+    positions.offlineOnce = true
+    cycle()
+    assertEquals(2, positions.attempts.size)
     // The resumed trip keeps the share on the following cycles too.
-    for (attempts in 2..3) {
+    for (attempts in 3..4) {
       cycle()
       assertEquals(PositionSharingState.Live, model.uiState.value)
       assertEquals(0, positions.stops)
@@ -511,7 +522,7 @@ class PositionSharingViewModelTest {
     owned.value = TripResult.Success(listOf(earlier, trip.copy(status = TripStatus.COMPLETED)))
     cycle()
     assertEquals(PositionSharingState.Failed(SharingFailureReason.NO_TRIP), model.uiState.value)
-    assertEquals(3, positions.attempts.size)
+    assertEquals(4, positions.attempts.size)
   }
 
   @Test

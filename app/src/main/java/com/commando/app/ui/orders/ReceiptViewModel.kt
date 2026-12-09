@@ -13,6 +13,7 @@ import com.commando.app.data.repository.ReceiptRepository
 import com.commando.app.model.OrderStatus
 import com.commando.app.model.ProfilePhotoSource
 import com.commando.app.ui.session.SessionGuard
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -145,7 +146,7 @@ class ReceiptViewModel(
   fun beginPhotoSelection(): String? {
     val current = activeContent() ?: return null
     if (!current.canAttachReceipt() || state.value.loading || state.value.saving) return null
-    return java.util.UUID.randomUUID().toString().also { selectionToken = it }
+    return UUID.randomUUID().toString().also { selectionToken = it }
   }
 
   /** Consumes the picker token and rechecks current eligibility immediately before the write. */

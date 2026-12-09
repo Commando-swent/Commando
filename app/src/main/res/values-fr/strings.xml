@@ -201,6 +201,10 @@
     <string name="create_trip_date_today">Aujourd’hui, %1$s</string>
     <string name="create_trip_date_tomorrow">Demain, %1$s</string>
     <string name="create_trip_published">Trajet publié</string>
+    <string name="create_trip_overlap_title">Vous avez déjà un trajet à ce moment-là</string>
+    <string name="create_trip_overlap_message">Ce trajet chevauche un autre trajet que vous avez publié. Vous pouvez le publier quand même ou revenir pour le modifier.</string>
+    <string name="create_trip_overlap_publish_anyway">Publier quand même</string>
+    <string name="create_trip_overlap_go_back">Retour</string>
     <string name="home_next_trip">Votre prochain trajet</string>
     <string name="home_your_trip">Votre trajet</string>
     <string name="home_trip_today">AUJOURD’HUI</string>
@@ -239,6 +243,7 @@
         <item quantity="other">%1$d articles</item>
     </plurals>
     <string name="my_trips_title">Mes trajets</string>
+    <string name="my_trips_past_title">Trajets passés</string>
     <string name="my_trips_subtitle">Les trajets que vous avez publiés.</string>
     <string name="my_trips_loading">Chargement de vos trajets</string>
     <string name="my_trips_empty">Aucun trajet publié pour le moment.</string>

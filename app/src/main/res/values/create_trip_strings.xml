@@ -47,4 +47,8 @@
     <string name="create_trip_date_today">Today, %1$s</string>
     <string name="create_trip_date_tomorrow">Tomorrow, %1$s</string>
     <string name="create_trip_published">Trip published</string>
+    <string name="create_trip_overlap_title">You already have a trip at this time</string>
+    <string name="create_trip_overlap_message">This trip overlaps another trip you have published. You can publish it anyway or go back and change it.</string>
+    <string name="create_trip_overlap_publish_anyway">Publish anyway</string>
+    <string name="create_trip_overlap_go_back">Go back</string>
 </resources>

@@ -13,6 +13,8 @@
         <item quantity="other">%1$d+ RESULTS FOR “%2$s”</item>
     </plurals>
     <string name="catalogue_load_more_error">Couldn’t load more products.</string>
+    <string name="catalogue_offline">You are offline. Your basket is kept; search and more products come back online.</string>
+    <string name="catalogue_pending_order">An order for this run may already be sent. Continue to confirm it; the basket is locked until then.</string>
     <string name="catalogue_loading_more">Loading more products…</string>
     <string name="catalogue_loading">LOADING PRODUCTS…</string>
     <string name="catalogue_add">Add %1$s to order</string>

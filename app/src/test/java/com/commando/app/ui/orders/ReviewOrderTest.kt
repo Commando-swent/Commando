@@ -3,6 +3,7 @@ package com.commando.app.ui.orders
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.lifecycle.SavedStateHandle
 import com.commando.app.data.repository.*
 import com.commando.app.data.repository.FakeOrderRepository
 import com.commando.app.data.repository.OrderError
@@ -36,7 +37,7 @@ class ReviewOrderTest {
   private fun show(repository: OrderRepository = fake, displayedTrip: Trip = trip) {
     shared.addItem(OrderItem("milk", "Milk", 220, 2))
     shared.updateCommission(150)
-    vm = ReviewOrderViewModel(repository, shared)
+    vm = ReviewOrderViewModel(repository, shared, intents = OrderIntents(SavedStateHandle(), null))
     compose.setContent {
       SampleAppTheme {
         ReviewOrderRoute(
@@ -102,6 +103,26 @@ class ReviewOrderTest {
   }
 
   @Test
+  fun multiStoreBasketNamesEachStoreAndSubmitsStoreScopedProductIds() {
+    shared.addItem(OrderItem("migros:1", "Oat drink", 220, 1))
+    shared.addItem(OrderItem("coop:1", "Oat drink", 210, 1))
+    shared.updateCommission(150)
+    vm = ReviewOrderViewModel(fake, shared, intents = OrderIntents(SavedStateHandle(), null))
+    val multi = trip.copy(storeIds = listOf("migros", "coop"))
+    compose.setContent { SampleAppTheme { ReviewOrderRoute(vm, multi, {}, {}, events::add) } }
+    compose.onNodeWithText("Migros, Coop").assertExists()
+    compose.onNodeWithText("Migros").assertExists()
+    compose.onNodeWithText("Coop").assertExists()
+    compose.onNodeWithTag(ReviewOrderTags.SUBMIT).performClick()
+    compose.runOnIdle {
+      assertEquals(
+          listOf("migros:1", "coop:1"),
+          vm.uiState.value.order!!.items.map { it.productId },
+      )
+    }
+  }
+
+  @Test
   fun staleQuantityActionCannotRestoreARemovedItemOrChangeOtherItems() {
     show()
     compose.runOnIdle {
@@ -131,9 +152,12 @@ class ReviewOrderTest {
     var calls = 0
     val repo =
         object : OrderRepository by fake {
-          override suspend fun createOrder(draft: OrderDraft): OrderResult<Order> {
+          override suspend fun createOrder(
+              draft: OrderDraft,
+              intentId: String?,
+          ): OrderResult<Order> {
             calls++
-            return fake.createOrder(draft)
+            return fake.createOrder(draft, intentId)
           }
         }
     show(repo) // Adds milk: six different products, including a quantity of two.
@@ -214,7 +238,11 @@ class ReviewOrderTest {
     fake.forcedError = OrderError.Unknown
     show()
     compose.onNodeWithTag(ReviewOrderTags.SUBMIT).performClick()
-    compose.onNodeWithTag(ReviewOrderTags.ERROR).assertExists()
+    // Unknown may follow a commit: the basket is locked with Retry instead of an error (#620).
+    compose
+        .onNodeWithTag(ReviewOrderTags.HELP)
+        .assertTextContains("We could not confirm", substring = true)
+    compose.onNodeWithTag(ReviewOrderTags.SUBMIT).assertTextContains("Retry saving")
     compose.runOnIdle {
       assertEquals(2, shared.draft.value.items.single().quantity)
       fake.forcedError = null
@@ -235,10 +263,13 @@ class ReviewOrderTest {
     var calls = 0
     val repo =
         object : OrderRepository by fake {
-          override suspend fun createOrder(draft: OrderDraft): OrderResult<Order> {
+          override suspend fun createOrder(
+              draft: OrderDraft,
+              intentId: String?,
+          ): OrderResult<Order> {
             calls++
             gate.await()
-            return fake.createOrder(draft)
+            return fake.createOrder(draft, intentId)
           }
         }
     show(repo)

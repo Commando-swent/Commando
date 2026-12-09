@@ -19,7 +19,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -31,6 +33,9 @@ import com.commando.app.data.repository.OrderError
 import com.commando.app.model.MAX_ORDER_PRODUCTS
 import com.commando.app.model.OrderItem
 import com.commando.app.model.Trip
+import com.commando.app.ui.catalogue.chainName
+import com.commando.app.ui.trips.localizedPlaceName
+import com.commando.app.ui.trips.tripStoreNames
 
 /** Gap between an item and its details (#490), below the 8dp gap between items. */
 private val ITEM_DETAILS_SPACING = 4.dp
@@ -41,6 +46,7 @@ object ReviewOrderTags {
   const val ERROR = "order_error"
   const val TOTAL = "order_total"
   const val BROWSE = "order_browse_trips"
+  const val HELP = "order_help"
 }
 
 /**
@@ -119,7 +125,9 @@ private fun ReviewHeader(state: ReviewOrderState, onBack: () -> Unit) {
 @Composable
 private fun ReviewError(state: ReviewOrderState) {
   if (
-      state.order != null || (state.error == null && state.tripMatches && !state.hasTooManyProducts)
+      state.order != null ||
+          state.uncertain ||
+          (state.error == null && state.tripMatches && !state.hasTooManyProducts)
   )
       return
   Text(
@@ -152,10 +160,10 @@ private fun reviewErrorMessage(state: ReviewOrderState): Int {
 private fun ReviewTrip(trip: Trip, subtitle: String?) {
   val c = MaterialTheme.colorScheme
   Panel(c.primaryContainer) {
-    Label(trip.store.name, 16, true, c.onPrimaryContainer)
+    Label(tripStoreNames(trip), 16, true, c.onPrimaryContainer)
     Label(subtitle ?: trip.scheduledAt.toString(), 12, color = c.onPrimaryContainer)
     Label(
-        stringResource(R.string.order_handoff, trip.handoffLocation.name),
+        stringResource(R.string.order_handoff, localizedPlaceName(trip.handoffLocation)),
         12,
         color = c.onPrimaryContainer,
     )
@@ -193,12 +201,15 @@ private fun ReviewItems(
     }
   } else {
     Label(R.string.order_items, 11, color = c.onSurfaceVariant)
+    // Each row names its chain once the basket spans several stores of a multi-store trip.
+    val multiStore = state.draft.items.distinctBy { productStoreId(it.productId) }.size > 1
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
       state.draft.items.forEach { item ->
         key(item.productId) {
           // Item and its details form one group, closer than two items are to each other.
           Column(verticalArrangement = Arrangement.spacedBy(ITEM_DETAILS_SPACING)) {
-            ProductRow(item, state.editable, onQuantity)
+            val store = if (multiStore) chainName(productStoreId(item.productId)) else null
+            ProductRow(item, store, state.editable, onQuantity)
             itemDetails(item, state.editable)
           }
         }
@@ -263,7 +274,8 @@ private fun ReviewFooter(
   val enabled =
       order != null ||
           error is OrderError.AlreadyDecided ||
-          (state.editable && (empty || state.canSubmit))
+          (state.editable && empty) ||
+          (!state.offline && (state.canRetryIntent || (state.editable && state.canSubmit)))
   Column(
       Modifier.fillMaxWidth()
           .background(c.surfaceContainerLowest)
@@ -301,9 +313,17 @@ private fun ReviewFooter(
       if (state.saving) ReviewSavingIndicator()
       Text(stringResource(reviewActionTitle(state)), style = MaterialTheme.typography.labelLarge)
     }
-    Label(
-        if (isDemo) R.string.order_submit_help else R.string.order_persistent_help,
-        11,
+    Text(
+        stringResource(
+            when {
+              order != null || empty -> null
+              state.uncertain -> R.string.order_uncertain_help
+              state.offline -> R.string.order_offline_help
+              else -> null
+            } ?: if (isDemo) R.string.order_submit_help else R.string.order_persistent_help
+        ),
+        Modifier.testTag(ReviewOrderTags.HELP).semantics { liveRegion = LiveRegionMode.Polite },
+        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, lineHeight = 15.4.sp),
         color = c.onSurfaceVariant,
     )
   }
@@ -327,6 +347,7 @@ private fun ReviewSavingIndicator() {
 @Composable
 private fun ProductRow(
     item: OrderItem,
+    store: String?,
     enabled: Boolean,
     onQuantity: (String, Int) -> Unit,
 ) {
@@ -341,6 +362,7 @@ private fun ProductRow(
     OrderIcon(R.drawable.order_bag, 24)
     Column(Modifier.weight(1f)) {
       Label(item.name, 15, true)
+      store?.let { Label(it, 12, color = c.onSurfaceVariant) }
       Label(stringResource(R.string.order_each, money(item.unitPriceCents)), 12, true, c.primary)
     }
     Row(

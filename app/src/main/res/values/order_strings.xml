@@ -18,6 +18,8 @@
     <string name="order_sent">Your order is sent</string>
     <string name="order_view">View my orders</string>
     <string name="order_persistent_help">Orders are saved to your account.</string>
+    <string name="order_offline_help">You are offline. Your basket is kept; send it once you are back online.</string>
+    <string name="order_uncertain_help">We could not confirm your order. It may already be sent: retry to check, it will not be sent twice.</string>
     <string name="order_submit_help">Demo only · orders stay in memory</string>
     <string name="order_failure_help">Your items are kept. Correct your order or retry.</string>
     <string name="order_increase">Increase %1$s quantity</string>

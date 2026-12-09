@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import com.commando.app.R
 import com.commando.app.model.Location
 import com.commando.app.model.TripLocations
+import com.commando.app.ui.trips.localizedPlaceName
 
 /** Test tags of [UsualDeliveryLocationScreen] and the Profile row that opens it. */
 object UsualDeliveryLocationTestTags {
@@ -63,7 +64,11 @@ fun UsualDeliveryLocationScreen(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(10.dp),
           ) {
-            Text(point.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            Text(
+                localizedPlaceName(point),
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium,
+            )
             if (selected)
                 Text(
                     stringResource(R.string.usual_location_current),

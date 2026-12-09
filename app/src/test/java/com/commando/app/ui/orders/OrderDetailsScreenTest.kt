@@ -1,6 +1,6 @@
 package com.commando.app.ui.orders
 
-// AI assistance: OpenAI Codex; Commando cancellation (#402): Claude Code.
+// AI assistance: OpenAI Codex; Commando cancellation (#402), saved-copy note (#621): Claude Code.
 
 import android.content.Context
 import androidx.compose.runtime.CompositionLocalProvider
@@ -909,5 +909,27 @@ class OrderDetailsScreenTest {
         .performClick()
     compose.runOnIdle { assertEquals(1, retries) }
     backWorks()
+  }
+
+  @Test
+  fun savedCopyExplainsWhyItsActionsAreUnavailable() {
+    val copy =
+        OrderDetailsUiState.Content(
+            order,
+            trip,
+            trip.ownerId,
+            live = false,
+            cachedAt = Instant.parse("2026-10-06T12:00:00Z"),
+        )
+    show(copy)
+    compose
+        .onNodeWithTag(OrderDetailsTestTags.COPY_ACTIONS)
+        .assertIsDisplayed()
+        .assert(hasText("Actions are unavailable on this saved copy", substring = true))
+    compose.onNodeWithTag(OrderDetailsTestTags.ACCEPT).assertDoesNotExist()
+
+    state.value = copy.copy(live = true, cachedAt = null)
+    compose.onNodeWithTag(OrderDetailsTestTags.COPY_ACTIONS).assertDoesNotExist()
+    compose.onNodeWithTag(OrderDetailsTestTags.ACCEPT).assertExists()
   }
 }

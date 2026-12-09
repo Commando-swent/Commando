@@ -1,6 +1,7 @@
 package com.commando.app.emulator.firestore.security
 
 // AI assistance: OpenAI Codex; trip seeding (#233): Claude Code.
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import com.commando.app.data.repository.*
 import com.commando.app.data.repository.OrderError
@@ -48,7 +49,9 @@ class PersistentRequesterFlowEmulatorTest {
                 .data
         val trips = TripRepositoryFirestore(auth, first.firestore)
         val session =
-            SessionOrderViewModel(uid, auth) { OrderRepositoryFirestore(it, first.firestore) }
+            SessionOrderViewModel(uid, auth, SavedStateHandle()) {
+              OrderRepositoryFirestore(it, first.firestore)
+            }
         store.put("session", session)
         assertFalse(session.isDemo)
         val draft = session.draftFor(trip.id)
@@ -56,7 +59,12 @@ class PersistentRequesterFlowEmulatorTest {
         draft.updateCommission(150)
         // Exercise a real adapter/rules failure before a successful retry of the same draft.
         updateDocumentAsOwner("trips/${trip.id}", mapOf("status" to "CANCELLED"))
-        val failed = ReviewOrderViewModel(session.repository, draft)
+        val failed =
+            ReviewOrderViewModel(
+                session.repository,
+                draft,
+                intents = OrderIntents(SavedStateHandle(), null),
+            )
         store.put("failed", failed)
         failed.submit()
         failed.uiState.first { it.error != null }
@@ -94,7 +102,7 @@ class PersistentRequesterFlowEmulatorTest {
         fresh.auth.signInWithEmailAndPassword(email, password).await()
         val reloadedAuth = AuthRepositoryFirebase(fresh.auth)
         val reloaded =
-            SessionOrderViewModel(uid, reloadedAuth) {
+            SessionOrderViewModel(uid, reloadedAuth, SavedStateHandle()) {
               OrderRepositoryFirestore(it, fresh.firestore)
             }
         store.put("newSession", reloaded)
@@ -117,7 +125,7 @@ class PersistentRequesterFlowEmulatorTest {
             reloaded.repository.getMyOrders(),
         )
         val other =
-            SessionOrderViewModel(otherUid, reloadedAuth) {
+            SessionOrderViewModel(otherUid, reloadedAuth, SavedStateHandle()) {
               OrderRepositoryFirestore(it, fresh.firestore)
             }
         store.put("other", other)

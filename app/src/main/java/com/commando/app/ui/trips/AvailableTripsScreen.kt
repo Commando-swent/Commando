@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -37,7 +38,9 @@ import com.commando.app.model.HANDOFF_RADIUS_METERS
 import com.commando.app.model.Location
 import com.commando.app.model.Trip
 import com.commando.app.model.TripSearchCriteria
+import com.commando.app.model.TripStatus
 import com.commando.app.model.storeIdFor
+import com.commando.app.ui.catalogue.chainName
 import com.commando.app.ui.navigation.NavigationTestTags
 import java.time.Instant
 import java.time.LocalDate
@@ -310,7 +313,7 @@ private fun TripCard(trip: Trip, onClick: () -> Unit) {
           }
         }
         Text(
-            trip.store.name,
+            tripStoreNames(trip),
             modifier = Modifier.weight(1f),
             color = colors.onSurface,
             style = MaterialTheme.typography.titleMedium,
@@ -322,13 +325,48 @@ private fun TripCard(trip: Trip, onClick: () -> Unit) {
           color = colors.primary,
           style = MaterialTheme.typography.labelLarge,
       )
+      trip.returnAt?.let {
+        TripCardDetail(
+            icon = R.drawable.ic_trip_clock,
+            text = stringResource(R.string.trips_return, formatTripDeparture(it, locale)),
+            color = colors.onSurface,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+      }
       TripCardDetail(
           icon = R.drawable.ic_trip_map_pin,
-          text = stringResource(R.string.trips_handoff, trip.handoffLocation.name),
+          text = stringResource(R.string.trips_handoff, localizedPlaceName(trip.handoffLocation)),
           color = colors.onSurface,
           style = MaterialTheme.typography.bodyMedium,
       )
+      tripAvailability(trip)?.let {
+        TripCardDetail(
+            icon = R.drawable.ic_trip_shopping_bag,
+            text = it,
+            color = if (trip.isFull) colors.error else colors.onSurfaceVariant,
+            style = MaterialTheme.typography.labelLarge,
+        )
+      }
     }
+  }
+}
+
+/** The trip's named store, then each other chain it visits, as shown on cards and details. */
+internal fun tripStoreNames(trip: Trip): String =
+    (listOf(trip.store.name) + trip.storeIds.drop(1).map(::chainName)).joinToString(", ")
+
+/**
+ * Closed, full or places-left copy for [trip]; null for an open legacy trip, which has no limit.
+ * Informational only: acceptance re-checks capacity in its own transaction.
+ */
+@Composable
+internal fun tripAvailability(trip: Trip): String? {
+  val remaining = trip.remainingCapacity
+  return when {
+    trip.status != TripStatus.PUBLISHED -> stringResource(R.string.trips_closed)
+    remaining == 0 -> stringResource(R.string.trips_full)
+    remaining != null -> pluralStringResource(R.plurals.trips_places_left, remaining, remaining)
+    else -> null
   }
 }
 
@@ -433,7 +471,7 @@ internal fun formatTripDeparture(
 /** No-match copy shared by list and map: names the point only when it alone filtered trips out. */
 @Composable
 internal fun noMatchesMessage(location: Location?): String =
-    location?.let { stringResource(R.string.trips_no_matches, it.name) }
+    location?.let { stringResource(R.string.trips_no_matches, localizedPlaceName(it)) }
         ?: stringResource(R.string.trips_no_matches_filters)
 
 /** Copy for search criteria that cannot match any upcoming trip, shared by list and map. */

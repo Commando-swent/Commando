@@ -2,6 +2,7 @@ package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex; trip-owner query tests (#147), closed-trip creation (#233),
 // Commando cancellation (#401): Claude Code.
+// AI assistance: Claude Code (independent creation-intent parity tests, #620).
 import com.commando.app.model.Location
 import com.commando.app.model.Order
 import com.commando.app.model.OrderDecision
@@ -893,6 +894,66 @@ class FakeOrderRepositoryTest {
     val delivered = OrderResult.Success(ready.copy(status = OrderStatus.DELIVERED))
     assertEquals(listOf(delivered, delivered), calls.awaitAll())
     assertEquals(delivered, orders.getOrderById(ready.id))
+  }
+
+  @Test
+  fun sameIntentWithOtherDataOrAnotherAccountIsRefusedWithoutOverwrite() = runTest {
+    val repository = fake()
+    val stored = repository.createOrder(input, "intent").data()
+    assertEquals("intent", stored.id)
+    // The same intent again is the same order, not a second one.
+    assertEquals(
+        stored,
+        repository.createOrder(input.copy(items = input.items.toList()), "intent").data(),
+    )
+    for (other in
+        listOf(
+            input.copy(items = listOf(item.copy(quantity = 3))),
+            input.copy(tripId = "another-trip"),
+            input.copy(commissionCents = 151),
+        )) {
+      assertEquals(
+          OrderResult.Error(OrderError.InvalidData),
+          repository.createOrder(other, "intent"),
+      )
+    }
+    // Like production, where the rules deny reading another requester's order.
+    userId = "another-requester"
+    assertEquals(
+        OrderResult.Error(OrderError.PermissionDenied),
+        repository.createOrder(input, "intent"),
+    )
+    userId = "requester-demo"
+    assertEquals(listOf(stored), repository.getMyOrders().data())
+  }
+
+  /** An order edited or cancelled after it committed still resolves its intent (#620, rule 3). */
+  @Test
+  fun anEditedOrCancelledOrderStillResolvesItsIntent() = runTest {
+    val stored = fake().createOrder(input, "intent").data()
+    val edited = stored.copy(commissionCents = 300, revision = 1)
+    assertEquals(OrderResult.Success(edited), fake(listOf(edited)).createOrder(input, "intent"))
+    val cancelled = stored.copy(status = OrderStatus.CANCELLED)
+    assertEquals(
+        OrderResult.Success(cancelled),
+        fake(listOf(cancelled)).createOrder(input, "intent"),
+    )
+    // Still pending and unrevised: other data belongs to another intent.
+    assertEquals(
+        OrderResult.Error(OrderError.InvalidData),
+        fake(listOf(stored.copy(commissionCents = 300))).createOrder(input, "intent"),
+    )
+  }
+
+  /** Production refuses IDs that are not Firestore document IDs with InvalidData (#620). */
+  @Test
+  fun malformedIntentIdsAreRefusedLikeProduction() = runTest {
+    val repository = fake()
+    for (id in listOf("", "a/b")) {
+      assertEquals(OrderResult.Error(OrderError.InvalidData), repository.createOrder(input, id))
+    }
+    assertTrue(repository.getMyOrders().data().isEmpty())
+    assertEquals("order-demo-1", repository.newOrderId())
   }
 
   private fun OrderResult<Order>.persisted(): Order =

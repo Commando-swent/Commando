@@ -13,4 +13,6 @@
         <item quantity="other">%1$d of %2$d purchased</item>
     </plurals>
     <string name="shopping_checklist_quantity">Qty %1$d</string>
+    <string name="shopping_checklist_syncing">Syncing</string>
+    <string name="shopping_checklist_overridden">Some items changed while you were offline, so your changes to them were not saved. Their latest state is shown.</string>
 </resources>

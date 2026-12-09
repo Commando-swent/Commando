@@ -2,8 +2,10 @@ package com.commando.app.ui.orders
 
 // AI assistance: Claude Code.
 // AI assistance: OpenAI Codex for public requester-name resolution.
+// AI assistance: Claude Code (offline session copy, #621).
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.commando.app.data.cache.SessionCache
 import com.commando.app.data.repository.OrderError
 import com.commando.app.data.repository.OrderRepository
 import com.commando.app.data.repository.OrderResult
@@ -12,6 +14,7 @@ import com.commando.app.model.Order
 import com.commando.app.model.itemCount
 import com.commando.app.model.totalCents
 import com.commando.app.ui.session.SessionGuard
+import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -22,6 +25,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 
@@ -43,11 +47,19 @@ sealed class IncomingOrdersUiState {
   /** A load is in progress; previous rows are no longer shown. */
   data object Loading : IncomingOrdersUiState()
 
-  /** The trip's orders, newest first, as returned by the repository. */
-  data class Content(val rows: List<IncomingOrderRow>) : IncomingOrdersUiState()
+  /**
+   * The trip's orders, newest first, as returned by the repository. [confirmedAt] is set when these
+   * rows are the session copy confirmed then, shown offline or after a network failure; the copy
+   * may be empty.
+   */
+  data class Content(val rows: List<IncomingOrderRow>, val confirmedAt: Instant? = null) :
+      IncomingOrdersUiState()
 
   /** The trip has no orders yet. */
   data object Empty : IncomingOrdersUiState()
+
+  /** Offline, and this session has no confirmed copy of the list. */
+  data object OfflineUnavailable : IncomingOrdersUiState()
 
   /** The load failed with [error]; [IncomingOrdersViewModel.refresh] retries it. */
   data class Error(val error: OrderError) : IncomingOrdersUiState()
@@ -55,8 +67,11 @@ sealed class IncomingOrdersUiState {
 
 /**
  * Lists the orders of [tripId] for its owner. The repository alone decides which orders it returns.
- * Each load clears the previous rows at once and only the latest load may publish, so a late reply
- * (for example from before an account change) never reappears.
+ * Each load replaces the previous rows at once and only the latest load may publish, so a late
+ * reply (for example from before an account change) never reappears. With a [cache], the last
+ * confirmed list stays visible, marked with its confirmation time, while [online] is false or after
+ * a network failure; any other failure drops it. The cache belongs to one account, so it never
+ * shows another account's orders.
  *
  * @param loadImmediately false when navigation starts the first load itself, e.g. on resume.
  */
@@ -67,6 +82,8 @@ class IncomingOrdersViewModel(
     private val publicProfiles: Lazy<PublicProfileRepository>? = null,
     currentUserId: (() -> String?)? = null,
     sessionChanges: Flow<String?> = emptyFlow(),
+    private val cache: SessionCache? = null,
+    private val online: StateFlow<Boolean>? = null,
 ) : ViewModel() {
   private val mutableState = MutableStateFlow<IncomingOrdersUiState>(IncomingOrdersUiState.Loading)
   /** Current state of the list, read by the screen. */
@@ -74,6 +91,7 @@ class IncomingOrdersViewModel(
   private var loadJob: Job? = null
   private var latestLoad = 0
   private val session = currentUserId?.let(::SessionGuard)
+  private val key = incomingOrdersKey(tripId)
 
   init {
     viewModelScope.launch {
@@ -85,14 +103,20 @@ class IncomingOrdersViewModel(
         }
       }
     }
+    // Going offline shows the copy; coming back reads the list again.
+    online?.let {
+      viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+        it.drop(1).collect { refresh() }
+      }
+    }
     // Navigation may own the first load through ON_RESUME, which also refreshes after Details.
     if (loadImmediately) refresh()
   }
 
   /**
    * Reloads orders and invalidates all public names on retry/resume. One lookup per distinct
-   * requester runs in this load; missing names and failures are retried on the next refresh, never
-   * cached globally.
+   * requester runs in this load; missing names and failures are retried on the next refresh. Names
+   * are kept only in this trip's session copy, never in a shared cache.
    */
   fun refresh() {
     loadJob?.cancel()
@@ -102,17 +126,56 @@ class IncomingOrdersViewModel(
       mutableState.value = IncomingOrdersUiState.Error(OrderError.PermissionDenied)
       return
     }
-    mutableState.value = IncomingOrdersUiState.Loading
+    if (online?.value == false) {
+      mutableState.value = cached() ?: IncomingOrdersUiState.OfflineUnavailable
+      return
+    }
+    // Keep the last confirmation visible while a slow reconnect is in flight.
+    mutableState.value = cached() ?: IncomingOrdersUiState.Loading
     val job =
         viewModelScope.launch(start = CoroutineStart.LAZY) {
-          val state = fetch()
+          val fetched = fetch()
           ensureActive()
           if (load != latestLoad || session?.hasEnded() == true) return@launch
+          val state = remember(fetched)
           mutableState.value = state
-          if (state is IncomingOrdersUiState.Content) resolveRequesterNames(state)
+          if (state is IncomingOrdersUiState.Content && state.confirmedAt == null) {
+            resolveRequesterNames(state)
+          }
         }
     loadJob = job
     job.start()
+  }
+
+  private fun cached(): IncomingOrdersUiState.Content? =
+      cache?.get(key)?.let { IncomingOrdersUiState.Content(it.value, it.confirmedAt) }
+
+  /** Saves a confirmed list, or replaces a network failure with the saved copy. */
+  private fun remember(state: IncomingOrdersUiState): IncomingOrdersUiState {
+    if (cache == null) return state
+    return when (state) {
+      is IncomingOrdersUiState.Content,
+      IncomingOrdersUiState.Empty -> {
+        // Names already known for a requester stay until this load's lookup replaces them, so a
+        // copy saved before that lookup ends keeps them.
+        val known = cached()?.rows.orEmpty().associate { it.order.requesterId to it.requesterName }
+        val rows =
+            (state as? IncomingOrdersUiState.Content)?.rows.orEmpty().map {
+              it.copy(requesterName = it.requesterName ?: known[it.order.requesterId])
+            }
+        // False once the session has ended: this list belongs to the previous account.
+        if (!cache.put(key, rows)) IncomingOrdersUiState.Error(OrderError.PermissionDenied)
+        else (state as? IncomingOrdersUiState.Content)?.copy(rows = rows) ?: state
+      }
+      is IncomingOrdersUiState.Error ->
+          if (state.error == OrderError.NetworkError) cached() ?: state
+          else {
+            // Only a known network failure may show the copy; anything else invalidates it.
+            cache.remove(key)
+            state
+          }
+      else -> state
+    }
   }
 
   private suspend fun resolveRequesterNames(state: IncomingOrdersUiState.Content) = coroutineScope {
@@ -137,9 +200,14 @@ class IncomingOrdersViewModel(
             resolvedNames[requesterId] = name
             val rows =
                 state.rows.map { row ->
-                  row.copy(requesterName = resolvedNames[row.order.requesterId])
+                  // A failed lookup keeps the name already known.
+                  row.copy(
+                      requesterName = resolvedNames[row.order.requesterId] ?: row.requesterName
+                  )
                 }
             mutableState.value = state.copy(rows = rows)
+            // Public names are kept with the copy, under its original confirmation time.
+            cache?.get(key)?.let { cache.put(key, rows, it.confirmedAt) }
           }
         }
   }
@@ -159,3 +227,7 @@ class IncomingOrdersViewModel(
         IncomingOrdersUiState.Error(OrderError.Unknown)
       }
 }
+
+/** The session copy of one trip's incoming orders, with public requester names. */
+internal fun incomingOrdersKey(tripId: String) =
+    SessionCache.key<List<IncomingOrderRow>>("incoming-orders/$tripId")

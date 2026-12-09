@@ -1,5 +1,6 @@
 package com.commando.app.ui.catalogue
 
+import androidx.lifecycle.SavedStateHandle
 import com.commando.app.data.repository.FakeOrderRepository
 import com.commando.app.data.repository.FakeTripRepository
 import com.commando.app.data.repository.MAX_SEARCH_QUERY_LENGTH
@@ -15,6 +16,7 @@ import com.commando.app.model.ProductPage
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
 import com.commando.app.ui.orders.OrderDraftState
+import com.commando.app.ui.orders.OrderIntents
 import com.commando.app.ui.orders.ReviewOrderViewModel
 import java.time.Instant
 import kotlin.coroutines.resume
@@ -679,7 +681,12 @@ class CatalogueViewModelTest {
     catalogue.add(milk.id)
     catalogue.increment(milk.id)
 
-    val review = ReviewOrderViewModel(FakeOrderRepository({ "requester" }), draft)
+    val review =
+        ReviewOrderViewModel(
+            FakeOrderRepository({ "requester" }),
+            draft,
+            intents = OrderIntents(SavedStateHandle(), null),
+        )
     advanceUntilIdle()
     assertEquals(listOf(OrderItem(milk.id, milk.name, 220, 2)), review.uiState.value.draft.items)
 

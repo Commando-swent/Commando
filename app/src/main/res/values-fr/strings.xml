@@ -66,6 +66,8 @@
         <item quantity="other">%1$d+ RÉSULTATS POUR « %2$s »</item>
     </plurals>
     <string name="catalogue_load_more_error">Impossible de charger plus de produits.</string>
+    <string name="catalogue_offline">Vous êtes hors ligne. Votre panier est conservé ; la recherche et les autres produits reviennent une fois reconnecté.</string>
+    <string name="catalogue_pending_order">Une commande pour cette course est peut-être déjà envoyée. Continuez pour la confirmer ; le panier est verrouillé d’ici là.</string>
     <string name="catalogue_loading_more">Chargement d’autres produits…</string>
     <string name="catalogue_loading">CHARGEMENT DES PRODUITS…</string>
     <string name="catalogue_add">Ajouter %1$s à la commande</string>
@@ -313,6 +315,8 @@
     <string name="order_view">Voir mes commandes</string>
     <string name="order_submit_help">Démonstration · commandes conservées en mémoire</string>
     <string name="order_persistent_help">Vos commandes sont enregistrées dans votre compte.</string>
+    <string name="order_offline_help">Vous êtes hors ligne. Votre panier est conservé ; envoyez-le une fois reconnecté.</string>
+    <string name="order_uncertain_help">Nous n’avons pas pu confirmer votre commande. Elle est peut-être déjà envoyée : réessayez pour vérifier, elle ne sera pas envoyée deux fois.</string>
     <string name="order_failure_help">Vos articles sont conservés. Corrigez votre commande ou réessayez.</string>
     <string name="order_increase">Augmenter la quantité de %1$s</string>
     <string name="order_decrease">Diminuer la quantité de %1$s ; retirer à une unité</string>
@@ -428,6 +432,8 @@
     <string name="trip_details_loading">Chargement des détails du trajet</string>
     <string name="trip_details_shopping_time">Heure des courses</string>
     <string name="trip_details_handoff">Point de remise</string>
+    <string name="trip_details_return">Heure de retour</string>
+    <string name="trip_details_availability">Disponibilité</string>
     <string name="trip_details_add_items">Ajouter des articles à ce trajet</string>
     <string name="trip_details_view_orders">Voir les commandes</string>
     <string name="trip_details_not_found">Ce trajet est introuvable.</string>
@@ -463,6 +469,14 @@
     <string name="trips_retry">Réessayer</string>
     <string name="trips_departure">Départ : %1$s</string>
     <string name="trips_handoff">%1$s · Point de remise</string>
+    <string name="trips_return">Retour vers %1$s</string>
+    <string name="trips_full">Complet · plus de place</string>
+    <string name="trips_closed">Fermé aux nouvelles commandes</string>
+    <plurals name="trips_places_left">
+        <item quantity="one">%d place restante</item>
+        <item quantity="many">%d places restantes</item>
+        <item quantity="other">%d places restantes</item>
+    </plurals>
     <string name="trips_location_label">Lieu de livraison</string>
     <string name="trips_location_placeholder">Tous les lieux</string>
     <string name="trips_location_helper">Trajets à moins de %1$d m de ce point</string>
@@ -498,12 +512,16 @@
     <string name="trips_presets_delete">Supprimer</string>
     <string name="trips_presets_name_label">Nom (40 caractères max.)</string>
     <string name="trips_presets_error">Les recherches enregistrées n’ont pas pu être mises à jour.</string>
+    <string name="trips_presets_duplicate">Vous avez déjà une recherche enregistrée avec ce nom. Choisissez un autre nom.</string>
+    <string name="handoff_point_metro">Station de métro EPFL</string>
+    <string name="handoff_point_building">Bâtiment %1$s</string>
     <string name="profile_faq_expanded">Développé</string>
     <string name="profile_faq_collapsed">Réduit</string>
     <string name="order_product_limit">Nombre maximal de produits différents par commande : %1$d. Retirez un produit pour continuer.</string>
     <string name="order_decision_accept">Accepter</string>
     <string name="order_decision_reject">Refuser</string>
     <string name="order_decision_saved">Statut de la commande mis à jour.</string>
+    <string name="order_details_copy_actions">Les actions sont indisponibles sur cette copie enregistrée. Elles reviennent une fois la commande confirmée en ligne.</string>
     <string name="order_trip_full">Ce trajet est complet. La commande n’a pas été acceptée.</string>
     <string name="order_details_session_ended">Cette session est terminée. Reconnectez-vous pour consulter vos commandes.</string>
     <string name="order_details_authentication_required">Une authentification est nécessaire. Reconnectez-vous pour consulter cette commande.</string>
@@ -535,6 +553,8 @@
         <item quantity="other">%1$d sur %2$d achetés</item>
     </plurals>
     <string name="shopping_checklist_quantity">Qté %1$d</string>
+    <string name="shopping_checklist_syncing">Synchronisation</string>
+    <string name="shopping_checklist_overridden">Certains articles ont changé pendant que vous étiez hors ligne : vos modifications sur ces articles n\'ont pas été enregistrées. Leur dernier état est affiché.</string>
     <string name="position_sharing_title">Partager ma position en direct</string>
     <string name="position_sharing_off">Le partage est désactivé</string>
     <string name="position_sharing_starting">Connexion au partage de position…</string>

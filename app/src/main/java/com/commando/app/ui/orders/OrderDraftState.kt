@@ -1,11 +1,75 @@
 package com.commando.app.ui.orders
 
+// AI assistance: Claude Code (saved draft format, #620).
+import androidx.lifecycle.SavedStateHandle
 import com.commando.app.model.OrderDraft
 import com.commando.app.model.OrderItem
 import java.util.Collections
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+
+private const val SAVED_HEADER = 4
+private const val SAVED_ITEM_FIELDS = 4
+
+/** Where Review keeps a new order's intent for [tripId]; the Catalogue watches the same key. */
+internal fun orderIntentKey(tripId: String) = "reviewOrderIntent/$tripId"
+
+/**
+ * [owner]'s new-order intents, one per trip, kept in [savedState] across process death. Another
+ * account's, another trip's or a malformed intent is never returned; a null [owner] keeps nothing.
+ */
+class OrderIntents(private val savedState: SavedStateHandle, private val owner: String?) {
+  fun get(tripId: String): Pair<String, OrderDraft>? =
+      owner
+          ?.let { savedState.get<ArrayList<String>>(orderIntentKey(tripId))?.toSavedDraft(it) }
+          ?.takeIf { it.second.tripId == tripId }
+
+  /** Saves the intent ID and its exact data, or removes the trip's intent for null. */
+  fun set(tripId: String, intent: Pair<String, OrderDraft>?) {
+    savedState[orderIntentKey(tripId)] = owner?.let { o ->
+      intent?.let { (id, draft) -> draft.toSavedState(o, id) }
+    }
+  }
+}
+
+/** Flattens [owner], an intent [id] and this draft for a `SavedStateHandle` (#620). */
+internal fun OrderDraft.toSavedState(owner: String, id: String = "") =
+    arrayListOf(owner, id, tripId, commissionCents.toString()).apply {
+      items.forEach {
+        addAll(listOf(it.productId, it.name, it.unitPriceCents.toString(), it.quantity.toString()))
+      }
+    }
+
+/** Reads [toSavedState] back; another account's or a malformed entry gives null. */
+internal fun List<String>.toSavedDraft(owner: String): Pair<String, OrderDraft>? {
+  if (size < SAVED_HEADER || (size - SAVED_HEADER) % SAVED_ITEM_FIELDS != 0) return null
+  if (this[0] != owner) return null
+  val draft = runCatching {
+    val items =
+        drop(SAVED_HEADER).chunked(SAVED_ITEM_FIELDS).map { (product, name, price, count) ->
+          OrderItem(product, name, price.toInt(), count.toInt())
+        }
+    OrderDraft(this[2], items, this[3].toInt())
+  }
+      .getOrNull()
+  // Only well-formed rows: a basket over the product limit still comes back for Review to flag.
+  val wellFormed =
+      draft != null &&
+          draft.tripId.isNotBlank() &&
+          draft.commissionCents >= 0 &&
+          draft.items.distinctBy { it.productId }.size == draft.items.size &&
+          draft.items.all {
+            it.productId.isNotBlank() &&
+                it.name.isNotBlank() &&
+                it.unitPriceCents >= 0 &&
+                it.quantity > 0
+          }
+  return if (wellFormed) this[1] to draft else null
+}
+
+/** The chain of a catalogue product ID, which is globally unique as `<store>:<number>`. */
+internal fun productStoreId(productId: String): String = productId.substringBefore(':')
 
 /** Inject one flow-scoped instance into Catalogue and Review. Clear after successful save only. */
 class OrderDraftState(
@@ -20,19 +84,28 @@ class OrderDraftState(
               ?: OrderDraft(tripId.also { require(it.isNotBlank()) }, emptyList())
       )
   val draft = mutableDraft.asStateFlow()
-  private var recovery: Pair<String, OrderDraft>? = null
+  private var recovery: OrderDraft? = null
 
   /** Retains a new-order basket for the next compatible trip chosen after own-trip rejection. */
-  fun prepareTripRecovery(storeId: String?) {
-    recovery = if (storeId != null && expectedRevision == null) storeId to draft.value else null
+  fun prepareTripRecovery() {
+    recovery = draft.value.takeIf { expectedRevision == null }
   }
 
-  /** Resolves recovery once the catalogue knows the destination chain; other chains stay empty. */
-  fun recoverForTrip(tripId: String, storeId: String?) {
+  /**
+   * Resolves recovery once the catalogue knows the destination's chains. The basket moves only when
+   * [storeIds] serves every product, read from its `<store>:<number>` ID; otherwise it stays empty.
+   */
+  fun recoverForTrip(tripId: String, storeIds: Collection<String>) {
     if (draft.value.tripId != tripId) return
     val pending = recovery ?: return
     recovery = null
-    if (pending.first == storeId) mutableDraft.value = pending.second.copy(tripId = tripId)
+    if (pending.items.all { productStoreId(it.productId) in storeIds })
+        mutableDraft.value = pending.copy(tripId = tripId)
+  }
+
+  /** Restores a basket saved before process death; an edit or another trip is left alone. */
+  fun restore(saved: OrderDraft) {
+    if (expectedRevision == null && draft.value.tripId == saved.tripId) mutableDraft.value = saved
   }
 
   /** Reopening the same trip preserves selection; switching trips starts an empty draft. */

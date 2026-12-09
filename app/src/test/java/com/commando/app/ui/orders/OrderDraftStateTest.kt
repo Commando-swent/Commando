@@ -9,7 +9,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class OrderDraftStateTest {
-  private val milk = OrderItem("milk", "Milk", 220, 2)
+  private val milk = OrderItem("migros:milk", "Milk", 220, 2)
 
   @Test
   fun bothConsumersObserveQuantityChangesWithoutDuplicatingRows() {
@@ -19,7 +19,7 @@ class OrderDraftStateTest {
     shared.addItem(milk)
     shared.addItem(milk.copy(quantity = 3))
     assertEquals(listOf(milk.copy(quantity = 3)), review.value.items)
-    shared.updateQuantity("milk", 4)
+    shared.updateQuantity("migros:milk", 4)
     shared.startTrip("trip-1")
     assertEquals(4, catalogue.value.items.single().quantity)
     assertSame(catalogue, review)
@@ -34,7 +34,7 @@ class OrderDraftStateTest {
     shared.addItem(milk)
     shared.updateQuantity("unknown", 8)
     assertEquals(listOf(milk), shared.draft.value.items)
-    shared.updateQuantity("milk", 0)
+    shared.updateQuantity("migros:milk", 0)
     assertTrue(shared.draft.value.items.isEmpty())
     shared.addItem(milk)
     shared.updateCommission(150)
@@ -49,16 +49,16 @@ class OrderDraftStateTest {
     val shared = OrderDraftState("own-trip")
     shared.addItem(milk)
     shared.updateCommission(150)
-    shared.prepareTripRecovery("migros")
+    shared.prepareTripRecovery()
     shared.startTrip("alternative")
-    shared.recoverForTrip("old-stale-trip", "migros")
+    shared.recoverForTrip("old-stale-trip", listOf("migros"))
     assertTrue(shared.draft.value.items.isEmpty())
-    shared.recoverForTrip("alternative", "migros")
+    shared.recoverForTrip("alternative", listOf("migros"))
     assertEquals(listOf(milk), shared.draft.value.items)
     assertEquals(150, shared.draft.value.commissionCents)
     assertEquals("alternative", shared.draft.value.tripId)
     shared.startTrip("next")
-    shared.recoverForTrip("next", "migros")
+    shared.recoverForTrip("next", listOf("migros"))
     assertTrue(shared.draft.value.items.isEmpty())
   }
 
@@ -66,23 +66,38 @@ class OrderDraftStateTest {
   fun incompatibleChainConsumesRecoveryWithoutCopyingProducts() {
     val shared = OrderDraftState("own-trip")
     shared.addItem(milk)
-    shared.prepareTripRecovery("migros")
+    shared.prepareTripRecovery()
     shared.startTrip("coop-trip")
-    shared.recoverForTrip("coop-trip", "coop")
+    shared.recoverForTrip("coop-trip", listOf("coop"))
     assertTrue(shared.draft.value.items.isEmpty())
     shared.startTrip("migros-trip")
-    shared.recoverForTrip("migros-trip", "migros")
+    shared.recoverForTrip("migros-trip", listOf("migros"))
     assertTrue(shared.draft.value.items.isEmpty())
+  }
+
+  @Test
+  fun multiStoreBasketRecoversOnlyIntoATripServingEveryProductStore() {
+    fun armed(tripId: String) =
+        OrderDraftState("own-trip").apply {
+          addItem(milk)
+          addItem(OrderItem("coop:bread", "Bread", 300, 1))
+          prepareTripRecovery()
+          startTrip(tripId)
+        }
+    val migrosOnly = armed("migros-only").apply { recoverForTrip("migros-only", listOf("migros")) }
+    assertTrue(migrosOnly.draft.value.items.isEmpty())
+    val multi = armed("multi").apply { recoverForTrip("multi", listOf("coop", "migros")) }
+    assertEquals(listOf("migros:milk", "coop:bread"), multi.draft.value.items.map { it.productId })
   }
 
   @Test
   fun clearingBasketAlsoClearsPendingRecovery() {
     val shared = OrderDraftState("own-trip")
     shared.addItem(milk)
-    shared.prepareTripRecovery("migros")
+    shared.prepareTripRecovery()
     shared.clear()
     shared.startTrip("alternative")
-    shared.recoverForTrip("alternative", "migros")
+    shared.recoverForTrip("alternative", listOf("migros"))
     assertTrue(shared.draft.value.items.isEmpty())
   }
 
@@ -90,18 +105,18 @@ class OrderDraftStateTest {
   fun unsupportedStoresCannotTransferABasket() {
     val shared = OrderDraftState("own-trip")
     shared.addItem(milk)
-    shared.prepareTripRecovery(null)
+    shared.prepareTripRecovery()
     shared.startTrip("alternative")
-    shared.recoverForTrip("alternative", null)
+    shared.recoverForTrip("alternative", emptyList())
     assertTrue(shared.draft.value.items.isEmpty())
   }
 
   @Test
   fun editingAnExistingOrderCannotArmTripRecovery() {
     val shared = OrderDraftState("trip", com.commando.app.model.OrderDraft("trip", listOf(milk)), 3)
-    shared.prepareTripRecovery("migros")
+    shared.prepareTripRecovery()
     shared.startTrip("alternative")
-    shared.recoverForTrip("alternative", "migros")
+    shared.recoverForTrip("alternative", listOf("migros"))
     assertTrue(shared.draft.value.items.isEmpty())
   }
 
@@ -111,7 +126,7 @@ class OrderDraftStateTest {
     shared.addItem(milk)
     val before = shared.draft.value
     assertThrows(IllegalArgumentException::class.java) { shared.startTrip(" ") }
-    assertThrows(IllegalArgumentException::class.java) { shared.updateQuantity("milk", -1) }
+    assertThrows(IllegalArgumentException::class.java) { shared.updateQuantity("migros:milk", -1) }
     assertThrows(IllegalArgumentException::class.java) { shared.updateCommission(-1) }
     assertThrows(IllegalArgumentException::class.java) { shared.addItem(milk.copy(quantity = 0)) }
     assertEquals(before, shared.draft.value)

@@ -3,7 +3,6 @@ package com.commando.app.data.repository
 // AI assistance: Claude Code (#542).
 import com.commando.app.data.cache.FirestoreWriteGate
 import com.commando.app.model.ShoppingChecklistItem
-import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.CollectionReference
@@ -12,13 +11,13 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Source
+import com.google.firebase.firestore.Transaction
 import com.google.firebase.firestore.WriteBatch
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
 import io.mockk.verify
-import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
@@ -81,11 +80,32 @@ class FirestoreWriteGateRepositoriesTest {
 
   @Test
   fun openChecklistWrites() = runTest {
+    // Each tick runs in one transaction, which Firestore never queues offline (#621).
+    val transaction = mockk<Transaction>(relaxed = true)
+    every { firestore.runTransaction(any<Transaction.Function<Any?>>()) } answers
+        {
+          firstArg<Transaction.Function<Any?>>().apply(transaction)
+          Tasks.forResult(null)
+        }
     val checklist = ShoppingChecklistRepositoryFirestore({ "alice" }, firestore, open)
     assertEquals(OrderResult.Success(Unit), checklist.setPurchased("trip", item, true))
     assertEquals(OrderResult.Success(Unit), checklist.setPurchased("trip", item, false))
-    verify(exactly = 1) { document.set(any()) }
-    verify(exactly = 1) { document.delete() }
+    verify(exactly = 1) { transaction.set(document, any()) }
+    verify(exactly = 1) { transaction.delete(document) }
+  }
+
+  @Test
+  fun checklistNetworkFailureIsANetworkErrorAndOtherFailuresKeepTheirMeaning() = runTest {
+    val checklist = ShoppingChecklistRepositoryFirestore({ "alice" }, firestore, open)
+    for ((code, error) in
+        listOf(
+            FirebaseFirestoreException.Code.UNAVAILABLE to OrderError.NetworkError,
+            FirebaseFirestoreException.Code.PERMISSION_DENIED to OrderError.PermissionDenied,
+        )) {
+      every { firestore.runTransaction(any<Transaction.Function<Any?>>()) } returns
+          Tasks.forException(FirebaseFirestoreException("failed", code))
+      assertEquals(OrderResult.Error(error), checklist.setPurchased("trip", item, true))
+    }
   }
 
   @Test
@@ -151,33 +171,28 @@ class FirestoreWriteGateRepositoriesTest {
   }
 
   @Test
-  fun orderFrozenDuringItsTripReadIsNeverBatched() = runTest {
-    val tripRead = TaskCompletionSource<DocumentSnapshot>()
-    every { document.get(Source.SERVER) } returns tripRead.task
-    val gate = FirestoreWriteGate()
-    val create = async {
-      runCatching { FirebaseOrderFirestoreDataSource(firestore, gate).create("o", trip) }
+  fun frozenOrderIsNeverHandedToATransaction() = runTest {
+    every { document.get(Source.SERVER) } returns Tasks.forResult(tripSnapshot())
+    val create = runCatching {
+      FirebaseOrderFirestoreDataSource(firestore, frozen).create("o", trip)
     }
-    runCurrent() // Admitted, suspended on the trip read.
-    gate.freeze() // Sign-out starts.
-    tripRead.setResult(tripSnapshot())
-    assertEquals(
-        FirebaseFirestoreException.Code.UNAUTHENTICATED,
-        create.await().exceptionOrNull().code(),
-    )
+    assertEquals(FirebaseFirestoreException.Code.UNAUTHENTICATED, create.exceptionOrNull().code())
     assertEquals(
         OrderError.NotAuthenticated,
-        (create.await().exceptionOrNull() as Exception).toOrderError(),
+        (create.exceptionOrNull() as Exception).toOrderError(),
     )
-    verify(exactly = 0) { firestore.runBatch(any()) }
+    verify(exactly = 0) { firestore.runTransaction(any<Transaction.Function<Any>>()) }
   }
 
   @Test
-  fun openOrderIsBatched() = runTest {
+  fun openOrderRunsInOneTransaction() = runTest {
+    every { firestore.runTransaction(any<Transaction.Function<Any>>()) } returns
+        Tasks.forResult(null)
     every { document.get(Source.SERVER) } returns Tasks.forResult(tripSnapshot())
     // The confirming read afterwards is outside this test: only the hand-off matters.
     runCatching { FirebaseOrderFirestoreDataSource(firestore, open).create("o", trip) }
-    verify(exactly = 1) { firestore.runBatch(any()) }
+    verify(exactly = 1) { firestore.runTransaction(any<Transaction.Function<Any>>()) }
+    verify(exactly = 0) { firestore.runBatch(any()) }
   }
 
   private val trip = mapOf<String, Any?>("tripId" to "trip")
@@ -186,5 +201,6 @@ class FirestoreWriteGateRepositoriesTest {
       mockk<DocumentSnapshot> {
         every { exists() } returns true
         every { data } returns mapOf("ownerId" to "bob")
+        every { getString("ownerId") } returns "bob"
       }
 }

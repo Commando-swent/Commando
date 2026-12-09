@@ -20,7 +20,7 @@ internal fun orderIntentKey(tripId: String) = "reviewOrderIntent/$tripId"
  * account's, another trip's or a malformed intent is never returned; a null [owner] keeps nothing.
  */
 class OrderIntents(private val savedState: SavedStateHandle, private val owner: String?) {
-  fun get(tripId: String): Pair<String, OrderDraft>? =
+  operator fun get(tripId: String): Pair<String, OrderDraft>? =
       owner
           ?.let { savedState.get<ArrayList<String>>(orderIntentKey(tripId))?.toSavedDraft(it) }
           ?.takeIf { it.second.tripId == tripId }

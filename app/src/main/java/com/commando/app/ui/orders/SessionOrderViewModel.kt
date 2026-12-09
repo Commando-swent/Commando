@@ -90,7 +90,7 @@ class SessionOrderViewModel(
   }
 
   private fun retainSubstitutions(basket: OrderDraft) =
-      substitutionDrafts.retain(basket) { intents.get(it) != null }
+      substitutionDrafts.retain(basket) { intents[it] != null }
 
   /**
    * Whether this account has an unsettled new order on [tripId]; its basket stays locked (#620).

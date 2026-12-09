@@ -868,6 +868,24 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // One receipt per order; repeating an upload replaces the same document. Participant-only
+    // reads remain available after delivery. 204800 is the existing shared photo limit.
+    match /orders/{orderId}/receipts/{receiptId} {
+      allow get: if receiptId == "current" && substitutionParticipant(orderId);
+      allow create, update: if receiptId == "current" && isCampusVerified()
+        && ownsOrderTrip(substitutionOrder(orderId))
+        && substitutionOrder(orderId).requesterId != request.auth.uid
+        && substitutionOrder(orderId).status in ["ACCEPTED", "READY_FOR_HANDOFF"]
+        && request.resource.data.keys().hasAll(["tripId", "photo", "updatedAt"])
+        && request.resource.data.keys().hasOnly(["tripId", "photo", "updatedAt"])
+        && request.resource.data.tripId == substitutionOrder(orderId).tripId
+        && request.resource.data.photo is bytes
+        && request.resource.data.photo.size() > 0
+        && request.resource.data.photo.size() <= 204800
+        && request.resource.data.updatedAt == request.time;
+      allow list, delete: if false;
+    }
+
     // Private handoff instructions (#557): only the order's participants, only while it is active.
     // 200 mirrors MAX_HANDOFF_INSTRUCTIONS_LENGTH in model/HandoffDetails.kt; "" clears them.
     function handoffActive(orderId) {

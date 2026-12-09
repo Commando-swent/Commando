@@ -71,12 +71,31 @@ class NotificationFrenchScreenTest {
         .onNodeWithText(compose.activity.getString(R.string.notifications_rejected))
         .assertIsDisplayed()
     compose.onNodeWithTag(NotificationTestTags.READ + rejected.event.id).assertDoesNotExist()
-    val cancelled = notifications.single { it.event.type == NotificationEventType.ORDER_CANCELLED }
-    compose.onNodeWithTag(NotificationTestTags.LIST).performScrollToKey(cancelled.event.id)
+    compose
+        .onNodeWithTag(NotificationTestTags.LIST)
+        .performScrollToKey(
+            notifications.first { it.event.type == NotificationEventType.ORDER_CANCELLED }.event.id
+        )
     compose
         .onNodeWithText(compose.activity.getString(R.string.notifications_cancelled))
         .assertIsDisplayed()
   }
+
+  @Test
+  fun finalAmountShowsFrenchWording() =
+      showEvent(
+          NotificationEventType.ORDER_FINAL_AMOUNT,
+          R.string.notification_final_amount,
+          R.string.notification_final_amount_body,
+      )
+
+  @Test
+  fun partialRefundShowsFrenchWording() =
+      showEvent(
+          NotificationEventType.ORDER_PARTIAL_REFUND,
+          R.string.notification_partial_refund,
+          R.string.notification_partial_refund_body,
+      )
 
   @Test
   fun handoffShowsFrenchReadyWording() =

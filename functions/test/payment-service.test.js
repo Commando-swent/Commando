@@ -974,6 +974,12 @@ test("handoff freezes the captured total without creating a zero refund", async 
   const settlement = (await db.collection("orderSettlements").doc(f.orderId).get()).data();
   assert.equal(settlement.finalAmountCents, f.amount);
   assert.equal(settlement.refundedCents, 0);
+  const finalEvent = db.doc(`orderEvents/${f.orderId}_ORDER_FINAL_AMOUNT`);
+  const first = (await finalEvent.get()).data();
+  assert.equal(first.recipientId, f.requester.localId);
+  await f.service.prepareHandoff(f.owner, f.orderId);
+  assert.deepEqual((await finalEvent.get()).data(), first);
+  assert.equal((await db.doc(`orderEvents/${f.orderId}_ORDER_PARTIAL_REFUND`).get()).exists, false);
 });
 
 test("pending replacement blocks handoff; a cheaper answer refunds the difference once", async () => {
@@ -987,6 +993,8 @@ test("pending replacement blocks handoff; a cheaper answer refunds the differenc
   await proposal.update({ response: "ACCEPTED" });
   f.provider.refundStatus = "pending";
   assert.deepEqual(await f.service.prepareHandoff(f.owner, f.orderId), { status: "PENDING" });
+  const partialEvent = db.doc(`orderEvents/${f.orderId}_ORDER_PARTIAL_REFUND`);
+  assert.equal((await partialEvent.get()).exists, false);
   await assert.rejects(f.service.startRefund(f.owner, f.orderId), { code: "failed-precondition" });
   const partial = [...f.refunds.values()][0];
   assert.equal(partial.amount, 300);
@@ -995,9 +1003,29 @@ test("pending replacement blocks handoff; a cheaper answer refunds the differenc
     f.service.prepareHandoff(f.owner, f.orderId)]);
   assert.deepEqual(duplicates, [{ status: "CONFIRMED" }, { status: "CONFIRMED" }]);
   assert.equal(f.refunds.size, 1);
+  const notification = (await partialEvent.get()).data();
+  assert.equal(notification.recipientId, f.requester.localId);
+  assert.equal(notification.type, "ORDER_PARTIAL_REFUND");
+  await f.service.reconcileHandoffRefund(partial);
+  assert.deepEqual((await partialEvent.get()).data(), notification);
   f.provider.refundStatus = "succeeded";
   assert.deepEqual(await f.service.startRefund(f.owner, f.orderId), { status: "CONFIRMED" });
   assert.equal((await f.refund.get()).data().amountCents, 975);
+});
+
+for (const response of ["DECLINED", "PENDING"]) test(`all items skipped by ${response} publish the final fee and refund`, async () => {
+  const f = await capturedRefundFixture();
+  const key = createHash("sha256").update("apple").digest("hex");
+  await f.order.collection("replacementProposals").doc(key).set({
+    productId: "apple", unitPriceCents: 350, response, proposedAt: Timestamp.fromMillis(1),
+  });
+  assert.deepEqual(await f.service.prepareHandoff(f.owner, f.orderId), { status: "CONFIRMED" });
+  const summary = (await db.doc("orderSettlements/" + f.orderId).get()).data();
+  assert.equal(summary.finalAmountCents, 275);
+  assert.equal(summary.refundedCents, 1000);
+  for (const type of ["ORDER_FINAL_AMOUNT", "ORDER_PARTIAL_REFUND"]) {
+    assert.equal((await db.doc(`orderEvents/${f.orderId}_${type}`).get()).data().recipientId, f.requester.localId);
+  }
 });
 
 test("only the requester can abandon a resumable payment and releases it after Stripe cancels", async () => {

@@ -13,6 +13,8 @@ enum class NotificationEventType {
   ORDER_CANCELLED,
   COMMANDO_ARRIVED,
   ORDER_PROBLEM,
+  ORDER_FINAL_AMOUNT,
+  ORDER_PARTIAL_REFUND,
   PAYOUT_SENT;
 
   /** Legacy ID, or the additional cancellation recipient's ID; acceptance IDs never change. */
@@ -59,6 +61,8 @@ data class NotificationPreferences(
         NotificationEventType.ORDER_REJECTED,
         NotificationEventType.ORDER_READY_FOR_HANDOFF,
         NotificationEventType.ORDER_PROBLEM,
+        NotificationEventType.ORDER_FINAL_AMOUNT,
+        NotificationEventType.ORDER_PARTIAL_REFUND,
         NotificationEventType.PAYOUT_SENT,
         NotificationEventType.COMMANDO_ARRIVED,
         NotificationEventType.ORDER_CANCELLED -> orderDecisions

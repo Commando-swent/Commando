@@ -233,12 +233,18 @@ A requester can abandon a Stripe attempt from checkout. The backend first marks 
 reservation as abandoned to stop presenting a new client secret. If the provider response
 did not contain an intent ID, the backend retries the original creation key inside the safe
 23-hour window or finds the original intent by its metadata. Participant status refreshes
-also reconcile expired attempts. Processing intents and attempts whose existence Stripe
-cannot resolve keep blocking cancellation. After the safe window, a missing lookup never
-causes another creation. A failed, provider-cancelled attempt may be replaced by checkout.
+also reconcile expired attempts. A processing intent or failed lookup keeps cancellation
+blocked. After 24 hours, a complete lookup with no match can release an abandoned versioned
+attempt with no stored intent ID. A released or provider-cancelled attempt allows a new
+checkout with a new operation ID. The expired key is never replayed.
 
 If a verified success reaches an already cancelled order without an ordinary cancellation
 refund, the backend refunds the full capture through the reserved operation in
 `stripeLateCaptureRefunds/{orderId}`. Only the backend can read or write it. Webhook retries and
-refund events reconcile the same operation. A terminal provider failure or a missing result
-after the idempotency window requires manual reconciliation in Stripe.
+refund events reconcile the same operation. For a terminal failure or an expired lookup
+with no result, an operator must match the sandbox PaymentIntent and refund using the
+stored intent ID, operation metadata and amount. If Stripe confirms the refund failed or
+no refund exists, verify the remaining refundable balance and issue the outstanding refund
+from that same payment in the sandbox Dashboard. Record the replacement refund ID with
+the incident. The failed application operation remains an audit record. Never reset the
+reservation or replay an expired key to force a second refund.

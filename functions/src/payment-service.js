@@ -5,6 +5,9 @@ const { createHandoffSettlement } = require("./handoff-settlement");
 const { createRefundService } = require("./refund-service");
 const { createLateCaptureRefund } = require("./late-capture-refund");
 
+// Leave an hour for an in-flight create to settle after we stop issuing replays at 23h.
+const missingIntentGraceMs = 60 * 60 * 1000;
+
 const methods = {
   CARD: { stripeType: "card", minimum: 50, maximum: 99_999_999 },
   TWINT: { stripeType: "twint", minimum: 50, maximum: 500_000 },
@@ -241,9 +244,25 @@ function createPaymentService({ db, provider, now = Date.now }) {
     });
     if (!operation) return { status: (await publicPaymentRef(orderId).get()).data()?.status ?? null };
 
-    // Replay the original key only inside Stripe's safe window. After that, a positive lookup
-    // can recover the attempt, but a missing result cannot prove the provider never accepted it.
+    const mayRelease = operation.termsRevision !== undefined && !operation.intentId &&
+      now() - operation.reservedAt >= creationRetryWindowMs + missingIntentGraceMs &&
+      typeof provider.findPayment === "function";
     const intent = await recoverIntent(orderId, operation, true);
+    if (!intent && mayRelease) {
+      return db.runTransaction(async (tx) => {
+        const [order, stored, publicPayment] =
+          await tx.getAll(orderRef(orderId), privatePaymentRef(orderId), publicPaymentRef(orderId));
+        const current = stored.data();
+        const payment = publicPayment.data();
+        if (current?.operationId === operationId && current.abandoned && !current.intentId &&
+            order.data()?.status === "ACCEPTED" && payment?.provider === "stripe" &&
+            ["PENDING", "UNCERTAIN"].includes(payment.status)) {
+          tx.update(publicPayment.ref, { status: "FAILED" });
+          return { status: "FAILED" };
+        }
+        return { status: payment?.status ?? null };
+      });
+    }
     if (!intent) return { status: (await publicPaymentRef(orderId).get()).data()?.status ?? null };
     const status = intent.metadata?.commandoOrderId === orderId &&
       intent.metadata?.commandoOperationId === operationId ? await reconcilePayment(intent) : null;

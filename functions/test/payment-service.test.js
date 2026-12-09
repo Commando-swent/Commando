@@ -76,7 +76,7 @@ async function fixture(firestore = db) {
       if (this.failBeforeRefund) throw new Error("Refund transport unavailable");
       if (!refunds.has(operation.operationId)) refunds.set(operation.operationId, {
         id: "re_" + operation.operationId, payment_intent: operation.intentId,
-        amount: operation.amountCents, currency: "chf", status: this.refundStatus,
+        amount: operation.amountCents, currency: "chf", livemode: false, status: this.refundStatus,
         metadata: { commandoOrderId: id, commandoOperationId: operation.operationId,
           commandoPaymentOperationId: operation.paymentOperationId },
       });
@@ -122,6 +122,7 @@ async function fixture(firestore = db) {
     async start(method = "CARD") { return service.startPayment(requester.localId, orderId, method); },
     getIntent() { return [...intents.values()][0]; },
     dropNextResponse() { loseCreateResponse = true; },
+    now: () => time,
     advance(hours) { time += hours * 3_600_000; },
   };
 }
@@ -1108,6 +1109,28 @@ test("an expired attempt is reconciled by lookup and cancelled without replaying
   assert.equal(f.attempts.length, 1);
 });
 
+test("a missing expired intent releases the order for a new payment after the grace period", async () => {
+  const f = await fixture();
+  await f.service.startOnboarding(f.owner, "commando@example.test");
+  const create = f.provider.createPayment;
+  f.provider.createPayment = async () => { throw new Error("Stripe rejected creation"); };
+  f.provider.findPayment = async () => null;
+  await assert.rejects(f.start(), /Stripe rejected creation/);
+  const expired = (await f.operation.get()).data();
+
+  f.advance(23);
+  const cancel = () => f.service.cancelPayment(f.requester.localId, f.orderId);
+  assert.deepEqual(await cancel(), { status: "PENDING" });
+  f.advance(1);
+  assert.deepEqual(await cancel(), { status: "FAILED" });
+  assert.equal(f.intents.size, 0);
+
+  f.provider.createPayment = create;
+  assert.equal((await f.start()).status, "PENDING");
+  assert.notEqual((await f.operation.get()).data().operationId, expired.operationId);
+  assert.equal(f.intents.size, 1);
+});
+
 test("a verified success after cancellation refunds the capture once despite duplicate events", async () => {
   const f = await fixture();
   await f.service.startOnboarding(f.owner, "commando@example.test");
@@ -1161,7 +1184,7 @@ async function payoutFixture() {
       return transfers.get(operation.operationId);
     },
   });
-  const payouts = createOrderPayout({ db: payoutDb, getProvider: () => f.provider });
+  const payouts = createOrderPayout({ db: payoutDb, getProvider: () => f.provider, now: f.now });
   return { ...f, transfers, keys, charge, loseTransferReply() { loseReply = true; },
     send: () => payouts.send(f.orderId), record: payoutDb.doc("orderPayouts/" + f.orderId),
     settlement: payoutDb.doc("orderSettlements/" + f.orderId),
@@ -1193,6 +1216,7 @@ test("a lost transfer response is reconciled by lookup without another transfer 
   await assert.rejects(f.send(), /Lost transfer reply/);
   assert.equal((await f.record.get()).data().status, "PENDING");
   assert.equal((await f.event.get()).exists, false);
+  f.advance(24);
   await f.send();
   assert.equal(f.keys.length, 1);
   assert.equal((await f.record.get()).data().status, "SENT");
@@ -1216,6 +1240,7 @@ test("payout waits for delivery, resolution of an open problem, and the expected
   f.charge.amount_refunded = 0;
   await assert.rejects(f.send(), { code: "failed-precondition", message: /settled amount/ });
   assert.equal(f.keys.length, 0);
+  f.advance(24);
   f.charge.amount_refunded = 300;
   await f.send();
   assert.equal(f.keys.length, 1);
@@ -1268,6 +1293,7 @@ test("a late capture waits for Stripe recovery and never creates again past the 
   const refund = [...f.refunds.values()][0];
   assert.equal((await record.get()).data().refundId, refund.id);
   assert.equal(await f.service.reconcileLateRefund({ ...refund, amount: f.amount - 1 }), null);
+  assert.equal(await f.service.reconcileLateRefund({ ...refund, livemode: undefined }), null);
   assert.equal(await f.service.reconcileLateRefund({ ...refund, status: "failed" }), "FAILED");
   assert.equal(await f.service.reconcileLateRefund(refund), "FAILED");
 

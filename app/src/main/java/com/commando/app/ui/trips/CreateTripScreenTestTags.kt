@@ -21,6 +21,8 @@ object CreateTripScreenTestTags {
   const val OFFLINE_BANNER = "createTripOfflineBanner"
   const val PUBLISH_BUTTON = "createTripPublishButton"
   const val PUBLISH_PROGRESS = "createTripPublishProgress"
+  const val OVERLAP_PUBLISH_ANYWAY = "createTripOverlapPublishAnyway"
+  const val OVERLAP_GO_BACK = "createTripOverlapGoBack"
 
   fun locationOption(name: String) = "createTripLocationOption_$name"
 }

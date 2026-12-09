@@ -111,14 +111,48 @@ class ShoppingChecklistViewModelTest {
 
   @Test
   fun saveFailureKeepsTheServerStateAndReportsTheError() = runTest {
-    val viewModel = viewModel()
+    val refusing =
+        object : ShoppingChecklistRepository by checklist {
+          override suspend fun setPurchased(
+              tripId: String,
+              item: ShoppingChecklistItem,
+              purchased: Boolean,
+              operationId: String,
+          ): OrderResult<Map<String, Long>> = OrderResult.Error(OrderError.Unknown)
+        }
+    val viewModel = viewModel(refusing)
     viewModel.refresh()
     advanceUntilIdle()
-    checklist.forcedError = OrderError.Unknown
     viewModel.setPurchased(viewModel.content().items.single(), true)
     advanceUntilIdle()
     assertFalse(viewModel.content().items.single().purchased)
     assertEquals(OrderError.Unknown, viewModel.content().saveError)
+  }
+
+  @Test
+  fun aSaveRefusedForStaleVersionsReloadsSoTheNextTickSucceeds() = runTest {
+    val viewModel = viewModel()
+    viewModel.refresh()
+    advanceUntilIdle()
+    // Another device ticks the row, so this list now holds stale versions.
+    val other = viewModel()
+    other.refresh()
+    advanceUntilIdle()
+    other.setPurchased(other.content().items.single(), true)
+    advanceUntilIdle()
+
+    viewModel.setPurchased(viewModel.content().items.single(), true)
+    advanceUntilIdle()
+    val reloaded = viewModel.content()
+    assertEquals(OrderError.Unknown, reloaded.saveError)
+    assertTrue(reloaded.items.single().purchased)
+    assertEquals(1L, reloaded.items.single().lines.single().version)
+
+    viewModel.setPurchased(reloaded.items.single(), false)
+    advanceUntilIdle()
+    assertEquals(null, viewModel.content().saveError)
+    assertFalse(viewModel.content().items.single().purchased)
+    assertEquals(2L, viewModel.content().items.single().lines.single().version)
   }
 
   @Test

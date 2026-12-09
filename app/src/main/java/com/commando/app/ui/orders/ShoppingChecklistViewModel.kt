@@ -138,7 +138,8 @@ class ShoppingChecklistViewModel(
 
   /**
    * Saves [item] as purchased or not; the item changes only once the save succeeded. Taps on an
-   * item whose save is still in flight are ignored, so one toggle sends one operation.
+   * item whose save is still in flight are ignored, so one toggle sends one operation. A refused
+   * save reloads the list, so a retry sends the server's current versions.
    */
   fun setPurchased(item: ShoppingChecklistItem, purchased: Boolean) {
     val shown = mutableState.value as? ShoppingChecklistUiState.Content ?: return
@@ -162,12 +163,16 @@ class ShoppingChecklistViewModel(
         if (result is OrderResult.Error) unreportedSaveError = result.error
         return@launch
       }
-      mutableState.value =
-          when (result) {
-            is OrderResult.Error -> content.copy(saveError = result.error)
-            is OrderResult.Success ->
-                applySaved(content, item.withPurchased(purchased, result.data))
-          }
+      when (result) {
+        is OrderResult.Error -> {
+          // A refused save (e.g. stale versions, a line no longer eligible) would fail the same
+          // way on retry, so the list is read again and shown with this error.
+          unreportedSaveError = result.error
+          refresh()
+        }
+        is OrderResult.Success ->
+            mutableState.value = applySaved(content, item.withPurchased(purchased, result.data))
+      }
     }
     pendingSaves += save
     save.invokeOnCompletion {

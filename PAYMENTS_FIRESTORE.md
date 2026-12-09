@@ -187,8 +187,9 @@ event writes `CONFIRMED`. Status reads and PaymentSheet completion can request a
 
 `startStripePayment` blocks unresolved reservations without `termsRevision` before contacting Stripe.
 Confirmed status, historical reads, verified webhook reconciliation and cancellation of known intents
-remain available. Without an `intentId`, retain the original operation ID and pending or uncertain
-status. Contact support for recovery under #571. Checkout cannot recreate the intent to recover it.
+remain available. Without an `intentId`, recovery looks up the original provider intent and
+retains the pending or uncertain status if its outcome cannot be proved. Checkout does not
+recreate an unversioned intent.
 
 `orderSettlements/{orderId}` is participant-readable and server-writable.
 It stores the order and requester IDs, agreed revision, captured cents, final
@@ -242,3 +243,27 @@ Historical operations without the field keep it absent, including on replacement
 request time is invented or backfilled. #646's reliability classifier must preserve its
 unknown-time legacy behavior. Deploy this writer before enabling that classifier; merging
 code does not deploy Functions, rules or data migrations. No deployment is included here.
+
+## Recovering checkout and paying delivered orders (#571)
+
+AI assistance: OpenAI Codex.
+
+A requester can abandon a Stripe attempt from checkout. The backend first marks the
+reservation as abandoned to stop presenting a new client secret. If the provider response
+did not contain an intent ID, the backend retries the original creation key inside the safe
+23-hour window or finds the original intent by its metadata. Participant status refreshes
+also reconcile expired attempts. A processing intent or failed lookup keeps cancellation
+blocked. After 24 hours, a complete lookup with no match can release an abandoned versioned
+attempt with no stored intent ID. A released or provider-cancelled attempt allows a new
+checkout with a new operation ID. The expired key is never replayed.
+
+If a verified success reaches an already cancelled order without an ordinary cancellation
+refund, the backend refunds the full capture through the reserved operation in
+`stripeLateCaptureRefunds/{orderId}`. Only the backend can read or write it. Webhook retries and
+refund events reconcile the same operation. For a terminal failure or an expired lookup
+with no result, an operator must match the sandbox PaymentIntent and refund using the
+stored intent ID, operation metadata and amount. If Stripe confirms the refund failed or
+no refund exists, verify the remaining refundable balance and issue the outstanding refund
+from that same payment in the sandbox Dashboard. Record the replacement refund ID with
+the incident. The failed application operation remains an audit record. Never reset the
+reservation or replay an expired key to force a second refund.

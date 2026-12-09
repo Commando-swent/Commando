@@ -101,9 +101,42 @@ function createStripeProvider(secretKey, onboardingUrls, paymentConfiguration = 
     return null;
   }
 
+  async function findPayment(orderId, reservation) {
+    for await (const intent of stripe.paymentIntents.list({
+      created: { gte: Math.floor(reservation.reservedAt / 1000) - 60 }, limit: 100,
+    })) {
+      if (intent.metadata?.commandoOrderId === orderId &&
+          intent.metadata?.commandoOperationId === reservation.operationId) return intent;
+    }
+    return null;
+  }
+
+  function createTransfer(orderId, operation) {
+    return stripe.transfers.create({
+      amount: operation.amountCents,
+      currency,
+      destination: operation.accountId,
+      source_transaction: operation.chargeId,
+      transfer_group: "commando-" + operation.paymentOperationId,
+      metadata: { commandoOrderId: orderId, commandoOperationId: operation.operationId },
+    }, { idempotencyKey: "commando-transfer-" + operation.operationId });
+  }
+
+  async function findTransfer(orderId, operation) {
+    for await (const transfer of stripe.transfers.list({
+      transfer_group: "commando-" + operation.paymentOperationId, limit: 100,
+    })) {
+      if (transfer.metadata?.commandoOrderId === orderId &&
+          transfer.metadata?.commandoOperationId === operation.operationId) return transfer;
+    }
+    return null;
+  }
+
   return {
+    findPayment, createTransfer, findTransfer,
     createRefund, findRefund, getRefund: (id) => stripe.refunds.retrieve(id),
     createBeneficiary, getBeneficiary, createOnboardingLink, getPaymentConfiguration, isPaymentMethodEnabled, createPayment,
+    getCharge: (id) => stripe.charges.retrieve(id),
     getPayment: (id) => stripe.paymentIntents.retrieve(id),
     cancelPayment: (id, operationId) => stripe.paymentIntents.cancel(id, {},
       { idempotencyKey: "commando-cancel-payment-" + operationId }),

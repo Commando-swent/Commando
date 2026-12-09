@@ -446,7 +446,7 @@ class OrderDetailsViewModel(
           val refreshed =
               if (retainSettlement && state is OrderDetailsUiState.Content && state.live)
                   state.copy(
-                      payment = content!!.payment,
+                      payment = content.payment,
                       refund =
                           content.refund.takeUnless { it == RefundUiState.Loading }
                               ?: RefundUiState.Hidden,

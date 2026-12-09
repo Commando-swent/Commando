@@ -1078,3 +1078,90 @@ test("the requester recovers a failed handoff refund without the owner retrying"
   assert.equal((await db.doc("refunds/" + f.orderId).get()).exists, false);
   assert.equal((await f.order.get()).data().status, "ACCEPTED");
 });
+
+// AI assistance: OpenAI Codex. First authorized cancellation time is independent of Stripe delay.
+test("cancellation request timestamp is committed before the provider call", async () => {
+  const f = await capturedRefundFixture();
+  const create = f.provider.createRefund.bind(f.provider);
+  let first;
+  f.provider.createRefund = async (...args) => {
+    first = (await f.refundOperation.get()).data().cancellationRequestedAt;
+    assert.ok(first instanceof Timestamp);
+    return create(...args);
+  };
+  await f.service.startRefund(f.owner, f.orderId);
+  assert.deepEqual((await f.refundOperation.get()).data().cancellationRequestedAt, first);
+  assert.equal((await f.refund.get()).data().cancellationRequestedAt, undefined);
+});
+
+test("cancellation request timestamp survives retries and delayed webhook reconciliation", async () => {
+  const f = await capturedRefundFixture();
+  f.provider.refundStatus = "pending";
+  await f.service.startRefund(f.owner, f.orderId);
+  const first = (await f.refundOperation.get()).data().cancellationRequestedAt;
+  assert.ok(first instanceof Timestamp);
+  f.advance(24);
+  await f.service.startRefund(f.owner, f.orderId);
+  await f.service.getRefundStatus(f.owner, f.orderId);
+  const refund = structuredClone([...f.refunds.values()][0]);
+  assert.equal(await f.service.reconcileRefund({ ...refund, status: "succeeded" }), "CONFIRMED");
+  await f.service.startRefund(f.owner, f.orderId);
+  assert.deepEqual((await f.refundOperation.get()).data().cancellationRequestedAt, first);
+});
+
+test("cancellation request timestamp survives a definitive-failure replacement attempt", async () => {
+  const f = await capturedRefundFixture();
+  f.provider.refundStatus = "failed";
+  await f.service.startRefund(f.owner, f.orderId);
+  const first = (await f.refundOperation.get()).data();
+  assert.ok(first.cancellationRequestedAt instanceof Timestamp);
+  f.provider.refundStatus = "succeeded";
+  await f.service.startRefund(f.owner, f.orderId);
+  const replacement = (await f.refundOperation.get()).data();
+  assert.notEqual(replacement.operationId, first.operationId);
+  assert.deepEqual(replacement.cancellationRequestedAt, first.cancellationRequestedAt);
+});
+
+test("cancellation request timestamp is not written for an unauthorized caller", async () => {
+  const f = await capturedRefundFixture();
+  await assert.rejects(f.service.startRefund(f.requester.localId, f.orderId), { code: "failed-precondition" });
+  assert.equal((await f.refundOperation.get()).exists, false);
+  assert.equal(f.refundAttempts.length, 0);
+});
+
+test("cancellation request timestamp is not invented for a legacy replacement", async () => {
+  const f = await capturedRefundFixture();
+  f.provider.refundStatus = "failed";
+  await f.service.startRefund(f.owner, f.orderId);
+  await f.refundOperation.update({ cancellationRequestedAt: FieldValue.delete() });
+  f.provider.refundStatus = "succeeded";
+  await f.service.startRefund(f.owner, f.orderId);
+  assert.equal((await f.refundOperation.get()).data().cancellationRequestedAt, undefined);
+});
+
+test("cancellation request timestamp corruption fails closed before provider access", async () => {
+  const f = await capturedRefundFixture();
+  f.provider.refundStatus = "failed";
+  await f.service.startRefund(f.owner, f.orderId);
+  await f.refundOperation.update({ cancellationRequestedAt: "invalid" });
+  const count = f.refundAttempts.length;
+  await assert.rejects(f.service.startRefund(f.owner, f.orderId), { code: "data-loss" });
+  assert.equal(f.refundAttempts.length, count);
+});
+
+
+test("concurrent cancellation request timestamps share the first committed value", async () => {
+  const f = await capturedRefundFixture();
+  const create = f.provider.createRefund.bind(f.provider);
+  const observed = [];
+  f.provider.createRefund = async (...args) => {
+    observed.push((await f.refundOperation.get()).data().cancellationRequestedAt);
+    return create(...args);
+  };
+  await Promise.all([f.service.startRefund(f.owner, f.orderId), f.service.startRefund(f.owner, f.orderId)]);
+  const first = (await f.refundOperation.get()).data().cancellationRequestedAt;
+  assert.ok(first instanceof Timestamp);
+  assert.ok(observed.length > 0);
+  for (const value of observed) assert.deepEqual(value, first);
+  assert.equal(new Set(f.refundAttempts).size, 1);
+});

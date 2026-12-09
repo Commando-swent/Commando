@@ -223,3 +223,22 @@ never returned as a cancellation refund.
    from older builds. Order rejection remains available. The updated Android
    build uses the negotiation callable for acceptance and Stripe for checkout.
    Do not enable #587 while the compatibility window is still open.
+
+## First authorized cancellation time (#488 / #646)
+
+New trusted cancellation reservations store the server-generated Firestore timestamp
+`stripeRefunds/{orderId}.cancellationRequestedAt` in the same transaction as the first
+public refund and private attempt, before calling Stripe. Eligibility, actor, captured
+payment and remaining amount are validated before that write. Read-only status checks,
+unauthorized callers and ineligible requests do not create it.
+
+The field belongs to the cancellation, not the provider attempt: request retries,
+replacement attempts after a definitive provider failure, lookups and signed webhook
+reconciliation preserve the original value. Provider completion time remains separate.
+Only trusted backend code writes this private record; existing client read/write denial
+remains unchanged. Malformed present timestamps fail closed.
+
+Historical operations without the field keep it absent, including on replacement; no
+request time is invented or backfilled. #646's reliability classifier must preserve its
+unknown-time legacy behavior. Deploy this writer before enabling that classifier; merging
+code does not deploy Functions, rules or data migrations. No deployment is included here.

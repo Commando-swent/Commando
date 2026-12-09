@@ -107,6 +107,7 @@ exports.stripePaymentWebhook = onRequest({ region, secrets: [stripeKey, signingS
     if (refundEvents.has(event.type)) {
       await payments.reconcileRefund(event.data.object);
       await payments.reconcileHandoffRefund(event.data.object);
+      await payments.reconcileLateRefund(event.data.object);
     } else await payments.reconcilePayment(event.data.object, true);
     return response.sendStatus(204);
   } catch (error) {

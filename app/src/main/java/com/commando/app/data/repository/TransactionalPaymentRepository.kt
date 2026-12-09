@@ -74,6 +74,10 @@ internal class TransactionalPaymentRepository(
       operation(orderId) { context, order, uid ->
         val payment = context.payment ?: throw PaymentFailure(PaymentError.NOT_CAPTURED)
         requirePayment(payment.status == PaymentStatus.CONFIRMED, PaymentError.NOT_CAPTURED)
+        requirePayment(
+            payment.settlement == null || payment.settlement.status == RefundStatus.CONFIRMED,
+            PaymentError.INELIGIBLE,
+        )
         val previous = context.refund
         requirePayment(
             previous == null || previous.requestedBy == uid,
@@ -93,7 +97,7 @@ internal class TransactionalPaymentRepository(
                     payment.id,
                     order.requesterId,
                     uid,
-                    payment.amountCents,
+                    payment.finalAmountCents ?: payment.amountCents,
                     RefundStatus.PENDING,
                 )
         refund.copy(status = simulateRefund(refund)).also { save(it) }
@@ -153,7 +157,7 @@ internal class TransactionalPaymentRepository(
                 payment.status == PaymentStatus.CONFIRMED &&
                 refund.operationId == payment.refundOperationId() &&
                 refund.requesterId == order.requesterId &&
-                refund.amountCents == payment.amountCents &&
+                refund.amountCents == (payment.finalAmountCents ?: payment.amountCents) &&
                 refund.requestedBy in listOf(order.requesterId, owner),
         )
     return order

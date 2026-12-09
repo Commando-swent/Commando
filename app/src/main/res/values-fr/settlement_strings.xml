@@ -1,0 +1,7 @@
+<resources>
+    <string name="settlement_pending">Remboursement partiel en cours</string>
+    <string name="settlement_failed">Échec du remboursement partiel. Le Commando peut réessayer en préparant la remise.</string>
+    <string name="settlement_uncertain">Remboursement partiel non confirmé. Actualisez son statut.</string>
+    <string name="settlement_refresh_failed">Échec de l’actualisation. Le dernier paiement connu est affiché. Vérifiez à nouveau son statut.</string>
+    <string name="settlement_uncertain_owner">Remboursement partiel non confirmé. Préparez la remise pour réessayer.</string>
+</resources>

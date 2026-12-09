@@ -1,5 +1,5 @@
 // AI assistance: OpenAI Codex. Trusted cancellation refunds reuse the payment backend.
-const { FieldValue } = require("firebase-admin/firestore");
+const { FieldValue, Timestamp } = require("firebase-admin/firestore");
 const { currency, creationRetryWindowMs, requireCondition, validDocumentId, newReservation } = require("./payment-contract");
 
 /** Reserves a full captured-payment refund before calling Stripe outside transactions. */
@@ -39,7 +39,9 @@ function createRefundService({ db, provider, now, recoverHandoff }) {
   }
 
   function matchingRefund(c, id) {
-    return c.operation && c.refund && ["PENDING", "CONFIRMED", "FAILED", "UNCERTAIN"].includes(c.refund.status) &&
+    return c.operation && c.refund &&
+      (c.operation.cancellationRequestedAt === undefined || c.operation.cancellationRequestedAt instanceof Timestamp) &&
+      ["PENDING", "CONFIRMED", "FAILED", "UNCERTAIN"].includes(c.refund.status) &&
       [c.order.requesterId, c.owner].includes(c.refund.requestedBy) && c.refund.operationId === "refund-" + id &&
       c.refund.orderId === id && c.refund.paymentId === id &&
       c.refund.requesterId === c.order.requesterId && c.refund.amountCents === remainingCapture(c.payment, c.settlement) &&
@@ -62,6 +64,10 @@ function createRefundService({ db, provider, now, recoverHandoff }) {
       }
       const operation = { ...newReservation(now), paymentOperationId: c.captured.operationId,
         intentId: c.captured.intentId, amountCents: remainingCapture(c.payment, c.settlement) };
+      // Persist the first authorized request before Stripe. Legacy attempts keep unknown time.
+      if (!c.operation || c.operation.cancellationRequestedAt !== undefined) {
+        operation.cancellationRequestedAt = c.operation?.cancellationRequestedAt ?? FieldValue.serverTimestamp();
+      }
       const status = operation.amountCents === 0 ? "CONFIRMED" : "PENDING";
       tx.set(ref("stripeRefunds", id), operation);
       tx.set(ref("refunds", id), { operationId: "refund-" + id, orderId: id, paymentId: id,

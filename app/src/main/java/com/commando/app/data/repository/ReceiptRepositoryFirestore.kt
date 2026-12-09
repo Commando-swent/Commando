@@ -1,5 +1,7 @@
 package com.commando.app.data.repository
 
+// AI assistance: OpenAI Codex (online-only atomic receipts and cancellation/session guards).
+
 import com.commando.app.data.cache.FirestoreWriteGate
 import com.commando.app.model.isValidProductPhoto
 import com.google.firebase.Timestamp
@@ -57,12 +59,25 @@ class ReceiptRepositoryFirestore(
                 "photo" to Blob.fromBytes(photo.copyOf()),
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
-        val batch = database.batch()
-        orderIds.forEach { batch.set(receipt(database, it), fields) }
+        val caller = currentCoroutineContext()
+        fun guard() {
+          caller.ensureActive()
+          check(currentUserId() == uid) { "The receipt session ended" }
+        }
         writes
             .enqueue {
-              check(currentUserId() == uid) { "The receipt session ended" }
-              batch.commit()
+              guard()
+              database.runTransaction { transaction ->
+                guard()
+                // Read before staging: transactions require the server and never queue offline.
+                orderIds.forEach { transaction.get(database.collection("orders").document(it)) }
+                writes.enqueue {
+                  guard()
+                  orderIds.forEach { transaction.set(receipt(database, it), fields) }
+                  guard()
+                }
+                Unit
+              }
             }
             .await()
         Unit

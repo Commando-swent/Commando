@@ -3,12 +3,18 @@ package com.commando.app.emulator.firestore.security
 import com.commando.app.data.repository.OrderError
 import com.commando.app.data.repository.OrderResult
 import com.commando.app.data.repository.ReceiptRepositoryFirestore
+import com.commando.app.data.repository.parseEmulatorHostAndPort
 import com.commando.app.emulator.auth.FirebaseAuthEmulator
 import com.commando.app.model.MAX_PRODUCT_PHOTO_BYTES
 import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.Source
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -52,7 +58,53 @@ class ReceiptSecurityRulesEmulatorTest {
   }
 
   @Test
-  fun maximumSizeBatchFitsTheProductionRulesAccessBudget() = FirebaseAuthEmulator.runTest {
+  fun cancelledOfflineReplacementNeverReplaysOverConfirmedReceipts() =
+      FirebaseAuthEmulator.runTest {
+        withClients("requester" to true) { (requester) ->
+          val endpoint =
+              checkNotNull(System.getenv("FIRESTORE_EMULATOR_HOST")).parseEmulatorHostAndPort()
+          ReceiptConnectionProxy(endpoint).use { connection ->
+            withClients("owner" to true, firestoreEndpointOverride = connection.address) { (owner)
+              ->
+              val trip = owner.app.name
+              val ids = listOf("$trip-first", "$trip-second")
+              ids.forEach { seed(owner, requester, it, trip) }
+              assertEquals(ok, repo(owner).save(trip, ids, photo))
+              ids.forEach {
+                assertArrayEquals(photo, (repo(requester).load(it) as OrderResult.Success).data)
+              }
+              owner.firestore.disableNetwork().await()
+              connection.disconnect()
+              val replacement = byteArrayOf(9, 8, 7)
+              val upload =
+                  async(start = CoroutineStart.UNDISPATCHED) {
+                    repo(owner).save(trip, ids, replacement)
+                  }
+              try {
+                withTimeoutOrNull(1500) { upload.join() }
+                upload.cancelAndJoin()
+              } finally {
+                connection.reconnect()
+                owner.firestore.enableNetwork().await()
+              }
+              withTimeout(10000) { owner.firestore.waitForPendingWrites().await() }
+              ids.forEach {
+                assertArrayEquals(photo, (repo(requester).load(it) as OrderResult.Success).data)
+              }
+              assertEquals(ok, repo(owner).save(trip, ids, replacement))
+              ids.forEach {
+                assertArrayEquals(
+                    replacement,
+                    (repo(requester).load(it) as OrderResult.Success).data,
+                )
+              }
+            }
+          }
+        }
+      }
+
+  @Test
+  fun maximumSizeTransactionFitsTheProductionRulesAccessBudget() = FirebaseAuthEmulator.runTest {
     withClients("owner" to true, "requester" to true) { (owner, requester) ->
       val trip = owner.app.name
       val ids = List(com.commando.app.data.repository.MAX_RECEIPT_ORDERS) { "$trip-$it" }
@@ -96,7 +148,7 @@ class ReceiptSecurityRulesEmulatorTest {
       }
 
   @Test
-  fun mixedTripBatchDoesNotLeaveAPartiallyAttachedReceipt() = FirebaseAuthEmulator.runTest {
+  fun mixedTripTransactionDoesNotLeaveAPartiallyAttachedReceipt() = FirebaseAuthEmulator.runTest {
     withClients("owner" to true, "requester" to true) { (owner, requester) ->
       val trip = owner.app.name
       val first = "$trip-first"

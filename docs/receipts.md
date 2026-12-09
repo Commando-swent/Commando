@@ -8,6 +8,11 @@ receipt while the order is ACCEPTED or READY_FOR_HANDOFF. Delivery preserves rea
 `ReceiptRepository.save` attaches one photo atomically to up to ten distinct orders
 of one trip. Each write independently validates the trip against its persisted order.
 A failure leaves no partial attachment; retry writes the same fixed document paths.
+The save uses one server transaction: all target orders are read before any receipt is staged.
+Unlike an offline-capable batch, a disconnected attempt cannot queue a replacement for replay.
+Cancelling the coroutine also fences later transaction callbacks/retries. Session identity and the
+sign-out gate are rechecked inside the transaction before staging writes. An online request whose
+server outcome is unknown still requires a server read; cancellation cannot undo a committed write.
 The existing session identity and sign-out write gate remain authoritative. Production
 rules and repositories are tested on isolated emulators; no deployment is included.
 

@@ -1,5 +1,7 @@
 package com.commando.app.data.repository
 
+// AI assistance: OpenAI Codex (receipt transaction admission and session regressions).
+
 import com.commando.app.data.cache.FirestoreWriteGate
 import com.commando.app.model.MAX_PRODUCT_PHOTO_BYTES
 import com.google.android.gms.tasks.TaskCompletionSource
@@ -10,15 +12,18 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SnapshotMetadata
 import com.google.firebase.firestore.Source
-import com.google.firebase.firestore.WriteBatch
+import com.google.firebase.firestore.Transaction
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 /** Input validation and sign-out admission without touching a Firebase instance. */
@@ -81,18 +86,16 @@ class ReceiptRepositoryFirestoreTest {
   fun changingAccountBeforeWriteAdmissionDoesNotCommit() = runTest {
     var user: String? = "owner"
     val database = mockk<FirebaseFirestore>(relaxed = true)
-    val batch = mockk<WriteBatch>(relaxed = true)
-    every { database.batch() } answers
-        {
-          user = "other"
-          batch
-        }
-    val repository = ReceiptRepositoryFirestore({ user }, { database }, FirestoreWriteGate())
+    val repositoryDatabase = {
+      user = "other"
+      database
+    }
+    val repository = ReceiptRepositoryFirestore({ user }, repositoryDatabase, FirestoreWriteGate())
     assertEquals(
         OrderResult.Error(OrderError.NotAuthenticated),
         repository.save("trip", listOf("order"), byteArrayOf(1)),
     )
-    verify(exactly = 0) { batch.commit() }
+    verify(exactly = 0) { database.runTransaction(any<Transaction.Function<Unit>>()) }
   }
 
   @Test
@@ -105,17 +108,15 @@ class ReceiptRepositoryFirestoreTest {
   @Test
   fun pendingWriteCannotPublishSuccessAfterTheAccountChanges() = runTest {
     val database = mockk<FirebaseFirestore>(relaxed = true)
-    val batch = mockk<WriteBatch>(relaxed = true)
-    val confirmation = TaskCompletionSource<Void>()
-    every { database.batch() } returns batch
-    every { batch.commit() } returns confirmation.task
+    val confirmation = TaskCompletionSource<Unit>()
+    every { database.runTransaction(any<Transaction.Function<Unit>>()) } returns confirmation.task
     var user: String? = "owner"
     val repository = ReceiptRepositoryFirestore({ user }, { database }, FirestoreWriteGate())
     val pending = async { repository.save("trip", listOf("order"), byteArrayOf(1)) }
     runCurrent()
     assertEquals(false, pending.isCompleted)
     user = "other"
-    confirmation.setResult(null)
+    confirmation.setResult(Unit)
     assertEquals(OrderResult.Error(OrderError.NotAuthenticated), pending.await())
   }
 
@@ -149,16 +150,85 @@ class ReceiptRepositoryFirestoreTest {
   }
 
   @Test
-  fun signOutFreezePreventsHandingTheReceiptBatchToFirestore() = runTest {
+  fun signOutFreezePreventsStartingTheReceiptTransaction() = runTest {
     val database = mockk<FirebaseFirestore>(relaxed = true)
-    val batch = mockk<WriteBatch>(relaxed = true)
-    every { database.batch() } returns batch
     val gate = FirestoreWriteGate().apply { freeze() }
     val repository = ReceiptRepositoryFirestore({ "owner" }, { database }, gate)
     assertEquals(
         OrderResult.Error(OrderError.NotAuthenticated),
         repository.save("trip", listOf("order"), byteArrayOf(1)),
     )
-    verify(exactly = 0) { batch.commit() }
+    verify(exactly = 0) { database.runTransaction(any<Transaction.Function<Unit>>()) }
+  }
+
+  @Test
+  fun changingAccountDuringTransactionReadStagesNoReceipt() = runTest {
+    var user: String? = "owner"
+    val database = mockk<FirebaseFirestore>(relaxed = true)
+    val transaction = mockk<Transaction>(relaxed = true)
+    every { transaction.get(any()) } answers
+        {
+          user = "other"
+          mockk(relaxed = true)
+        }
+    configureTransaction(database, transaction)
+    val repository = ReceiptRepositoryFirestore({ user }, { database }, FirestoreWriteGate())
+    assertEquals(
+        OrderResult.Error(OrderError.NotAuthenticated),
+        repository.save("trip", listOf("order"), byteArrayOf(1)),
+    )
+    verify(exactly = 0) { transaction.set(any(), any<Any>()) }
+  }
+
+  @Test
+  fun signOutFreezeDuringTransactionReadStagesNoReceipt() = runTest {
+    val database = mockk<FirebaseFirestore>(relaxed = true)
+    val transaction = mockk<Transaction>(relaxed = true)
+    val gate = FirestoreWriteGate()
+    every { transaction.get(any()) } answers
+        {
+          gate.freeze()
+          mockk(relaxed = true)
+        }
+    configureTransaction(database, transaction)
+    val repository = ReceiptRepositoryFirestore({ "owner" }, { database }, gate)
+    assertEquals(
+        OrderResult.Error(OrderError.NotAuthenticated),
+        repository.save("trip", listOf("order"), byteArrayOf(1)),
+    )
+    verify(exactly = 0) { transaction.set(any(), any<Any>()) }
+  }
+
+  private fun configureTransaction(database: FirebaseFirestore, transaction: Transaction) {
+    every { database.runTransaction(any<Transaction.Function<Unit>>()) } answers
+        {
+          val callback = firstArg<Transaction.Function<Unit>>()
+          try {
+            Tasks.forResult(callback.apply(transaction))
+          } catch (failure: Exception) {
+            Tasks.forException(failure)
+          }
+        }
+  }
+
+  @OptIn(ExperimentalCoroutinesApi::class)
+  @Test
+  fun cancelledUploadCannotStageWritesInALaterTransactionCallback() = runTest {
+    val database = mockk<FirebaseFirestore>(relaxed = true)
+    val transaction = mockk<Transaction>(relaxed = true)
+    val confirmation = TaskCompletionSource<Unit>()
+    lateinit var callback: Transaction.Function<Unit>
+    every { database.runTransaction(any<Transaction.Function<Unit>>()) } answers
+        {
+          callback = firstArg()
+          confirmation.task
+        }
+    val repository = ReceiptRepositoryFirestore({ "owner" }, { database }, FirestoreWriteGate())
+    val upload = async { repository.save("trip", listOf("order"), byteArrayOf(1)) }
+    runCurrent()
+    upload.cancelAndJoin()
+    assertThrows(CancellationException::class.java) { callback.apply(transaction) }
+    verify(exactly = 0) { transaction.get(any()) }
+    verify(exactly = 0) { transaction.set(any(), any<Any>()) }
   }
 }

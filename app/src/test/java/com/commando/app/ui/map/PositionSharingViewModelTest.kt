@@ -490,6 +490,23 @@ class PositionSharingViewModelTest {
   }
 
   @Test
+  fun theSharedTripResumesAfterConnectionLossEvenWhenAnotherTripNowRanksFirst() = modelTest {
+    val model = model()
+    model.start(true)
+    runCurrent()
+    owned.value = TripResult.Error(TripError.NetworkError)
+    cycle(2)
+    // Both trips are still eligible, but the new one departs earlier.
+    val earlier = trip.copy(id = "earlier", scheduledAt = trip.scheduledAt.minusSeconds(1800))
+    owned.value = TripResult.Success(listOf(earlier, trip))
+    cycle()
+    assertEquals(PositionSharingState.Live, model.uiState.value)
+    assertEquals(0, positions.stops)
+    assertEquals(2, positions.attempts.size)
+    assertEquals("trip", positions.tripId)
+  }
+
+  @Test
   fun aNewStartThatBeginsOfflinePublishesTheOwnersCurrentTrip() = modelTest {
     val model = model()
     model.start(true)

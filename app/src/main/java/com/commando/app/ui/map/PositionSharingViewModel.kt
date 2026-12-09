@@ -155,18 +155,19 @@ class PositionSharingViewModel(
             (result as? TripResult.Success)?.data
                 ?: throw SharingFailure(SharingFailureReason.PUBLISH)
         val mine = owned.filter { it.ownerId == session.initialUserId }
+        val upcoming = mine.filter {
+          it.status == TripStatus.PUBLISHED && it.scheduledAt > clock.instant()
+        }
+        // After a connection loss, the trip last published successfully resumes while it is still
+        // eligible, whatever the ranking; another trip needs a new start by the owner (#622).
         val trip =
-            mine.firstOrNull { it.status == TripStatus.IN_PROGRESS }
-                ?: mine
-                    .filter {
-                      it.status == TripStatus.PUBLISHED && it.scheduledAt > clock.instant()
-                    }
-                    .minByOrNull { it.scheduledAt }
-                ?: throw SharingFailure(SharingFailureReason.NO_TRIP)
-        // After a connection loss, only the trip last published successfully resumes; another
-        // trip needs a new start by the owner (#622).
-        if (afterLoss && lastTripId != null && trip.id != lastTripId)
-            throw SharingFailure(SharingFailureReason.NO_TRIP)
+            if (afterLoss && lastTripId != null) {
+              mine.firstOrNull { it.id == lastTripId && it.status == TripStatus.IN_PROGRESS }
+                  ?: upcoming.firstOrNull { it.id == lastTripId }
+            } else {
+              mine.firstOrNull { it.status == TripStatus.IN_PROGRESS }
+                  ?: upcoming.minByOrNull { it.scheduledAt }
+            } ?: throw SharingFailure(SharingFailureReason.NO_TRIP)
         afterLoss = false
         try {
           publishPosition(trip)

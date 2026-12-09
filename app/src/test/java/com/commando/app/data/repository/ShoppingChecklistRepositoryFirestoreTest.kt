@@ -1,0 +1,363 @@
+package com.commando.app.data.repository
+
+// AI assistance: Claude Code. #593 decoding, callable payload and failure mapping regressions.
+import com.commando.app.model.Order
+import com.commando.app.model.OrderItem
+import com.commando.app.model.OrderStatus
+import com.commando.app.model.ShoppingChecklistItem
+import com.commando.app.model.ShoppingChecklistLine
+import com.google.android.gms.tasks.Tasks
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.QuerySnapshot
+import com.google.firebase.firestore.Source
+import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.functions.FirebaseFunctionsException
+import com.google.firebase.functions.HttpsCallableResult
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.slot
+import io.mockk.verify
+import java.io.IOException
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class ShoppingChecklistRepositoryFirestoreTest {
+  private val now = Instant.parse("2026-12-08T12:00:00Z")
+  private val trip = "trip"
+  private val milk = OrderItem("migros:milk", "Milk", 150, 2)
+  private val bread = OrderItem("migros:bread", "Bread", 300, 1)
+  private var user: String? = "owner"
+  private val firestore = mockk<FirebaseFirestore>()
+  private val functions = mockk<FirebaseFunctions>()
+  private val payload = slot<Any>()
+
+  private fun repository() =
+      ShoppingChecklistRepositoryFirestore(
+          { user },
+          firestore,
+          functions,
+          Clock.fixed(now, ZoneOffset.UTC),
+      )
+
+  private fun order(
+      id: String,
+      vararg items: OrderItem,
+      status: OrderStatus = OrderStatus.ACCEPTED,
+  ) = Order(id, trip, "requester-$id", items.toList(), 50, status, now)
+
+  private fun snapshot(id: String, data: Map<String, Any?>?): DocumentSnapshot =
+      mockk(relaxed = true) {
+        every { this@mockk.id } returns id
+        every { this@mockk.data } returns data
+        every { exists() } returns (data != null)
+        every { getString(any()) } answers { data?.get(firstArg<String>()) as? String }
+        every { this@mockk.get(any<String>()) } answers { data?.get(firstArg<String>()) }
+      }
+
+  private fun query(vararg documents: DocumentSnapshot): QuerySnapshot = mockk {
+    every { this@mockk.documents } returns documents.toList()
+  }
+
+  private fun stubDocument(collection: String, id: String, data: Map<String, Any?>?) {
+    every { firestore.collection(collection).document(id).get(Source.SERVER) } returns
+        Tasks.forResult(snapshot(id, data))
+  }
+
+  private fun stubPaidOrder(
+      order: Order,
+      provider: String? = "stripe",
+      status: String = "CONFIRMED",
+      settlement: Map<String, Any?>? = null,
+      proposals: List<DocumentSnapshot> = emptyList(),
+  ) {
+    stubDocument(
+        "payments",
+        order.id,
+        mapOf(
+            "orderId" to order.id,
+            "requesterId" to order.requesterId,
+            "amountCents" to 650L,
+            "method" to "CARD",
+            "status" to status,
+            "provider" to provider,
+        ),
+    )
+    stubDocument("orderSettlements", order.id, settlement)
+    every {
+      firestore
+          .collection("orders")
+          .document(order.id)
+          .collection("replacementProposals")
+          .get(Source.SERVER)
+    } returns Tasks.forResult(query(*proposals.toTypedArray()))
+  }
+
+  private fun stubGroups(vararg groups: DocumentSnapshot) {
+    every {
+      firestore
+          .collection("shoppingChecklists")
+          .document(trip)
+          .collection("lineGroups")
+          .get(Source.SERVER)
+    } returns Tasks.forResult(query(*groups))
+  }
+
+  private fun line(orderId: String, productId: String, purchased: Boolean, version: Any?) =
+      "$orderId/$productId" to
+          mapOf("orderId" to orderId, "purchased" to purchased, "version" to version)
+
+  private fun group(productId: String, lines: Any?) =
+      snapshot(productId, mapOf("productId" to productId, "lines" to lines))
+
+  @Test
+  fun getChecklistDecodesOnlyValidProgressAndProviderConfirmedOrders() = runTest {
+    val paid = order("a", milk, bread)
+    val simulated = order("b", milk)
+    val unpaid = order("c", milk)
+    stubPaidOrder(
+        paid,
+        settlement =
+            mapOf(
+                "status" to "CONFIRMED",
+                "orderId" to "a",
+                "requesterId" to "requester-a",
+                "termsRevision" to 0L,
+                "capturedCents" to 650L,
+                "finalAmountCents" to 600L,
+                "refundedCents" to 50L,
+            ),
+        proposals =
+            listOf(
+                snapshot(
+                    "proposal",
+                    mapOf(
+                        "productId" to "migros:bread",
+                        "name" to "Rye bread",
+                        "unitPriceCents" to 280L,
+                        "response" to "ACCEPTED",
+                        "proposedAt" to Timestamp(now),
+                        "respondedAt" to Timestamp(now),
+                    ),
+                ),
+                snapshot("malformed", mapOf("productId" to "migros:milk")),
+            ),
+    )
+    stubPaidOrder(simulated, provider = null)
+    stubDocument("payments", "c", null)
+    val failed = order("f", milk)
+    stubPaidOrder(failed, status = "FAILED")
+    val unsettled = order("g", milk)
+    stubPaidOrder(unsettled)
+    stubGroups(
+        group(
+            "migros:milk",
+            mapOf(
+                line("a", "migros:milk", true, 3L),
+                "x" to emptyMap<String, Any>(),
+                "notAMap" to "value",
+                "z" to mapOf("orderId" to "z", "version" to 1L),
+                line("y", "migros:milk", true, "1"),
+                line("w", "migros:milk", true, 0L),
+                "v" to mapOf("orderId" to "v", "purchased" to true),
+            ),
+        ),
+        group("migros:bread", "notAMap"),
+        snapshot("missing", mapOf("lines" to emptyMap<String, Any>())),
+    )
+
+    val result =
+        repository()
+            .getChecklist(
+                trip,
+                listOf(
+                    paid,
+                    simulated,
+                    unpaid,
+                    failed,
+                    unsettled,
+                    order("d", milk, status = OrderStatus.PENDING),
+                    order("h", milk).copy(tripId = "other"),
+                ),
+            )
+
+    val checklist = (result as OrderResult.Success).data
+    assertEquals(listOf("Milk", "Rye bread"), checklist.items.map { it.name }.sorted())
+    val milkRow = checklist.items.single { it.productId == "migros:milk" }
+    assertEquals(
+        listOf(ShoppingChecklistLine("a", 2, true, 3), ShoppingChecklistLine("g", 2)),
+        milkRow.lines,
+    )
+    assertEquals(2L, milkRow.purchasedQuantity)
+    assertEquals(4L, milkRow.requiredQuantity)
+    assertEquals(280, checklist.items.single { it.productId == "migros:bread" }.unitPriceCents)
+    assertEquals(1_250L, checklist.totalAmountCents)
+  }
+
+  @Test
+  fun malformedPaymentIsInvalidData() = runTest {
+    stubGroups()
+    stubDocument("payments", "a", mapOf("orderId" to "a"))
+    assertEquals(
+        OrderResult.Error(OrderError.InvalidData),
+        repository().getChecklist(trip, listOf(order("a", milk))),
+    )
+  }
+
+  @Test
+  fun firestoreFailureIsMappedAndOfflineIsANetworkError() = runTest {
+    for ((code, error) in
+        listOf(
+            FirebaseFirestoreException.Code.PERMISSION_DENIED to OrderError.PermissionDenied,
+            // Offline, so the ViewModel shows the saved copy (#621).
+            FirebaseFirestoreException.Code.UNAVAILABLE to OrderError.NetworkError,
+        )) {
+      every {
+        firestore
+            .collection("shoppingChecklists")
+            .document(trip)
+            .collection("lineGroups")
+            .get(Source.SERVER)
+      } returns Tasks.forException(FirebaseFirestoreException("failed", code))
+      assertEquals(OrderResult.Error(error), repository().getChecklist(trip, emptyList()))
+    }
+  }
+
+  @Test
+  fun signedOutOrInvalidTripNeverTouchesFirestore() = runTest {
+    assertEquals(
+        OrderResult.Error(OrderError.InvalidData),
+        repository().getChecklist("a/b", emptyList()),
+    )
+    user = null
+    assertEquals(
+        OrderResult.Error(OrderError.NotAuthenticated),
+        repository().getChecklist(trip, emptyList()),
+    )
+    assertEquals(
+        OrderResult.Error(OrderError.NotAuthenticated),
+        repository().setPurchased(trip, item(), true, "operation"),
+    )
+    verify(exactly = 0) { firestore.collection(any()) }
+    verify(exactly = 0) { functions.getHttpsCallable(any()) }
+  }
+
+  private fun item(
+      vararg lines: ShoppingChecklistLine =
+          arrayOf(ShoppingChecklistLine("a", 2, false, 1), ShoppingChecklistLine("b", 1))
+  ) = ShoppingChecklistItem("key", "migros", "migros:milk", "Milk", 150, 3, 0, lines.toList())
+
+  private fun respond(data: Any?) {
+    every {
+      functions.getHttpsCallable("setShoppingChecklistPurchased").call(capture(payload))
+    } returns Tasks.forResult(mockk<HttpsCallableResult> { every { getData() } returns data })
+  }
+
+  private fun fail(code: FirebaseFunctionsException.Code, cause: Throwable? = null) {
+    // The SDK's constructors are internal; the one taking a cause requires it to be non-null.
+    val arguments = listOf("fixture", code, null) + listOfNotNull(cause)
+    val constructor =
+        FirebaseFunctionsException::class.java.declaredConstructors.single {
+          it.parameterCount == arguments.size &&
+              (cause == null || it.parameterTypes.last() == Throwable::class.java)
+        }
+    constructor.isAccessible = true
+    val failure = constructor.newInstance(*arguments.toTypedArray()) as FirebaseFunctionsException
+    every { functions.getHttpsCallable("setShoppingChecklistPurchased").call(any()) } returns
+        Tasks.forException(failure)
+  }
+
+  @Test
+  fun setPurchasedSendsTheExactIntentAndMapsVersionsByOrder() = runTest {
+    respond(mapOf("resultVersions" to mapOf("a" to 2, "b" to 1L)))
+
+    val result = repository().setPurchased(trip, item(), true, "operation")
+
+    assertEquals(OrderResult.Success(mapOf("a" to 2L, "b" to 1L)), result)
+    assertEquals(
+        mapOf(
+            "tripId" to trip,
+            "productId" to "migros:milk",
+            "purchased" to true,
+            "operationId" to "operation",
+            "lines" to
+                listOf(
+                    mapOf("orderId" to "a", "expectedVersion" to 1L),
+                    mapOf("orderId" to "b", "expectedVersion" to 0L),
+                ),
+        ),
+        payload.captured,
+    )
+  }
+
+  @Test
+  fun malformedCallableResponsesAreInvalidData() = runTest {
+    for (response in
+        listOf(
+            null,
+            mapOf("other" to 1),
+            mapOf("resultVersions" to mapOf("a" to "1", "b" to 1L)),
+            mapOf("resultVersions" to mapOf("a" to 2L)),
+        )) {
+      respond(response)
+      assertEquals(
+          OrderResult.Error(OrderError.InvalidData),
+          repository().setPurchased(trip, item(), true, "operation"),
+      )
+    }
+  }
+
+  @Test
+  fun callableFailuresAreMapped() = runTest {
+    for ((code, error) in
+        listOf(
+            FirebaseFunctionsException.Code.UNAUTHENTICATED to OrderError.NotAuthenticated,
+            FirebaseFunctionsException.Code.PERMISSION_DENIED to OrderError.PermissionDenied,
+            FirebaseFunctionsException.Code.INVALID_ARGUMENT to OrderError.InvalidData,
+            FirebaseFunctionsException.Code.FAILED_PRECONDITION to OrderError.InvalidData,
+            FirebaseFunctionsException.Code.ABORTED to OrderError.Unknown,
+            // Offline, so the ViewModel keeps the tick pending (#621).
+            FirebaseFunctionsException.Code.UNAVAILABLE to OrderError.NetworkError,
+            FirebaseFunctionsException.Code.DEADLINE_EXCEEDED to OrderError.NetworkError,
+        )) {
+      fail(code)
+      assertEquals(
+          OrderResult.Error(error),
+          repository().setPurchased(trip, item(), true, "operation"),
+      )
+    }
+  }
+
+  @Test
+  fun aLostConnectionWrappedAsInternalIsANetworkError() = runTest {
+    fail(FirebaseFunctionsException.Code.INTERNAL, IOException("offline"))
+    assertEquals(
+        OrderResult.Error(OrderError.NetworkError),
+        repository().setPurchased(trip, item(), true, "operation"),
+    )
+    fail(FirebaseFunctionsException.Code.INTERNAL)
+    assertEquals(
+        OrderResult.Error(OrderError.Unknown),
+        repository().setPurchased(trip, item(), true, "operation"),
+    )
+  }
+
+  @Test
+  fun aResultForAnEndedSessionIsDiscarded() = runTest {
+    every { functions.getHttpsCallable("setShoppingChecklistPurchased").call(any()) } answers
+        {
+          user = "other"
+          Tasks.forResult(mockk<HttpsCallableResult> { every { getData() } returns null })
+        }
+    assertEquals(
+        OrderResult.Error(OrderError.NotAuthenticated),
+        repository().setPurchased(trip, item(), true, "operation"),
+    )
+  }
+}

@@ -776,19 +776,11 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/trips/$(tripId)).data.ownerId == request.auth.uid;
     }
 
-    // One document per checked product, so progress is as unbounded as the trip's orders.
-    // Unchecking deletes the document. The key is the SHA-256 of the product ID, which may
-    // contain characters that document IDs cannot; one product has exactly one document.
+    // Legacy per-product progress (#193), replaced by lineGroups (#593). The app no longer reads
+    // it, so it stays readable to the owner but nobody can write it.
     match /shoppingChecklists/{tripId}/items/{key} {
-      allow read, delete: if isAuthenticated() && ownsTrip(tripId);
-      allow create, update: if isCampusVerified() && ownsTrip(tripId)
-        && request.resource.data.keys().hasAll(["productId", "quantity", "updatedAt"])
-        && request.resource.data.keys().hasOnly(["productId", "quantity", "updatedAt"])
-        && request.resource.data.productId is string
-        && key == hashing.sha256(request.resource.data.productId).toHexString().lower()
-        && request.resource.data.quantity is int
-        && request.resource.data.quantity > 0
-        && request.resource.data.updatedAt == request.time;
+      allow read: if isAuthenticated() && ownsTrip(tripId);
+      allow write: if false;
     }
 
     // #593: trusted callable writes per-order-line progress. Direct client writes are denied so a

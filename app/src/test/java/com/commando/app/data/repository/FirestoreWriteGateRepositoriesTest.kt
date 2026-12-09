@@ -2,7 +2,6 @@ package com.commando.app.data.repository
 
 // AI assistance: Claude Code (#542).
 import com.commando.app.data.cache.FirestoreWriteGate
-import com.commando.app.model.ShoppingChecklistItem
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.CollectionReference
@@ -42,7 +41,6 @@ class FirestoreWriteGateRepositoriesTest {
       }
   private val open = FirestoreWriteGate()
   private val frozen = FirestoreWriteGate().apply { freeze() }
-  private val item = ShoppingChecklistItem("migros:1", "Milk", 2, false)
 
   init {
     every { document.collection(any()) } returns collection
@@ -64,49 +62,6 @@ class FirestoreWriteGateRepositoriesTest {
 
   private fun positions(gate: FirestoreWriteGate) =
       CommandoPositionRepositoryFirestore({ "alice" }, firestore, writes = gate)
-
-  @Test
-  fun frozenChecklistReportsNotAuthenticatedWithoutWriting() = runTest {
-    val checklist = ShoppingChecklistRepositoryFirestore({ "alice" }, firestore, frozen)
-    for (purchased in listOf(true, false)) {
-      assertEquals(
-          OrderResult.Error(OrderError.NotAuthenticated),
-          checklist.setPurchased("trip", item, purchased),
-      )
-    }
-    verify(exactly = 0) { document.set(any()) }
-    verify(exactly = 0) { document.delete() }
-  }
-
-  @Test
-  fun openChecklistWrites() = runTest {
-    // Each tick runs in one transaction, which Firestore never queues offline (#621).
-    val transaction = mockk<Transaction>(relaxed = true)
-    every { firestore.runTransaction(any<Transaction.Function<Any?>>()) } answers
-        {
-          firstArg<Transaction.Function<Any?>>().apply(transaction)
-          Tasks.forResult(null)
-        }
-    val checklist = ShoppingChecklistRepositoryFirestore({ "alice" }, firestore, open)
-    assertEquals(OrderResult.Success(Unit), checklist.setPurchased("trip", item, true))
-    assertEquals(OrderResult.Success(Unit), checklist.setPurchased("trip", item, false))
-    verify(exactly = 1) { transaction.set(document, any()) }
-    verify(exactly = 1) { transaction.delete(document) }
-  }
-
-  @Test
-  fun checklistNetworkFailureIsANetworkErrorAndOtherFailuresKeepTheirMeaning() = runTest {
-    val checklist = ShoppingChecklistRepositoryFirestore({ "alice" }, firestore, open)
-    for ((code, error) in
-        listOf(
-            FirebaseFirestoreException.Code.UNAVAILABLE to OrderError.NetworkError,
-            FirebaseFirestoreException.Code.PERMISSION_DENIED to OrderError.PermissionDenied,
-        )) {
-      every { firestore.runTransaction(any<Transaction.Function<Any?>>()) } returns
-          Tasks.forException(FirebaseFirestoreException("failed", code))
-      assertEquals(OrderResult.Error(error), checklist.setPurchased("trip", item, true))
-    }
-  }
 
   @Test
   fun frozenPublicProfileRefusesWithoutWriting() = runTest {

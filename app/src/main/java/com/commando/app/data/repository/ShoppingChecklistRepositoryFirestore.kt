@@ -1,76 +1,147 @@
 package com.commando.app.data.repository
 
-// AI assistance: Claude Code.
-// AI assistance: Claude Code, sign-out write gate (#542), never queued offline (#621).
-import com.commando.app.data.cache.FirestoreWriteGate
+// AI assistance: Claude Code; OpenAI Codex (#593 paid, store-grouped checklist).
+import com.commando.app.model.Order
+import com.commando.app.model.OrderStatus
+import com.commando.app.model.PaidShoppingOrder
+import com.commando.app.model.PaymentStatus
 import com.commando.app.model.ShoppingChecklistItem
-import com.google.firebase.firestore.FieldValue
+import com.commando.app.model.ShoppingChecklistLine
+import com.commando.app.model.buildShoppingChecklist
+import com.commando.app.model.lineIdentity
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
+import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.functions.FirebaseFunctionsException
+import java.io.IOException
 import java.security.MessageDigest
+import java.time.Clock
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.tasks.await
 
-/**
- * Stores one document per checked product in `shoppingChecklists/{tripId}/items/{key}`, with the
- * `productId`, the checked `quantity` and `updatedAt`; unchecking deletes it. One document per
- * product keeps the progress unbounded like the aggregation. The key is the SHA-256 of the product
- * ID, so any ID the order rules accept (even with '/' or over 1500 bytes) gets a valid document ID.
- * The rules allow only the owner of `trips/{tripId}`. [currentUserId] is the session-bound
- * identity, e.g. from SessionOrderViewModel. A save is a transaction, so Firestore never queues it
- * offline: it fails with [OrderError.NetworkError] instead (#621).
- */
+/** Reads trusted paid-order data and delegates atomic progress writes to the callable backend. */
 class ShoppingChecklistRepositoryFirestore(
     private val currentUserId: () -> String?,
-    private val instance: FirebaseFirestore? = null,
-    private val writes: FirestoreWriteGate = FirestoreWriteGate.process,
+    firestore: FirebaseFirestore? = null,
+    functions: FirebaseFunctions? = null,
+    private val clock: Clock = Clock.systemUTC(),
 ) : ShoppingChecklistRepository {
-  private val firestore: FirebaseFirestore
-    get() = instance ?: FirebaseFirestore.getInstance()
+  // Resolved on first use, so building the app graph needs no initialized FirebaseApp.
+  private val db by lazy { firestore ?: FirebaseFirestore.getInstance() }
+  private val callables by lazy { functions ?: FirebaseFunctions.getInstance("europe-west6") }
 
-  private fun items(tripId: String) =
-      firestore.collection(COLLECTION).document(tripId).collection(ITEMS_COLLECTION)
-
-  override suspend fun getPurchasedQuantities(tripId: String) =
+  override suspend fun getChecklist(tripId: String, orders: List<Order>) =
       session(tripId) {
-        val documents = items(tripId).get(Source.SERVER).await().documents
-        // Documents written outside the app bypass the rules, so malformed ones are skipped.
-        val quantities = documents.mapNotNull { document ->
-          val productId = document.get(PRODUCT_ID_FIELD) as? String
-          val quantity = (document.get(QUANTITY_FIELD) as? Long)?.takeIf { it > 0 }
-          if (productId != null && quantity != null) productId to quantity else null
+        try {
+          val progress = readProgress(tripId)
+          val paid = coroutineScope {
+            orders
+                .filter { it.tripId == tripId && it.status == OrderStatus.ACCEPTED }
+                .map { order -> async { readPaidOrder(order) } }
+                .awaitAll()
+                .filterNotNull()
+          }
+          OrderResult.Success(buildShoppingChecklist(tripId, paid, progress, clock.instant()))
+        } catch (_: PaymentFailure) {
+          OrderResult.Error(OrderError.InvalidData)
         }
-        OrderResult.Success(quantities.toMap())
       }
 
   override suspend fun setPurchased(
       tripId: String,
       item: ShoppingChecklistItem,
       purchased: Boolean,
+      operationId: String,
   ) =
       session(tripId) {
-        if (item.productId.isBlank() || item.requiredQuantity <= 0) {
-          return@session OrderResult.Error(OrderError.InvalidData)
-        }
-        val document = items(tripId).document(documentKey(item.productId))
-        val data =
-            mapOf(
-                PRODUCT_ID_FIELD to item.productId,
-                QUANTITY_FIELD to item.requiredQuantity,
-                UPDATED_AT_FIELD to FieldValue.serverTimestamp(),
-            )
-        writes
-            .enqueue {
-              firestore.runTransaction { transaction ->
-                // Deleting a missing document succeeds, so unchecking before any save is a no-op.
-                if (purchased) transaction.set(document, data) else transaction.delete(document)
+        // The callable validates the intent; an invalid one fails as INVALID_ARGUMENT.
+        try {
+          val response =
+              callables
+                  .getHttpsCallable("setShoppingChecklistPurchased")
+                  .call(
+                      mapOf(
+                          "tripId" to tripId,
+                          "productId" to item.productId,
+                          "purchased" to purchased,
+                          "operationId" to operationId,
+                          "lines" to
+                              item.lines.map {
+                                mapOf("orderId" to it.orderId, "expectedVersion" to it.version)
+                              },
+                      )
+                  )
+                  .await()
+                  .getData() as? Map<*, *>
+          val versions = response?.get("resultVersions") as? Map<*, *>
+          // Every sent line must come back with its new version, keyed by order ID.
+          val byOrder =
+              item.lines.associate { line ->
+                line.orderId to
+                    ((versions?.get(line.orderId) as? Number)?.toLong()
+                        ?: return@session OrderResult.Error(OrderError.InvalidData))
               }
-            }
-            .await()
-        OrderResult.Success(Unit)
+          OrderResult.Success(byOrder)
+        } catch (failure: FirebaseFunctionsException) {
+          OrderResult.Error(failure.toOrderError())
+        }
       }
+
+  private suspend fun readPaidOrder(order: Order): PaidShoppingOrder? {
+    val paymentSnapshot = db.collection("payments").document(order.id).get(Source.SERVER).await()
+    if (!paymentSnapshot.exists()) return null
+    var payment = paymentSnapshot.toFirestoreDocument().toPayment()
+    if (payment.provider != "stripe" || payment.status != PaymentStatus.CONFIRMED) return null
+    val settlement = db.collection("orderSettlements").document(order.id).get(Source.SERVER).await()
+    payment =
+        payment.withSettlement(order, settlement.takeIf { it.exists() }?.toFirestoreDocument())
+    val replacements =
+        db.collection("orders")
+            .document(order.id)
+            .collection("replacementProposals")
+            .get(Source.SERVER)
+            .await()
+            .documents
+            .mapNotNull { it.toReplacementProposal() }
+            .associateBy { it.productId }
+    return PaidShoppingOrder(order, payment, replacements)
+  }
+
+  private suspend fun readProgress(
+      tripId: String
+  ): Map<String, Map<String, ShoppingChecklistLine>> =
+      lineGroups(tripId).get(Source.SERVER).await().documents.mapNotNull(::decodeProgress).toMap()
+
+  // Only the callable writes progress (the rules deny clients), so keys are not re-derived here.
+  private fun decodeProgress(
+      document: DocumentSnapshot
+  ): Pair<String, Map<String, ShoppingChecklistLine>>? {
+    val productId = document.getString("productId") ?: return null
+    val raw = document.get("lines") as? Map<*, *> ?: return null
+    val lines =
+        raw.values
+            .mapNotNull { value ->
+              val fields = value as? Map<*, *> ?: return@mapNotNull null
+              val orderId = fields["orderId"] as? String ?: return@mapNotNull null
+              val purchased = fields["purchased"] as? Boolean ?: return@mapNotNull null
+              val version =
+                  (fields["version"] as? Number)?.toLong()?.takeIf { it > 0 }
+                      ?: return@mapNotNull null
+              lineIdentity(orderId, productId) to
+                  ShoppingChecklistLine(orderId, quantity = 0, purchased, version)
+            }
+            .toMap()
+    return productId to lines
+  }
+
+  private fun lineGroups(tripId: String) =
+      db.collection(COLLECTION).document(tripId).collection(LINE_GROUPS)
 
   private suspend fun <T> session(
       tripId: String,
@@ -99,10 +170,7 @@ class ShoppingChecklistRepositoryFirestore(
 
   private companion object {
     const val COLLECTION = "shoppingChecklists"
-    const val ITEMS_COLLECTION = "items"
-    const val PRODUCT_ID_FIELD = "productId"
-    const val QUANTITY_FIELD = "quantity"
-    const val UPDATED_AT_FIELD = "updatedAt"
+    const val LINE_GROUPS = "lineGroups"
   }
 }
 
@@ -111,3 +179,17 @@ internal fun documentKey(productId: String): String =
     MessageDigest.getInstance("SHA-256").digest(productId.toByteArray()).joinToString("") {
       "%02x".format(it)
     }
+
+/** A lost connection surfaces as INTERNAL wrapping the IOException, so it is checked first. */
+private fun FirebaseFunctionsException.toOrderError(): OrderError =
+    if (cause is IOException) OrderError.NetworkError
+    else
+        when (code) {
+          FirebaseFunctionsException.Code.UNAVAILABLE,
+          FirebaseFunctionsException.Code.DEADLINE_EXCEEDED -> OrderError.NetworkError
+          FirebaseFunctionsException.Code.UNAUTHENTICATED -> OrderError.NotAuthenticated
+          FirebaseFunctionsException.Code.PERMISSION_DENIED -> OrderError.PermissionDenied
+          FirebaseFunctionsException.Code.INVALID_ARGUMENT,
+          FirebaseFunctionsException.Code.FAILED_PRECONDITION -> OrderError.InvalidData
+          else -> OrderError.Unknown
+        }

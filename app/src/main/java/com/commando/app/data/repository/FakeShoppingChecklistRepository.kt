@@ -1,38 +1,90 @@
 package com.commando.app.data.repository
 
-// AI assistance: Claude Code.
+// AI assistance: Claude Code; OpenAI Codex (#593 paid, store-grouped checklist).
+import com.commando.app.model.Order
+import com.commando.app.model.PaidShoppingOrder
+import com.commando.app.model.Payment
+import com.commando.app.model.PaymentMethod
+import com.commando.app.model.PaymentStatus
+import com.commando.app.model.ReplacementProposal
 import com.commando.app.model.ShoppingChecklistItem
+import com.commando.app.model.ShoppingChecklistLine
+import com.commando.app.model.buildShoppingChecklist
+import com.commando.app.model.lineIdentity
+import com.commando.app.model.totalCents
+import java.time.Instant
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/**
- * In-memory progress for tests and demo sessions; never persists data or checks trip ownership.
- * Progress is kept per user, so another account never sees it.
- */
+/** In-memory session-isolated checklist backend for tests and demo navigation. */
 class FakeShoppingChecklistRepository(private val currentUserId: () -> String?) :
     ShoppingChecklistRepository {
   private val mutex = Mutex()
-  private val progress = mutableMapOf<Pair<String, String>, MutableMap<String, Long>>()
+  private val progress =
+      mutableMapOf<
+          Pair<String, String>,
+          MutableMap<String, MutableMap<String, ShoppingChecklistLine>>,
+      >()
+  private val receipts = mutableMapOf<Triple<String, String, String>, Receipt>()
 
-  /** Deterministic failure injection: authenticated operations fail before accessing storage. */
   @Volatile var forcedError: OrderError? = null
+  var now: Instant = Instant.EPOCH
+  var paymentFor: (Order) -> Payment? = { order ->
+    Payment(
+        order.id,
+        order.id,
+        order.requesterId,
+        order.totalCents,
+        PaymentMethod.CARD,
+        PaymentStatus.CONFIRMED,
+        provider = "stripe",
+    )
+  }
+  var replacementsFor: (Order) -> Map<String, ReplacementProposal> = { emptyMap() }
 
-  override suspend fun getPurchasedQuantities(tripId: String) =
-      withSession(tripId) { key -> OrderResult.Success(progress[key].orEmpty().toMap()) }
+  override suspend fun getChecklist(tripId: String, orders: List<Order>) =
+      withSession(tripId) { key ->
+        val paid = orders.mapNotNull { order ->
+          paymentFor(order)?.let { PaidShoppingOrder(order, it, replacementsFor(order)) }
+        }
+        OrderResult.Success(buildShoppingChecklist(tripId, paid, progress[key].orEmpty(), now))
+      }
 
   override suspend fun setPurchased(
       tripId: String,
       item: ShoppingChecklistItem,
       purchased: Boolean,
+      operationId: String,
   ) =
       withSession(tripId) { key ->
-        if (item.productId.isBlank() || item.requiredQuantity <= 0) {
+        if (item.productId.isBlank() || item.lines.isEmpty() || operationId.isBlank()) {
           return@withSession OrderResult.Error(OrderError.InvalidData)
         }
-        val quantities = progress.getOrPut(key) { mutableMapOf() }
-        if (purchased) quantities[item.productId] = item.requiredQuantity
-        else quantities.remove(item.productId)
-        OrderResult.Success(Unit)
+        val payload = item.lines.associate { it.orderId to it.version }
+        val receiptKey = Triple(key.first, key.second, operationId)
+        receipts[receiptKey]?.let {
+          return@withSession if (it.purchased == purchased && it.expected == payload)
+              OrderResult.Success(it.result)
+          else OrderResult.Error(OrderError.InvalidData)
+        }
+        val product =
+            progress.getOrPut(key) { mutableMapOf() }.getOrPut(item.productId) { mutableMapOf() }
+        if (
+            item.lines.any {
+              (product[lineIdentity(it.orderId, item.productId)]?.version ?: 0) != it.version
+            }
+        ) {
+          return@withSession OrderResult.Error(OrderError.Unknown)
+        }
+        val result =
+            item.lines.associate { line ->
+              val version = line.version + 1
+              product[lineIdentity(line.orderId, item.productId)] =
+                  line.copy(purchased = purchased, version = version)
+              line.orderId to version
+            }
+        receipts[receiptKey] = Receipt(purchased, payload, result)
+        OrderResult.Success(result)
       }
 
   private suspend fun <T> withSession(
@@ -40,12 +92,17 @@ class FakeShoppingChecklistRepository(private val currentUserId: () -> String?) 
       action: (Pair<String, String>) -> OrderResult<T>,
   ): OrderResult<T> = mutex.withLock {
     val userId = currentUserId()
-    val error = forcedError
     when {
       userId.isNullOrBlank() -> OrderResult.Error(OrderError.NotAuthenticated)
       !tripId.isDocumentId() -> OrderResult.Error(OrderError.InvalidData)
-      error != null -> OrderResult.Error(error)
+      forcedError != null -> OrderResult.Error(forcedError!!)
       else -> action(userId to tripId)
     }
   }
+
+  private data class Receipt(
+      val purchased: Boolean,
+      val expected: Map<String, Long>,
+      val result: Map<String, Long>,
+  )
 }

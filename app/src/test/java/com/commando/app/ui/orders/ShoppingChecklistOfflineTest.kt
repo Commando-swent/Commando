@@ -1,12 +1,13 @@
 package com.commando.app.ui.orders
 
-// AI assistance: Claude Code (#621).
+// AI assistance: Claude Code (#621); per-line progress and operation IDs (#593).
 import com.commando.app.MainDispatcherRule
 import com.commando.app.data.cache.SessionCache
 import com.commando.app.data.repository.FakeOrderRepository
 import com.commando.app.data.repository.FakeShoppingChecklistRepository
 import com.commando.app.data.repository.FakeTripRepository
 import com.commando.app.data.repository.OrderError
+import com.commando.app.data.repository.OrderRepository
 import com.commando.app.data.repository.OrderResult
 import com.commando.app.data.repository.ShoppingChecklistRepository
 import com.commando.app.model.*
@@ -19,34 +20,38 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
-/** Offline copy and pending ticks of the shopping checklist (#621). */
+/** Shopping checklist loading and saves (#593), offline copy and pending ticks (#621). */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ShoppingChecklistOfflineTest {
   @get:Rule val main = MainDispatcherRule()
   private val now = Instant.parse("2026-10-06T12:00:00Z")
   private val place = Location("Migros", 46.52, 6.63)
   private val trip = Trip("trip-1", "owner", place, now, place, TripStatus.PUBLISHED, now, now)
-  private val milk = OrderItem("milk", "Milk", unitPriceCents = 190, quantity = 2)
-  private val bread = OrderItem("bread", "Bread", unitPriceCents = 300, quantity = 1)
+  private val milk = OrderItem("migros:milk", "Milk", unitPriceCents = 190, quantity = 2)
+  private val bread = OrderItem("migros:bread", "Bread", unitPriceCents = 300, quantity = 1)
   private var sessionUser: String? = "owner"
   private val trips = FakeTripRepository("owner", now = { now }, initialTrips = listOf(trip))
+  private val accepted =
+      Order("a", trip.id, "requester", listOf(milk, bread), 0, OrderStatus.ACCEPTED, now)
   private val orders =
       FakeOrderRepository(
           { sessionUser },
           listOf(
-              Order("a", trip.id, "requester", listOf(milk, bread), 0, OrderStatus.ACCEPTED, now),
+              accepted,
               Order("p", trip.id, "requester", listOf(milk), 0, OrderStatus.PENDING, now),
           ),
           tripRepository = trips,
       )
   private val server = FakeShoppingChecklistRepository { sessionUser }
-  /** Every save the ViewModel sends, in order. */
+  /** Every save the ViewModel sends, in order, and the operation ID of each. */
   private val sent = mutableListOf<Pair<String, Boolean>>()
+  private val operations = mutableListOf<String>()
   /** Holds every save until completed, to interrupt a replay. */
   private var gate: CompletableDeferred<Unit>? = null
   /** Refuses saves only, reads still succeed. */
@@ -57,25 +62,32 @@ class ShoppingChecklistOfflineTest {
             tripId: String,
             item: ShoppingChecklistItem,
             purchased: Boolean,
-        ): OrderResult<Unit> {
+            operationId: String,
+        ): OrderResult<Map<String, Long>> {
           sent += item.productId to purchased
+          operations += operationId
           gate?.await()
           refusal?.let {
             return OrderResult.Error(it)
           }
-          return server.setPurchased(tripId, item, purchased)
+          return server.setPurchased(tripId, item, purchased, operationId)
         }
       }
   private val cache = SessionCache { sessionUser }
   private val online = MutableStateFlow(true)
 
-  private fun item(
-      product: OrderItem,
-      purchased: Boolean = false,
-      quantity: Int = product.quantity,
-  ) = ShoppingChecklistItem(product.productId, product.name, quantity.toLong(), purchased)
+  /** The shown row of [product]. */
+  private fun ShoppingChecklistViewModel.row(product: OrderItem) =
+      content().items.single { it.productId == product.productId }
 
-  private fun TestScope.model(session: SessionCache = cache) =
+  /** The server's purchased state of [product], read like a fresh load. */
+  private suspend fun serverPurchased(product: OrderItem): Boolean {
+    val accepted = (orders.getOrdersForTrip(trip.id) as OrderResult.Success).data
+    val read = server.getChecklist(trip.id, accepted) as OrderResult.Success
+    return read.data.items.single { it.productId == product.productId }.purchased
+  }
+
+  private fun TestScope.model(session: SessionCache? = cache) =
       ShoppingChecklistViewModel(orders, checklist, trip.id, session, online).also {
         it.refresh()
         advanceUntilIdle()
@@ -90,6 +102,90 @@ class ShoppingChecklistOfflineTest {
   }
 
   @Test
+  fun loadsOnlyAcceptedStripeConfirmedOrdersByStore() = runTest {
+    val content = model(session = null).content()
+    assertEquals(listOf("migros", "migros"), content.items.map { it.storeId })
+    assertEquals(2L, content.items.single { it.productId == milk.productId }.requiredQuantity)
+    assertEquals(accepted.totalCents, content.totalAmountCents)
+  }
+
+  @Test
+  fun noPaidLinesIsEmpty() = runTest {
+    server.paymentFor = { null }
+    assertEquals(ShoppingChecklistUiState.Empty, model().uiState.value)
+  }
+
+  @Test
+  fun anItemChangesOnlyAfterTheSaveAndKeepsItsNewVersion() = runTest {
+    val viewModel = model()
+    viewModel.setPurchased(viewModel.row(milk), true)
+    assertFalse(viewModel.row(milk).purchased)
+    advanceUntilIdle()
+    assertTrue(viewModel.row(milk).purchased)
+    assertEquals(1L, viewModel.row(milk).lines.single().version)
+    assertTrue(serverPurchased(milk))
+  }
+
+  @Test
+  fun aDuplicateTapWhileSavingSendsOneSave() = runTest {
+    val viewModel = model()
+    val held = CompletableDeferred<Unit>()
+    gate = held
+    val row = viewModel.row(milk)
+    viewModel.setPurchased(row, true)
+    runCurrent()
+    viewModel.setPurchased(row, true)
+    held.complete(Unit)
+    advanceUntilIdle()
+    assertEquals(listOf(milk.productId to true), sent)
+  }
+
+  @Test
+  fun aSaveFailureKeepsTheServerStateAndReportsTheError() = runTest {
+    val viewModel = model()
+    refusal = OrderError.Unknown
+    viewModel.setPurchased(viewModel.row(milk), true)
+    advanceUntilIdle()
+    assertFalse(viewModel.row(milk).purchased)
+    assertEquals(OrderError.Unknown, viewModel.content().saveError)
+  }
+
+  @Test
+  fun aSaveKeepsVersionsTheServerDidNotReturnAndIsIgnoredBeforeLoading() = runTest {
+    val silent =
+        object : ShoppingChecklistRepository by checklist {
+          override suspend fun setPurchased(
+              tripId: String,
+              item: ShoppingChecklistItem,
+              purchased: Boolean,
+              operationId: String,
+          ) = OrderResult.Success(emptyMap<String, Long>())
+        }
+    // Without a cache or connectivity flow, as in the demo.
+    val viewModel = ShoppingChecklistViewModel(orders, silent, trip.id)
+    viewModel.setPurchased(model().row(milk), true)
+    assertEquals(ShoppingChecklistUiState.Loading, viewModel.uiState.value)
+    viewModel.refresh()
+    advanceUntilIdle()
+    val before = viewModel.content().items
+    viewModel.setPurchased(viewModel.row(milk), false)
+    advanceUntilIdle()
+    assertEquals(before, viewModel.content().items)
+  }
+
+  @Test
+  fun aSignedOutRefreshShowsTheError() = runTest {
+    val viewModel = model()
+    sessionUser = null
+    viewModel.refresh()
+    advanceUntilIdle()
+    assertEquals(
+        ShoppingChecklistUiState.Error(OrderError.NotAuthenticated),
+        viewModel.uiState.value,
+    )
+  }
+
+  @Test
   fun offlineShowsTheConfirmedCopyWithItsTimeAndWithoutACopySaysSo() = runTest {
     online.value = false
     assertEquals(ShoppingChecklistUiState.OfflineUnavailable, model().uiState.value)
@@ -97,28 +193,32 @@ class ShoppingChecklistOfflineTest {
     online.value = true
     val viewModel = model()
     assertNull(viewModel.content().confirmedAt)
+    val shown = viewModel.content()
     val confirmedAt = requireNotNull(cache.get(checklistCopyKey(trip.id))).confirmedAt
     goOffline()
     assertEquals(confirmedAt, viewModel.content().confirmedAt)
-    assertEquals(listOf(item(bread), item(milk)), viewModel.content().items)
+    assertEquals(shown.items, viewModel.content().items)
+    assertEquals(shown.totalAmountCents, viewModel.content().totalAmountCents)
   }
 
   @Test
   fun anOfflineTickIsShownAsSyncingThenSentOnceOnReconnect() = runTest {
     val viewModel = model()
     goOffline()
-    viewModel.setPurchased(item(milk), true)
-    assertEquals(item(milk, purchased = true), viewModel.content().items.last())
-    assertEquals(setOf("milk"), viewModel.content().syncing)
+    val row = viewModel.row(milk)
+    viewModel.setPurchased(row, true)
+    assertTrue(viewModel.row(milk).purchased)
+    assertEquals(setOf(row.key), viewModel.content().syncing)
     assertTrue(sent.isEmpty())
 
     online.value = true
     advanceUntilIdle()
-    assertEquals(listOf("milk" to true), sent)
+    assertEquals(listOf(milk.productId to true), sent)
     assertEquals(emptySet<String>(), viewModel.content().syncing)
     assertNull(viewModel.content().confirmedAt)
-    assertEquals(OrderResult.Success(mapOf("milk" to 2L)), server.getPurchasedQuantities(trip.id))
-    // A later refresh sends nothing again.
+    assertTrue(serverPurchased(milk))
+    // The server's new version is kept, so a later tick is not refused as stale.
+    assertEquals(1L, viewModel.row(milk).lines.single().version)
     viewModel.refresh()
     advanceUntilIdle()
     assertEquals(1, sent.size)
@@ -128,10 +228,11 @@ class ShoppingChecklistOfflineTest {
   fun leavingTheScreenKeepsThePendingTickAndTogglingBackDropsIt() = runTest {
     model()
     goOffline()
-    model().setPurchased(item(bread), true)
+    val first = model()
+    first.setPurchased(first.row(bread), true)
     val again = model()
-    assertEquals(setOf("bread"), again.content().syncing)
-    again.setPurchased(item(bread, purchased = true), false)
+    assertEquals(setOf(again.row(bread).key), again.content().syncing)
+    again.setPurchased(again.row(bread), false)
     assertEquals(emptySet<String>(), again.content().syncing)
     online.value = true
     advanceUntilIdle()
@@ -142,46 +243,50 @@ class ShoppingChecklistOfflineTest {
   fun theServerVersionWinsAndAChangeAlreadyOnTheServerIsNotResent() = runTest {
     val viewModel = model()
     goOffline()
-    viewModel.setPurchased(item(milk), true)
-    viewModel.setPurchased(item(bread), true)
-    // Meanwhile another order with milk is accepted (4 units now), and the bread save landed
+    val milkRow = viewModel.row(milk)
+    val breadRow = viewModel.row(bread)
+    viewModel.setPurchased(milkRow, true)
+    viewModel.setPurchased(breadRow, true)
+    // Meanwhile another order with milk is accepted (a new line), and the bread save landed
     // although its reply was lost, e.g. after a timeout.
     orders.decideOrder("p", OrderDecision.ACCEPT, expectedRevision = 0)
-    server.setPurchased(trip.id, item(bread), true)
+    server.setPurchased(trip.id, breadRow, true, "landed")
     online.value = true
     advanceUntilIdle()
     assertTrue(sent.isEmpty())
-    assertEquals(setOf("milk"), viewModel.content().overridden)
-    assertEquals(
-        listOf(item(bread, purchased = true), item(milk, quantity = 4)),
-        viewModel.content().items,
-    )
+    assertEquals(setOf(milkRow.key), viewModel.content().overridden)
+    assertTrue(viewModel.row(bread).purchased)
+    assertEquals(4L, viewModel.row(milk).requiredQuantity)
+    assertEquals(0L, viewModel.row(milk).purchasedQuantity)
   }
 
   @Test
-  fun aNetworkFailureKeepsTheTickPendingUntilItIsSent() = runTest {
+  fun aNetworkFailureKeepsTheTickPendingAndResendsItWithTheSameOperation() = runTest {
     val viewModel = model()
     server.forcedError = OrderError.NetworkError
-    viewModel.setPurchased(item(bread), true)
+    val row = viewModel.row(bread)
+    viewModel.setPurchased(row, true)
     advanceUntilIdle()
-    assertEquals(setOf("bread"), viewModel.content().syncing)
+    assertEquals(setOf(row.key), viewModel.content().syncing)
     // Still failing on the next load: the saved copy keeps the tick pending.
     viewModel.refresh()
     advanceUntilIdle()
-    assertEquals(setOf("bread"), viewModel.content().syncing)
+    assertEquals(setOf(row.key), viewModel.content().syncing)
     server.forcedError = null
     viewModel.refresh()
     advanceUntilIdle()
-    assertEquals(listOf("bread" to true, "bread" to true), sent)
+    assertEquals(listOf(bread.productId to true, bread.productId to true), sent)
+    // If the first attempt had landed, the resend would replay its receipt instead.
+    assertEquals(1, operations.toSet().size)
     assertEquals(emptySet<String>(), viewModel.content().syncing)
-    assertEquals(OrderResult.Success(mapOf("bread" to 1L)), server.getPurchasedQuantities(trip.id))
+    assertTrue(serverPurchased(bread))
   }
 
   @Test
   fun anotherAccountNeverSeesNorSendsThePendingTicks() = runTest {
     val viewModel = model()
     goOffline()
-    viewModel.setPurchased(item(milk), true)
+    viewModel.setPurchased(viewModel.row(milk), true)
     sessionUser = "other"
     val other = SessionCache { sessionUser }
     online.value = true
@@ -196,8 +301,8 @@ class ShoppingChecklistOfflineTest {
   fun aRefreshDuringAReplayNeverSendsAChangeTwice() = runTest {
     val viewModel = model()
     goOffline()
-    viewModel.setPurchased(item(bread), true)
-    viewModel.setPurchased(item(milk), true)
+    viewModel.setPurchased(viewModel.row(bread), true)
+    viewModel.setPurchased(viewModel.row(milk), true)
     val held = CompletableDeferred<Unit>()
     gate = held
     online.value = true
@@ -208,7 +313,10 @@ class ShoppingChecklistOfflineTest {
     runCurrent()
     held.complete(Unit)
     advanceUntilIdle()
-    assertEquals(listOf("bread" to true, "milk" to true), sent.sortedBy { it.first })
+    assertEquals(
+        listOf(bread.productId to true, milk.productId to true),
+        sent.sortedBy { it.first },
+    )
     assertEquals(emptySet<String>(), viewModel.content().syncing)
     // The new load read after the first change landed, so both items are shown checked.
     assertTrue(viewModel.content().items.all { it.purchased })
@@ -218,14 +326,14 @@ class ShoppingChecklistOfflineTest {
   fun aRefusedReplayIsReportedAndNotKeptPending() = runTest {
     val viewModel = model()
     goOffline()
-    viewModel.setPurchased(item(milk), true)
+    viewModel.setPurchased(viewModel.row(milk), true)
     refusal = OrderError.PermissionDenied
     online.value = true
     advanceUntilIdle()
     assertEquals(OrderError.PermissionDenied, viewModel.content().saveError)
-    assertEquals(item(milk), viewModel.content().items.last())
+    assertFalse(viewModel.row(milk).purchased)
     assertEquals(emptySet<String>(), viewModel.content().syncing)
-    assertEquals(listOf("milk" to true), sent)
+    assertEquals(listOf(milk.productId to true), sent)
   }
 
   @Test
@@ -233,40 +341,83 @@ class ShoppingChecklistOfflineTest {
     val viewModel = model()
     val held = CompletableDeferred<Unit>()
     gate = held
-    viewModel.setPurchased(item(milk), true)
+    val row = viewModel.row(milk)
+    viewModel.setPurchased(row, true)
     runCurrent()
     // The connection drops before the reply and milk, still shown unticked, is ticked again.
     goOffline()
-    viewModel.setPurchased(item(milk), true)
+    viewModel.setPurchased(row, true)
     held.complete(Unit)
     advanceUntilIdle()
-    assertEquals(item(milk, purchased = true), viewModel.content().items.last())
+    assertTrue(viewModel.row(milk).purchased)
     assertEquals(emptySet<String>(), viewModel.content().syncing)
     online.value = true
     advanceUntilIdle()
-    assertEquals(listOf("milk" to true), sent)
+    assertEquals(listOf(milk.productId to true), sent)
   }
 
   @Test
   fun aResendFailingOnTheNetworkStaysPendingAndANewerTickIsKept() = runTest {
     val viewModel = model()
     goOffline()
-    viewModel.setPurchased(item(milk), true)
+    val row = viewModel.row(milk)
+    viewModel.setPurchased(row, true)
     refusal = OrderError.NetworkError
     online.value = true
     advanceUntilIdle()
-    assertEquals(setOf("milk"), viewModel.content().syncing)
-    assertEquals(item(milk, purchased = true), viewModel.content().items.last())
+    assertEquals(setOf(row.key), viewModel.content().syncing)
+    assertTrue(viewModel.row(milk).purchased)
     // The connection drops during the next resend and milk, now shown unticked, is ticked again.
     val held = CompletableDeferred<Unit>()
     gate = held
     viewModel.refresh()
     runCurrent()
     goOffline()
-    viewModel.setPurchased(item(milk), true)
+    viewModel.setPurchased(row, true)
     held.complete(Unit)
     advanceUntilIdle()
-    assertEquals(setOf("milk"), viewModel.content().syncing)
-    assertEquals(listOf("milk" to true, "milk" to true), sent)
+    assertEquals(setOf(row.key), viewModel.content().syncing)
+    assertEquals(listOf(milk.productId to true, milk.productId to true), sent)
+  }
+
+  @Test
+  fun anOrderReadRefusalOrAnUnexpectedFailureShowsARetryableError() = runTest {
+    val refused =
+        object : OrderRepository by orders {
+          override suspend fun getOrdersForTrip(tripId: String): OrderResult<List<Order>> =
+              OrderResult.Error(OrderError.PermissionDenied)
+        }
+    val broken =
+        object : ShoppingChecklistRepository by checklist {
+          override suspend fun getChecklist(
+              tripId: String,
+              orders: List<Order>,
+          ): OrderResult<ShoppingChecklist> = error("unexpected")
+        }
+    val failures =
+        listOf(
+            ShoppingChecklistViewModel(refused, checklist, trip.id, cache, online),
+            ShoppingChecklistViewModel(orders, broken, trip.id, cache, online),
+        )
+    failures.forEach { it.refresh() }
+    advanceUntilIdle()
+    assertEquals(
+        listOf(OrderError.PermissionDenied, OrderError.Unknown),
+        failures.map { (it.uiState.value as ShoppingChecklistUiState.Error).error },
+    )
+  }
+
+  @Test
+  fun aSaveRefusedWhileTheListReloadsIsReportedOnceItIsBack() = runTest {
+    val viewModel = model()
+    gate = CompletableDeferred()
+    refusal = OrderError.PermissionDenied
+    viewModel.setPurchased(viewModel.row(milk), true)
+    runCurrent()
+    viewModel.refresh()
+    gate!!.complete(Unit)
+    advanceUntilIdle()
+    assertFalse(viewModel.row(milk).purchased)
+    assertEquals(OrderError.PermissionDenied, viewModel.content().saveError)
   }
 }

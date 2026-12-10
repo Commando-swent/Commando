@@ -2,6 +2,7 @@ package com.commando.app.ui.trips
 
 // AI assistance: Claude Code, including the uncertain publication lock test (#394) and outcome
 // banners (#429).
+import android.content.Context
 import android.os.Looper
 import android.os.Parcel
 import androidx.compose.runtime.*
@@ -10,12 +11,15 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.lifecycle.SavedStateHandle
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.commando.app.R
 import com.commando.app.data.repository.FakeTripRepository
 import com.commando.app.data.repository.TripError
 import com.commando.app.data.repository.TripResult
 import com.commando.app.model.Trip
 import com.commando.app.model.TripLocations
+import com.commando.app.model.TripStatus
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -173,6 +177,71 @@ class CreateTripScreenTest {
     state = READY.copy(isOffline = true)
     node(CreateTripScreenTestTags.OFFLINE_BANNER).assertExists()
     node(CreateTripScreenTestTags.PUBLISH_BUTTON).assertTextContains("Try again")
+  }
+
+  /** Publishes 18:30–19:30 tomorrow next to a published 18:00–19:00 trip of the same user. */
+  private fun publishOverlappingTrip(): FakeTripRepository {
+    val existing =
+        Trip(
+            "existing",
+            "me",
+            STORE,
+            Instant.parse("2026-10-06T16:00:00Z"),
+            HANDOFF,
+            TripStatus.PUBLISHED,
+            NOW,
+            NOW,
+            returnAt = Instant.parse("2026-10-06T17:00:00Z"),
+        )
+    val repository =
+        FakeTripRepository(currentUserId = "me", now = { NOW }, initialTrips = listOf(existing))
+    val viewModel =
+        CreateTripViewModel(
+            repository,
+            SavedStateHandle(),
+            "me",
+            MutableStateFlow(true),
+            Clock.fixed(NOW, ZONE),
+        )
+    composeTestRule.setContent { CreateTripScreen(viewModel, {}, {}) }
+    composeTestRule.runOnIdle {
+      viewModel.setStore(STORE)
+      viewModel.setDate(TODAY.plusDays(1))
+      viewModel.setTime(LocalTime.of(18, 30))
+      viewModel.setReturnTime(LocalTime.of(19, 30))
+      viewModel.setCapacity("1")
+      viewModel.setHandoffLocation(HANDOFF)
+    }
+    node(CreateTripScreenTestTags.PUBLISH_BUTTON).performClick()
+    composeTestRule.onNodeWithText(string(R.string.create_trip_overlap_title)).assertIsDisplayed()
+    return repository
+  }
+
+  private fun string(id: Int) = ApplicationProvider.getApplicationContext<Context>().getString(id)
+
+  private fun storedTripCount(repository: FakeTripRepository) = runBlocking {
+    (repository.getMyTrips() as TripResult.Success).data.size
+  }
+
+  @Test
+  fun overlapWarning_publishAnywayPublishesTheTrip() {
+    val repository = publishOverlappingTrip()
+
+    node(CreateTripScreenTestTags.OVERLAP_PUBLISH_ANYWAY).performClick()
+
+    composeTestRule.onNodeWithText(string(R.string.create_trip_overlap_title)).assertDoesNotExist()
+    composeTestRule.runOnIdle { assertEquals(2, storedTripCount(repository)) }
+  }
+
+  @Test
+  fun overlapWarning_goBackKeepsTheFormUnpublished() {
+    val repository = publishOverlappingTrip()
+
+    node(CreateTripScreenTestTags.OVERLAP_GO_BACK).performClick()
+
+    composeTestRule.onNodeWithText(string(R.string.create_trip_overlap_title)).assertDoesNotExist()
+    node(CreateTripScreenTestTags.PUBLISH_BUTTON).assertIsEnabled()
+    composeTestRule.runOnIdle { assertEquals(1, storedTripCount(repository)) }
   }
 
   @Test

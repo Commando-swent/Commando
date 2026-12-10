@@ -1,8 +1,12 @@
 package com.commando.app.ui.trips
 
 // AI assistance: Claude Code.
+import android.content.Context
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.test.core.app.ApplicationProvider
+import com.commando.app.R
 import com.commando.app.data.repository.FakeTripRepository
 import com.commando.app.data.repository.TripError
 import com.commando.app.model.Location
@@ -13,6 +17,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -54,6 +59,37 @@ class MyTripsScreenTest {
         )
       }
     }
+  }
+
+  private val pastTitle =
+      ApplicationProvider.getApplicationContext<Context>().getString(R.string.my_trips_past_title)
+
+  @Test
+  fun pastTripsFollowAHistoryHeading() {
+    val completed = trip("coop", "Coop EPFL", TripStatus.COMPLETED, "SV building")
+    show(MyTripsUiState.Content(listOf(migros, completed)))
+
+    val header = compose.onNodeWithTag(MyTripsTestTags.PAST_HEADER)
+    header
+        .assertTextEquals(pastTitle)
+        .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+    val headerTop = header.fetchSemanticsNode().boundsInRoot.top
+    fun top(id: String) =
+        compose
+            .onNodeWithTag(MyTripsTestTags.TRIP_CARD_PREFIX + id)
+            .fetchSemanticsNode()
+            .boundsInRoot
+            .top
+    assertTrue(top(migros.id) < headerTop)
+    assertTrue(headerTop < top(completed.id))
+    compose.onNodeWithTag(MyTripsTestTags.TRIP_CARD_PREFIX + completed.id).performClick()
+    assertEquals(listOf(completed.id), selected)
+  }
+
+  @Test
+  fun noHistoryHeadingWithoutPastTrips() {
+    show(MyTripsUiState.Content(listOf(migros, denner)))
+    compose.onNodeWithTag(MyTripsTestTags.PAST_HEADER).assertDoesNotExist()
   }
 
   @Test

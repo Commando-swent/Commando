@@ -1,6 +1,6 @@
 package com.commando.app.ui.map
 
-// AI assistance: OpenAI Codex; Claude Code for retrying after network loss (#463).
+// AI assistance: OpenAI Codex; Claude Code for retrying after network loss (#463, #622).
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -74,6 +74,13 @@ class PositionSharingViewModel(
   private var dirty = false
   private var discoveryConsent = false
   private var sharedTripId: String? = null
+  /** The trip last published successfully in this sharing session. */
+  private var lastTripId: String? = null
+  /**
+   * After a connection loss, the trip this sharing session stays on (#622). It survives a restart
+   * of the publication loop by [setDiscoveryEnabled]; [start] and a stop clear it.
+   */
+  private var pinnedTripId: String? = null
 
   init {
     viewModelScope.launch { sessionChanges.collect { if (session.hasEnded(it)) stop().await() } }
@@ -87,6 +94,8 @@ class PositionSharingViewModel(
         discoveryConsent = false
         worker?.cancelAndJoin()
         worker = null
+        lastTripId = null
+        pinnedTripId = null
         if (!permissionGranted) {
           if (dirty && !cleanup()) return@withLock
           mutableState.value = PositionSharingState.Failed(SharingFailureReason.PERMISSION)
@@ -130,6 +139,8 @@ class PositionSharingViewModel(
     discoveryConsent = false
     worker?.cancelAndJoin()
     worker = null
+    lastTripId = null
+    pinnedTripId = null
     if (dirty) cleanup()
     else {
       mutableDiscovery.value = DiscoverySharingState.UNAVAILABLE
@@ -145,25 +156,21 @@ class PositionSharingViewModel(
         val result = trips.getMyTrips()
         // A network loss skips this cycle and keeps the current state; the next cycle retries.
         if (result == TripResult.Error(TripError.NetworkError)) {
+          pinnedTripId = pinnedTripId ?: lastTripId
           delay(PUBLICATION_INTERVAL_MILLIS)
           continue
         }
         val owned =
             (result as? TripResult.Success)?.data
                 ?: throw SharingFailure(SharingFailureReason.PUBLISH)
-        val mine = owned.filter { it.ownerId == session.initialUserId }
         val trip =
-            mine.firstOrNull { it.status == TripStatus.IN_PROGRESS }
-                ?: mine
-                    .filter {
-                      it.status == TripStatus.PUBLISHED && it.scheduledAt > clock.instant()
-                    }
-                    .minByOrNull { it.scheduledAt }
-                ?: throw SharingFailure(SharingFailureReason.NO_TRIP)
+            tripToShare(owned, pinnedTripId) ?: throw SharingFailure(SharingFailureReason.NO_TRIP)
         try {
           publishPosition(trip)
+          lastTripId = trip.id
         } catch (_: PositionUnavailableException) {
           // Offline: retry on the next cycle.
+          pinnedTripId = pinnedTripId ?: lastTripId
         }
         delay(PUBLICATION_INTERVAL_MILLIS)
       }
@@ -179,6 +186,23 @@ class PositionSharingViewModel(
         if (deleted) failure?.let { mutableState.value = PositionSharingState.Failed(it) }
       }
     }
+  }
+
+  /**
+   * The owner's trip to share: the in-progress trip, else the next upcoming one. Once
+   * [pinnedTripId] is set after a connection loss, only that trip is shared while it stays
+   * eligible, whatever the ranking, until the owner starts sharing again; another trip needs a new
+   * start (#622).
+   */
+  private fun tripToShare(owned: List<Trip>, pinnedTripId: String?): Trip? {
+    val eligible = owned.filter {
+      it.ownerId == session.initialUserId &&
+          (it.status == TripStatus.IN_PROGRESS ||
+              (it.status == TripStatus.PUBLISHED && it.scheduledAt > clock.instant()))
+    }
+    if (pinnedTripId != null) return eligible.firstOrNull { it.id == pinnedTripId }
+    return eligible.firstOrNull { it.status == TripStatus.IN_PROGRESS }
+        ?: eligible.minByOrNull { it.scheduledAt }
   }
 
   private suspend fun publishPosition(trip: Trip) {

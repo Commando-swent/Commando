@@ -1,6 +1,6 @@
 # Safe writes across connection loss
 
-<!-- AI assistance: Claude Code drafted this page (#394) and the checklist section (#621). -->
+<!-- AI assistance: Claude Code drafted this page (#394), the checklist section (#621) and the position and account sections (#622). -->
 
 Command'o must not queue writes offline. Chat messages and trip publication follow these rules;
 other writes do not yet (see Limits).
@@ -38,14 +38,17 @@ other writes do not yet (see Limits).
 
 ## Shopping checklist (#621)
 
-- A tick is a transaction, so it is never queued; offline it fails with `NetworkError`.
+- A tick is one call to the `setShoppingChecklistPurchased` callable (#593), so it is never queued;
+  offline it fails with `NetworkError`.
 - Offline, the screen shows the account's last confirmed list with its time. A tick made offline,
-  or failing on the network, is kept as pending in the session cache and shown as "Syncing": leaving
-  the screen keeps it; sign-out or process death drops it.
+  or failing on the network, is kept as pending in the session cache with its operation ID and
+  shown as "Syncing": leaving the screen keeps it; sign-out or process death drops it.
 - The next load (reconnection, resume or retry) reads the server after any earlier load, then sends
-  each pending change once if its item is unchanged; a network failure puts it back. If the item
-  changed or is gone, the server wins and a note says the changes were not saved. A tick only sets
-  checked or unchecked, so a resend cannot double anything; two devices of one owner may race.
+  each pending change once if its row is unchanged, versions included; a network failure puts it
+  back. A save that landed unseen is seen as already done and not resent; one that commits only
+  after the load read the row is resent with its operation ID and replays its receipt. If the
+  row changed (another tick, or a newly paid order line) or is gone, the server wins and a note
+  says the changes were not saved.
 
 ## Limits
 
@@ -54,6 +57,44 @@ other writes do not yet (see Limits).
   death keep it; sign-out, a swipe-away, force stop or reboot drop it (#620).
 - An uncertain order locks the basket: the only action is Retry, which resends the same ID and data.
   Send is disabled offline and nothing is sent on reconnection (#620).
-- Profile photo and position writes can still be queued offline.
+- Profile photo writes can still be queued offline, as can the two position writes below that are
+  queued on purpose.
 - Order creation reads the trip owner before its transaction, so the trip is not a precondition and
   concurrent orders on one trip do not abort each other over it.
+
+## Position writes (#463, #622)
+
+- **Publishing** is a transaction (position and discovery consent together), so it is never
+  queued. Offline it fails with `PositionUnavailableException`: the cycle is skipped and the next
+  cycle publishes a fresh fix, never the old one.
+- **Resuming after a connection loss.** Each 10 s cycle first reads the owner's trips from the
+  server (`getMyTrips`, session-bound, never the cache). A network error skips the cycle without
+  publishing. The first successful read decides: a trip that ended, was cancelled or departed
+  stops sharing and deletes the position, even if the owner has another upcoming trip: after a
+  loss (a failed read or an offline publication), sharing never moves to another trip until the
+  owner starts it again. The trip last published keeps the share on every later cycle while it
+  stays eligible, even if another trip now departs earlier. A sign-out,
+  an account switch or a manual stop during that read discards its late result, and reconnecting
+  never restarts a stopped share. The rules still refuse a publication whose trip became
+  ineligible between the read and the write. `ConnectivityMonitor` plays no part in this.
+- **Queued on purpose:** `stopSharing` stays a batch so a stop never waits for the network. Until
+  the delete reaches the server, the last fix stays readable there by requesters the rules allow;
+  clients hide fixes older than 2 min. A publication already in flight when the stop starts can
+  also commit after the delete. The requester's `viewers/{uid}` pointer holds no coordinates and
+  the rules recheck its order on every read.
+
+## Account switch while offline (#622)
+
+- Firestore keeps queued writes per signed-in account. A write queued by account A, such as a
+  position stop, stays on the device while account B is signed in, is never sent with B's
+  credentials, and is sent once A signs in again. Signing out does not cancel it.
+- Offline, the sign-out check finds that write, so the disk cache is not purged
+  ([session-cache.md](session-cache.md)). A's documents stay on disk, but B never reads them:
+  repositories read from the server and are bound to the session. Anyone with access to the app's
+  storage still could.
+- The session cache, the basket and the order IDs awaiting an outcome belong to one account: B
+  starts with an empty cache and never gets A's basket or pending order back.
+- `AccountSwitchOfflineJourneyEmulatorTest` checks this journey on the emulators: A's trip is on
+  the shared disk cache, B's repositories return no data offline and are refused
+  A's checklist and position online, and A's queued stop reaches the server only after A signs in
+  again.

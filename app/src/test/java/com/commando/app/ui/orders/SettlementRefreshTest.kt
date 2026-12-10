@@ -83,6 +83,55 @@ class SettlementRefreshTest {
   }
 
   @Test
+  fun datedOrderRefreshRecoversSettlementBeforePaymentAndRetainsRetryFeedback() = runTest {
+    user = trip.ownerId
+    val cancelled = kotlinx.coroutines.CompletableDeferred<Unit>()
+    recovery = {
+      try {
+        kotlinx.coroutines.awaitCancellation()
+      } finally {
+        cancelled.complete(Unit)
+      }
+    }
+    val dated = order.copy(paymentDueAt = java.time.Instant.EPOCH)
+    val model =
+        OrderDetailsViewModel(
+            order.id,
+            FakeOrderRepository({ user }, listOf(dated), tripRepository = trips),
+            trips,
+            { user },
+            paymentRepositoryFactory = { repo },
+        )
+    advanceUntilIdle()
+    assertEquals(RefundUiState.Loading, (model.uiState.value as OrderDetailsUiState.Content).refund)
+    val before = reads
+    recovery = { PaymentResult.Error(PaymentError.UNKNOWN) }
+    model.refreshOrderAndPayment()
+    advanceUntilIdle()
+    assertEquals(before, reads)
+    assertTrue(cancelled.isCompleted)
+    assertEquals(RefundUiState.Hidden, (model.uiState.value as OrderDetailsUiState.Content).refund)
+    assertEquals(PaymentResult.Success(paid), paymentState(model))
+    assertEquals(
+        PaymentError.UNKNOWN,
+        (model.uiState.value as OrderDetailsUiState.Content).paymentRefreshError,
+    )
+    assertFalse((model.uiState.value as OrderDetailsUiState.Content).canMarkReadyForHandoff)
+    recovery = {
+      paid = paid.copy(settlement = FinalSettlement(700, 140, RefundStatus.CONFIRMED))
+      PaymentResult.Success(null)
+    }
+    model.refreshOrderAndPayment()
+    advanceUntilIdle()
+    assertEquals(before + 1, reads)
+    assertEquals(PaymentResult.Success(paid), paymentState(model))
+    assertNull((model.uiState.value as OrderDetailsUiState.Content).paymentRefreshError)
+    assertTrue((model.uiState.value as OrderDetailsUiState.Content).deadlinePassed)
+    assertTrue((model.uiState.value as OrderDetailsUiState.Content).canMarkReadyForHandoff)
+    assertTrue((model.uiState.value as OrderDetailsUiState.Content).canCancelAccepted)
+  }
+
+  @Test
   fun confirmedSettlementRefreshDoesNotRepeatRecovery() = runTest {
     val vm = loaded()
     var recoveries = 0

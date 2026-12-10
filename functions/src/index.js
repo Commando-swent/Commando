@@ -8,9 +8,11 @@ const { onDocumentWritten } = require("firebase-functions/v2/firestore");
 const { reportOrderProblem, resolveOrderProblem } = require("./order-problems");
 const { updateDeliveryProgress } = require("./delivery-progress");
 const { negotiateOrder } = require("./order-negotiation");
+const { expireUnpaidOrder } = require("./order-expiry");
 const { createOrderPayout } = require("./order-payout");
 const { createPaymentService } = require("./payment-service");
 const { createStripeProvider, verifyStripeEvent } = require("./stripe-provider");
+const { setShoppingChecklistPurchased } = require("./shopping-checklist");
 
 initializeApp();
 
@@ -77,8 +79,11 @@ for (const [name, collection] of [["resolveProblemOnReceipt", "orders"], ["resol
     (event) => resolveOrderProblem(getFirestore(), event.params.orderId));
 }
 exports.updateDeliveryProgress = endpoint((_payments, uid, data) => updateDeliveryProgress(getFirestore(), uid, data), false);
+exports.setShoppingChecklistPurchased = endpoint(
+  (_payments, uid, data) => setShoppingChecklistPurchased(getFirestore(), uid, data), false);
 exports.proposeOrderTerms = endpoint((_payments, uid, data) => negotiateOrder(getFirestore(), uid, data, "propose"), false);
 exports.respondToOrderTerms = endpoint((_payments, uid, data) => negotiateOrder(getFirestore(), uid, data, "respond"), false);
+exports.expireUnpaidOrder = endpoint((_payments, uid, data) => expireUnpaidOrder(getFirestore(), uid, onlyOrderId(data)), false);
 exports.startStripeOnboarding = endpoint((payments, uid, _data, email) => payments.startOnboarding(uid, email));
 exports.getStripeOnboardingStatus = endpoint((payments, uid) => payments.getOnboardingStatus(uid));
 exports.getStripeCheckoutOptions = endpoint(async (payments) => {

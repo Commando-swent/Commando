@@ -21,6 +21,7 @@ import com.commando.app.data.repository.OrderProblemRepositoryFirestore
 import com.commando.app.data.repository.ProfilePhotoRepositoryFirestore
 import com.commando.app.data.repository.ReceiptRepositoryFirestore
 import com.commando.app.data.repository.StripeCheckoutPaymentRepository
+import com.commando.app.data.repository.SubstitutionRepositoryFirestore
 import com.commando.app.model.authentication.AuthRepositoryProvider
 import com.commando.app.resources.C
 import com.commando.app.ui.navigation.CommandoApp
@@ -54,6 +55,7 @@ class MainActivity : AppCompatActivity() {
               deliveryFactory = { identity -> DeliveryProgressRepositoryFirestore(identity) },
               receiptFactory = { identity -> ReceiptRepositoryFirestore(identity) },
               handoffFactory = { identity -> HandoffDetailsRepositoryFirestore(identity) },
+              replacementFactory = { identity -> SubstitutionRepositoryFirestore(identity) },
               paymentRepositoryFactory = { identity -> StripeCheckoutPaymentRepository(identity) },
               cachePurger = purger,
               negotiation =

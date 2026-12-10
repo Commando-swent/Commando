@@ -62,6 +62,31 @@ status. Acceptance and decline each commit the offer, order, receipt and canonic
 together. Decline also decrements the open-order count. Later lifecycle writes preserve the agreement.
 See [checkout and the legacy cutover](PAYMENTS_FIRESTORE.md#negotiated-stripe-checkout-and-handoff-486).
 
+### Payment deadline (#603)
+
+AI assistance: OpenAI Codex.
+
+Mutual acceptance through `respondToOrderTerms` writes the immutable Firestore timestamp
+`orders/{id}.paymentDueAt` in the same transaction as the frozen terms, decision event and receipt.
+The deadline is 30 minutes after the trusted Functions clock sample for the successful acceptance.
+Exact replay preserves it. Historical accepted orders without a deadline retain their existing
+behavior and never expire for nonpayment. A present malformed deadline fails decoding.
+At the deadline, the Commando can call `expireUnpaidOrder({orderId})` for a definitively unpaid
+accepted order. The transaction sets `expiredUnpaid: true`, releases trip counters and publishes
+requester `ORDER_EXPIRED` without a reliability write. Exact replay returns the stored result.
+The Commando first refreshes payment status to recover abandoned checkout via #571. Missing
+intent IDs require lookup; a definitive empty lookup releases versioned attempts only after the existing
+24-hour safety window. Unresolved payments and late-capture refunds block a new expiry.
+
+The order fake checks public payment identity, Stripe failure, refund absence and modeled settlement
+evidence. Its models do not contain private Stripe reservations or late-capture refund records,
+the trip open-order counter, or atomic expiry events. A matching FAILED Stripe fixture therefore
+assumes definitive provider recovery; Functions and production-rule tests verify those guarantees.
+
+Before activating enforcement, complete the existing Stripe checkout
+cutover (`paymentConfig/checkout.stripeRequired: true`) so direct SDK acceptance cannot create an
+undated order. Keep that guard enabled while deadlines are enforced.
+
 ## Shared Sprint 4 lifecycle contract
 
 | Source | Action | Target | Actor |
@@ -168,6 +193,34 @@ other products, there is no product limit, and unchecking before any save is a n
 reads and writes only to the owner of `trips/{tripId}`, with exact fields, a key matching the
 product ID's hash, a positive integer quantity and a server timestamp.
 
+## Paid multi-store shopping progress (#593)
+
+The old `shoppingChecklists/{tripId}/items/*` documents stay stored but are ignored; rules now keep
+them readable to the trip owner and deny every write. This deliberately
+resets visible progress at rollout: product totals cannot be assigned safely to individual paid order
+lines, and migrating them could mark a late-confirmed quantity as purchased.
+
+Per-order-line progress is written only by `setShoppingChecklistPurchased`:
+
+- `shoppingChecklists/{tripId}/lineGroups/{itemKey}`, where `itemKey` is lowercase SHA-256 of the
+  globally unique `<storeId>:<productId>` order snapshot ID. It stores `productId`, derived `storeId`,
+  server `updatedAt`, and `lines`, a map keyed by lowercase SHA-256 of `orderId + "/" + productId`.
+  Each line has immutable `orderId`, boolean `purchased`, positive integer `version`, stable
+  `lastOperationId` and server `updatedAt`. Absence means unpurchased version zero.
+- `shoppingChecklists/{tripId}/operations/{operationId}` is an immutable backend-only receipt with
+  `actorId`, `itemKey`, sorted `lineKeys`, boolean `purchased`, `expectedVersions`, `resultVersions` (by order ID)
+  and server `createdAt`.
+
+In one transaction, the callable first returns the durable receipt of a replayed operation ID, even
+after later operations or a later change to the order; reusing the ID for a different payload is
+rejected. Otherwise it reads and verifies the authenticated trip owner, immutable order lines and
+provider-confirmed Stripe payments, then updates one line-group document and creates its receipt, so
+an order changed before the commit retries the transaction. All lines in the displayed group change
+atomically. A CAS mismatch changes nothing. Trip status is not checked: the owner keeps ticking while
+the trip is closed or completed, and a trip is only cancelled once none of its orders is ACCEPTED.
+Client rules allow the owner to read line groups and deny every direct write and every receipt read,
+avoiding Rules document-access and multi-write limits.
+
 ## Structured chat delay notices
 
 Delay notices reuse `orders/{orderId}/messages/{messageId}` with immutable `senderId`, `createdAt`, `text` and `delayMinutes` (whole minutes late, 1–240). The structured duration drives localized rendering; the fixed readable `text` fallback keeps older text-only clients useful.
@@ -200,6 +253,8 @@ Trusted times come from the server, never from the device: the acceptance time i
 existing `ORDER_ACCEPTED` event and the cancellation time is the `occurredAt` of `ORDER_CANCELLED`.
 `isPenaltyFreeCancellation(acceptedAt, cancelledAt)` classifies a cancellation strictly within
 `COMMANDO_CANCELLATION_GRACE` (10 minutes) as penalty-free; the reliability score (#387) consumes it.
+For paid Stripe cancellations the reliability rules use the first trusted request time instead
+of the final cancellation event. Unpaid expiry has its own transition and does not count.
 Both recipients use the existing order-decisions preference. READY_FOR_HANDOFF and later cannot be cancelled.
 With no payment or a FAILED payment, cancellation requires no refund document; otherwise rules require
 a matching CONFIRMED refund and payment. #407/#506 own orchestration. Pending, failed or uncertain

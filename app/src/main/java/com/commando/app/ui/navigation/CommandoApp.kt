@@ -77,6 +77,7 @@ import com.commando.app.data.repository.RatingRepositoryFirestore
 import com.commando.app.data.repository.ReceiptRepository
 import com.commando.app.data.repository.SavedTripSearchRepository
 import com.commando.app.data.repository.ShoppingChecklistRepository
+import com.commando.app.data.repository.SubstitutionRepository
 import com.commando.app.data.repository.TripRepository
 import com.commando.app.model.authentication.AuthException
 import com.commando.app.model.authentication.AuthRepository
@@ -140,6 +141,7 @@ fun CommandoApp(
     handoffFactory: ((() -> String?) -> HandoffDetailsRepository)? = null,
     problemFactory: ((() -> String?) -> OrderProblemRepository)? = null,
     receiptFactory: ((() -> String?) -> ReceiptRepository)? = null,
+    replacementFactory: ((() -> String?) -> SubstitutionRepository)? = null,
 ) {
   val context = LocalContext.current
   val clearSessionError = stringResource(R.string.auth_google_clear_error)
@@ -252,6 +254,7 @@ fun CommandoApp(
               handoffFactory = handoffFactory,
               problemFactory = problemFactory,
               receiptFactory = receiptFactory,
+              replacementFactory = replacementFactory,
               chatRepositoryFactory = chatRepositoryFactory,
               savedSearches = session.savedSearches,
               userId = user.uid,
@@ -309,6 +312,7 @@ private fun AuthenticatedApp(
     handoffFactory: ((() -> String?) -> HandoffDetailsRepository)?,
     problemFactory: ((() -> String?) -> OrderProblemRepository)?,
     receiptFactory: ((() -> String?) -> ReceiptRepository)?,
+    replacementFactory: ((() -> String?) -> SubstitutionRepository)?,
     chatRepositoryFactory: ((() -> String?) -> OrderChatRepository)?,
     savedSearches: SavedTripSearchRepository,
     userId: String,
@@ -468,6 +472,7 @@ private fun AuthenticatedApp(
                   problemFactory = problemFactory,
                   receiptFactory = receiptFactory,
                   handoffFactory = handoffFactory,
+                  replacementFactory = replacementFactory,
                   onBrowseTrips = {
                     appViewModel.switchMode(AppMode.Requester)
                     navController.openScreen(CommandoScreens.AvailableTrips)

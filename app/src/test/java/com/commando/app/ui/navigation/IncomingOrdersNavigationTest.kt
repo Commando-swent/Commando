@@ -218,8 +218,8 @@ class IncomingOrdersNavigationTest {
     compose.onNodeWithText("Order status updated.").assertExists()
     back()
     click(IncomingOrdersTestTags.OPEN_CHECKLIST)
-    val milk = compose.onNodeWithTag(ShoppingChecklistTestTags.ITEM_PREFIX + "milk")
-    milk.assertIsOff().assert(hasText("Qty 2")).performClick()
+    val milk = compose.onNodeWithTag(ShoppingChecklistTestTags.ITEM_PREFIX + "milk|Milk|220")
+    milk.assertIsOff().assert(hasText("Qty 2", substring = true)).performClick()
     milk.assertIsOn()
     // A new checklist screen restores the saved progress.
     click(AppTestTags.BACK_BUTTON)

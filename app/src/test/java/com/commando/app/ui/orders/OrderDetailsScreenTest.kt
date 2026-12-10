@@ -41,6 +41,99 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "en-rUS")
 class OrderDetailsScreenTest {
+  @Test
+  fun datedOrdersShowDeadlineBeforeTheGuardedNegotiationEntry() {
+    val due =
+        order.copy(status = OrderStatus.ACCEPTED, paymentDueAt = Instant.now().plusSeconds(3600))
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    compose.setContent {
+      SampleAppTheme {
+        OrderDetailsScreen(
+            OrderDetailsUiState.Content(
+                due,
+                trip,
+                due.requesterId,
+                payment = PaymentResult.Success(null),
+            ),
+            {},
+            {},
+            negotiation = { androidx.compose.material3.Text("Guarded checkout entry") },
+        )
+      }
+    }
+    val deadline = compose.onNodeWithText(context.getString(R.string.payment_deadline_hint))
+    deadline.performScrollTo()
+    val deadlinePosition = deadline.fetchSemanticsNode().positionInRoot.y
+    val entry = compose.onNodeWithText("Guarded checkout entry")
+    org.junit.Assert.assertTrue(deadlinePosition < entry.fetchSemanticsNode().positionInRoot.y)
+    entry.performScrollTo().assertIsDisplayed()
+  }
+
+  @Test
+  fun overdueUnpaidOrderOffersPenaltyFreeCloseToOwner() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val due = order.copy(status = OrderStatus.ACCEPTED, paymentDueAt = Instant.EPOCH)
+    show(
+        OrderDetailsUiState.Content(due, trip, trip.ownerId, payment = PaymentResult.Success(null))
+    )
+    val owner = (state.value as OrderDetailsUiState.Content).copy(providerCheckout = true)
+    for ((status, label) in
+        listOf(
+            PaymentStatus.PENDING to R.string.payment_status_pending,
+            PaymentStatus.UNCERTAIN to R.string.payment_status_uncertain,
+        )) {
+      state.value = owner.copy(payment = PaymentResult.Success(OrderPaymentFixture.payment(status)))
+      compose.onNodeWithText(context.getString(label)).assertExists()
+      compose.onNodeWithText(context.getString(R.string.payment_expiry_wait)).assertExists()
+      compose.onNodeWithTag(OrderDetailsTestTags.HANDOFF_PAYMENT_REFRESH).assertIsEnabled()
+      compose.onNodeWithTag(OrderDetailsTestTags.MARK_READY_FOR_HANDOFF).assertIsNotEnabled()
+      compose.onNodeWithText(context.getString(R.string.payment_close_expired)).assertDoesNotExist()
+    }
+    for (stored in listOf(null, OrderPaymentFixture.payment(PaymentStatus.CONFIRMED))) {
+      state.value = owner.copy(viewerId = due.requesterId, payment = PaymentResult.Success(stored))
+      val message =
+          if (stored == null) R.string.payment_expiry_refresh else R.string.payment_deadline_hint
+      compose.onNodeWithText(context.getString(message)).assertExists()
+      compose.onNodeWithText(context.getString(R.string.payment_close_expired)).assertDoesNotExist()
+    }
+    state.value =
+        owner.copy(
+            order = due.copy(paymentDueAt = Instant.now().plusSeconds(3600)),
+            deadlinePassed = false,
+        )
+    compose.onNodeWithText(context.getString(R.string.payment_deadline_hint)).assertExists()
+    state.value =
+        owner.copy(
+            deadlinePassed = false,
+            payment = PaymentResult.Success(OrderPaymentFixture.payment(PaymentStatus.PENDING)),
+        )
+    compose.onNodeWithText(context.getString(R.string.payment_cancellation_wait)).assertExists()
+    state.value = (state.value as OrderDetailsUiState.Content).copy(viewerId = due.requesterId)
+    compose
+        .onNodeWithText(context.getString(R.string.payment_cancellation_wait))
+        .assertDoesNotExist()
+    state.value = (state.value as OrderDetailsUiState.Content).copy(deadlinePassed = true)
+    compose.onNodeWithTag(OrderDetailsTestTags.MARK_READY_FOR_HANDOFF).assertDoesNotExist()
+    state.value = owner.copy(mutation = OrderMutationState.Saving)
+    compose.onNodeWithText(context.getString(R.string.payment_close_expired)).assertIsNotEnabled()
+    state.value = owner.copy(order = due.copy(status = OrderStatus.DELIVERED))
+    compose.onNodeWithText(context.getString(R.string.payment_expiry_eligible)).assertDoesNotExist()
+    state.value = owner
+    compose
+        .onNodeWithText(context.getString(R.string.payment_close_expired))
+        .performScrollTo()
+        .assertIsEnabled()
+    state.value =
+        OrderDetailsUiState.Content(
+            due.copy(status = OrderStatus.CANCELLED, expiredUnpaid = true),
+            trip,
+            due.requesterId,
+        )
+    compose.onNodeWithText(context.getString(R.string.payment_expired_requester)).assertExists()
+    state.value = (state.value as OrderDetailsUiState.Content).copy(viewerId = trip.ownerId)
+    compose.onNodeWithText(context.getString(R.string.payment_expired_owner)).assertExists()
+  }
+
   private val rating = mutableStateOf(RatingDialogState(visible = true))
   private var submissions = 0
 

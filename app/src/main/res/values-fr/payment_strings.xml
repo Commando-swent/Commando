@@ -1,5 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="payment_deadline_at">Paiement avant le %1$s</string>
+    <string name="payment_deadline_hint">Une commande impayée peut être clôturée après cette échéance.</string>
+    <string name="payment_deadline_passed">Délai de paiement dépassé</string>
+    <string name="payment_close_expired">Clôturer la commande expirée</string>
+    <string name="payment_expiry_eligible">Clôturez cette commande impayée sans affecter votre score de fiabilité.</string>
+    <string name="payment_expiry_refresh">Actualisez pour vérifier le paiement et l’état de la commande.</string>
+    <string name="payment_expiry_wait">L’échéance est passée. Actualisez pour vérifier le paiement. La commande ne peut être clôturée qu’une fois le paiement résolu.</string>
+    <string name="payment_order_expired">Commande expirée</string>
+    <string name="payment_expired_owner">La commande a été clôturée faute de paiement. Votre score de fiabilité reste inchangé.</string>
+    <string name="payment_expired_requester">La commande a été clôturée car aucun paiement n’a été confirmé avant l’échéance.</string>
     <string name="payment_title">Paiement</string>
     <string name="payment_heading">Payez votre commando</string>
     <string name="payment_intro">Vos courses et la commission, en un seul paiement.</string>
@@ -62,7 +72,7 @@
     <string name="payment_provider_failed">Stripe n’a pas pu terminer le paiement. Vous pouvez reprendre la même tentative.</string>
     <string name="payment_provider_unavailable">Aucun moyen de paiement n’est disponible dans cet environnement de test.</string>
     <string name="payment_sandbox_note">Environnement de test Stripe. Utilisez uniquement des données de test.</string>
-    <string name="payment_cancellation_wait">Vous pourrez annuler cette commande une fois le paiement résolu. Vérifiez son statut ou demandez à la personne qui a commandé de reprendre ou d’annuler le paiement.</string>
+    <string name="payment_cancellation_wait">Le paiement est en cours de vérification. Actualisez son statut avant de continuer.</string>
     <string name="payment_provider_card_footer">Saisissez votre carte de test dans le formulaire Stripe.</string>
     <string name="handoff_replacement_pending">Attendez la réponse à la proposition de remplacement avant la remise.</string>
     <string name="handoff_refund_pending">Le remboursement partiel est en cours. Appuyez sur le bouton de remise pour vérifier son état.</string>

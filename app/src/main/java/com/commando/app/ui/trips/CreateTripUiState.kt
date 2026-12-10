@@ -58,4 +58,6 @@ data class CreateTripUiState(
     val isOffline: Boolean = false,
     /** Set once the trip has been published; the form is then locked. */
     val publishedTrip: Trip? = null,
+    /** True while the trip overlaps another published trip and the user must choose to go on. */
+    val showOverlapWarning: Boolean = false,
 )

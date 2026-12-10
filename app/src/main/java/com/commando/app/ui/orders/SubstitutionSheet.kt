@@ -1,6 +1,6 @@
 package com.commando.app.ui.orders
 
-// AI assistance: Claude Code.
+// AI assistance: Claude Code (#490, #579).
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -39,7 +39,10 @@ private val OPTION_SELECTED_BORDER = 2.dp
 private val BUTTON_HEIGHT = 56.dp
 private val BUTTON_CORNER = 28.dp
 
-/** "If [itemName] is unavailable" bottom sheet (frame A 02) showing [sheet], the open draft. */
+/**
+ * "If [itemName] is unavailable" bottom sheet (frame A 02) showing [sheet], the open draft, with
+ * its reference photo for "Ask me first". Saving waits until a picked photo is ready.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SubstitutionSheet(
@@ -111,9 +114,13 @@ internal fun SubstitutionSheet(
               }
             }
       }
+      if (sheet.preference == SubstitutionPreference.ASK_ME)
+          ReferencePhotoSection(sheet, viewModel::attachPhoto, viewModel::removePhoto)
       Button(
           onClick = viewModel::savePreference,
-          Modifier.fillMaxWidth().height(BUTTON_HEIGHT).testTag(SubstitutionTestTags.SAVE),
+          enabled = !sheet.preparingPhoto,
+          modifier =
+              Modifier.fillMaxWidth().height(BUTTON_HEIGHT).testTag(SubstitutionTestTags.SAVE),
           shape = RoundedCornerShape(BUTTON_CORNER),
       ) {
         Text(stringResource(R.string.substitution_save_preference))

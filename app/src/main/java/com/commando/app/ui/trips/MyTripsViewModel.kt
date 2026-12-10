@@ -75,13 +75,15 @@ class MyTripsViewModel(private val repository: TripRepository, private val owner
   private companion object {
     /** Active trips come first by departure; closed trips follow, most recent first. */
     val DISPLAY_ORDER: Comparator<Trip> =
-        compareBy<Trip> { it.isClosed() }
+        compareBy<Trip> { it.isPast() }
             .thenComparator { a, b ->
-              if (a.isClosed()) b.scheduledAt.compareTo(a.scheduledAt)
+              if (a.isPast()) b.scheduledAt.compareTo(a.scheduledAt)
               else a.scheduledAt.compareTo(b.scheduledAt)
             }
             .thenBy(Trip::id)
-
-    fun Trip.isClosed(): Boolean = status == TripStatus.COMPLETED || status == TripStatus.CANCELLED
   }
 }
+
+/** True once the trip has ended: it then belongs to the owner's history. */
+internal fun Trip.isPast(): Boolean =
+    status == TripStatus.COMPLETED || status == TripStatus.CANCELLED

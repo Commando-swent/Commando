@@ -610,6 +610,8 @@ class MyOrdersViewModelTest {
     override suspend fun cancelAcceptedOrder(orderId: String): OrderResult<Order> =
         error("Not used")
 
+    override suspend fun expireUnpaidOrder(orderId: String): OrderResult<Order> = error("Not used")
+
     override suspend fun decideOrder(
         orderId: String,
         decision: OrderDecision,

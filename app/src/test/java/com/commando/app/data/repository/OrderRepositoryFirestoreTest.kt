@@ -6,12 +6,20 @@ package com.commando.app.data.repository
 import com.commando.app.model.*
 import com.commando.app.model.OrderDecision.ACCEPT
 import com.commando.app.model.OrderDecision.REJECT
+import com.google.android.gms.tasks.Tasks
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
+import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.functions.FirebaseFunctionsException
+import com.google.firebase.functions.HttpsCallableReference
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import io.mockk.verify
 import java.time.Instant
 import kotlinx.coroutines.*
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -26,6 +34,80 @@ class OrderRepositoryFirestoreTest {
   private val repository = OrderRepositoryFirestore(source, { uid }, { time }, { "b" })
 
   private fun error(error: OrderError) = OrderResult.Error(error)
+
+  @Test
+  fun expiryDefaultTransportSendsOnlyOrderId() = runTest {
+    mockkObject(FirebaseFunctions.Companion)
+    try {
+      val functions = mockk<FirebaseFunctions>()
+      val callable = mockk<HttpsCallableReference>()
+      every { FirebaseFunctions.getInstance("europe-west6") } returns functions
+      every { functions.getHttpsCallable("expireUnpaidOrder") } returns callable
+      every { callable.call(mapOf("orderId" to "b")) } returns Tasks.forResult(mockk())
+      repository.createOrder(draft)
+      assertTrue(repository.expireUnpaidOrder("b") is OrderResult.Success)
+      verify(exactly = 1) { callable.call(mapOf("orderId" to "b")) }
+    } finally {
+      unmockkObject(FirebaseFunctions.Companion)
+    }
+  }
+
+  @Test
+  fun expiryReadsTheServerSnapshotAfterCallableSuccess() = runTest {
+    val saved = (repository.createOrder(draft) as OrderResult.Success).data
+    uid = "owner"
+    val repo =
+        OrderRepositoryFirestore(
+            source,
+            { uid },
+            expireOrder = { id ->
+              assertEquals(saved.id, id)
+              val document = source.documents.getValue(id)
+              source.documents[id] =
+                  document.copy(
+                      data =
+                          document.data +
+                              mapOf(
+                                  "status" to "CANCELLED",
+                                  "expiredUnpaid" to true,
+                                  "paymentDueAt" to Timestamp(time.epochSecond + 1800, 0),
+                              )
+                  )
+            },
+        )
+    val closed = (repo.expireUnpaidOrder(saved.id) as OrderResult.Success).data
+    assertEquals(OrderStatus.CANCELLED, closed.status)
+    assertTrue(closed.expiredUnpaid)
+  }
+
+  @Test
+  fun expiryMapsCallableFailures() = runTest {
+    val failures =
+        mapOf(
+            FirebaseFunctionsException.Code.UNAUTHENTICATED to OrderError.NotAuthenticated,
+            FirebaseFunctionsException.Code.PERMISSION_DENIED to OrderError.PermissionDenied,
+            FirebaseFunctionsException.Code.NOT_FOUND to OrderError.NotFound,
+            FirebaseFunctionsException.Code.FAILED_PRECONDITION to OrderError.ExpiryUnavailable,
+            FirebaseFunctionsException.Code.INTERNAL to OrderError.Unknown,
+        )
+    for ((failureCode, expected) in failures) {
+      val repo =
+          OrderRepositoryFirestore(
+              source,
+              { uid },
+              expireOrder = {
+                throw mockk<FirebaseFunctionsException> { every { code } returns failureCode }
+              },
+          )
+      assertEquals(error(expected), repo.expireUnpaidOrder("b"))
+    }
+  }
+
+  @Test
+  fun expiryDiscardsCallableSuccessAfterSessionChange() = runTest {
+    val repo = OrderRepositoryFirestore(source, { uid }, expireOrder = { uid = "other" })
+    assertEquals(error(OrderError.NotAuthenticated), repo.expireUnpaidOrder("b"))
+  }
 
   @Test
   fun mappingOrderingAndMalformedSnapshots() = runTest {

@@ -2021,6 +2021,8 @@ class OrderDetailsViewModelTest {
       return decision()
     }
 
+    override suspend fun expireUnpaidOrder(orderId: String): OrderResult<Order> = decision()
+
     override suspend fun decideOrder(
         orderId: String,
         decision: OrderDecision,

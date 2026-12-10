@@ -177,6 +177,14 @@ journey and device rotation remain to be replayed with the team setup.
 
 AI assistance: OpenAI Codex.
 
+For orders with `paymentDueAt` (#603), checkout stops admitting attempts and handing out usable
+client secrets at the server deadline. Either participant's status refresh then uses #571's
+abandonment recovery to cancel actionable intents without further requester action. Recovery
+only retrieves or looks up intents after the deadline; it never replays creation. Processing,
+unverified success and lookup failures block expiry. A PaymentSheet already presented may still settle.
+Only a definitive cancellation or missing-intent release permits expiry; late-capture refund
+evidence blocks a new expiry. Existing expiry replays preserve the order and its recovery state.
+
 C1 ([negotiation persistence](ORDERS_FIRESTORE.md#versioned-negotiation-and-frozen-terms-550-c1))
 requires checkout and handoff to validate `orders/{orderId}.agreedTerms` against its shape,
 two distinct participants, revision, agreed fee and items-plus-fee total. The handoff time can be past.
@@ -237,12 +245,15 @@ The field belongs to the cancellation, not the provider attempt: request retries
 replacement attempts after a definitive provider failure, lookups and signed webhook
 reconciliation preserve the original value. Provider completion time remains separate.
 Only trusted backend code writes this private record; existing client read/write denial
-remains unchanged. Malformed present timestamps fail closed.
+remains unchanged. Present null, malformed or future cancellation timestamps block cancellation
+both with and without a proposed reliability increment; they never classify as an early request.
 
 Historical operations without the field keep it absent, including on replacement; no
-request time is invented or backfilled. #646's reliability classifier must preserve its
-unknown-time legacy behavior. Deploy this writer before enabling that classifier; merging
-code does not deploy Functions, rules or data migrations. No deployment is included here.
+request time is invented or backfilled. #646's reliability classifier falls back to the final
+cancellation's server `request.time` when the field is absent, preserving historical penalties.
+When present, the trusted first request time controls the grace period. Deploy this writer before
+enabling that classifier; merging code does not deploy Functions, rules or data migrations.
+No deployment is included here.
 
 ## Recovering checkout and paying delivered orders (#571)
 
@@ -251,11 +262,13 @@ AI assistance: OpenAI Codex.
 A requester can abandon a Stripe attempt from checkout. The backend first marks the
 reservation as abandoned to stop presenting a new client secret. If the provider response
 did not contain an intent ID, the backend retries the original creation key inside the safe
-23-hour window or finds the original intent by its metadata. Participant status refreshes
-also reconcile expired attempts. A processing intent or failed lookup keeps cancellation
-blocked. After 24 hours, a complete lookup with no match can release an abandoned versioned
-attempt with no stored intent ID. A released or provider-cancelled attempt allows a new
-checkout with a new operation ID. The expired key is never replayed.
+23-hour window, before any payment deadline, or finds the original intent by its metadata.
+Participant status refreshes also abandon attempts at the payment deadline or retry-window end.
+A processing intent or failed lookup keeps cancellation blocked. After 24 hours, a complete
+lookup with no match can release an abandoned versioned
+attempt with no stored intent ID; before then, an empty lookup remains unresolved.
+A released or provider-cancelled attempt allows a new checkout with a new operation ID only
+before the payment deadline; afterwards the Commando can expire it. The expired key is never replayed.
 
 If a verified success reaches an already cancelled order without an ordinary cancellation
 refund, the backend refunds the full capture through the reserved operation in

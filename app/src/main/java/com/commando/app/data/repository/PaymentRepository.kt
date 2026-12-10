@@ -6,6 +6,7 @@ import com.commando.app.model.Refund
 
 /** Payment/refund failures; they never expose another account's stored payload. */
 enum class PaymentError {
+  PAYMENT_DEADLINE_PASSED,
   NOT_AUTHENTICATED,
   PERMISSION_DENIED,
   NOT_FOUND,

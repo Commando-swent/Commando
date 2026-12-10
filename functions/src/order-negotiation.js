@@ -5,6 +5,7 @@ const { requireCondition, validDocumentId } = require("./payment-contract");
 const maxInt = 2_147_483_647;
 const maxHandoffLocationLength = 1000;
 const maxTimestampMillis = 253402300799999;
+const paymentDeadlineDurationMs = 30 * 60_000;
 
 function isNonNegativeInt(value) {
   return Number.isInteger(value) && value >= 0 && value <= maxInt;
@@ -133,7 +134,9 @@ async function negotiateOrder(db, uid, input, action) {
             "resource-exhausted", "Trip is full.");
           tx.update(tripDoc.ref, { acceptedOrderCount: FieldValue.increment(1) });
         }
-        requireCondition(offer.at.toMillis() > Date.now(), "aborted", "The offer handoff has expired.");
+        const acceptedAtMs = Date.now();
+        requireCondition(order.paymentDueAt === undefined, "failed-precondition", "The payment deadline is already set.");
+        requireCondition(offer.at.toMillis() > acceptedAtMs, "aborted", "The offer handoff has expired.");
         // A trip moved after the offer must not freeze a handoff that now precedes the trip.
         requireCondition(trip.scheduledAt instanceof Timestamp &&
           offer.at.toMillis() >= trip.scheduledAt.toMillis(), "aborted", "The offer handoff has expired.");
@@ -141,7 +144,8 @@ async function negotiateOrder(db, uid, input, action) {
           feeCents: offer.feeCents, location: offer.location, at: offer.at,
           totalCents: acceptedTotal(order, offer.feeCents) };
         tx.update(orderRef, { status: "ACCEPTED", commissionCents: offer.feeCents,
-          agreedTerms: agreement, paymentProvider: "stripe" });
+          agreedTerms: agreement, paymentProvider: "stripe",
+          paymentDueAt: Timestamp.fromMillis(acceptedAtMs + paymentDeadlineDurationMs) });
       } else {
         requireCondition(Number.isSafeInteger(trip.openOrderCount) && trip.openOrderCount > 0,
           "failed-precondition", "Invalid open-order count.");

@@ -1,6 +1,9 @@
 // AI assistance: OpenAI Codex. Trusted cancellation refunds reuse the payment backend.
 const { FieldValue, Timestamp } = require("firebase-admin/firestore");
-const { currency, creationRetryWindowMs, requireCondition, validDocumentId, newReservation, refundStatusFromProvider } = require("./payment-contract");
+const {
+  currency, creationRetryWindowMs, requireCondition, validDocumentId, newReservation,
+  refundStatusFromProvider,
+} = require("./payment-contract");
 
 /** Validates the trusted captured payment without depending on a service instance. */
 function capturedPayment(c, id) {

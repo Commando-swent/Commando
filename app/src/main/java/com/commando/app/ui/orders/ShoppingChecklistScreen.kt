@@ -70,6 +70,7 @@ private val ITEM_PADDING = 12.dp
 // Lines up a proposal under the row's name, past the checkbox.
 private val PROPOSAL_START_PADDING = 56.dp
 private const val LOADING_PLACEHOLDER_COUNT = 3
+private const val ITEM_NAME_MAX_LINES = 2
 
 /** Shopping checklist of one trip, loaded and saved through [viewModel]. */
 @Composable
@@ -294,31 +295,32 @@ private fun ChecklistRowContent(
   ) {
     // The row handles clicks, so the checkbox only shows the state.
     Checkbox(checked = item.purchased, onCheckedChange = null, enabled = checkable)
-    Text(
-        item.name,
-        modifier = Modifier.weight(1f).padding(horizontal = ITEM_PADDING),
-        color = colors.onSurface,
-        style = MaterialTheme.typography.bodyLarge,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
-    if (syncing) {
+    // Name, then quantity and price, so the row action leaves room for the name.
+    Column(Modifier.weight(1f).padding(horizontal = ITEM_PADDING)) {
       Text(
-          syncingText,
-          modifier = Modifier.padding(end = ITEM_PADDING),
-          color = colors.onSurfaceVariant,
-          style = MaterialTheme.typography.bodySmall,
+          item.name,
+          color = colors.onSurface,
+          style = MaterialTheme.typography.bodyLarge,
+          maxLines = ITEM_NAME_MAX_LINES,
+          overflow = TextOverflow.Ellipsis,
       )
+      Text(
+          stringResource(
+              R.string.shopping_checklist_quantity_and_price,
+              item.requiredQuantity,
+              money(item.unitPriceCents),
+          ),
+          color = colors.onSurfaceVariant,
+          style = MaterialTheme.typography.bodyMedium,
+      )
+      if (syncing) {
+        Text(
+            syncingText,
+            color = colors.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+        )
+      }
     }
-    Text(
-        stringResource(
-            R.string.shopping_checklist_quantity_and_price,
-            item.requiredQuantity,
-            money(item.unitPriceCents),
-        ),
-        color = colors.onSurfaceVariant,
-        style = MaterialTheme.typography.bodyMedium,
-    )
     onUnavailable?.let {
       val unavailable = stringResource(R.string.replacement_unavailable_description, item.name)
       TextButton(

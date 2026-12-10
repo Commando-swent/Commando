@@ -27,6 +27,7 @@ import com.commando.app.model.ShoppingChecklistLine
 import com.commando.app.model.ShoppingChecklistProposal
 import java.time.Instant
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -201,5 +202,34 @@ class ShoppingChecklistScreenTest {
     tag(ShoppingChecklistTestTags.UNAVAILABLE_PREFIX + onlyProposed.key).assertDoesNotExist()
     tag(ShoppingChecklistTestTags.UNAVAILABLE_PREFIX + bread.key).performClick()
     assertEquals(listOf(bread.key), unavailable)
+  }
+
+  @Test
+  @Config(qualifiers = "en-rUS-w412dp-h915dp")
+  fun nameStaysReadableNextToTheUnavailableActionOnAPhone() {
+    val longName = milk.copy(name = "Organic semi-skimmed milk 1 L")
+    compose.setContent {
+      MaterialTheme {
+        ShoppingChecklistScreen(
+            ShoppingChecklistUiState.Content(listOf(longName), totalAmountCents = 300),
+            {},
+            { _, _ -> },
+            {},
+        )
+      }
+    }
+    // The quantity and price go under the name, so the action leaves the name its own line.
+    fun bounds(text: String) =
+        compose.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+    val name = bounds("Organic semi-skimmed milk 1 L")
+    val price = bounds("Qty 2 · CHF 1.50 each")
+    val action =
+        tag(ShoppingChecklistTestTags.UNAVAILABLE_PREFIX + longName.key)
+            .assertIsDisplayed()
+            .fetchSemanticsNode()
+            .boundsInRoot
+    assertTrue(price.top >= name.bottom)
+    assertEquals(name.left, price.left, 0f)
+    assertTrue(name.right <= action.left && price.right <= action.left)
   }
 }

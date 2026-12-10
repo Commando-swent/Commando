@@ -9,6 +9,7 @@
     <string name="replacement_answer_accepted">Accepté : votre Commando achète ce remplacement.</string>
     <string name="replacement_answer_declined">Refusé : l’article n’est pas acheté.</string>
     <string name="replacement_answer_expired">Pas de réponse à temps : l’article n’est pas acheté.</string>
+    <string name="replacement_answer_time_up">Le délai semble écoulé. Répondez pour vérifier : s’il est trop tard, l’article n’est pas acheté.</string>
     <string name="replacement_answer_failed">Votre réponse n’a pas pu être envoyée. Réessayez.</string>
     <string name="replacement_answer_accept">Accepter</string>
     <string name="replacement_answer_decline">Refuser</string>

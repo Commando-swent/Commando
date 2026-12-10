@@ -63,14 +63,15 @@ class ReplacementAnswerViewModelTest {
           "ghost" to proposal("ghost", "Ghost"),
       )
 
-  private fun model() =
+  /** [aheadSeconds] puts this device's clock ahead of the server's, which wrote proposedAt. */
+  private fun model(aheadSeconds: Long = 0) =
       ReplacementAnswerViewModel(
           order.id,
           lazy { repository },
           { user },
           sessions,
           details,
-          { start.plusMillis(main.dispatcher.scheduler.currentTime) },
+          { start.plusSeconds(aheadSeconds).plusMillis(main.dispatcher.scheduler.currentTime) },
       )
 
   private fun stubLoad() {
@@ -151,9 +152,36 @@ class ReplacementAnswerViewModelTest {
         )
         assertTrue(vm.state.value.answers.all { it.statusAt(now) == ReplacementStatus.EXPIRED })
 
-        // An expired proposal cannot be answered any more.
+        // Late on this clock only: the answer is still sent, and the server's EXPIRED is final.
+        coEvery { repository.respondToReplacement(order.id, "milk", true) } returns
+            OrderResult.Success(ReplacementStatus.EXPIRED)
+        assertTrue(vm.state.value.answers[0].answerable)
         vm.answer("milk", accept = true)
-        coVerify(exactly = 0) { repository.respondToReplacement(any(), any(), any()) }
+        runCurrent()
+        assertFalse(vm.state.value.answers[0].answerable)
+        vm.answer("milk", accept = true)
+        coVerify(exactly = 1) { repository.respondToReplacement(order.id, "milk", true) }
+      }
+
+  @Test
+  fun deviceClockAheadOfTheServerStillAnswersInTime() =
+      runTest(main.dispatcher) {
+        stubLoad()
+        coEvery { repository.respondToReplacement(order.id, "milk", true) } returns
+            OrderResult.Success(ReplacementStatus.ACCEPTED)
+        // Six minutes ahead: this clock already sees the fresh proposal as expired.
+        val vm = model(aheadSeconds = 6 * 60)
+        runCurrent()
+        val milk = vm.state.value.answers[0]
+        assertEquals(ReplacementStatus.EXPIRED, milk.statusAt(vm.state.value.now))
+
+        vm.answer("milk", accept = true)
+        runCurrent()
+        coVerify(exactly = 1) { repository.respondToReplacement(order.id, "milk", true) }
+        assertEquals(
+            ReplacementStatus.ACCEPTED,
+            vm.state.value.answers[0].statusAt(vm.state.value.now),
+        )
       }
 
   @Test

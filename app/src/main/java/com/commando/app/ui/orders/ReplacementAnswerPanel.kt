@@ -155,7 +155,12 @@ private fun ReplacementAnswerRow(
               )
           ReplacementStatus.ACCEPTED -> stringResource(R.string.replacement_answer_accepted)
           ReplacementStatus.DECLINED -> stringResource(R.string.replacement_answer_declined)
-          ReplacementStatus.EXPIRED -> stringResource(R.string.replacement_answer_expired)
+          // Late on this device's clock only: the server may still take the answer.
+          ReplacementStatus.EXPIRED ->
+              stringResource(
+                  if (answer.answerable) R.string.replacement_answer_time_up
+                  else R.string.replacement_answer_expired
+              )
         },
         Modifier.testTag(ReplacementAnswerTestTags.status(productId)).semantics {
           liveRegion = LiveRegionMode.Polite
@@ -170,7 +175,7 @@ private fun ReplacementAnswerRow(
             color = MaterialTheme.colorScheme.error,
             style = MaterialTheme.typography.bodyMedium,
         )
-    if (status == ReplacementStatus.PENDING && canAnswer) {
+    if (answer.answerable && canAnswer) {
       val enabled = !answer.answering
       Row(horizontalArrangement = Arrangement.spacedBy(PANEL_SPACING)) {
         Button(

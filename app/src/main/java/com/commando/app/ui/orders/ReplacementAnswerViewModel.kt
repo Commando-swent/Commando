@@ -9,6 +9,7 @@ import com.commando.app.data.repository.SubstitutionRepository
 import com.commando.app.model.OrderItem
 import com.commando.app.model.OrderStatus
 import com.commando.app.model.ReplacementProposal
+import com.commando.app.model.ReplacementResponse
 import com.commando.app.model.ReplacementStatus
 import com.commando.app.model.statusAt
 import com.commando.app.ui.session.SessionGuard
@@ -42,6 +43,13 @@ data class ReplacementAnswer(
 /** Status shown at [now]; the server's answer wins over this device's clock. */
 fun ReplacementAnswer.statusAt(now: Instant): ReplacementStatus =
     answeredStatus ?: proposal.statusAt(now)
+
+/**
+ * True while no answer is known: neither stored nor returned by the server. Only the server decides
+ * whether an answer is late, so this never depends on the device clock, which can be ahead.
+ */
+val ReplacementAnswer.answerable: Boolean
+  get() = answeredStatus == null && proposal.response == ReplacementResponse.PENDING
 
 /**
  * The requester's replacements of one order: [visible] for the requester of an accepted order, the
@@ -163,20 +171,15 @@ class ReplacementAnswerViewModel(
   }
 
   /**
-   * Accepts ([accept] true) or declines the proposal for [productId] while it can still be
-   * answered. The server's reply replaces the local status: EXPIRED when the answer was late, or
-   * the stored answer when one was already given.
+   * Accepts ([accept] true) or declines the proposal for [productId] while no answer is known, even
+   * when this device's clock says the deadline has passed: the server decides. Its reply replaces
+   * the local status: EXPIRED when the answer was late, or the stored answer when one was already
+   * given.
    */
   fun answer(productId: String, accept: Boolean) {
     val current = state.value
     val target = current.answers.firstOrNull { it.item.productId == productId } ?: return
-    if (
-        session.hasEnded() ||
-            !current.canAnswer ||
-            target.answering ||
-            target.statusAt(clock()) != ReplacementStatus.PENDING
-    )
-        return
+    if (session.hasEnded() || !current.canAnswer || target.answering || !target.answerable) return
     val request = generation
     updateAnswer(productId) { it.copy(answering = true, error = null) }
     viewModelScope.launch {

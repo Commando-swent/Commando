@@ -105,7 +105,10 @@ class ReplacementAnswerPanelTest {
 
   @Test
   fun answeredAndExpiredProposalsShowTheirOutcome() {
-    val expired = answer(milk, "Oat milk", ReplacementResponse.PENDING)
+    // The server replied EXPIRED to a late answer.
+    val expired =
+        answer(milk, "Oat milk", ReplacementResponse.PENDING)
+            .copy(answeredStatus = ReplacementStatus.EXPIRED)
     val accepted = answer(bread, "Rye bread", ReplacementResponse.ACCEPTED)
     var state by
         mutableStateOf(
@@ -134,6 +137,36 @@ class ReplacementAnswerPanelTest {
     compose
         .onNodeWithTag(ReplacementAnswerTestTags.status("milk"))
         .assertTextEquals("Declined: the item is skipped.")
+  }
+
+  @Test
+  fun lateOnThisClockStillOffersAnAnswerUntilTheServerSaysExpired() {
+    val late = answer(milk, "Oat milk", ReplacementResponse.PENDING)
+    val answers = mutableListOf<Boolean>()
+    var state by
+        mutableStateOf(
+            ReplacementAnswersState(
+                visible = true,
+                answers = listOf(late),
+                // This device's clock is past the deadline; the server may not be.
+                now = start.plusSeconds(600),
+                canAnswer = true,
+            )
+        )
+    compose.setContent { ReplacementAnswerPanel(state, { _, accept -> answers += accept }, {}) }
+    compose
+        .onNodeWithTag(ReplacementAnswerTestTags.status("milk"))
+        .assertTextEquals(
+            "The time to answer looks over. Answer to check: if it is too late, the item is skipped."
+        )
+    compose.onNodeWithTag(ReplacementAnswerTestTags.accept("milk")).performClick()
+    assertEquals(listOf(true), answers)
+
+    state = state.copy(answers = listOf(late.copy(answeredStatus = ReplacementStatus.EXPIRED)))
+    compose
+        .onNodeWithTag(ReplacementAnswerTestTags.status("milk"))
+        .assertTextEquals("No answer in time: the item is skipped.")
+    compose.onNodeWithTag(ReplacementAnswerTestTags.accept("milk")).assertDoesNotExist()
   }
 
   @Test

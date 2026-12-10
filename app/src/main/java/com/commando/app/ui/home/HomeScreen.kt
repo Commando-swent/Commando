@@ -1,6 +1,7 @@
 package com.commando.app.ui.home
 
 // AI assistance: OpenAI Codex. Content from the Command'o Figma Home states.
+import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -44,21 +45,18 @@ fun HomeScreen(
     return
   }
   val requester = mode == AppMode.Requester
-  if (
-      requester &&
-          requesterOrders != null &&
-          requesterOrders != MyOrdersUiState.Empty &&
-          !(requesterOrders is MyOrdersUiState.Content &&
-              requesterOrders.confirmedAt == null &&
-              requesterOrders.activeOrders.isEmpty())
-  ) {
+  val orderContent = requesterOrders as? MyOrdersUiState.Content
+  val activeOrders = if (requester) orderContent?.activeOrders.orEmpty() else emptyList()
+  val currentOrder = activeOrders.firstOrNull()
+  if (currentOrder != null) {
     HomeRequesterOrders(
-        requesterOrders,
-        onViewOrder,
-        onViewAllOrders,
-        onRetryOrders,
-        onFindTrip,
-        modifier,
+        order = currentOrder,
+        showAllOrders = activeOrders.size > 1,
+        confirmedAt = orderContent?.confirmedAt,
+        onViewOrder = onViewOrder,
+        onViewAllOrders = onViewAllOrders,
+        onFindTrip = onFindTrip,
+        modifier = modifier,
     )
     return
   }
@@ -112,7 +110,28 @@ fun HomeScreen(
         HomeImage(R.drawable.home_arrow, Modifier.size(20.dp))
       }
     }
+    if (requester) {
+      when (requesterOrders) {
+        MyOrdersUiState.Loading -> HomeOrderNotice(R.string.my_orders_loading)
+        is MyOrdersUiState.Error -> {
+          HomeOrderNotice(R.string.my_orders_error)
+          TextButton(onClick = onRetryOrders) { Text(stringResource(R.string.trips_retry)) }
+        }
+        MyOrdersUiState.OfflineUnavailable -> HomeOrderNotice(R.string.offline_no_copy)
+        else -> Unit
+      }
+    }
   }
+}
+
+@Composable
+private fun HomeOrderNotice(@StringRes message: Int) {
+  Text(
+      stringResource(message),
+      textAlign = TextAlign.Center,
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+  )
 }
 
 @Composable

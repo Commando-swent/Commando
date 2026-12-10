@@ -20,6 +20,12 @@ import org.json.JSONObject
 import org.junit.Assert.assertTrue
 
 /**
+ * Placeholder key, not a credential. The debug APK includes Firebase Instance ID, which rejects a
+ * callable Functions request unless the key matches Firebase's format: "A" and 38 more characters.
+ */
+private const val EMULATOR_API_KEY = "Afake-emulator-api-key-not-a-secret0000"
+
+/**
  * Isolated named client; all SDK calls target the explicitly supplied emulator, never production.
  */
 internal data class OrderJourneyFirebaseClient(
@@ -40,7 +46,7 @@ internal fun orderJourneyClient(
           FirebaseOptions.Builder()
               .setProjectId(ORDER_JOURNEY_PROJECT)
               .setApplicationId("1:123456789:android:orders-emulator")
-              .setApiKey("fake-api-key")
+              .setApiKey(EMULATOR_API_KEY)
               .build(),
           name,
       )

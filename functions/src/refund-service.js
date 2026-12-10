@@ -1,6 +1,16 @@
 // AI assistance: OpenAI Codex. Trusted cancellation refunds reuse the payment backend.
 const { FieldValue, Timestamp } = require("firebase-admin/firestore");
-const { currency, creationRetryWindowMs, requireCondition, validDocumentId, newReservation } = require("./payment-contract");
+const { currency, creationRetryWindowMs, requireCondition, validDocumentId, newReservation, refundStatusFromProvider } = require("./payment-contract");
+
+/** Validates the trusted captured payment without depending on a service instance. */
+function capturedPayment(c, id) {
+  requireCondition(c.payment?.provider === "stripe" && c.payment.status === "CONFIRMED",
+    "failed-precondition", "A captured Stripe payment is required.", { reason: "NOT_CAPTURED" });
+  requireCondition(c.payment.orderId === id && c.payment.requesterId === c.order.requesterId &&
+    Number.isSafeInteger(c.payment.amountCents) && c.payment.amountCents > 0 &&
+    c.captured?.amountCents === c.payment.amountCents && validDocumentId(c.captured.operationId) &&
+    validDocumentId(c.captured.intentId), "data-loss", "The captured payment is inconsistent.");
+}
 
 /** Reserves a full captured-payment refund before calling Stripe outside transactions. */
 function createRefundService({ db, provider, now, recoverHandoff }) {
@@ -17,15 +27,6 @@ function createRefundService({ db, provider, now, recoverHandoff }) {
       ref("refunds", id), ref("stripeRefunds", id), ref("orderSettlements", id));
     const [payment, captured, refund, operation, settlement] = docs.map((doc) => doc.data());
     return { order, owner, payment, captured, refund, operation, settlement };
-  }
-
-  function capturedPayment(c, id) {
-    requireCondition(c.payment?.provider === "stripe" && c.payment.status === "CONFIRMED",
-      "failed-precondition", "A captured Stripe payment is required.", { reason: "NOT_CAPTURED" });
-    requireCondition(c.payment.orderId === id && c.payment.requesterId === c.order.requesterId &&
-      Number.isSafeInteger(c.payment.amountCents) && c.payment.amountCents > 0 &&
-      c.captured?.amountCents === c.payment.amountCents && validDocumentId(c.captured.operationId) &&
-      validDocumentId(c.captured.intentId), "data-loss", "The captured payment is inconsistent.");
   }
 
   function remainingCapture(payment, settlement) {
@@ -109,9 +110,7 @@ function createRefundService({ db, provider, now, recoverHandoff }) {
           remainingCapture(payment, settlement) !== operation.amountCents || refund.operationId !== "refund-" + id ||
           (operation.refundId && operation.refundId !== result.id)) return null;
       if (refund.status === "CONFIRMED") return "CONFIRMED";
-      const status = result.status === "succeeded" ? "CONFIRMED" :
-        ["failed", "canceled"].includes(result.status) ? "FAILED" :
-        ["pending", "requires_action"].includes(result.status) ? "PENDING" : "UNCERTAIN";
+      const status = refundStatusFromProvider(result.status);
       if (refund.status === "FAILED" && !["FAILED", "CONFIRMED"].includes(status)) return "FAILED";
       if (!operation.refundId) tx.update(docs[0].ref, { refundId: result.id });
       if (refund.status !== status) tx.update(docs[1].ref, { status, updatedAt: FieldValue.serverTimestamp() });

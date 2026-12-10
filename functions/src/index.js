@@ -11,6 +11,7 @@ const { negotiateOrder } = require("./order-negotiation");
 const { expireUnpaidOrder } = require("./order-expiry");
 const { createPaymentService } = require("./payment-service");
 const { createStripeProvider, verifyStripeEvent } = require("./stripe-provider");
+const { createEmulatorStripeProvider, usesEmulatorStripe } = require("./emulator-stripe-provider");
 const { setShoppingChecklistPurchased } = require("./shopping-checklist");
 
 initializeApp();
@@ -25,13 +26,13 @@ const publishableKey = defineString("STRIPE_TEST_PUBLISHABLE_KEY", { default: ""
 const region = "europe-west6";
 
 function service() {
-  return createPaymentService({
-    db: getFirestore(),
-    provider: createStripeProvider(stripeKey.value(), {
-      returnUrl: () => onboardingReturn.value(),
-      refreshUrl: () => onboardingRefresh.value(),
-    }, (type) => type === "card" ? cardConfiguration.value() : twintConfiguration.value()),
-  });
+  const db = getFirestore();
+  // The Android payment journey replaces Stripe only inside a demo emulator (see the provider).
+  const provider = usesEmulatorStripe() ? createEmulatorStripeProvider(db) : createStripeProvider(stripeKey.value(), {
+    returnUrl: () => onboardingReturn.value(),
+    refreshUrl: () => onboardingRefresh.value(),
+  }, (type) => type === "card" ? cardConfiguration.value() : twintConfiguration.value());
+  return createPaymentService({ db, provider });
 }
 
 function endpoint(handler, dependsOnStripe = true) {

@@ -3,26 +3,19 @@ package com.commando.app.ui.orders
 // AI assistance: Claude Code.
 import com.commando.app.MainDispatcherRule
 import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderRepository
 import com.commando.app.data.repository.OrderResult
 import com.commando.app.data.repository.SubstitutionRepository
 import com.commando.app.model.MAX_REPLACEMENT_NAME_LENGTH
-import com.commando.app.model.Order
-import com.commando.app.model.OrderItem
-import com.commando.app.model.OrderStatus
 import com.commando.app.model.ProfilePhotoSource
-import com.commando.app.model.REPLACEMENT_ANSWER_WINDOW_MINUTES
-import com.commando.app.model.ReplacementProposal
-import com.commando.app.model.ReplacementResponse
-import com.commando.app.model.ReplacementStatus
+import com.commando.app.model.ShoppingChecklistItem
+import com.commando.app.model.ShoppingChecklistLine
+import com.commando.app.model.SubstitutionPreference
 import com.commando.app.model.SubstitutionPreference.ASK_ME
 import com.commando.app.model.SubstitutionPreference.SKIP
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
-import java.time.Clock
-import java.time.Instant
-import java.time.ZoneOffset
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -35,68 +28,42 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
-/** Tests of [ReplacementProposalViewModel]: loading the orders of an item and proposing (#655). */
+/** Tests of [ReplacementProposalViewModel]: loading an item's orders and proposing (#655). */
 class ReplacementProposalViewModelTest {
   @get:Rule val main = MainDispatcherRule()
 
-  private val now = Instant.parse("2030-01-01T12:00:00Z")
-  private val orders = mockk<OrderRepository>()
   private val substitutions = mockk<SubstitutionRepository>()
   private val source = ProfilePhotoSource.Gallery(mockk())
   private val jpeg = byteArrayOf(1, 2, 3)
-
-  private fun order(id: String, minutes: Long, status: OrderStatus = OrderStatus.ACCEPTED) =
-      Order(
-          id,
-          "trip-1",
-          "requester-$id",
-          listOf(OrderItem("milk", "Milk", 250, 2), OrderItem("eggs", "Eggs", 400, 1)),
-          150,
-          status,
-          now.plusSeconds(minutes * 60),
-      )
-
-  private fun proposal(minutesAgo: Long) =
-      ReplacementProposal(
-          "milk",
-          "Oat milk",
-          200,
-          ReplacementResponse.PENDING,
-          now.minusSeconds(minutesAgo * 60),
+  private val milk =
+      ShoppingChecklistItem(
+          key = "coop:milk|Milk|250",
+          storeId = "coop",
+          productId = "coop:milk",
+          name = "Milk",
+          unitPriceCents = 250,
+          requiredQuantity = 3,
+          purchasedQuantity = 0,
+          lines = listOf(ShoppingChecklistLine("early", 2), ShoppingChecklistLine("late", 1)),
       )
 
   private fun viewModel(encodePhoto: suspend (ProfilePhotoSource) -> ByteArray = { jpeg }) =
-      ReplacementProposalViewModel(
-          orders,
-          lazyOf(substitutions),
-          "trip-1",
-          encodePhoto,
-          Clock.fixed(now, ZoneOffset.UTC),
-      )
+      ReplacementProposalViewModel(lazyOf(substitutions), encodePhoto)
 
   @Before
   fun setUp() {
-    coEvery { orders.getOrdersForTrip("trip-1") } returns
-        OrderResult.Success(
-            listOf(
-                order("late", 2),
-                order("early", 1),
-                order("pending", 0, OrderStatus.PENDING),
-                order("other-trip", 0).copy(tripId = "trip-2"),
-                order("no-milk", 0).copy(items = listOf(OrderItem("eggs", "Eggs", 400, 1))),
-            )
-        )
-    coEvery { substitutions.getPreferences(any()) } returns OrderResult.Success(emptyMap())
+    coEvery { substitutions.getPreferences("early") } returns OrderResult.Success(emptyMap())
     coEvery { substitutions.getPreferences("late") } returns
-        OrderResult.Success(mapOf("milk" to SKIP))
-    coEvery { substitutions.getReplacements(any()) } returns OrderResult.Success(emptyMap())
+        OrderResult.Success(mapOf("coop:milk" to SKIP))
     coEvery { substitutions.loadReferencePhoto(any(), any()) } returns OrderResult.Success(null)
-    coEvery { substitutions.loadReferencePhoto("early", "milk") } returns OrderResult.Success(jpeg)
+    coEvery { substitutions.loadReferencePhoto("early", "coop:milk") } returns
+        OrderResult.Success(jpeg)
+    coEvery { substitutions.loadReplacementPhoto(any(), any()) } returns OrderResult.Success(null)
   }
 
   /** Opens milk's sheet, starts a proposal for "early" and fills a valid form. */
   private fun ReplacementProposalViewModel.fillValidForm() {
-    open("milk", "Milk")
+    open(milk)
     main.dispatcher.scheduler.advanceUntilIdle()
     startProposal("early")
     attachPhoto(source)
@@ -106,73 +73,56 @@ class ReplacementProposalViewModelTest {
   }
 
   @Test
-  fun open_listsAcceptedOrdersOfTheTripWithTheItemOldestFirst() =
+  fun open_loadsEachOrderChoiceAndPhoto() =
       runTest(main.dispatcher) {
+        coEvery { substitutions.loadReplacementPhoto("late", "coop:milk") } returns
+            OrderResult.Success(jpeg)
         val vm = viewModel()
-        vm.open("milk", "Milk")
+        vm.open(milk)
         assertTrue(vm.uiState.value!!.loading)
         advanceUntilIdle()
         val sheet = vm.uiState.value!!
         assertFalse(sheet.loading)
         assertNull(sheet.error)
-        assertEquals(listOf("early", "late"), sheet.lines.map { it.orderId })
-        val early = sheet.lines[0]
-        assertEquals(ASK_ME, early.preference)
+        val (early, late) = sheet.lines
+        assertEquals("early", early.orderId)
         assertEquals(2, early.quantity)
-        assertEquals(250, early.originalUnitPriceCents)
+        assertEquals(ASK_ME, early.preference)
         assertArrayEquals(jpeg, early.referencePhoto!!.bytes)
-        assertNull(early.status)
-        assertEquals(SKIP, sheet.lines[1].preference)
-        assertNull(sheet.lines[1].referencePhoto)
-      }
-
-  @Test
-  fun open_showsProposalStatusAtTheClockTime() =
-      runTest(main.dispatcher) {
-        coEvery { substitutions.getReplacements("early") } returns
-            OrderResult.Success(mapOf("milk" to proposal(minutesAgo = 1)))
-        coEvery { substitutions.getReplacements("late") } returns
-            OrderResult.Success(
-                mapOf("milk" to proposal(minutesAgo = REPLACEMENT_ANSWER_WINDOW_MINUTES))
-            )
-        val vm = viewModel()
-        vm.open("milk", "Milk")
-        advanceUntilIdle()
-        val (early, late) = vm.uiState.value!!.lines
-        assertEquals(ReplacementStatus.PENDING, early.status)
-        assertEquals("Oat milk", early.proposalName)
-        assertEquals(200, early.proposalPriceCents)
-        assertEquals(ReplacementStatus.EXPIRED, late.status)
+        assertFalse(early.replacementSent)
+        assertEquals(SKIP, late.preference)
+        assertNull(late.referencePhoto)
+        assertTrue(late.replacementSent)
       }
 
   @Test
   fun loadError_isShownAndRefreshRetries() =
       runTest(main.dispatcher) {
-        coEvery { substitutions.getReplacements("late") } returns
+        coEvery { substitutions.getPreferences("late") } returns
             OrderResult.Error(OrderError.NetworkError)
         val vm = viewModel()
-        vm.open("milk", "Milk")
+        vm.open(milk)
         advanceUntilIdle()
         assertEquals(OrderError.NetworkError, vm.uiState.value!!.error)
         assertEquals(emptyList<ReplacementLine>(), vm.uiState.value!!.lines)
 
-        coEvery { substitutions.getReplacements("late") } returns OrderResult.Success(emptyMap())
+        coEvery { substitutions.getPreferences("late") } returns OrderResult.Success(emptyMap())
         vm.refresh()
         advanceUntilIdle()
         assertNull(vm.uiState.value!!.error)
-        assertEquals(2, vm.uiState.value!!.lines.size)
+        assertEquals(ReplacementLine("late", 1, ASK_ME), vm.uiState.value!!.lines[1])
       }
 
   @Test
   fun closingDropsALateLoad() =
       runTest(main.dispatcher) {
-        val gate = CompletableDeferred<OrderResult<List<Order>>>()
-        coEvery { orders.getOrdersForTrip("trip-1") } coAnswers { gate.await() }
+        val gate = CompletableDeferred<OrderResult<Map<String, SubstitutionPreference>>>()
+        coEvery { substitutions.getPreferences("early") } coAnswers { gate.await() }
         val vm = viewModel()
-        vm.open("milk", "Milk")
+        vm.open(milk)
         advanceUntilIdle()
         vm.close()
-        gate.complete(OrderResult.Success(listOf(order("early", 1))))
+        gate.complete(OrderResult.Success(emptyMap()))
         advanceUntilIdle()
         assertNull(vm.uiState.value)
       }
@@ -182,32 +132,29 @@ class ReplacementProposalViewModelTest {
       runTest(main.dispatcher) {
         val vm = viewModel()
         vm.fillValidForm()
-        val line = vm.uiState.value!!.lines.first()
         val form = vm.uiState.value!!.form!!
-        assertEquals(250, form.copy(price = "2.50").sendablePriceCents(line))
-        assertEquals(250, form.sendablePriceCents(line))
-        assertNull(form.copy(photo = null).sendablePriceCents(line))
-        assertNull(form.copy(preparingPhoto = true).sendablePriceCents(line))
-        assertNull(form.copy(sending = true).sendablePriceCents(line))
-        assertNull(form.copy(name = "  ").sendablePriceCents(line))
-        assertNull(form.copy(price = "2.51").sendablePriceCents(line))
-        assertNull(form.copy(price = "two").sendablePriceCents(line))
-        assertEquals(0, form.copy(price = "0").sendablePriceCents(line))
+        assertEquals(250, form.sendablePriceCents(250))
+        assertEquals(250, form.copy(price = "2.50").sendablePriceCents(250))
+        assertEquals(0, form.copy(price = "0").sendablePriceCents(250))
+        assertNull(form.copy(photo = null).sendablePriceCents(250))
+        assertNull(form.copy(preparingPhoto = true).sendablePriceCents(250))
+        assertNull(form.copy(sending = true).sendablePriceCents(250))
+        assertNull(form.copy(name = "  ").sendablePriceCents(250))
+        assertNull(form.copy(price = "2.51").sendablePriceCents(250))
+        assertNull(form.copy(price = "two").sendablePriceCents(250))
 
         vm.setName("x".repeat(MAX_REPLACEMENT_NAME_LENGTH + 1))
         assertEquals(MAX_REPLACEMENT_NAME_LENGTH, vm.uiState.value!!.form!!.name.length)
       }
 
   @Test
-  fun send_storesTheProposalAndReloads() =
+  fun send_storesTheProposalAndShowsItOnItsLine() =
       runTest(main.dispatcher) {
         coEvery {
-          substitutions.proposeReplacement("early", "milk", " Oat milk ", 250, jpeg)
+          substitutions.proposeReplacement("early", "coop:milk", " Oat milk ", 250, jpeg)
         } returns OrderResult.Success(Unit)
         val vm = viewModel()
         vm.fillValidForm()
-        coEvery { substitutions.getReplacements("early") } returns
-            OrderResult.Success(mapOf("milk" to proposal(minutesAgo = 0)))
         vm.send()
         assertTrue(vm.uiState.value!!.form!!.sending)
         advanceUntilIdle()
@@ -216,7 +163,11 @@ class ReplacementProposalViewModelTest {
         }
         val sheet = vm.uiState.value!!
         assertNull(sheet.form)
-        assertEquals(ReplacementStatus.PENDING, sheet.lines.first().status)
+        val (early, late) = sheet.lines
+        assertTrue(early.replacementSent)
+        assertEquals("Oat milk", early.proposedName)
+        assertEquals(250, early.proposedPriceCents)
+        assertFalse(late.replacementSent)
       }
 
   @Test
@@ -235,8 +186,13 @@ class ReplacementProposalViewModelTest {
       }
 
   @Test
-  fun invalidFormIsNotSent() =
+  fun invalidFormIsNotSentAndALateSendAfterClosingIsDropped() =
       runTest(main.dispatcher) {
+        val gate = CompletableDeferred<OrderResult<Unit>>()
+        coEvery { substitutions.proposeReplacement(any(), any(), any(), any(), any()) } coAnswers
+            {
+              gate.await()
+            }
         val vm = viewModel()
         vm.fillValidForm()
         vm.setPrice("9")
@@ -245,8 +201,13 @@ class ReplacementProposalViewModelTest {
         coVerify(exactly = 0) {
           substitutions.proposeReplacement(any(), any(), any(), any(), any())
         }
-        vm.cancelProposal()
-        assertNull(vm.uiState.value!!.form)
+        vm.setPrice("2")
+        vm.send()
+        advanceUntilIdle()
+        vm.close()
+        gate.complete(OrderResult.Success(Unit))
+        advanceUntilIdle()
+        assertNull(vm.uiState.value)
       }
 
   @Test
@@ -267,9 +228,54 @@ class ReplacementProposalViewModelTest {
         vm.attachPhoto(source)
         assertTrue(vm.uiState.value!!.form!!.preparingPhoto)
         vm.cancelProposal()
+        assertNull(vm.uiState.value!!.form)
         vm.startProposal("early")
         gate.complete(byteArrayOf(9))
         advanceUntilIdle()
         assertEquals(ReplacementForm("early"), vm.uiState.value!!.form)
+      }
+
+  @Test
+  fun actionsWithoutAnOpenSheetOrFormChangeNothing() =
+      runTest(main.dispatcher) {
+        val vm = viewModel()
+        vm.refresh()
+        vm.startProposal("early")
+        vm.cancelProposal()
+        vm.setName("Oat milk")
+        vm.attachPhoto(source)
+        vm.send()
+        assertNull(vm.uiState.value)
+
+        vm.open(milk)
+        advanceUntilIdle()
+        vm.setPrice("2")
+        vm.attachPhoto(source)
+        vm.send()
+        advanceUntilIdle()
+        assertNull(vm.uiState.value!!.form)
+        // Without a photo, a filled form is not sent.
+        vm.startProposal("early")
+        vm.setName("Oat milk")
+        vm.setPrice("2")
+        vm.send()
+        advanceUntilIdle()
+        coVerify(exactly = 0) {
+          substitutions.proposeReplacement(any(), any(), any(), any(), any())
+        }
+      }
+
+  @Test
+  fun cancelledEncodingLeavesTheFormPreparing() =
+      runTest(main.dispatcher) {
+        val vm = viewModel { throw CancellationException("cancelled") }
+        vm.open(milk)
+        advanceUntilIdle()
+        vm.startProposal("early")
+        vm.attachPhoto(source)
+        advanceUntilIdle()
+        val form = vm.uiState.value!!.form!!
+        assertTrue(form.preparingPhoto)
+        assertFalse(form.photoFailed)
       }
 }

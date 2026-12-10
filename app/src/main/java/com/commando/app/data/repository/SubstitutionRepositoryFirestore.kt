@@ -131,13 +131,6 @@ class SubstitutionRepositoryFirestore(
         Unit
       }
 
-  override suspend fun getReplacements(orderId: String) =
-      session(orderId) {
-        val documents = order(orderId).collection(PROPOSALS).get(Source.SERVER).await().documents
-        // As for preferences, documents written outside the app are skipped.
-        documents.mapNotNull { it.toReplacementProposal() }.associateBy { it.productId }
-      }
-
   override suspend fun loadReplacementPhoto(orderId: String, productId: String) =
       loadPhoto(orderId, REPLACEMENT_PHOTO_PREFIX, productId)
 

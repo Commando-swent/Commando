@@ -62,6 +62,12 @@ class OrderTrackingScreenTest {
       else compose.onNodeWithTag(OrderTrackingTestTags.MARKER).assertDoesNotExist()
     }
     compose.onNodeWithTag(TripMapTestTags.REFRESH).performClick()
-    compose.runOnIdle { assertEquals(1, retries) }
+    compose.runOnIdle {
+      assertEquals(1, retries)
+      state = OrderTrackingState.Unavailable
+    }
+    compose.onNodeWithTag(TripMapTestTags.REFRESH).assertDoesNotExist()
+    compose.onNodeWithTag(OrderTrackingStatusTags.RETRY).performClick()
+    compose.runOnIdle { assertEquals(2, retries) }
   }
 }

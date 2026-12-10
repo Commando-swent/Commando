@@ -25,6 +25,8 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.Transaction
+import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.functions.FirebaseFunctionsException
 import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -46,6 +48,12 @@ internal constructor(
     private val currentUserId: () -> String?,
     private val now: () -> Instant = Instant::now,
     private val newId: () -> String = { UUID.randomUUID().toString() },
+    private val expireOrder: suspend (String) -> Unit = { orderId ->
+      FirebaseFunctions.getInstance("europe-west6")
+          .getHttpsCallable("expireUnpaidOrder")
+          .call(mapOf("orderId" to orderId))
+          .await()
+    },
 ) : OrderRepository {
   constructor(
       currentUserId: () -> String?,
@@ -204,6 +212,25 @@ internal constructor(
       transitionOrder(orderId, OwnerOrderTransition.CANCEL_ACCEPTED) { uid ->
         source.cancelAccepted(orderId, uid)
       }
+
+  override suspend fun expireUnpaidOrder(orderId: String): OrderResult<Order> = session { uid ->
+    if (!orderId.isDocumentId()) return@session failure(OrderError.InvalidData)
+    try {
+      expireOrder(orderId)
+    } catch (exception: FirebaseFunctionsException) {
+      return@session failure(
+          when (exception.code) {
+            FirebaseFunctionsException.Code.UNAUTHENTICATED -> OrderError.NotAuthenticated
+            FirebaseFunctionsException.Code.PERMISSION_DENIED -> OrderError.PermissionDenied
+            FirebaseFunctionsException.Code.NOT_FOUND -> OrderError.NotFound
+            FirebaseFunctionsException.Code.FAILED_PRECONDITION -> OrderError.ExpiryUnavailable
+            else -> OrderError.Unknown
+          }
+      )
+    }
+    if (!sameSession(uid)) return@session failure(OrderError.NotAuthenticated)
+    getOrderById(orderId)
+  }
 
   /** Confirms receipt for the persisted requester; see [OrderRepository.confirmReceipt]. */
   override suspend fun confirmReceipt(orderId: String): OrderResult<Order> =

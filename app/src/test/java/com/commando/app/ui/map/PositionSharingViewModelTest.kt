@@ -1,6 +1,7 @@
 package com.commando.app.ui.map
 
 // AI assistance: OpenAI Codex; Claude Code for the network-loss retries (#463).
+// AI assistance: Claude Code (independent tests, #622).
 import androidx.lifecycle.ViewModelStore
 import com.commando.app.MainDispatcherRule
 import com.commando.app.data.location.*
@@ -45,9 +46,17 @@ class PositionSharingViewModelTest {
   private var reads = 0
   private var result: DeviceLocationResult =
       DeviceLocationResult.Available(DeviceLocation(46.52, 6.56, 100f, 1000))
+  /** One-shot gate holding the next trip read open past cancellation, like an in-flight RPC. */
+  private var tripGate: CompletableDeferred<Unit>? = null
   private val trips =
       object : TripRepository by FakeTripRepository("owner") {
-        override suspend fun getMyTrips() = owned.value
+        override suspend fun getMyTrips(): TripResult<List<Trip>> {
+          val gate = tripGate.also { tripGate = null }
+          gate?.let { withContext(NonCancellable) { it.await() } }
+          return owned.value.also {
+            positions.events += if (it == TripResult.Error(TripError.NetworkError)) NET else OK
+          }
+        }
       }
 
   private fun model(
@@ -235,7 +244,14 @@ class PositionSharingViewModelTest {
   @Test
   fun inProgressTripIsPreferredOverAFuturePublishedTrip() = modelTest {
     owned.value =
-        TripResult.Success(listOf(trip, trip.copy(id = "active", status = TripStatus.IN_PROGRESS)))
+        TripResult.Success(
+            listOf(
+                trip,
+                // Another owner's trip is never shared, even in progress.
+                trip.copy(id = "theirs", ownerId = "someone", status = TripStatus.IN_PROGRESS),
+                trip.copy(id = "active", status = TripStatus.IN_PROGRESS),
+            )
+        )
     val model = model()
     model.start(true)
     runCurrent()
@@ -404,6 +420,310 @@ class PositionSharingViewModelTest {
     assertEquals(1, positions.discoveryWrites)
   }
 
+  // #622: connection loss, then reconnection. Trip reads are the server-confirmed authorization.
+
+  private fun TestScope.cycle(times: Int = 1) =
+      repeat(times) {
+        advanceTimeBy(INTERVAL)
+        runCurrent()
+      }
+
+  private fun tripEndedDuringConnectionLossStopsWithoutPublishing(
+      ended: Trip,
+      vararg others: Trip,
+  ) = modelTest {
+    val model = model()
+    model.start(true)
+    runCurrent()
+    assertEquals(PositionSharingState.Live, model.uiState.value)
+    owned.value = TripResult.Error(TripError.NetworkError)
+    cycle(2)
+    assertEquals(0, positions.stops)
+    owned.value = TripResult.Success(listOf(ended) + others)
+    val fixes = reads
+    cycle()
+    assertEquals(PositionSharingState.Failed(SharingFailureReason.NO_TRIP), model.uiState.value)
+    assertEquals(1, positions.stops)
+    assertNull(positions.current)
+    assertEquals(fixes, reads)
+    assertEquals(listOf(OK, PUBLISH, NET, NET, OK), positions.events)
+    owned.value = TripResult.Success(listOf(trip))
+    cycle(3)
+    assertEquals(1, positions.attempts.size)
+    assertEquals(PositionSharingState.Failed(SharingFailureReason.NO_TRIP), model.uiState.value)
+  }
+
+  @Test
+  fun tripCompletedDuringConnectionLossStopsOnReconnectWithoutPublishing() =
+      tripEndedDuringConnectionLossStopsWithoutPublishing(trip.copy(status = TripStatus.COMPLETED))
+
+  @Test
+  fun tripCancelledDuringConnectionLossStopsOnReconnectWithoutPublishing() =
+      tripEndedDuringConnectionLossStopsWithoutPublishing(trip.copy(status = TripStatus.CANCELLED))
+
+  @Test
+  fun departurePassedDuringConnectionLossStopsOnReconnectWithoutPublishing() =
+      tripEndedDuringConnectionLossStopsWithoutPublishing(trip.copy(scheduledAt = now))
+
+  @Test
+  fun aFailedOfflinePublishAlsoPreventsSwitchingTrips() = modelTest {
+    val model = model()
+    model.start(true)
+    runCurrent()
+    positions.offlineOnce = true
+    cycle()
+    val later = trip.copy(id = "later", scheduledAt = trip.scheduledAt.plusSeconds(3600))
+    owned.value = TripResult.Success(listOf(trip.copy(status = TripStatus.COMPLETED), later))
+    cycle()
+    assertEquals(PositionSharingState.Failed(SharingFailureReason.NO_TRIP), model.uiState.value)
+    assertEquals(2, positions.attempts.size)
+    assertEquals("trip", positions.tripId)
+  }
+
+  @Test
+  fun aFailedFirstPublishForAnotherTripDoesNotLetItResume() = modelTest {
+    val model = model()
+    model.start(true)
+    runCurrent()
+    // The shared trip ends online; the first publication for the next trip fails offline.
+    val later = trip.copy(id = "later", scheduledAt = trip.scheduledAt.plusSeconds(3600))
+    owned.value = TripResult.Success(listOf(trip.copy(status = TripStatus.COMPLETED), later))
+    positions.offlineOnce = true
+    cycle()
+    cycle()
+    assertEquals(PositionSharingState.Failed(SharingFailureReason.NO_TRIP), model.uiState.value)
+    assertEquals(2, positions.attempts.size)
+    assertEquals("trip", positions.tripId)
+  }
+
+  @Test
+  fun theSharedTripResumesAfterConnectionLossEvenWhenAnotherTripNowRanksFirst() = modelTest {
+    val model = model()
+    model.start(true)
+    runCurrent()
+    owned.value = TripResult.Error(TripError.NetworkError)
+    cycle(2)
+    // Both trips are still eligible, but the new one departs earlier.
+    val earlier = trip.copy(id = "earlier", scheduledAt = trip.scheduledAt.minusSeconds(1800))
+    owned.value = TripResult.Success(listOf(earlier, trip))
+    // A first publication that fails offline keeps the same trip pinned.
+    positions.offlineOnce = true
+    cycle()
+    assertEquals(2, positions.attempts.size)
+    // The resumed trip keeps the share on the following cycles too.
+    for (attempts in 3..4) {
+      cycle()
+      assertEquals(PositionSharingState.Live, model.uiState.value)
+      assertEquals(0, positions.stops)
+      assertEquals(attempts, positions.attempts.size)
+      assertEquals("trip", positions.tripId)
+    }
+    // Once the resumed trip ends, sharing stops instead of moving to the other trip.
+    owned.value = TripResult.Success(listOf(earlier, trip.copy(status = TripStatus.COMPLETED)))
+    cycle()
+    assertEquals(PositionSharingState.Failed(SharingFailureReason.NO_TRIP), model.uiState.value)
+    assertEquals(4, positions.attempts.size)
+  }
+
+  @Test
+  fun changingVisibilityAfterAReconnectKeepsTheResumedTrip() = modelTest {
+    val model = model()
+    model.start(true)
+    runCurrent()
+    owned.value = TripResult.Error(TripError.NetworkError)
+    cycle(2)
+    val earlier = trip.copy(id = "earlier", scheduledAt = trip.scheduledAt.minusSeconds(1800))
+    owned.value = TripResult.Success(listOf(earlier, trip))
+    cycle(2)
+    assertEquals("trip", positions.tripId)
+    // Turning on nearby discovery restarts the loop; it stays on the resumed trip.
+    model.setDiscoveryEnabled(true)
+    runCurrent()
+    assertEquals(DiscoverySharingState.DISCOVERABLE, model.discoveryState.value)
+    assertEquals(1, positions.discoveryWrites)
+    assertEquals("trip", positions.tripId)
+    cycle()
+    assertEquals("trip", positions.tripId)
+    // Only a new start by the owner returns to the next trip.
+    model.stop().await()
+    model.start(true)
+    runCurrent()
+    assertEquals("earlier", positions.tripId)
+  }
+
+  @Test
+  fun aNewStartThatBeginsOfflinePublishesTheOwnersCurrentTrip() = modelTest {
+    val model = model()
+    model.start(true)
+    runCurrent()
+    assertTrue(model.stop().await())
+    val later = trip.copy(id = "later", scheduledAt = trip.scheduledAt.plusSeconds(3600))
+    owned.value = TripResult.Error(TripError.NetworkError)
+    model.start(true)
+    runCurrent()
+    owned.value = TripResult.Success(listOf(trip.copy(status = TripStatus.COMPLETED), later))
+    cycle()
+    assertEquals(PositionSharingState.Live, model.uiState.value)
+    assertEquals("later", positions.tripId)
+  }
+
+  @Test
+  fun anotherUpcomingTripAfterConnectionLossStopsInsteadOfSwitching() =
+      tripEndedDuringConnectionLossStopsWithoutPublishing(
+          trip.copy(status = TripStatus.COMPLETED),
+          trip.copy(id = "later", scheduledAt = trip.scheduledAt.plusSeconds(3600)),
+      )
+
+  @Test
+  fun firstSuccessfulReadAfterConnectionLossAuthorizesTheNextPublication() = modelTest {
+    val model = model()
+    model.start(true)
+    runCurrent()
+    owned.value = TripResult.Error(TripError.NetworkError)
+    cycle(3)
+    assertEquals(listOf(OK, PUBLISH, NET, NET, NET), positions.events)
+    val gate = CompletableDeferred<Unit>()
+    tripGate = gate
+    owned.value = TripResult.Success(listOf(trip))
+    cycle()
+    assertEquals(1, positions.attempts.size)
+    gate.complete(Unit)
+    runCurrent()
+    assertEquals(listOf(OK, PUBLISH, NET, NET, NET, OK, PUBLISH), positions.events)
+    assertEquals(2, positions.writes.size)
+    assertEquals(PositionSharingState.Live, model.uiState.value)
+  }
+
+  private fun sessionChangeDuringPostReconnectReadPublishesNothing(next: String?) = modelTest {
+    val model = model()
+    model.start(true)
+    runCurrent()
+    owned.value = TripResult.Error(TripError.NetworkError)
+    cycle()
+    val gate = CompletableDeferred<Unit>()
+    tripGate = gate
+    owned.value = TripResult.Success(listOf(trip.copy(status = TripStatus.IN_PROGRESS)))
+    cycle()
+    identity.value = next
+    runCurrent()
+    gate.complete(Unit)
+    runCurrent()
+    assertEquals(1, positions.attempts.size)
+    assertNull(positions.current)
+    assertEquals(1, positions.stops)
+    assertEquals(PositionSharingState.Off, model.uiState.value)
+    cycle(3)
+    assertEquals(1, positions.attempts.size)
+    assertEquals(PositionSharingState.Off, model.uiState.value)
+  }
+
+  @Test
+  fun signOutDuringPostReconnectTripReadPublishesNothing() =
+      sessionChangeDuringPostReconnectReadPublishesNothing(null)
+
+  @Test
+  fun accountSwitchDuringPostReconnectTripReadPublishesNothing() =
+      sessionChangeDuringPostReconnectReadPublishesNothing("another")
+
+  private fun manualStopDuringPostReconnectReadPublishesNothing(request: Boolean) = modelTest {
+    val model = model()
+    model.start(true)
+    runCurrent()
+    owned.value = TripResult.Error(TripError.NetworkError)
+    cycle()
+    val gate = CompletableDeferred<Unit>()
+    tripGate = gate
+    owned.value = TripResult.Success(listOf(trip.copy(status = TripStatus.IN_PROGRESS)))
+    cycle()
+    val stopping = if (request) null.also { model.requestStop() } else model.stop()
+    runCurrent()
+    gate.complete(Unit)
+    runCurrent()
+    stopping?.let { assertTrue(it.await()) }
+    assertEquals(1, positions.attempts.size)
+    assertNull(positions.current)
+    assertEquals(1, positions.stops)
+    assertEquals(PositionSharingState.Off, model.uiState.value)
+    val events = positions.events.size
+    cycle(3)
+    assertEquals(events, positions.events.size)
+    assertEquals(PositionSharingState.Off, model.uiState.value)
+  }
+
+  @Test
+  fun stopDuringPostReconnectTripReadPublishesNothingAndReconnectDoesNotRestart() =
+      manualStopDuringPostReconnectReadPublishesNothing(request = false)
+
+  @Test
+  fun requestStopDuringPostReconnectTripReadPublishesNothingAndReconnectDoesNotRestart() =
+      manualStopDuringPostReconnectReadPublishesNothing(request = true)
+
+  @Test
+  fun connectivityFlapsKeepASinglePublicationLoop() = modelTest {
+    val model = model()
+    model.start(true)
+    runCurrent()
+    val net = TripResult.Error(TripError.NetworkError)
+    val ok = TripResult.Success(listOf(trip))
+    for ((index, next) in listOf(net, ok, net, ok, net, net, ok, net, ok).withIndex()) {
+      owned.value = next
+      // A repeated opt-in mid-flap must replace, not duplicate, the loop.
+      if (index == 4) {
+        model.start(true)
+        runCurrent()
+      }
+      val before = positions.events.count { it != PUBLISH }
+      cycle()
+      assertEquals(before + 1, positions.events.count { it != PUBLISH })
+    }
+    positions.events.forEachIndexed { i, event ->
+      if (event == PUBLISH) assertEquals(OK, positions.events[i - 1])
+      if (event == OK) assertEquals(PUBLISH, positions.events.getOrNull(i + 1))
+    }
+    assertEquals(positions.events.count { it == OK }, positions.writes.size)
+    // Only the re-tap's replaced worker cleans up; flaps alone never delete.
+    assertEquals(1, positions.stops)
+    assertEquals(PositionSharingState.Live, model.uiState.value)
+  }
+
+  @Test
+  fun offlineFixIsNeverResentAfterReconnectionAndAFreshFixIsUsed() = modelTest {
+    var fixes = 0
+    positions.offlineOnce = true
+    val model =
+        model(
+            DeviceLocationProvider {
+              val n = fixes++
+              DeviceLocationResult.Available(
+                  DeviceLocation(46.50 + n * 0.01, 6.56, 100f, 1000L + n * 100)
+              )
+            }
+        )
+    model.start(true)
+    runCurrent()
+    val dropped = positions.attempts.single()
+    assertTrue(positions.writes.isEmpty())
+    owned.value = TripResult.Error(TripError.NetworkError)
+    cycle()
+    owned.value = TripResult.Success(listOf(trip))
+    cycle()
+    val sent = positions.writes.single()
+    assertEquals(now.minusMillis(500), dropped.capturedAt)
+    assertEquals(now.minusMillis(400), sent.capturedAt)
+    assertNotEquals(dropped.latitude, sent.latitude, 0.0)
+    assertEquals(2, fixes)
+    cycle(2)
+    assertTrue(positions.writes.none { it.capturedAt == dropped.capturedAt })
+    assertEquals(PositionSharingState.Live, model.uiState.value)
+  }
+
+  private companion object {
+    const val INTERVAL = PositionSharingViewModel.PUBLICATION_INTERVAL_MILLIS
+    const val OK = "read:ok"
+    const val NET = "read:net"
+    const val PUBLISH = "publish"
+  }
+
   private class RecordingPositions : CommandoPositionRepository {
     val writes = mutableListOf<CommandoPosition>()
     var discoveryWrites = 0
@@ -422,8 +742,12 @@ class PositionSharingViewModelTest {
     var failPublish = false
     var offlineOnce = false
     var stops = 0
+    val attempts = mutableListOf<CommandoPosition>()
+    val events = mutableListOf<String>()
 
     override suspend fun publish(tripId: String, position: CommandoPosition) {
+      attempts += position
+      events += PUBLISH
       if (offlineOnce) throw PositionUnavailableException().also { offlineOnce = false }
       this.tripId = tripId
       current = position

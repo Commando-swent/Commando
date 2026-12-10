@@ -8,9 +8,11 @@ import com.commando.app.model.Order
 import com.commando.app.model.OrderDecision
 import com.commando.app.model.OrderDraft
 import com.commando.app.model.OrderStatus
+import com.commando.app.model.PaymentStatus
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
 import com.commando.app.model.authorizesHandoff
+import com.commando.app.model.matchesOrder
 import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -208,6 +210,38 @@ class FakeOrderRepository(
 
   override suspend fun cancelAcceptedOrder(orderId: String): OrderResult<Order> =
       transitionOrder(orderId, OwnerOrderTransition.CANCEL_ACCEPTED)
+
+  override suspend fun expireUnpaidOrder(orderId: String): OrderResult<Order> = withSession { uid ->
+    if (!orderId.isDocumentId()) return@withSession OrderResult.Error(OrderError.InvalidData)
+    val order = orders[orderId] ?: return@withSession OrderResult.Error(OrderError.NotFound)
+    val denied = tripOwnerAccessError(order.tripId, uid)
+    if (denied != null || order.requesterId == uid)
+        return@withSession OrderResult.Error(denied ?: OrderError.PermissionDenied)
+    if (order.expiredUnpaid) return@withSession OrderResult.Success(order.snapshot())
+    val payment = paymentRepository?.getPayment(orderId) ?: PaymentResult.Success(null)
+    if (currentUserId() != uid) return@withSession OrderResult.Error(OrderError.NotAuthenticated)
+    val refund = paymentRepository?.getRefund(orderId) ?: PaymentResult.Success(null)
+    if (currentUserId() != uid) return@withSession OrderResult.Error(OrderError.NotAuthenticated)
+    if (
+        orders[orderId] != order ||
+            order.status != OrderStatus.ACCEPTED ||
+            order.paymentDueAt?.let { now() >= it } != true ||
+            payment !is PaymentResult.Success ||
+            refund != PaymentResult.Success(null) ||
+            payment.data?.let {
+              it.status != PaymentStatus.FAILED ||
+                  it.provider != "stripe" ||
+                  !it.matchesOrder(order) ||
+                  it.settlement != null ||
+                  it.finalAmountCents != null
+            } == true
+    )
+        return@withSession OrderResult.Error(OrderError.ExpiryUnavailable)
+    val closed = order.copy(status = OrderStatus.CANCELLED, expiredUnpaid = true)
+    orders[orderId] = closed
+    changes.value += 1
+    OrderResult.Success(closed.snapshot())
+  }
 
   override suspend fun confirmReceipt(orderId: String): OrderResult<Order> = withSession { userId ->
     if (!orderId.isDocumentId()) return@withSession OrderResult.Error(OrderError.InvalidData)

@@ -62,6 +62,31 @@ status. Acceptance and decline each commit the offer, order, receipt and canonic
 together. Decline also decrements the open-order count. Later lifecycle writes preserve the agreement.
 See [checkout and the legacy cutover](PAYMENTS_FIRESTORE.md#negotiated-stripe-checkout-and-handoff-486).
 
+### Payment deadline (#603)
+
+AI assistance: OpenAI Codex.
+
+Mutual acceptance through `respondToOrderTerms` writes the immutable Firestore timestamp
+`orders/{id}.paymentDueAt` in the same transaction as the frozen terms, decision event and receipt.
+The deadline is 30 minutes after the trusted Functions clock sample for the successful acceptance.
+Exact replay preserves it. Historical accepted orders without a deadline retain their existing
+behavior and never expire for nonpayment. A present malformed deadline fails decoding.
+At the deadline, the Commando can call `expireUnpaidOrder({orderId})` for a definitively unpaid
+accepted order. The transaction sets `expiredUnpaid: true`, releases trip counters and publishes
+requester `ORDER_EXPIRED` without a reliability write. Exact replay returns the stored result.
+The Commando first refreshes payment status to recover abandoned checkout via #571. Missing
+intent IDs require lookup; a definitive empty lookup releases versioned attempts only after the existing
+24-hour safety window. Unresolved payments and late-capture refunds block a new expiry.
+
+The order fake checks public payment identity, Stripe failure, refund absence and modeled settlement
+evidence. Its models do not contain private Stripe reservations or late-capture refund records,
+the trip open-order counter, or atomic expiry events. A matching FAILED Stripe fixture therefore
+assumes definitive provider recovery; Functions and production-rule tests verify those guarantees.
+
+Before activating enforcement, complete the existing Stripe checkout
+cutover (`paymentConfig/checkout.stripeRequired: true`) so direct SDK acceptance cannot create an
+undated order. Keep that guard enabled while deadlines are enforced.
+
 ## Shared Sprint 4 lifecycle contract
 
 | Source | Action | Target | Actor |
@@ -228,6 +253,8 @@ Trusted times come from the server, never from the device: the acceptance time i
 existing `ORDER_ACCEPTED` event and the cancellation time is the `occurredAt` of `ORDER_CANCELLED`.
 `isPenaltyFreeCancellation(acceptedAt, cancelledAt)` classifies a cancellation strictly within
 `COMMANDO_CANCELLATION_GRACE` (10 minutes) as penalty-free; the reliability score (#387) consumes it.
+For paid Stripe cancellations the reliability rules use the first trusted request time instead
+of the final cancellation event. Unpaid expiry has its own transition and does not count.
 Both recipients use the existing order-decisions preference. READY_FOR_HANDOFF and later cannot be cancelled.
 With no payment or a FAILED payment, cancellation requires no refund document; otherwise rules require
 a matching CONFIRMED refund and payment. #407/#506 own orchestration. Pending, failed or uncertain

@@ -6,6 +6,7 @@ const { initializeApp, deleteApp } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
 const { getFirestore, FieldValue, Timestamp } = require("firebase-admin/firestore");
 const { negotiateOrder } = require("../src/order-negotiation");
+const { expireUnpaidOrder } = require("../src/order-expiry");
 const { createPaymentService } = require("../src/payment-service");
 const { createOrderPayout } = require("../src/order-payout");
 
@@ -16,7 +17,7 @@ let db;
 before(() => {
   assert.match(process.env.FIRESTORE_EMULATOR_HOST ?? "", /^(127\.0\.0\.1|localhost):\d+$/);
   assert.match(process.env.FIREBASE_AUTH_EMULATOR_HOST ?? "", /^(127\.0\.0\.1|localhost):\d+$/);
-  app = initializeApp({ projectId: project });
+  app = initializeApp({ projectId: project }, "payment-tests");
   db = getFirestore(app);
 });
 
@@ -466,7 +467,10 @@ test("concurrent refunds reuse one captured total and leave cancellation to its 
   assert.equal(f.refunds.size, 1);
 });
 
-for (const [providerStatus, status] of [["pending", "PENDING"], ["failed", "FAILED"], ["unknown", "UNCERTAIN"]]) {
+for (const [providerStatus, status] of [
+  ["pending", "PENDING"], ["requires_action", "PENDING"],
+  ["failed", "FAILED"], ["canceled", "FAILED"], ["unknown", "UNCERTAIN"],
+]) {
   test(`provider refund ${providerStatus} stays ${status} without finalizing cancellation`, async () => {
     const f = await capturedRefundFixture();
     f.provider.refundStatus = providerStatus;
@@ -685,9 +689,16 @@ async function negotiationState(f) {
   return [...docs.map((doc) => doc.data()), receipts.docs.map((doc) => [doc.id, doc.data()])];
 }
 
+function assertPaymentDeadline(order, beforeAcceptanceMs) {
+  assert.ok(order.paymentDueAt instanceof Timestamp);
+  const acceptedAtMs = order.paymentDueAt.toMillis() - 30 * 60_000;
+  assert.ok(acceptedAtMs >= beforeAcceptanceMs && acceptedAtMs <= Date.now());
+}
+
 test("direct acceptance persists the same agreement, offer, commission, event and receipt", async () => {
   const f = await pendingNegotiation();
   const at = (await f.trip.get()).data().scheduledAt;
+  const beforeAcceptanceMs = Date.now();
   await negotiateOrder(db, f.owner, f.accept, "respond");
   const [order, offer, trip, payment, operation, refund, event, rejected, receipts] =
     await negotiationState(f);
@@ -697,6 +708,7 @@ test("direct acceptance persists the same agreement, offer, commission, event an
   assert.equal(order.commissionCents, 275);
   assert.equal(order.status, "ACCEPTED");
   assert.equal(order.paymentProvider, "stripe");
+  assertPaymentDeadline(order, beforeAcceptanceMs);
   assert.equal(trip.openOrderCount, 1);
   assert.ok(event.occurredAt instanceof Timestamp);
   assert.deepEqual(event, { orderId: f.orderId, recipientId: f.requester.localId,
@@ -747,8 +759,11 @@ for (const requesterCounters of [false, true]) {
     const before = await negotiationState(f);
     await assert.rejects(negotiateOrder(db, proposer, accept, "respond"), { code: "permission-denied" });
     assert.deepEqual(await negotiationState(f), before);
+    assert.equal(before[0].paymentDueAt, undefined);
+    const beforeAcceptanceMs = Date.now();
     await negotiateOrder(db, accepter, accept, "respond");
     const order = (await f.order.get()).data();
+    assertPaymentDeadline(order, beforeAcceptanceMs);
     assert.deepEqual(order.agreedTerms, { revision, proposerId: proposer, acceptedBy: accepter,
       feeCents: fee, location: f.proposal.terms.location, at: Timestamp.fromMillis(f.proposal.terms.atMillis),
       totalCents: 1000 + fee });
@@ -808,6 +823,7 @@ test("a counteroffer cannot schedule handoff before the trip", async () => {
 for (const [name, orderPatch, code] of [
   ["malformed order revision", { revision: null }, "failed-precondition"],
   ["already frozen pending agreement", { agreedTerms: {} }, "failed-precondition"],
+  ["an existing payment deadline", { paymentDueAt: Timestamp.now() }, "failed-precondition"],
   ["expired handoff", {}, "aborted"],
 ]) {
   test(`a pending order with ${name} rejects without a write`, async () => {
@@ -844,7 +860,10 @@ test("a completed acceptance replays exactly and rejects conflicting receipt reu
   const f = await pendingNegotiation();
   await negotiateOrder(db, f.owner, f.accept, "respond");
   const accepted = await negotiationState(f);
+  const acceptedWriteTime = (await f.order.get()).updateTime;
+  await assert.rejects(negotiateOrder(db, f.outsider, f.accept, "respond"), { code: "permission-denied" });
   assert.deepEqual(await negotiateOrder(db, f.owner, f.accept, "respond"), {});
+  assert.deepEqual((await f.order.get()).updateTime, acceptedWriteTime);
   assert.deepEqual(await negotiationState(f), accepted);
   await assert.rejects(negotiateOrder(db, f.owner, { ...f.accept, decision: "REJECT" }, "respond"),
     { code: "invalid-argument" });
@@ -1039,6 +1058,165 @@ test("only the requester can abandon a resumable payment and releases it after S
   assert.equal(f.intents.size, 2);
 });
 
+test("unpaid expiry checks time and ownership and releases both trip counters once", async () => {
+  const f = await fixture();
+  const expire = (uid = f.owner) => expireUnpaidOrder(db, uid, f.orderId, f.now);
+  await assert.rejects(expire(), { code: "failed-precondition" }); // historical order
+  await f.order.update({ paymentDueAt: Timestamp.fromMillis(f.now() + 3_600_000) });
+  await f.trip.update({ capacity: 2, acceptedOrderCount: 1 });
+  await assert.rejects(expire(), { code: "failed-precondition" });
+  f.advance(1);
+  await assert.rejects(expire(f.requester.localId), { code: "permission-denied" });
+  await Promise.all([expire(), expire()]);
+  const closed = (await f.order.get()).data();
+  const trip = (await f.trip.get()).data();
+  assert.deepEqual([closed.status, closed.expiredUnpaid, trip.openOrderCount, trip.acceptedOrderCount],
+    ["CANCELLED", true, 0, 0]);
+  const event = (await db.doc(`orderEvents/${f.orderId}_ORDER_EXPIRED`).get()).data();
+  assert.equal(event.recipientId, f.requester.localId);
+  assert.equal(event.type, "ORDER_EXPIRED");
+  assert.equal((await db.doc(`reliabilitySummaries/${f.owner}`).get()).exists, false);
+});
+
+test("deadline prevents reservation during beneficiary verification and suppresses a delayed secret", async () => {
+  for (const intercept of ["getBeneficiary", "createPayment"]) {
+    const f = await fixture();
+    await f.service.startOnboarding(f.owner, "owner@example.test");
+    await f.order.update({ paymentDueAt: Timestamp.fromMillis(f.now() + 3_600_000) });
+    const expire = () => expireUnpaidOrder(db, f.owner, f.orderId, f.now);
+    const original = f.provider[intercept].bind(f.provider);
+    f.provider[intercept] = async (...args) => {
+      const result = await original(...args);
+      f.advance(1);
+      if (intercept === "getBeneficiary") await expire();
+      return result;
+    };
+    await assert.rejects(f.start(), { details: { reason: "PAYMENT_DEADLINE_PASSED" } });
+    assert.equal(f.attempts.length, intercept === "getBeneficiary" ? 0 : 1);
+    if (intercept === "createPayment") {
+      for (const status of ["PENDING", "UNCERTAIN", "CONFIRMED"]) {
+        await f.payment.update({ status });
+        await assert.rejects(expire(), { code: "failed-precondition" });
+      }
+      await f.payment.update({ status: "PENDING" });
+      await f.service.cancelPayment(f.requester.localId, f.orderId);
+      await assert.rejects(f.start(), { details: { reason: "PAYMENT_DEADLINE_PASSED" } });
+    }
+    await expire();
+  }
+});
+
+test("the Commando recovers abandoned checkout at the deadline without requester action", async () => {
+  const f = await fixture();
+  await f.service.startOnboarding(f.owner, "owner@example.test");
+  await f.order.update({ paymentDueAt: Timestamp.fromMillis(f.now() + 1_800_000) });
+  await f.start();
+  f.advance(0.5);
+  await assert.rejects(f.service.getPaymentStatus(f.outsider, f.orderId), { code: "permission-denied" });
+  assert.equal((await f.operation.get()).data().abandoned, undefined);
+  assert.deepEqual(await f.service.getPaymentStatus(f.owner, f.orderId), { status: "FAILED" });
+  assert.equal(f.getIntent().status, "canceled");
+  await Promise.all([expireUnpaidOrder(db, f.owner, f.orderId, f.now), expireUnpaidOrder(db, f.owner, f.orderId, f.now)]);
+  assert.equal((await f.trip.get()).data().openOrderCount, 0);
+  assert.equal(f.attempts.length, 1);
+});
+
+for (const state of ["processing", "succeeded", "CONFIRMED", "UNCERTAIN"]) {
+  test(`deadline recovery preserves ${state} and blocks expiry`, async () => {
+    const f = await fixture();
+    await f.service.startOnboarding(f.owner, "owner@example.test");
+    await f.start();
+    await f.order.update({ paymentDueAt: Timestamp.fromMillis(f.now()) });
+    if (["CONFIRMED", "UNCERTAIN"].includes(state)) await f.payment.update({ status: state });
+    else f.getIntent().status = state;
+    f.provider.cancelPayment = async () => { throw new Error("Stripe unavailable"); };
+    if (state === "UNCERTAIN") await assert.rejects(f.service.getPaymentStatus(f.owner, f.orderId), /Stripe unavailable/);
+    else assert.deepEqual(await f.service.getPaymentStatus(f.owner, f.orderId), { status: state === "CONFIRMED" ? state : "PENDING" });
+    await assert.rejects(expireUnpaidOrder(db, f.owner, f.orderId, f.now), { code: "failed-precondition" });
+    assert.equal((await f.order.get()).data().status, "ACCEPTED");
+    assert.equal((await f.trip.get()).data().openOrderCount, 1);
+  });
+}
+
+for (const outcome of ["found", "missing", "unavailable"]) {
+  test(`deadline recovery without an intent ID handles a ${outcome} lookup without creating`, async () => {
+    const f = await fixture();
+    await f.service.startOnboarding(f.owner, "owner@example.test");
+    await f.order.update({ paymentDueAt: Timestamp.fromMillis(f.now() + 1_800_000) });
+    if (outcome === "found") f.dropNextResponse();
+    else f.provider.createPayment = async () => { throw new Error("Stripe unavailable"); };
+    await assert.rejects(f.start());
+    assert.equal((await f.operation.get()).data().intentId, undefined);
+    f.provider.createPayment = async () => assert.fail("Recovery created an intent after the deadline");
+    f.provider.findPayment = async (_id, reservation) => {
+      if (outcome === "unavailable") throw new Error("Lookup unavailable");
+      return f.intents.get(reservation.operationId) ?? null;
+    };
+    f.advance(0.5);
+    await assert.rejects(f.start(), { details: { reason: "PAYMENT_DEADLINE_PASSED" } });
+    const refresh = () => f.service.getPaymentStatus(f.owner, f.orderId);
+    if (outcome === "unavailable") await assert.rejects(refresh(), /Lookup unavailable/);
+    else assert.deepEqual(await refresh(), { status: outcome === "found" ? "FAILED" : "PENDING" });
+    if (outcome !== "found") {
+      await assert.rejects(expireUnpaidOrder(db, f.owner, f.orderId, f.now), { code: "failed-precondition" });
+      f.advance(23.5);
+      if (outcome === "unavailable") {
+        await assert.rejects(refresh(), /Lookup unavailable/);
+        await assert.rejects(expireUnpaidOrder(db, f.owner, f.orderId, f.now), { code: "failed-precondition" });
+        return;
+      }
+      assert.deepEqual(await refresh(), { status: "FAILED" });
+    }
+    await expireUnpaidOrder(db, f.owner, f.orderId, f.now);
+    assert.equal((await f.trip.get()).data().openOrderCount, 0);
+    assert.equal(f.intents.size, outcome === "found" ? 1 : 0);
+  });
+}
+
+for (const denial of ["refund", "settlement", "outsider", "malformed deadline"]) {
+  test(`expiry denies ${denial} without changing order, counters or events`, async () => {
+    const f = await fixture();
+    await f.order.update({ paymentDueAt: denial === "malformed deadline" ? "invalid" : Timestamp.fromMillis(f.now()) });
+    await f.trip.update({ capacity: 2, acceptedOrderCount: 1 });
+    if (["refund", "settlement"].includes(denial)) {
+      await db.doc(`${denial === "refund" ? "refunds" : "orderSettlements"}/${f.orderId}`).set({ status: "PENDING" });
+    }
+    const refs = [f.order, f.trip, f.payment, f.operation, db.doc(`tripOrderCounterWrites/${f.tripId}`),
+      db.doc(`orderEvents/${f.orderId}_ORDER_EXPIRED`), db.doc(`reliabilitySummaries/${f.owner}`)];
+    const before = (await db.getAll(...refs)).map((doc) => doc.data());
+    await assert.rejects(expireUnpaidOrder(db, denial === "outsider" ? f.outsider : f.owner, f.orderId, f.now),
+      { code: denial === "outsider" ? "permission-denied" : denial === "malformed deadline" ? "data-loss" : "failed-precondition" });
+    assert.deepEqual((await db.getAll(...refs)).map((doc) => doc.data()), before);
+  });
+}
+
+test("expiry replay preserves a pending late-capture refund and never refunds twice", async () => {
+  const f = await fixture();
+  await f.service.startOnboarding(f.owner, "owner@example.test");
+  await f.start();
+  const captured = { ...f.getIntent(), status: "succeeded", amount_received: f.amount };
+  await f.order.update({ paymentDueAt: Timestamp.fromMillis(f.now()) });
+  await f.service.getPaymentStatus(f.owner, f.orderId);
+  await expireUnpaidOrder(db, f.owner, f.orderId, f.now);
+  f.provider.refundStatus = "pending";
+  assert.equal(await f.service.reconcilePayment(captured, true), "FAILED");
+  const late = db.doc(`stripeLateCaptureRefunds/${f.orderId}`);
+  const pending = (await late.get()).data();
+  assert.equal(pending.status, "PENDING");
+  await expireUnpaidOrder(db, f.owner, f.orderId, f.now);
+  assert.deepEqual((await late.get()).data(), pending);
+  await f.service.reconcilePayment(captured, true);
+  assert.equal(f.refunds.size, 1);
+  assert.equal((await f.trip.get()).data().openOrderCount, 0);
+  await f.order.update({ status: "ACCEPTED", expiredUnpaid: FieldValue.delete() });
+  await f.trip.update({ openOrderCount: 1 });
+  for (const status of ["PENDING", "UNCERTAIN", "FAILED", "CONFIRMED"]) {
+    await late.update({ status });
+    await assert.rejects(expireUnpaidOrder(db, f.owner, f.orderId, f.now), { code: "failed-precondition" });
+    assert.equal((await f.trip.get()).data().openOrderCount, 1);
+  }
+});
+
 test("declining the current offer closes the order and decrements the trip counter once", async () => {
   const f = await fixture();
   await f.order.update({ status: "PENDING", agreedTerms: FieldValue.delete() });
@@ -1047,6 +1225,7 @@ test("declining the current offer closes the order and decrements the trip count
   await negotiateOrder(db, f.owner, input, "respond");
   const order = (await f.order.get()).data();
   assert.equal(order.status, "REJECTED");
+  assert.equal(order.paymentDueAt, undefined);
   assert.equal((await db.collection("trips").doc(order.tripId).get()).data().openOrderCount, 0);
 });
 
@@ -1108,6 +1287,21 @@ test("the requester recovers a failed handoff refund without the owner retrying"
   assert.equal(settlement.refundedCents, 300);
   assert.equal((await db.doc("refunds/" + f.orderId).get()).exists, false);
   assert.equal((await f.order.get()).data().status, "ACCEPTED");
+});
+
+test("expiry callable enforces campus authorization and delegates an idempotent close", async () => {
+  const { expireUnpaidOrder: callable } = require("../src/index");
+  const f = await fixture();
+  const request = { data: { orderId: f.orderId }, auth: { uid: f.owner,
+    token: { email: "owner@epfl.ch", email_verified: true } } };
+  await assert.rejects(callable.run({ data: request.data }), { code: "unauthenticated" });
+  await assert.rejects(callable.run({ ...request, auth: { ...request.auth,
+    token: { email: "owner@outside.ch", email_verified: true } } }), { code: "permission-denied" });
+  await assert.rejects(callable.run({ ...request, data: { orderId: f.orderId, amount: 1 } }), { code: "invalid-argument" });
+  await f.order.update({ paymentDueAt: Timestamp.fromMillis(Date.now() - 1) });
+  await callable.run(request);
+  await callable.run(request);
+  assert.equal((await f.order.get()).data().expiredUnpaid, true);
 });
 
 // AI assistance: OpenAI Codex. First authorized cancellation time is independent of Stripe delay.

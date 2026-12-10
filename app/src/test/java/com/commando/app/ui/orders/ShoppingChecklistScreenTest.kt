@@ -184,7 +184,7 @@ class ShoppingChecklistScreenTest {
             ShoppingChecklistUiState.Content(listOf(bread, onlyProposed), totalAmountCents = 900),
             {},
             { row, value -> toggles += row.key to value },
-            { unavailable += it.key },
+            onItemUnavailable = { unavailable += it.key },
         )
       }
     }
@@ -217,7 +217,7 @@ class ShoppingChecklistScreenTest {
             ShoppingChecklistUiState.Content(listOf(longName), totalAmountCents = 300),
             {},
             { _, _ -> },
-            {},
+            onItemUnavailable = {},
         )
       }
     }

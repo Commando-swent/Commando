@@ -76,16 +76,16 @@ private const val ITEM_NAME_MAX_LINES = 2
 @Composable
 fun ShoppingChecklistScreen(
     viewModel: ShoppingChecklistViewModel,
-    onItemUnavailable: ((ShoppingChecklistItem) -> Unit)? = null,
     modifier: Modifier = Modifier,
+    onItemUnavailable: ((ShoppingChecklistItem) -> Unit)? = null,
 ) {
   val state by viewModel.uiState.collectAsState()
   ShoppingChecklistScreen(
       state,
       viewModel::refresh,
       viewModel::setPurchased,
-      onItemUnavailable,
       modifier,
+      onItemUnavailable,
   )
 }
 
@@ -100,8 +100,8 @@ fun ShoppingChecklistScreen(
     state: ShoppingChecklistUiState,
     onRefresh: () -> Unit,
     onPurchasedChange: (ShoppingChecklistItem, Boolean) -> Unit,
-    onItemUnavailable: ((ShoppingChecklistItem) -> Unit)? = null,
     modifier: Modifier = Modifier,
+    onItemUnavailable: ((ShoppingChecklistItem) -> Unit)? = null,
 ) {
   val colors = MaterialTheme.colorScheme
   Column(
@@ -345,13 +345,14 @@ private fun ChecklistRowContent(
 @Composable
 private fun ProposalStatus(itemKey: String, line: ShoppingChecklistProposal) {
   Text(
-      stringResource(
+      pluralStringResource(
           when (line.status) {
-            ReplacementStatus.DECLINED -> R.string.replacement_status_declined
-            ReplacementStatus.EXPIRED -> R.string.replacement_status_expired
+            ReplacementStatus.DECLINED -> R.plurals.replacement_status_declined
+            ReplacementStatus.EXPIRED -> R.plurals.replacement_status_expired
             // Accepted lines are rows of their own, never proposals.
-            else -> R.string.replacement_status_pending
+            else -> R.plurals.replacement_status_pending
           },
+          line.quantity,
           line.proposal.name,
           money(line.proposal.unitPriceCents),
           line.quantity,

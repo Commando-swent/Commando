@@ -21,7 +21,19 @@
     <string name="replacement_proposed">Proposé : %1$s, %2$s</string>
     <string name="replacement_waiting">En attente de la réponse. La commande reste dans votre liste avec son statut.</string>
     <string name="replacement_already_sent">Un remplacement a déjà été proposé pour cette commande.</string>
-    <string name="replacement_status_pending">%1$s à %2$s ×%3$d proposé : en attente de la réponse, ne l’achetez pas encore.</string>
-    <string name="replacement_status_declined">%1$s à %2$s ×%3$d refusé : ne l’achetez pas.</string>
-    <string name="replacement_status_expired">%1$s à %2$s ×%3$d : pas de réponse à temps, ne l’achetez pas.</string>
+    <plurals name="replacement_status_pending">
+        <item quantity="one">%1$s à %2$s ×%3$d proposé : en attente de la réponse, ne l’achetez pas encore.</item>
+        <item quantity="many">%1$s à %2$s ×%3$d proposé : en attente de la réponse, ne l’achetez pas encore.</item>
+        <item quantity="other">%1$s à %2$s ×%3$d proposé : en attente de la réponse, ne l’achetez pas encore.</item>
+    </plurals>
+    <plurals name="replacement_status_declined">
+        <item quantity="one">%1$s à %2$s ×%3$d refusé : ne l’achetez pas.</item>
+        <item quantity="many">%1$s à %2$s ×%3$d refusé : ne l’achetez pas.</item>
+        <item quantity="other">%1$s à %2$s ×%3$d refusé : ne l’achetez pas.</item>
+    </plurals>
+    <plurals name="replacement_status_expired">
+        <item quantity="one">%1$s à %2$s ×%3$d : pas de réponse à temps, ne l’achetez pas.</item>
+        <item quantity="many">%1$s à %2$s ×%3$d : pas de réponse à temps, ne l’achetez pas.</item>
+        <item quantity="other">%1$s à %2$s ×%3$d : pas de réponse à temps, ne l’achetez pas.</item>
+    </plurals>
 </resources>

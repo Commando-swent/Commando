@@ -21,7 +21,16 @@
     <string name="replacement_proposed">Proposed: %1$s, %2$s</string>
     <string name="replacement_waiting">Waiting for the answer. The order stays on your list with its status.</string>
     <string name="replacement_already_sent">A replacement was already proposed for this order.</string>
-    <string name="replacement_status_pending">%1$s at %2$s ×%3$d proposed: waiting for the answer, do not buy yet.</string>
-    <string name="replacement_status_declined">%1$s at %2$s ×%3$d declined: do not buy.</string>
-    <string name="replacement_status_expired">%1$s at %2$s ×%3$d: no answer in time, do not buy.</string>
+    <plurals name="replacement_status_pending">
+        <item quantity="one">%1$s at %2$s ×%3$d proposed: waiting for the answer, do not buy yet.</item>
+        <item quantity="other">%1$s at %2$s ×%3$d proposed: waiting for the answer, do not buy yet.</item>
+    </plurals>
+    <plurals name="replacement_status_declined">
+        <item quantity="one">%1$s at %2$s ×%3$d declined: do not buy.</item>
+        <item quantity="other">%1$s at %2$s ×%3$d declined: do not buy.</item>
+    </plurals>
+    <plurals name="replacement_status_expired">
+        <item quantity="one">%1$s at %2$s ×%3$d: no answer in time, do not buy.</item>
+        <item quantity="other">%1$s at %2$s ×%3$d: no answer in time, do not buy.</item>
+    </plurals>
 </resources>

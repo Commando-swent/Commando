@@ -94,6 +94,7 @@ import com.commando.app.ui.home.HomeScreen
 import com.commando.app.ui.home.HomeTripUiState
 import com.commando.app.ui.home.HomeViewModel
 import com.commando.app.ui.map.PositionSharingCard
+import com.commando.app.ui.orders.MyOrdersViewModel
 import com.commando.app.ui.orders.OrderNegotiationIntegration
 import com.commando.app.ui.profile.AppLanguage
 import com.commando.app.ui.profile.ProfilePhotoSnackbarHost
@@ -326,6 +327,17 @@ private fun AuthenticatedApp(
 ) {
   val orders = session.orders
   val tripRepository = session.trips
+  val myOrders: MyOrdersViewModel = viewModel {
+    MyOrdersViewModel(
+        orders.repository,
+        tripRepository,
+        userId,
+        loadImmediately = false,
+        cache = session.cache,
+        online = connectivity.isOnline,
+        observeConnectivityAutomatically = false,
+    )
+  }
   val appViewModel: AppViewModel = viewModel()
   // Routes pass this monitor to the ViewModels that need it; it says nothing about the server.
   // Stops collecting in the background, so the monitor can release its system callback.
@@ -417,8 +429,17 @@ private fun AuthenticatedApp(
           onRetry = homeViewModel::refresh
           RefreshOnResume(homeViewModel, homeViewModel::refresh)
         }
+        val requester = appUiState.mode == AppMode.Requester
+        if (requester) RefreshMyOrdersWhileVisible(myOrders)
         HomeScreen(
             mode = appUiState.mode,
+            requesterOrders =
+                if (requester) {
+                  myOrders.uiState.collectAsStateWithLifecycle().value.forRequester(userId)
+                } else null,
+            onRetryOrders = myOrders::retry,
+            onViewOrder = navController::openOrderDetails,
+            onViewAllOrders = { navController.openScreen(CommandoScreens.MyOrders) },
             tripState = tripState,
             onRetry = onRetry,
             sharingControl = {
@@ -464,6 +485,7 @@ private fun AuthenticatedApp(
           navController = navController,
           session = session,
           userId = userId,
+          myOrders = myOrders,
           callbacks =
               OrdersRouteCallbacks(
                   ratingRepositoryFactory = ratingRepositoryFactory,

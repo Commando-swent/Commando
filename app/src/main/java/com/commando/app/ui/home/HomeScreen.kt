@@ -1,6 +1,7 @@
 package com.commando.app.ui.home
 
 // AI assistance: OpenAI Codex. Content from the Command'o Figma Home states.
+import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -20,6 +21,7 @@ import com.commando.app.ui.navigation.AppMode
 import com.commando.app.ui.navigation.AppScaffold
 import com.commando.app.ui.navigation.CommandoScreens
 import com.commando.app.ui.navigation.NavigationTestTags
+import com.commando.app.ui.orders.MyOrdersUiState
 import com.commando.app.ui.theme.SampleAppTheme
 
 /** Trip actions become enabled when their destinations are connected by the navigation root. */
@@ -33,12 +35,31 @@ fun HomeScreen(
     onRetry: () -> Unit = {},
     onManageTrip: ((String) -> Unit)? = null,
     sharingControl: @Composable () -> Unit = {},
+    requesterOrders: MyOrdersUiState? = null,
+    onViewOrder: (String) -> Unit = {},
+    onViewAllOrders: () -> Unit = {},
+    onRetryOrders: () -> Unit = {},
 ) {
   if (mode == AppMode.Commando && tripState != HomeTripUiState.Empty) {
     HomeCurrentTrip(tripState, onRetry, onManageTrip, onPublishTrip, modifier, sharingControl)
     return
   }
   val requester = mode == AppMode.Requester
+  val orderContent = requesterOrders as? MyOrdersUiState.Content
+  val activeOrders = if (requester) orderContent?.activeOrders.orEmpty() else emptyList()
+  val currentOrder = activeOrders.firstOrNull()
+  if (currentOrder != null) {
+    HomeRequesterOrders(
+        order = currentOrder,
+        showAllOrders = activeOrders.size > 1,
+        confirmedAt = orderContent?.confirmedAt,
+        onViewOrder = onViewOrder,
+        onViewAllOrders = onViewAllOrders,
+        onFindTrip = onFindTrip,
+        modifier = modifier,
+    )
+    return
+  }
   Column(
       modifier
           .fillMaxSize()
@@ -89,7 +110,28 @@ fun HomeScreen(
         HomeImage(R.drawable.home_arrow, Modifier.size(20.dp))
       }
     }
+    if (requester) {
+      when (requesterOrders) {
+        MyOrdersUiState.Loading -> HomeOrderNotice(R.string.my_orders_loading)
+        is MyOrdersUiState.Error -> {
+          HomeOrderNotice(R.string.my_orders_error)
+          TextButton(onClick = onRetryOrders) { Text(stringResource(R.string.trips_retry)) }
+        }
+        MyOrdersUiState.OfflineUnavailable -> HomeOrderNotice(R.string.offline_no_copy)
+        else -> Unit
+      }
+    }
   }
+}
+
+@Composable
+private fun HomeOrderNotice(@StringRes message: Int) {
+  Text(
+      stringResource(message),
+      textAlign = TextAlign.Center,
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+  )
 }
 
 @Composable

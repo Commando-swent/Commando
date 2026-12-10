@@ -2,12 +2,15 @@ package com.commando.app.ui.trips
 
 // AI assistance: Claude Code for the incoming-orders entry point tests (#147) and the owner's
 // close, complete and cancel tests (#233, #449).
+// AI assistance: OpenAI Codex for requester ordering availability tests.
+import android.graphics.Bitmap
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -24,6 +27,7 @@ import com.commando.app.model.ReliabilitySummary
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
 import com.commando.app.model.TripTransition
+import java.io.File
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -41,6 +45,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "en-rUS")
@@ -331,11 +336,77 @@ class TripDetailsScreenTest {
         .performTouchInput { click() }
     compose.onNodeWithText("Migros").assertIsDisplayed()
     compose.onNodeWithText("Add items to this run").assertIsNotEnabled()
+    orderText(R.string.trip_details_ordering_offline).performScrollTo().assertIsDisplayed()
   }
 
   @Test
   fun inProgressAddItemsIsDisabledBecauseAClosedTripRefusesOrders() {
     assertAddItemsDisabled(TripStatus.IN_PROGRESS)
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun closedTripExplainsWhyOrderingIsDisabled() {
+    show(TripDetailsUiState.Content(trip.copy(status = TripStatus.IN_PROGRESS)))
+
+    assertOrderingBlocked(R.string.trip_details_ordering_closed)
+    saveOrderingScreenshot("closed")
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun fullTripExplainsWhyOrderingIsDisabled() {
+    show(TripDetailsUiState.Content(trip.copy(capacity = 1, acceptedOrderCount = 1)))
+
+    assertOrderingBlocked(R.string.trip_details_ordering_full)
+    saveOrderingScreenshot("full")
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun cachedTripExplainsWhyOrderingNeedsAConnection() {
+    show(TripDetailsUiState.Content(trip, cachedAt = departure))
+
+    assertOrderingBlocked(R.string.trip_details_ordering_offline)
+    saveOrderingScreenshot("offline")
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun openTripWithCapacityShowsAnEnabledActionWithoutARestriction() {
+    val open = trip.copy(capacity = 2, acceptedOrderCount = 1)
+    val selected = mutableListOf<String>()
+    show(TripDetailsUiState.Content(open), onAddItems = { selected.add(it) })
+
+    orderText(R.string.trip_details_add_items).performScrollTo().assertIsEnabled().performClick()
+    listOf(
+            R.string.trip_details_ordering_closed,
+            R.string.trip_details_ordering_full,
+            R.string.trip_details_ordering_offline,
+        )
+        .forEach { orderText(it).assertDoesNotExist() }
+    compose.runOnIdle { assertEquals(listOf(open.id), selected) }
+    saveOrderingScreenshot("open")
+  }
+
+  private fun assertOrderingBlocked(message: Int) {
+    orderText(R.string.trip_details_add_items).performScrollTo().assertIsNotEnabled()
+    orderText(message).performScrollTo().assertIsDisplayed()
+  }
+
+  private fun orderText(id: Int) =
+      compose.onNodeWithText(RuntimeEnvironment.getApplication().getString(id))
+
+  private fun saveOrderingScreenshot(state: String) {
+    val png = File("build/reports/trip-ordering/$state.png")
+    png.parentFile?.mkdirs()
+    png.outputStream().use {
+      compose
+          .onRoot()
+          .captureToImage()
+          .asAndroidBitmap()
+          .compress(Bitmap.CompressFormat.PNG, 100, it)
+    }
   }
 
   @Test

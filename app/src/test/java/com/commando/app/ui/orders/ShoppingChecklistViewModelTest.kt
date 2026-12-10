@@ -1,6 +1,7 @@
 package com.commando.app.ui.orders
 
 // AI assistance: OpenAI Codex. #593 paid checklist state and CAS save regressions.
+// AI assistance: Claude Code; proposed replacements kept on the list (#655).
 import com.commando.app.MainDispatcherRule
 import com.commando.app.data.repository.FakeOrderRepository
 import com.commando.app.data.repository.FakeShoppingChecklistRepository
@@ -9,15 +10,22 @@ import com.commando.app.data.repository.OrderError
 import com.commando.app.data.repository.OrderRepository
 import com.commando.app.data.repository.OrderResult
 import com.commando.app.data.repository.ShoppingChecklistRepository
+import com.commando.app.data.repository.SubstitutionRepository
 import com.commando.app.model.Location
 import com.commando.app.model.Order
 import com.commando.app.model.OrderItem
 import com.commando.app.model.OrderStatus
+import com.commando.app.model.ProfilePhotoSource
+import com.commando.app.model.ReplacementProposal
+import com.commando.app.model.ReplacementResponse
+import com.commando.app.model.ReplacementStatus
 import com.commando.app.model.ShoppingChecklist
 import com.commando.app.model.ShoppingChecklistItem
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
 import com.commando.app.model.totalCents
+import io.mockk.coEvery
+import io.mockk.mockk
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -265,5 +273,50 @@ class ShoppingChecklistViewModelTest {
     advanceUntilIdle()
     assertFalse(viewModel.content().items.single().purchased)
     assertEquals(OrderError.PermissionDenied, viewModel.content().saveError)
+  }
+
+  @Test
+  fun sentProposalStaysOnTheRefreshedListAndItsRowCannotBeTicked() = runTest {
+    val substitutions = mockk<SubstitutionRepository>()
+    coEvery { substitutions.getPreferences(order.id) } returns OrderResult.Success(emptyMap())
+    coEvery { substitutions.loadReferencePhoto(order.id, milk.productId) } returns
+        OrderResult.Success(null)
+    coEvery { substitutions.loadReplacementPhoto(order.id, milk.productId) } returns
+        OrderResult.Success(null)
+    // The proposal becomes visible to the checklist, as the batch write does on the server.
+    coEvery { substitutions.proposeReplacement(order.id, milk.productId, any(), any(), any()) }
+        .answers {
+          val proposal =
+              ReplacementProposal(milk.productId, "Oat milk", 150, ReplacementResponse.PENDING, now)
+          checklist.replacementsFor = { mapOf(milk.productId to proposal) }
+          OrderResult.Success(Unit)
+        }
+    val list = viewModel()
+    list.refresh()
+    advanceUntilIdle()
+    val sheet = ReplacementProposalViewModel(lazyOf(substitutions)) { byteArrayOf(1) }
+    sheet.open(list.content().items.single())
+    advanceUntilIdle()
+    sheet.startProposal(order.id)
+    sheet.attachPhoto(ProfilePhotoSource.Gallery(mockk()))
+    advanceUntilIdle()
+    sheet.setName("Oat milk")
+    sheet.setPrice("1.5")
+    sheet.send()
+    advanceUntilIdle()
+
+    // Closing the sheet reloads the list: the line stays on Milk's row with its status.
+    list.refresh()
+    advanceUntilIdle()
+    val row = list.content().items.single()
+    assertEquals("Milk", row.name)
+    assertTrue(row.lines.isEmpty())
+    assertEquals(
+        listOf(order.id to ReplacementStatus.PENDING),
+        row.proposals.map { it.orderId to it.status },
+    )
+    list.setPurchased(row, true)
+    advanceUntilIdle()
+    assertFalse(list.content().items.single().purchased)
   }
 }

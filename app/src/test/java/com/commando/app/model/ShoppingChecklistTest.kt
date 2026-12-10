@@ -119,7 +119,7 @@ class ShoppingChecklistTest {
   }
 
   @Test
-  fun acceptedReplacementUsesItsNameAndPriceWhileSkippedItemsDisappear() {
+  fun acceptedReplacementUsesItsNameAndPriceWhileOtherProposalsStayNotBought() {
     val result =
         build(
             swapped("accepted", ReplacementResponse.ACCEPTED),
@@ -128,10 +128,35 @@ class ShoppingChecklistTest {
             swapped("pending", ReplacementResponse.PENDING),
         )
 
-    val item = result.items.single()
-    assertEquals("Oat drink", item.name)
-    assertEquals(120, item.unitPriceCents)
-    assertEquals(listOf("accepted"), item.lines.map { it.orderId })
+    val (milkRow, oat) = result.items
+    assertEquals("Oat drink", oat.name)
+    assertEquals(120, oat.unitPriceCents)
+    assertEquals(listOf("accepted"), oat.lines.map { it.orderId })
+    // The other lines stay on Milk's row (#655), with nothing left to buy there.
+    assertEquals("Milk", milkRow.name)
+    assertTrue(milkRow.lines.isEmpty())
+    assertEquals(0, milkRow.requiredQuantity)
+    assertFalse(milkRow.purchased)
+    assertEquals(
+        listOf(
+            "declined" to ReplacementStatus.DECLINED,
+            "expired" to ReplacementStatus.EXPIRED,
+            "pending" to ReplacementStatus.PENDING,
+        ),
+        milkRow.proposals.map { it.orderId to it.status },
+    )
+    assertEquals(listOf(2, 2, 2), milkRow.proposals.map { it.quantity })
+  }
+
+  @Test
+  fun proposedLineSharesItsRowWithTheLinesStillToBuy() {
+    val row =
+        build(paid(order("plain", milk)), swapped("pending", ReplacementResponse.PENDING))
+            .items
+            .single()
+    assertEquals(listOf("plain"), row.lines.map { it.orderId })
+    assertEquals(2, row.requiredQuantity)
+    assertEquals(listOf("pending"), row.proposals.map { it.orderId })
   }
 
   @Test

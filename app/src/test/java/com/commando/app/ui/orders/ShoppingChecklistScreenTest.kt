@@ -1,7 +1,7 @@
 package com.commando.app.ui.orders
 
 // AI assistance: OpenAI Codex. #593 store sections, amounts and accessibility.
-// AI assistance: Claude Code; offline states (#621).
+// AI assistance: Claude Code; offline states (#621); proposed replacements (#655).
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,8 +19,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.commando.app.data.repository.OrderError
+import com.commando.app.model.ReplacementProposal
+import com.commando.app.model.ReplacementResponse
+import com.commando.app.model.ReplacementStatus
 import com.commando.app.model.ShoppingChecklistItem
 import com.commando.app.model.ShoppingChecklistLine
+import com.commando.app.model.ShoppingChecklistProposal
 import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -146,5 +150,56 @@ class ShoppingChecklistScreenTest {
 
     state = ShoppingChecklistUiState.OfflineUnavailable
     tag(ShoppingChecklistTestTags.OFFLINE).assertTextEquals("No saved copy is available offline.")
+  }
+
+  private fun proposal(orderId: String, name: String, status: ReplacementStatus) =
+      ShoppingChecklistProposal(
+          orderId,
+          1,
+          ReplacementProposal(
+              "migros:milk",
+              name,
+              120,
+              ReplacementResponse.PENDING,
+              Instant.EPOCH,
+          ),
+          status,
+      )
+
+  @Test
+  fun proposedReplacementsStayOnTheirRowAndAreNotBought() {
+    val proposals =
+        listOf(
+            proposal("a", "Oat milk", ReplacementStatus.PENDING),
+            proposal("b", "Soy milk", ReplacementStatus.DECLINED),
+            proposal("c", "Rice milk", ReplacementStatus.EXPIRED),
+        )
+    // Every line of this row has a proposal, so it has nothing left to buy.
+    val onlyProposed = milk.copy(requiredQuantity = 0, lines = emptyList(), proposals = proposals)
+    val unavailable = mutableListOf<String>()
+    compose.setContent {
+      MaterialTheme {
+        ShoppingChecklistScreen(
+            ShoppingChecklistUiState.Content(listOf(bread, onlyProposed), totalAmountCents = 900),
+            {},
+            { row, value -> toggles += row.key to value },
+            { unavailable += it.key },
+        )
+      }
+    }
+    fun status(orderId: String) = tag(ShoppingChecklistTestTags.proposal(onlyProposed.key, orderId))
+    status("a")
+        .assertTextEquals(
+            "Oat milk at CHF 1.20 ×1 proposed: waiting for the answer, do not buy yet."
+        )
+    status("b").assertTextEquals("Soy milk at CHF 1.20 ×1 declined: do not buy.")
+    status("c").assertTextEquals("Rice milk at CHF 1.20 ×1: no answer in time, do not buy.")
+    // The row is neither counted nor checkable, and offers no second proposal.
+    tag(ShoppingChecklistTestTags.PROGRESS).assertTextEquals("1 of 1 purchased")
+    row(onlyProposed).performClick()
+    assertEquals(emptyList<Pair<String, Boolean>>(), toggles)
+    tag(ShoppingChecklistTestTags.UNAVAILABLE_PREFIX + onlyProposed.key).assertDoesNotExist()
+    tag(ShoppingChecklistTestTags.UNAVAILABLE_PREFIX + bread.key).performClick()
+    assertEquals(listOf(bread.key), unavailable)
   }
 }

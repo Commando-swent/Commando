@@ -1,6 +1,7 @@
 package com.commando.app.ui.navigation
 
-// AI assistance: Claude Code moved the order destinations out of CommandoApp (#378).
+// AI assistance: Claude Code moved the order destinations out of CommandoApp (#378) and added
+// the replacement sheet to the shopping checklist (#655).
 import android.os.Bundle
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
@@ -27,10 +28,12 @@ import com.commando.app.data.repository.DeliveryProgressRepository
 import com.commando.app.data.repository.HandoffDetailsRepository
 import com.commando.app.data.repository.OrderProblemRepository
 import com.commando.app.data.repository.PaymentRepository
+import com.commando.app.data.repository.PhotoEncoder
 import com.commando.app.data.repository.RatingRepository
 import com.commando.app.data.repository.ReceiptPhotoEncoder
 import com.commando.app.data.repository.ReceiptRepository
 import com.commando.app.data.repository.SubstitutionRepository
+import com.commando.app.data.repository.SubstitutionRepositoryFirestore
 import com.commando.app.model.OrderStatus
 import com.commando.app.ui.orders.CheckoutScreen
 import com.commando.app.ui.orders.CheckoutViewModel
@@ -56,6 +59,8 @@ import com.commando.app.ui.orders.ReceiptEntry
 import com.commando.app.ui.orders.ReceiptViewModel
 import com.commando.app.ui.orders.ReplacementAnswerPanel
 import com.commando.app.ui.orders.ReplacementAnswerViewModel
+import com.commando.app.ui.orders.ReplacementProposalViewModel
+import com.commando.app.ui.orders.ReplacementSheet
 import com.commando.app.ui.orders.ShoppingChecklistScreen
 import com.commando.app.ui.orders.ShoppingChecklistViewModel
 import com.commando.app.ui.orders.withNegotiation
@@ -388,8 +393,19 @@ internal fun NavGraphBuilder.ordersRoutes(
               online = online,
           )
         }
+    val resolver = LocalContext.current.applicationContext.contentResolver
+    val replacements: ReplacementProposalViewModel =
+        viewModel(viewModelStoreOwner = entry) {
+          ReplacementProposalViewModel(
+              // Lazy: no Firebase instance until an item is marked unavailable.
+              lazy { SubstitutionRepositoryFirestore(orders::currentUserId) },
+              PhotoEncoder(resolver)::encode,
+          )
+        }
     RefreshOnResume(checklist, checklist::refresh)
-    ShoppingChecklistScreen(viewModel = checklist)
+    ShoppingChecklistScreen(viewModel = checklist, onItemUnavailable = replacements::open)
+    // A sent proposal hides its line until the requester answers, so the list reloads on close.
+    ReplacementSheet(replacements, onClosed = checklist::refresh)
   }
 }
 

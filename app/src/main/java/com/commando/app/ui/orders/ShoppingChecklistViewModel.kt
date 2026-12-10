@@ -142,6 +142,8 @@ class ShoppingChecklistViewModel(
    * save reloads the list, so a retry sends the server's current versions.
    */
   fun setPurchased(item: ShoppingChecklistItem, purchased: Boolean) {
+    // A row with only proposed replacements has nothing to buy.
+    if (item.lines.isEmpty()) return
     val shown = mutableState.value as? ShoppingChecklistUiState.Content ?: return
     // Offline, or while earlier changes wait, the change is kept to be sent once back online.
     if (online?.value == false || item.key in shown.syncing) {

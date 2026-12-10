@@ -14,6 +14,9 @@ import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.commando.app.R
@@ -67,6 +70,8 @@ class StripePaymentJourneyTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
   private val context
     get() = InstrumentationRegistry.getInstrumentation().targetContext
+
+  private var previousApp: ViewModelStoreOwner? = null
 
   @Test
   fun stripeConfirmationUnlocksTheHandoffAndTheOrderIsDelivered() = runBlocking {
@@ -125,7 +130,10 @@ class StripePaymentJourneyTest {
         val delivered = accounts.ownerOrders.getOrderById(order.id)
         assertEquals(OrderStatus.DELIVERED, (delivered as OrderResult.Success).data.status)
       } finally {
-        compose.runOnIdle { compose.activity.setContent {} }
+        compose.runOnIdle {
+          compose.activity.setContent {}
+          previousApp?.viewModelStore?.clear()
+        }
       }
     }
   }
@@ -138,11 +146,22 @@ class StripePaymentJourneyTest {
   ) {
     val auth = AuthRepositoryFirebase(client.auth)
     val firestore = client.firestore
-    compose.runOnIdle { compose.activity.setContent {} }
+    // Like a separate install, each account gets its own ViewModels: CommandoApp's activity-scoped
+    // session and app state would otherwise stay bound to the previous account.
+    val app =
+        object : ViewModelStoreOwner {
+          override val viewModelStore = ViewModelStore()
+        }
+    compose.runOnIdle {
+      compose.activity.setContent {}
+      previousApp?.viewModelStore?.clear()
+      previousApp = app
+    }
     compose.activity.setContent {
       SampleAppTheme {
         CompositionLocalProvider(
-            LocalCheckoutProviderPresenter provides { model -> PayWithStripe(model, stripe) }
+            LocalViewModelStoreOwner provides app,
+            LocalCheckoutProviderPresenter provides { model -> PayWithStripe(model, stripe) },
         ) {
           CommandoApp(
               auth,

@@ -66,7 +66,10 @@ import com.commando.app.data.repository.chat.OrderChatRepositoryFirestore
 import com.commando.app.data.repository.location.CommandoPositionRepository
 import com.commando.app.data.repository.notifications.NotificationRepository
 import com.commando.app.data.repository.orders.DeliveryProgressRepository
+import com.commando.app.data.repository.orders.HandoffDetailsRepository
+import com.commando.app.data.repository.orders.OrderProblemRepository
 import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.orders.ReceiptRepository
 import com.commando.app.data.repository.orders.ShoppingChecklistRepository
 import com.commando.app.data.repository.payments.PaymentRepository
 import com.commando.app.data.repository.profile.ProfilePhotoRepository
@@ -134,6 +137,9 @@ fun CommandoApp(
     cachePurger: FirestoreCachePurger? = null,
     negotiation: OrderNegotiationIntegration? = null,
     deliveryFactory: ((() -> String?) -> DeliveryProgressRepository)? = null,
+    handoffFactory: ((() -> String?) -> HandoffDetailsRepository)? = null,
+    problemFactory: ((() -> String?) -> OrderProblemRepository)? = null,
+    receiptFactory: ((() -> String?) -> ReceiptRepository)? = null,
 ) {
   val context = LocalContext.current
   val clearSessionError = stringResource(R.string.auth_google_clear_error)
@@ -243,6 +249,9 @@ fun CommandoApp(
               paymentRepositoryFactory = paymentRepositoryFactory,
               negotiation = negotiation,
               deliveryFactory = deliveryFactory,
+              handoffFactory = handoffFactory,
+              problemFactory = problemFactory,
+              receiptFactory = receiptFactory,
               chatRepositoryFactory = chatRepositoryFactory,
               savedSearches = session.savedSearches,
               userId = user.uid,
@@ -297,6 +306,9 @@ private fun AuthenticatedApp(
     paymentRepositoryFactory: ((() -> String?) -> PaymentRepository)?,
     negotiation: OrderNegotiationIntegration?,
     deliveryFactory: ((() -> String?) -> DeliveryProgressRepository)?,
+    handoffFactory: ((() -> String?) -> HandoffDetailsRepository)?,
+    problemFactory: ((() -> String?) -> OrderProblemRepository)?,
+    receiptFactory: ((() -> String?) -> ReceiptRepository)?,
     chatRepositoryFactory: ((() -> String?) -> OrderChatRepository)?,
     savedSearches: SavedTripSearchRepository,
     userId: String,
@@ -448,20 +460,28 @@ private fun AuthenticatedApp(
           navController = navController,
           session = session,
           userId = userId,
-          ratingRepositoryFactory = ratingRepositoryFactory,
-          paymentRepositoryFactory = paymentRepositoryFactory,
+          callbacks =
+              OrdersRouteCallbacks(
+                  ratingRepositoryFactory = ratingRepositoryFactory,
+                  paymentRepositoryFactory = paymentRepositoryFactory,
+                  deliveryFactory = deliveryFactory,
+                  problemFactory = problemFactory,
+                  receiptFactory = receiptFactory,
+                  handoffFactory = handoffFactory,
+                  onBrowseTrips = {
+                    appViewModel.switchMode(AppMode.Requester)
+                    navController.openScreen(CommandoScreens.AvailableTrips)
+                  },
+              ),
           negotiation = negotiation,
-          deliveryFactory = deliveryFactory,
-          onBrowseTrips = {
-            appViewModel.switchMode(AppMode.Requester)
-            navController.openScreen(CommandoScreens.AvailableTrips)
-          },
       )
       orderFlowRoutes(
           navController = navController,
           orders = orders,
           tripRepository = tripRepository,
           productRepository = productRepository,
+          online = connectivity.isOnline,
+          cache = session.cache,
       )
       mapRoutes(
           navController = navController,
@@ -510,7 +530,10 @@ private fun AuthenticatedApp(
 
       profileRoutes(
           navController = navController,
-          models = ProfileRouteModels(profileViewModel, usualLocation, publicNameWrites),
+          models =
+              ProfileRouteModels(profileViewModel, usualLocation, publicNameWrites) {
+                ratingRepositoryFactory(orders::currentUserId)
+              },
           session = session,
           userId = userId,
           isCommandoMode = { appUiState.mode == AppMode.Commando },

@@ -1,21 +1,23 @@
 package com.commando.app.ui.navigation
 
 // AI assistance: OpenAI Codex (#323). Claude Code moved Review Order and its helpers here (#379).
-// AI assistance: Claude Code for the substitution choices (#490).
+// AI assistance: Claude Code for the substitution choices and reference photos (#490, #579).
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
+import com.commando.app.data.cache.SessionCache
 import com.commando.app.data.repository.catalogue.ProductRepository
 import com.commando.app.data.repository.catalogue.ProductRepositoryFirestore
+import com.commando.app.data.repository.common.PhotoEncoder
 import com.commando.app.data.repository.orders.SubstitutionRepositoryFirestore
 import com.commando.app.data.repository.trips.TripRepository
-import com.commando.app.model.storeIdFor
 import com.commando.app.ui.catalogue.CatalogueRoute
 import com.commando.app.ui.catalogue.CatalogueViewModel
 import com.commando.app.ui.orders.OrderFlowDraft
@@ -29,6 +31,9 @@ import com.commando.app.ui.trips.TripDetailsScreen
 import com.commando.app.ui.trips.TripDetailsUiState
 import com.commando.app.ui.trips.TripDetailsViewModel
 import com.commando.app.ui.trips.formatTripDeparture
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
 /**
@@ -40,6 +45,20 @@ internal fun NavGraphBuilder.orderFlowRoutes(
     orders: SessionOrderViewModel,
     tripRepository: TripRepository,
     productRepository: ProductRepository?,
+    online: StateFlow<Boolean> = MutableStateFlow(true),
+    cache: SessionCache?,
+) {
+  catalogueRoute(navController, orders, tripRepository, productRepository, online, cache)
+  reviewOrderRoute(navController, orders, tripRepository, online)
+}
+
+private fun NavGraphBuilder.catalogueRoute(
+    navController: NavHostController,
+    orders: SessionOrderViewModel,
+    tripRepository: TripRepository,
+    productRepository: ProductRepository?,
+    online: StateFlow<Boolean>,
+    cache: SessionCache?,
 ) {
   composable(
       route = CommandoScreens.Catalogue.route,
@@ -47,7 +66,7 @@ internal fun NavGraphBuilder.orderFlowRoutes(
   ) { entry ->
     val tripId =
         requireRouteArgument(entry.arguments, CommandoScreens.TRIP_ID_ARGUMENT, "Catalogue")
-    val editId = entry.arguments?.getString(CommandoScreens.EDIT_ORDER_ARGUMENT)
+    val editId: String? = entry.arguments?.getString(CommandoScreens.EDIT_ORDER_ARGUMENT)
     OrderFlowDraft(orders, tripRepository, tripId, editId, { navController.popBackStack() }) { draft
       ->
       // This entry stays on the back stack behind Review, so returning keeps the selection.
@@ -58,12 +77,16 @@ internal fun NavGraphBuilder.orderFlowRoutes(
                 tripRepository,
                 productRepository ?: ProductRepositoryFirestore(),
                 draft,
+                cache = cache,
+                online = online,
+                // Only new orders keep an intent; an edit never locks on one.
+                pendingIntent = if (editId == null) orders.pendingIntent(tripId) else flowOf(false),
             )
           }
       CatalogueRoute(
           viewModel = catalogueViewModel,
           onBack = {
-            editId?.let(orders::finishEdit)
+            orders.finishEdit(editId)
             navController.popBackStack()
           },
           onContinue = { trip ->
@@ -74,6 +97,14 @@ internal fun NavGraphBuilder.orderFlowRoutes(
       )
     }
   }
+}
+
+private fun NavGraphBuilder.reviewOrderRoute(
+    navController: NavHostController,
+    orders: SessionOrderViewModel,
+    tripRepository: TripRepository,
+    online: StateFlow<Boolean>,
+) {
   composable(
       route = CommandoScreens.ReviewOrder.route,
       arguments = orderFlowArguments(),
@@ -85,16 +116,25 @@ internal fun NavGraphBuilder.orderFlowRoutes(
     val tripViewModel: TripDetailsViewModel =
         viewModel(viewModelStoreOwner = entry) { TripDetailsViewModel(tripRepository, tripId) }
     val tripState by tripViewModel.uiState.collectAsState()
-    val editId = entry.arguments?.getString(CommandoScreens.EDIT_ORDER_ARGUMENT)
+    val editId: String? = entry.arguments?.getString(CommandoScreens.EDIT_ORDER_ARGUMENT)
     // Every exit that stays inside the flow goes back to the retained Catalogue entry.
     val popBack: () -> Unit = { navController.popBackStack() }
     OrderFlowDraft(orders, tripRepository, tripId, editId, popBack) { draft ->
       // The same draft holder as the Catalogue entry; there is no second editable cart.
       val reviewOrderViewModel: ReviewOrderViewModel =
           viewModel(viewModelStoreOwner = entry) {
-            ReviewOrderViewModel(orders.repository, draft, editId)
+            // The intent is kept in the session, so leaving Review or process death keeps it
+            // (#620).
+            ReviewOrderViewModel(
+                orders.repository,
+                draft,
+                editId,
+                orders.intents,
+                online,
+            )
           }
       // New orders only (#490): editing a placed order does not change its saved choices.
+      val resolver = LocalContext.current.applicationContext.contentResolver
       val choices: SubstitutionChoicesViewModel? =
           if (editId == null)
               viewModel(viewModelStoreOwner = entry) {
@@ -102,11 +142,15 @@ internal fun NavGraphBuilder.orderFlowRoutes(
                     // Lazy: no Firebase instance until something is written.
                     lazy { SubstitutionRepositoryFirestore(orders::currentUserId) },
                     reviewOrderViewModel.uiState.map { it.order },
+                    PhotoEncoder(resolver)::encode,
+                    // Kept by the session: leaving Review and retrying keeps the choices.
+                    orders.substitutionDrafts,
+                    tripId,
                 )
               }
           else null
       val openOrders = {
-        editId?.let(orders::finishEdit)
+        orders.finishEdit(editId)
         navController.openSavedOrder(editId)
       }
       val locale = LocalConfiguration.current.locales[0]
@@ -125,7 +169,7 @@ internal fun NavGraphBuilder.orderFlowRoutes(
                 tripSubtitle = formatTripDeparture(state.trip.scheduledAt, locale),
                 isDemo = orders.isDemo,
                 onBrowseTrips = {
-                  draft.prepareTripRecovery(storeIdFor(state.trip.store.name))
+                  draft.prepareTripRecovery()
                   navController.navigate(CommandoScreens.AvailableTrips.name) {
                     popUpTo(CommandoScreens.AvailableTrips.name) { inclusive = true }
                     launchSingleTop = true

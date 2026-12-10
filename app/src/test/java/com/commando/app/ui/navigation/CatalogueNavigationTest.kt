@@ -172,10 +172,9 @@ class CatalogueNavigationTest {
         .onNodeWithTag(ReviewOrderTags.TOTAL)
         .performScrollTo()
         .assertTextContains("CHF 5.90", substring = true)
-    compose.runOnIdle {
-      assertEquals(0, createdOrders)
-      (orders as FakeOrderRepository).forcedError = null
-    }
+    compose.runOnIdle { (orders as FakeOrderRepository).forcedError = null }
+    // The rejected attempt reserved an intent ID but stored nothing (#620).
+    assertTrue((requireNotNull(orders).getMyOrders() as RepositoryResult.Success).data.isEmpty())
     click(ReviewOrderTags.SUBMIT)
     compose.onNodeWithText("Your order is sent").assertIsDisplayed()
     val submitted = (requireNotNull(orders).getMyOrders() as RepositoryResult.Success).data.single()

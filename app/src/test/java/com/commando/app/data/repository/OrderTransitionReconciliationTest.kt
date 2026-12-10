@@ -5,6 +5,7 @@ package com.commando.app.data.repository
 import com.commando.app.data.repository.orders.FirebaseOrderFirestoreDataSource
 import com.commando.app.data.repository.orders.OrderFirestoreDocument
 import com.commando.app.data.repository.orders.firestoreFields
+import com.commando.app.data.repository.payments.firestoreFields
 import com.commando.app.model.OrderDraft
 import com.commando.app.model.OrderStatus
 import com.commando.app.testing.PaymentFixtures

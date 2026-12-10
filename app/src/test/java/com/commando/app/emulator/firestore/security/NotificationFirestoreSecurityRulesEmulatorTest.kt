@@ -35,6 +35,22 @@ class NotificationFirestoreSecurityRulesEmulatorTest {
       val event = seed(client)
       val data = Schema.eventData(event) + mapOf(Schema.VISIBLE to true, Schema.IS_READ to false)
       assertCampusWriteRequiresEligibility(client) { actor ->
+        // Confirm the seeded event through this actor's server stream before materializing it.
+        val confirmed =
+            try {
+              actor.firestore
+                  .collection("orderEvents")
+                  .document(event.id)
+                  .get(com.google.firebase.firestore.Source.SERVER)
+                  .await()
+            } catch (failure: com.google.firebase.firestore.FirebaseFirestoreException) {
+              // A denied preparation read must not satisfy the write-denial assertion below.
+              throw AssertionError(
+                  "Seeded notification event must be readable before testing writes",
+                  failure,
+              )
+            }
+        assertEquals(event.recipientId, confirmed.getString("recipientId"))
         entries(actor).document(event.id).set(data).await()
       }
       assertCampusWriteRequiresEligibility(client) { actor ->
@@ -222,7 +238,10 @@ class NotificationFirestoreSecurityRulesEmulatorTest {
         listOf(
             NotificationPreferences(false, true) to
                 setOf(ORDER_ACCEPTED, ORDER_REJECTED, ORDER_READY_FOR_HANDOFF, ORDER_CANCELLED) +
-                    COMMANDO_ARRIVED,
+                    COMMANDO_ARRIVED +
+                    ORDER_PROBLEM +
+                    ORDER_FINAL_AMOUNT +
+                    ORDER_PARTIAL_REFUND,
             NotificationPreferences(true, false) to setOf(ORDER_PLACED),
         )) {
       withClients("recipient" to true) { (client) ->

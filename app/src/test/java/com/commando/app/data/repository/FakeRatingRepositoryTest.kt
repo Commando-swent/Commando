@@ -9,6 +9,7 @@ import com.commando.app.data.repository.orders.OrderResult
 import com.commando.app.data.repository.ratings.FakeRatingRepository
 import com.commando.app.data.repository.ratings.RatingError
 import com.commando.app.data.repository.ratings.RatingResult
+import com.commando.app.data.repository.ratings.rating
 import com.commando.app.data.repository.ratings.summary
 import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.data.repository.trips.TripError
@@ -269,6 +270,7 @@ class FakeRatingRepositoryTest {
             OrderError.HandoffReplacementPending,
             OrderError.HandoffRefundPending,
             OrderError.HandoffRefundFailed,
+            OrderError.TripFull,
         )) {
       f.orderResult = RepositoryResult.Error(error)
       assertEquals(failure(RatingError.InvalidData), f.submit())

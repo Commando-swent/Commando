@@ -9,4 +9,18 @@
     <string name="profile_neutral_avatar">Profile avatar</string>
     <string name="profile_edit">✎ Edit</string>
     <string name="profile_add_photo_description">Add profile photo</string>
+    <string name="profile_my_reviews">My reviews</string>
+    <string name="profile_reviews_received">Received reviews</string>
+    <string name="profile_reviews_recent">Recent</string>
+    <string name="profile_reviews_loading">Loading reviews…</string>
+    <string name="profile_reviews_loading_help">Please wait while we load the reviews you’ve received.</string>
+    <string name="profile_reviews_empty">No reviews yet</string>
+    <string name="profile_reviews_empty_help">Reviews from requesters will appear here after you complete deliveries and receive a rating.</string>
+    <string name="profile_reviews_error">Couldn’t load reviews</string>
+    <string name="profile_reviews_error_help">Something went wrong while loading your reviews. Check your connection and try again.</string>
+    <string name="profile_reviews_requester">Requester</string>
+    <plurals name="profile_reviews_count">
+        <item quantity="one">%d review</item>
+        <item quantity="other">%d reviews</item>
+    </plurals>
 </resources>

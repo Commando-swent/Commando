@@ -194,6 +194,7 @@ class AvailableTripsScreenTest {
         trip.copy(
             id = "coop-trip",
             store = Location("Coop", 46.52, 6.63),
+            storeIds = listOf("coop"),
             scheduledAt = departure.minusSeconds(3600),
         )
     show(AvailableTripsUiState.Content(listOf(trip, earlier)))
@@ -207,7 +208,12 @@ class AvailableTripsScreenTest {
 
   @Test
   fun clickingTripCardSelectsExactlyItsId() {
-    val other = trip.copy(id = "other-trip", store = Location("Coop", 46.52, 6.63))
+    val other =
+        trip.copy(
+            id = "other-trip",
+            store = Location("Coop", 46.52, 6.63),
+            storeIds = listOf("coop"),
+        )
     val selections = mutableListOf<String>()
     show(
         AvailableTripsUiState.Content(listOf(trip, other)),

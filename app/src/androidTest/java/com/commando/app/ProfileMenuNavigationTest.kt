@@ -78,7 +78,7 @@ class ProfileMenuNavigationTest {
             hasScrollAction() and hasAnyAncestor(hasTestTag(NavigationTestTags.PROFILE_SCREEN))
         )
     for (category in listOf(ProfileTestTags.HELP, ProfileTestTags.ORDER_HISTORY)) {
-      compose.onNodeWithTag(ProfileTestTags.HELP).performScrollTo()
+      compose.onNodeWithTag(category).performScrollTo().assertIsDisplayed()
       val before =
           scroll.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
       assertTrue(before > 0f)
@@ -104,6 +104,7 @@ class ProfileMenuNavigationTest {
       assertEquals(before, after, 1f)
     }
     capture("pr1-profile")
+    compose.onNodeWithTag(ProfileTestTags.HELP).performScrollTo()
     compose.onNodeWithTag(ProfileTestTags.HELP).performClick()
     capture("pr1-faq")
     compose.onNodeWithText("info.commando@gmail.com").performScrollTo().assertIsDisplayed()

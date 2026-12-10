@@ -2,6 +2,7 @@ package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex (review regression tests); unknown-type fixture (#401): Claude Code.
 import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.common.field
 import com.commando.app.data.repository.notifications.NotificationFirestoreData as Schema
 import com.commando.app.data.repository.notifications.NotificationRepositoryFirestore
 import com.commando.app.data.repository.notifications.notificationUser

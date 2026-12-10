@@ -2,14 +2,19 @@ package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex; trip-owner query tests (#147), closed-trip creation (#233),
 // Commando cancellation (#401): Claude Code.
+// AI assistance: Claude Code (independent creation-intent parity tests, #620).
 import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.orders.FakeOrderRepository
 import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.payments.PaymentError
+import com.commando.app.data.repository.payments.PaymentRepository
+import com.commando.app.data.repository.payments.PaymentResult
 import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.data.repository.trips.TripError
 import com.commando.app.data.repository.trips.TripRepository
 import com.commando.app.data.repository.trips.TripResult
+import com.commando.app.model.FinalSettlement
 import com.commando.app.model.Location
 import com.commando.app.model.Order
 import com.commando.app.model.OrderDecision
@@ -18,6 +23,10 @@ import com.commando.app.model.OrderDecision.REJECT
 import com.commando.app.model.OrderDraft
 import com.commando.app.model.OrderItem
 import com.commando.app.model.OrderStatus
+import com.commando.app.model.Payment
+import com.commando.app.model.PaymentStatus
+import com.commando.app.model.Refund
+import com.commando.app.model.RefundStatus
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
 import java.time.Instant
@@ -792,6 +801,198 @@ class FakeOrderRepositoryTest {
   }
 
   @Test
+  fun expiryRejectsInvalidTargetsAndUnauthorizedCallers() = runTest {
+    userId = "commando"
+    val stored = order().copy(status = OrderStatus.ACCEPTED, paymentDueAt = time)
+    val repo = FakeOrderRepository({ userId }, listOf(stored), { time }, tripRepository = trips())
+    assertEquals(failure(OrderError.InvalidData), repo.expireUnpaidOrder("bad/path"))
+    assertEquals(failure(OrderError.NotFound), repo.expireUnpaidOrder("missing"))
+    for (caller in listOf<String?>(null, "requester-demo", "outsider")) {
+      userId = caller
+      assertEquals(
+          failure(if (caller == null) OrderError.NotAuthenticated else OrderError.PermissionDenied),
+          repo.expireUnpaidOrder(stored.id),
+      )
+    }
+    userId = "commando"
+    val selfOrder = stored.copy(requesterId = "commando")
+    val selfRepo =
+        FakeOrderRepository({ userId }, listOf(selfOrder), { time }, tripRepository = trips())
+    assertEquals(failure(OrderError.PermissionDenied), selfRepo.expireUnpaidOrder(stored.id))
+    assertEquals(RepositoryResult.Success(stored), repo.getOrderById(stored.id))
+  }
+
+  @Test
+  fun expiryRejectsOrdersThatAreNotAccepted() = runTest {
+    userId = "commando"
+    val stored = order().copy(status = OrderStatus.ACCEPTED, paymentDueAt = time)
+    val pending = stored.copy(status = OrderStatus.PENDING)
+    val pendingRepo =
+        FakeOrderRepository({ userId }, listOf(pending), { time }, tripRepository = trips())
+    assertEquals(failure(OrderError.ExpiryUnavailable), pendingRepo.expireUnpaidOrder(stored.id))
+    assertEquals(RepositoryResult.Success(pending), pendingRepo.getOrderById(stored.id))
+  }
+
+  @Test
+  fun expiryRequiresDefinitivelyFailedStripePayment() = runTest {
+    userId = "commando"
+    val stored = order().copy(status = OrderStatus.ACCEPTED, paymentDueAt = time)
+    for (status in PaymentStatus.entries) {
+      val payments = confirmedPayments({ userId }, stored)
+      val reader =
+          object : PaymentRepository by payments {
+            override suspend fun getPayment(orderId: String) =
+                RepositoryResult.Success(
+                    (payments.getPayment(orderId) as RepositoryResult.Success)
+                        .data!!
+                        .copy(status = status, provider = "stripe")
+                )
+          }
+      val orders =
+          FakeOrderRepository(
+              { userId },
+              listOf(stored),
+              { time },
+              tripRepository = trips(),
+              paymentRepository = reader,
+          )
+      val result = orders.expireUnpaidOrder(stored.id)
+      if (status == PaymentStatus.FAILED) {
+        assertTrue((result as RepositoryResult.Success).data.expiredUnpaid)
+      } else {
+        assertEquals(failure(OrderError.ExpiryUnavailable), result)
+        assertEquals(RepositoryResult.Success(stored), orders.getOrderById(stored.id))
+      }
+    }
+  }
+
+  @Test
+  fun expiryRejectsPaymentReadFailuresAndEndedSessions() = runTest {
+    userId = "commando"
+    val stored = order().copy(status = OrderStatus.ACCEPTED, paymentDueAt = time)
+    for (changeSession in listOf(false, true)) {
+      val payments = confirmedPayments({ userId }, stored)
+      val reader =
+          object : PaymentRepository by payments {
+            override suspend fun getPayment(orderId: String): PaymentResult<Payment?> {
+              if (changeSession) userId = "other"
+              return RepositoryResult.Error(PaymentError.UNKNOWN)
+            }
+          }
+      val orders =
+          FakeOrderRepository(
+              { userId },
+              listOf(stored),
+              { time },
+              tripRepository = trips(),
+              paymentRepository = reader,
+          )
+      assertEquals(
+          failure(if (changeSession) OrderError.NotAuthenticated else OrderError.ExpiryUnavailable),
+          orders.expireUnpaidOrder(stored.id),
+      )
+    }
+  }
+
+  @Test
+  fun expiryRejectsMismatchedPaymentsAndSettlementEvidence() = runTest {
+    userId = "commando"
+    val stored = order().copy(status = OrderStatus.ACCEPTED, paymentDueAt = time)
+    val failed = confirmedPayment(stored, PaymentStatus.FAILED).copy(provider = "stripe")
+    for (payment in
+        listOf(
+            failed.copy(provider = null),
+            failed.copy(id = "other"),
+            failed.copy(requesterId = "other"),
+            failed.copy(amountCents = 0),
+            failed.copy(finalAmountCents = 1),
+            failed.copy(settlement = FinalSettlement(1, 0, RefundStatus.PENDING)),
+        )) {
+      val payments = confirmedPayments({ userId }, stored, listOf(payment))
+      val orders =
+          FakeOrderRepository(
+              { userId },
+              listOf(stored),
+              { time },
+              tripRepository = trips(),
+              paymentRepository = payments,
+          )
+      assertEquals(failure(OrderError.ExpiryUnavailable), orders.expireUnpaidOrder(stored.id))
+      assertEquals(RepositoryResult.Success(stored), orders.getOrderById(stored.id))
+    }
+  }
+
+  @Test
+  fun expiryRejectsExistingRefundsRegardlessOfStatus() = runTest {
+    userId = "commando"
+    val stored = order().copy(status = OrderStatus.ACCEPTED, paymentDueAt = time)
+    for (status in RefundStatus.entries) {
+      val refund =
+          Refund(
+              "refund-${stored.id}",
+              stored.id,
+              stored.id,
+              stored.requesterId,
+              "commando",
+              1,
+              status,
+          )
+      val payments =
+          confirmedPayments(
+              { userId },
+              stored,
+              listOf(confirmedPayment(stored, PaymentStatus.FAILED).copy(provider = "stripe")),
+          )
+      val reader =
+          object : PaymentRepository by payments {
+            override suspend fun getRefund(orderId: String) = RepositoryResult.Success(refund)
+          }
+      val orders =
+          FakeOrderRepository(
+              { userId },
+              listOf(stored),
+              { time },
+              tripRepository = trips(),
+              paymentRepository = reader,
+          )
+      assertEquals(failure(OrderError.ExpiryUnavailable), orders.expireUnpaidOrder(stored.id))
+      assertEquals(RepositoryResult.Success(stored), orders.getOrderById(stored.id))
+    }
+  }
+
+  @Test
+  fun unpaidExpiryAtTheDeadlineIsIdempotent() = runTest {
+    userId = "commando"
+    val stored = order().copy(status = OrderStatus.ACCEPTED, paymentDueAt = time)
+    val repo = FakeOrderRepository({ userId }, listOf(stored), { time }, tripRepository = trips())
+    val closed = stored.copy(status = OrderStatus.CANCELLED, expiredUnpaid = true)
+    repeat(2) { assertEquals(RepositoryResult.Success(closed), repo.expireUnpaidOrder(stored.id)) }
+    assertEquals(RepositoryResult.Success(closed), repo.getOrderById(stored.id))
+  }
+
+  @Test
+  fun unpaidExpiryRejectsNotYetDueAndHistoricalOrders() = runTest {
+    userId = "commando"
+    for (due in listOf(null, time.plusSeconds(1))) {
+      val stored = order().copy(status = OrderStatus.ACCEPTED, paymentDueAt = due)
+      val repo = FakeOrderRepository({ userId }, listOf(stored), { time }, tripRepository = trips())
+      assertEquals(failure(OrderError.ExpiryUnavailable), repo.expireUnpaidOrder(stored.id))
+      assertEquals(RepositoryResult.Success(stored), repo.getOrderById(stored.id))
+    }
+  }
+
+  @Test
+  fun unpaidExpiryAuthorizesBeforeReplayingClosedOrders() = runTest {
+    val stored =
+        order().copy(status = OrderStatus.CANCELLED, paymentDueAt = time, expiredUnpaid = true)
+    val repo = FakeOrderRepository({ userId }, listOf(stored), { time }, tripRepository = trips())
+    for (caller in listOf("requester-demo", "outsider")) {
+      userId = caller
+      assertEquals(failure(OrderError.PermissionDenied), repo.expireUnpaidOrder(stored.id))
+    }
+  }
+
+  @Test
   fun commandoCancellationChangesOnlyAcceptedOrdersAndIsIdempotent() = runTest {
     userId = "commando"
     for (status in OrderStatus.entries) {
@@ -907,6 +1108,72 @@ class FakeOrderRepositoryTest {
     val delivered = RepositoryResult.Success(ready.copy(status = OrderStatus.DELIVERED))
     assertEquals(listOf(delivered, delivered), calls.awaitAll())
     assertEquals(delivered, orders.getOrderById(ready.id))
+  }
+
+  @Test
+  fun sameIntentWithOtherDataOrAnotherAccountIsRefusedWithoutOverwrite() = runTest {
+    val repository = fake()
+    val stored = repository.createOrder(input, "intent").data()
+    assertEquals("intent", stored.id)
+    // The same intent again is the same order, not a second one.
+    assertEquals(
+        stored,
+        repository.createOrder(input.copy(items = input.items.toList()), "intent").data(),
+    )
+    for (other in
+        listOf(
+            input.copy(items = listOf(item.copy(quantity = 3))),
+            input.copy(tripId = "another-trip"),
+            input.copy(commissionCents = 151),
+        )) {
+      assertEquals(
+          RepositoryResult.Error(OrderError.InvalidData),
+          repository.createOrder(other, "intent"),
+      )
+    }
+    // Like production, where the rules deny reading another requester's order.
+    userId = "another-requester"
+    assertEquals(
+        RepositoryResult.Error(OrderError.PermissionDenied),
+        repository.createOrder(input, "intent"),
+    )
+    userId = "requester-demo"
+    assertEquals(listOf(stored), repository.getMyOrders().data())
+  }
+
+  /** An order edited or cancelled after it committed still resolves its intent (#620, rule 3). */
+  @Test
+  fun anEditedOrCancelledOrderStillResolvesItsIntent() = runTest {
+    val stored = fake().createOrder(input, "intent").data()
+    val edited = stored.copy(commissionCents = 300, revision = 1)
+    assertEquals(
+        RepositoryResult.Success(edited),
+        fake(listOf(edited)).createOrder(input, "intent"),
+    )
+    val cancelled = stored.copy(status = OrderStatus.CANCELLED)
+    assertEquals(
+        RepositoryResult.Success(cancelled),
+        fake(listOf(cancelled)).createOrder(input, "intent"),
+    )
+    // Still pending and unrevised: other data belongs to another intent.
+    assertEquals(
+        RepositoryResult.Error(OrderError.InvalidData),
+        fake(listOf(stored.copy(commissionCents = 300))).createOrder(input, "intent"),
+    )
+  }
+
+  /** Production refuses IDs that are not Firestore document IDs with InvalidData (#620). */
+  @Test
+  fun malformedIntentIdsAreRefusedLikeProduction() = runTest {
+    val repository = fake()
+    for (id in listOf("", "a/b")) {
+      assertEquals(
+          RepositoryResult.Error(OrderError.InvalidData),
+          repository.createOrder(input, id),
+      )
+    }
+    assertTrue(repository.getMyOrders().data().isEmpty())
+    assertEquals("order-demo-1", repository.newOrderId())
   }
 
   private fun OrderResult<Order>.persisted(): Order =

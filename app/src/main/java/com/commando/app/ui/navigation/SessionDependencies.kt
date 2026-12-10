@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -67,7 +68,7 @@ internal fun rememberSessionDependencies(
 ): SessionDependencies {
   val context = LocalContext.current
   val orders: SessionOrderViewModel = viewModel {
-    SessionOrderViewModel(userId, authRepository) { currentUserId ->
+    SessionOrderViewModel(userId, authRepository, createSavedStateHandle()) { currentUserId ->
       orderRepositoryFactory?.invoke(currentUserId) ?: OrderRepositoryFirestore(currentUserId)
     }
   }

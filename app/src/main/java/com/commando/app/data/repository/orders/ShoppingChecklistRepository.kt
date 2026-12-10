@@ -1,28 +1,26 @@
 package com.commando.app.data.repository.orders
 
 // AI assistance: Claude Code.
-
+import com.commando.app.model.Order
+import com.commando.app.model.ShoppingChecklist
 import com.commando.app.model.ShoppingChecklistItem
 
 /**
- * Persists the purchase progress of a trip's shopping checklist. Products and quantities are not
- * stored here: they come from the trip's orders through [OrderRepository]. Only the authenticated
- * owner of the trip may read or change its progress; results of an ended session are discarded.
+ * Loads the paid shopping checklist and persists its per-order-line purchase progress. Only the
+ * authenticated trip owner may read or change progress; ended-session results are discarded.
  */
 interface ShoppingChecklistRepository {
-  /**
-   * Quantity each product of [tripId] was checked for, by product ID; empty when nothing is
-   * checked.
-   */
-  suspend fun getPurchasedQuantities(tripId: String): OrderResult<Map<String, Long>>
+  /** Enriches [orders] with provider payment, replacement, settlement and progress records. */
+  suspend fun getChecklist(tripId: String, orders: List<Order>): OrderResult<ShoppingChecklist>
 
   /**
-   * Checks [item] of [tripId] for its current required quantity when [purchased] is true, or
-   * unchecks it. Other items keep their progress.
+   * Atomically changes every line represented by [item]. [operationId] is stable across retries;
+   * returned versions are authoritative for the next compare-and-set.
    */
   suspend fun setPurchased(
       tripId: String,
       item: ShoppingChecklistItem,
       purchased: Boolean,
-  ): OrderResult<Unit>
+      operationId: String,
+  ): OrderResult<Map<String, Long>>
 }

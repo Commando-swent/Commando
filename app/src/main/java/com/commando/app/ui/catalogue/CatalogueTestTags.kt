@@ -17,8 +17,13 @@ object CatalogueTestTags {
   const val CATEGORY_CHIPS = "catalogue_category_chips"
   const val CATEGORY_ALL = "catalogue_category_all"
   const val SNACKBAR = "catalogue_snackbar"
+  const val OFFLINE = "catalogue_offline"
+  const val PENDING_ORDER = "catalogue_pending_order"
+  const val OFFLINE_RETRY = "catalogue_offline_retry"
 
   fun category(value: String) = "catalogue_category_$value"
+
+  fun store(storeId: String) = "catalogue_store_$storeId"
 
   fun favourite(productId: String) = "catalogue_favourite_$productId"
 
@@ -29,6 +34,8 @@ object CatalogueTestTags {
   fun add(productId: String) = "catalogue_add_$productId"
 
   fun increase(productId: String) = "catalogue_increase_$productId"
+
+  fun decrease(productId: String) = "catalogue_decrease_$productId"
 
   fun quantity(productId: String) = "catalogue_quantity_$productId"
 }

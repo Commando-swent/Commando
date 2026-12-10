@@ -20,6 +20,7 @@ import com.commando.app.data.repository.orders.OrderRepositoryFirestore
 import com.commando.app.data.repository.orders.ShoppingChecklistRepositoryFirestore
 import com.commando.app.data.repository.payments.PaymentRepositoryFirestore
 import com.commando.app.data.repository.ratings.FakeRatingRepository
+import com.commando.app.data.repository.ratings.context
 import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.data.repository.trips.TripRepositoryFirestore
 import com.commando.app.model.*
@@ -212,6 +213,7 @@ class OrderLifecycleJourneyTest {
       assertDeniedStatusWrite(client, pending.id, OrderStatus.READY_FOR_HANDOFF)
       click(OrderDetailsTestTags.ACCEPT)
       assertStatus(OrderStatus.ACCEPTED)
+      val tripWithAcceptedOrder = trip.copy(acceptedOrderCount = 1)
       assertEquals(
           pending.copy(status = OrderStatus.ACCEPTED),
           (orders.getOrderById(pending.id) as RepositoryResult.Success).data,
@@ -228,18 +230,8 @@ class OrderLifecycleJourneyTest {
       assertDeniedStatusWrite(client, pending.id, OrderStatus.READY_FOR_HANDOFF)
       back() // Incoming Orders owns the shopping-checklist entry point.
       click(IncomingOrdersTestTags.OPEN_CHECKLIST)
-      val purchasedTag = ShoppingChecklistTestTags.ITEM_PREFIX + product.id
-      awaitTag(purchasedTag)
-      compose.onNodeWithTag(purchasedTag).assertIsOff()
-      click(purchasedTag)
-      compose.waitUntil(ORDER_JOURNEY_WAIT_MILLIS) {
-        compose.onAllNodes(hasTestTag(purchasedTag) and isOn()).fetchSemanticsNodes().isNotEmpty()
-      }
-      assertEquals(
-          RepositoryResult.Success(mapOf(product.id to ORDER_QUANTITY.toLong())),
-          ShoppingChecklistRepositoryFirestore({ client.auth.currentUser?.uid }, client.firestore)
-              .getPurchasedQuantities(trip.id),
-      )
+      // Accepted but unpaid orders do not enter the Commando's shopping quantities (#593).
+      awaitTag(ShoppingChecklistTestTags.EMPTY)
       back()
       click(incoming)
       // The provider settles while Order Details is open. Refresh if its first read was earlier.
@@ -296,7 +288,7 @@ class OrderLifecycleJourneyTest {
       assertEquals(RepositoryResult.Success(delivered), persisted.getOrderById(pending.id))
       assertEquals(RepositoryResult.Success(listOf(delivered)), persisted.getMyOrders())
       assertEquals(
-          RepositoryResult.Success(trip),
+          RepositoryResult.Success(tripWithAcceptedOrder),
           TripRepositoryFirestore(AuthRepositoryFirebase(fresh.auth), fresh.firestore)
               .getTripById(trip.id),
       )
@@ -311,7 +303,7 @@ class OrderLifecycleJourneyTest {
       assertStatus(OrderStatus.DELIVERED)
       assertActions()
       assertEquals(RepositoryResult.Success(delivered), orders.getOrderById(pending.id))
-      assertEquals(RepositoryResult.Success(trip), trips.getTripById(trip.id))
+      assertEquals(RepositoryResult.Success(tripWithAcceptedOrder), trips.getTripById(trip.id))
 
       assertEquals(
           OrderStatus.DELIVERED.name,
@@ -415,7 +407,10 @@ class OrderLifecycleJourneyTest {
           }
         }
     compose
-        .onNode(hasSetTextAction())
+        .onNode(
+            hasSetTextAction() and hasAnyAncestor(hasTestTag(CreateTripScreenTestTags.DATE_PICKER)),
+            useUnmergedTree = true,
+        )
         .performTextReplacement(
             LocalDate.now()
                 .plusDays(TRIP_DAYS_AHEAD)
@@ -424,6 +419,10 @@ class OrderLifecycleJourneyTest {
     clickText(R.string.create_trip_dialog_ok)
     click(CreateTripScreenTestTags.TIME_FIELD)
     clickText(R.string.create_trip_dialog_ok)
+    compose
+        .onNodeWithTag(CreateTripScreenTestTags.CAPACITY_FIELD)
+        .performScrollTo()
+        .performTextInput("1")
     click(CreateTripScreenTestTags.HANDOFF_LOCATION_FIELD)
     click(CreateTripScreenTestTags.locationOption(handoff.name))
     click(CreateTripScreenTestTags.PUBLISH_BUTTON)

@@ -66,6 +66,8 @@
         <item quantity="other">%1$d+ RÉSULTATS POUR « %2$s »</item>
     </plurals>
     <string name="catalogue_load_more_error">Impossible de charger plus de produits.</string>
+    <string name="catalogue_offline">Vous êtes hors ligne. Votre panier est conservé ; la recherche et les autres produits reviennent une fois reconnecté.</string>
+    <string name="catalogue_pending_order">Une commande pour cette course est peut-être déjà envoyée. Continuez pour la confirmer ; le panier est verrouillé d’ici là.</string>
     <string name="catalogue_loading_more">Chargement d’autres produits…</string>
     <string name="catalogue_loading">CHARGEMENT DES PRODUITS…</string>
     <string name="catalogue_add">Ajouter %1$s à la commande</string>
@@ -154,16 +156,20 @@
     <string name="category_garden">Jardin</string>
     <string name="category_toys_gifts">Jeux &amp; cadeaux</string>
     <string name="category_other">Autres</string>
-    <string name="create_trip_store_label">Magasin</string>
+    <string name="create_trip_store_label">Magasins</string>
     <string name="create_trip_store_placeholder">Choisissez un magasin</string>
-    <string name="create_trip_store_helper">Le magasin où vous ferez les courses pendant ce trajet.</string>
+    <string name="create_trip_store_helper">Les magasins du catalogue visités pendant ce trajet.</string>
     <string name="create_trip_date_label">Date</string>
     <string name="create_trip_date_placeholder">Choisissez une date</string>
     <string name="create_trip_date_helper">Aujourd’hui ou plus tard</string>
     <string name="create_trip_time_label">Heure des courses</string>
     <string name="create_trip_time_placeholder">Choisissez une heure</string>
     <string name="create_trip_time_helper">Doit être dans le futur</string>
-    <string name="create_trip_handoff_label">Lieu de remise</string>
+    <string name="create_trip_return_time_label">Heure de retour</string>
+    <string name="create_trip_return_helper">Remise par défaut ; chaque commande peut en négocier une autre.</string>
+    <string name="create_trip_capacity_label">Capacité de commandes</string>
+    <string name="create_trip_capacity_helper">Nombre maximal de commandes acceptées.</string>
+    <string name="create_trip_handoff_label">Lieu de retour</string>
     <string name="create_trip_handoff_placeholder">Choisissez un point de rencontre</string>
     <string name="create_trip_handoff_helper">Le lieu où les demandeurs récupèrent leurs courses.</string>
     <string name="create_trip_error_store_required">Choisissez un magasin.</string>
@@ -171,6 +177,9 @@
     <string name="create_trip_error_date_in_past">Choisissez aujourd’hui ou une date ultérieure.</string>
     <string name="create_trip_error_time_required">Choisissez une heure.</string>
     <string name="create_trip_error_time_in_past">Cette heure est déjà passée.</string>
+    <string name="create_trip_error_return_time_required">Choisissez une heure de retour.</string>
+    <string name="create_trip_error_return_after_departure">Le retour doit avoir lieu après les courses.</string>
+    <string name="create_trip_error_capacity">Saisissez une capacité d’au moins une commande.</string>
     <string name="create_trip_error_handoff_required">Choisissez le lieu de remise des courses.</string>
     <string name="create_trip_dialog_ok">OK</string>
     <string name="create_trip_dialog_cancel">Annuler</string>
@@ -192,6 +201,10 @@
     <string name="create_trip_date_today">Aujourd’hui, %1$s</string>
     <string name="create_trip_date_tomorrow">Demain, %1$s</string>
     <string name="create_trip_published">Trajet publié</string>
+    <string name="create_trip_overlap_title">Vous avez déjà un trajet à ce moment-là</string>
+    <string name="create_trip_overlap_message">Ce trajet chevauche un autre trajet que vous avez publié. Vous pouvez le publier quand même ou revenir pour le modifier.</string>
+    <string name="create_trip_overlap_publish_anyway">Publier quand même</string>
+    <string name="create_trip_overlap_go_back">Retour</string>
     <string name="home_next_trip">Votre prochain trajet</string>
     <string name="home_your_trip">Votre trajet</string>
     <string name="home_trip_today">AUJOURD’HUI</string>
@@ -230,6 +243,7 @@
         <item quantity="other">%1$d articles</item>
     </plurals>
     <string name="my_trips_title">Mes trajets</string>
+    <string name="my_trips_past_title">Trajets passés</string>
     <string name="my_trips_subtitle">Les trajets que vous avez publiés.</string>
     <string name="my_trips_loading">Chargement de vos trajets</string>
     <string name="my_trips_empty">Aucun trajet publié pour le moment.</string>
@@ -248,6 +262,19 @@
     <string name="order_details_items">ARTICLES</string>
     <string name="order_details_item">%1$d × %2$s</string>
     <string name="order_details_commission">COMMISSION</string>
+    <string name="handoff_details_title">POINT DE RENCONTRE · PRIVÉ</string>
+    <string name="handoff_details_locked">Les instructions précises apparaissent une fois la commande acceptée.</string>
+    <string name="handoff_details_edit">Modifier</string>
+    <string name="handoff_details_edit_description">Modifier les instructions précises</string>
+    <string name="handoff_details_label">Instructions précises</string>
+    <string name="handoff_details_counter">Visible uniquement par vous et votre commando · %1$d / %2$d</string>
+    <string name="handoff_details_empty">Pas encore d\'instructions précises.</string>
+    <string name="handoff_details_offline">Lecture seule hors ligne. La modification revient une fois en ligne.</string>
+    <string name="handoff_details_load_failed">Impossible de charger les instructions précises.</string>
+    <string name="handoff_details_retry">Réessayer</string>
+    <string name="handoff_details_save_failed">Impossible d\'enregistrer les instructions. Réessayez.</string>
+    <string name="handoff_details_cancel">Annuler</string>
+    <string name="handoff_details_save">Enregistrer</string>
     <string name="order_details_pending">EN ATTENTE</string>
     <string name="order_details_accepted">ACCEPTÉE</string>
     <string name="order_details_rejected">REFUSÉE</string>
@@ -293,6 +320,8 @@
     <string name="order_view">Voir mes commandes</string>
     <string name="order_submit_help">Démonstration · commandes conservées en mémoire</string>
     <string name="order_persistent_help">Vos commandes sont enregistrées dans votre compte.</string>
+    <string name="order_offline_help">Vous êtes hors ligne. Votre panier est conservé ; envoyez-le une fois reconnecté.</string>
+    <string name="order_uncertain_help">Nous n’avons pas pu confirmer votre commande. Elle est peut-être déjà envoyée : réessayez pour vérifier, elle ne sera pas envoyée deux fois.</string>
     <string name="order_failure_help">Vos articles sont conservés. Corrigez votre commande ou réessayez.</string>
     <string name="order_increase">Augmenter la quantité de %1$s</string>
     <string name="order_decrease">Diminuer la quantité de %1$s ; retirer à une unité</string>
@@ -317,6 +346,21 @@
     <string name="profile_edit_unknown_error">Impossible de terminer la mise à jour du profil. Réessayez.</string>
     <string name="profile_account">Compte</string>
     <string name="profile_order_history">Historique des commandes</string>
+    <string name="profile_my_reviews">Mes avis</string>
+    <string name="profile_reviews_received">Avis reçus</string>
+    <string name="profile_reviews_recent">Récents</string>
+    <string name="profile_reviews_loading">Chargement des avis…</string>
+    <string name="profile_reviews_loading_help">Patientez pendant le chargement des avis que vous avez reçus.</string>
+    <string name="profile_reviews_empty">Aucun avis pour le moment</string>
+    <string name="profile_reviews_empty_help">Les avis des demandeurs apparaîtront ici après une livraison terminée et évaluée.</string>
+    <string name="profile_reviews_error">Impossible de charger les avis</string>
+    <string name="profile_reviews_error_help">Vérifiez votre connexion, puis réessayez.</string>
+    <string name="profile_reviews_requester">Demandeur</string>
+    <plurals name="profile_reviews_count">
+        <item quantity="one">%d avis</item>
+        <item quantity="many">%d d’avis</item>
+        <item quantity="other">%d avis</item>
+    </plurals>
     <string name="profile_support">Assistance</string>
     <string name="profile_help">Aide et FAQ</string>
     <string name="profile_popular_questions">Questions fréquentes</string>
@@ -358,7 +402,6 @@
     <string name="profile_edit">✎ Modifier</string>
     <string name="profile_add_photo_description">Ajouter une photo de profil</string>
     <string name="app_name">Command’o</string>
-    <string name="title_activity_main">MainActivity</string>
     <string name="nav_login">Connexion</string>
     <string name="nav_home">Accueil</string>
     <string name="nav_orders">Commandes</string>
@@ -394,6 +437,8 @@
     <string name="trip_details_loading">Chargement des détails du trajet</string>
     <string name="trip_details_shopping_time">Heure des courses</string>
     <string name="trip_details_handoff">Point de remise</string>
+    <string name="trip_details_return">Heure de retour</string>
+    <string name="trip_details_availability">Disponibilité</string>
     <string name="trip_details_add_items">Ajouter des articles à ce trajet</string>
     <string name="trip_details_view_orders">Voir les commandes</string>
     <string name="trip_details_not_found">Ce trajet est introuvable.</string>
@@ -429,6 +474,14 @@
     <string name="trips_retry">Réessayer</string>
     <string name="trips_departure">Départ : %1$s</string>
     <string name="trips_handoff">%1$s · Point de remise</string>
+    <string name="trips_return">Retour vers %1$s</string>
+    <string name="trips_full">Complet · plus de place</string>
+    <string name="trips_closed">Fermé aux nouvelles commandes</string>
+    <plurals name="trips_places_left">
+        <item quantity="one">%d place restante</item>
+        <item quantity="many">%d places restantes</item>
+        <item quantity="other">%d places restantes</item>
+    </plurals>
     <string name="trips_location_label">Lieu de livraison</string>
     <string name="trips_location_placeholder">Tous les lieux</string>
     <string name="trips_location_helper">Trajets à moins de %1$d m de ce point</string>
@@ -464,12 +517,17 @@
     <string name="trips_presets_delete">Supprimer</string>
     <string name="trips_presets_name_label">Nom (40 caractères max.)</string>
     <string name="trips_presets_error">Les recherches enregistrées n’ont pas pu être mises à jour.</string>
+    <string name="trips_presets_duplicate">Vous avez déjà une recherche enregistrée avec ce nom. Choisissez un autre nom.</string>
+    <string name="handoff_point_metro">Station de métro EPFL</string>
+    <string name="handoff_point_building">Bâtiment %1$s</string>
     <string name="profile_faq_expanded">Développé</string>
     <string name="profile_faq_collapsed">Réduit</string>
     <string name="order_product_limit">Nombre maximal de produits différents par commande : %1$d. Retirez un produit pour continuer.</string>
     <string name="order_decision_accept">Accepter</string>
     <string name="order_decision_reject">Refuser</string>
     <string name="order_decision_saved">Statut de la commande mis à jour.</string>
+    <string name="order_details_copy_actions">Les actions sont indisponibles sur cette copie enregistrée. Elles reviennent une fois la commande confirmée en ligne.</string>
+    <string name="order_trip_full">Ce trajet est complet. La commande n’a pas été acceptée.</string>
     <string name="order_details_session_ended">Cette session est terminée. Reconnectez-vous pour consulter vos commandes.</string>
     <string name="order_details_authentication_required">Une authentification est nécessaire. Reconnectez-vous pour consulter cette commande.</string>
     <string name="order_details_permission_denied">Vous n\'avez pas l\'autorisation de consulter ou de modifier cette commande.</string>
@@ -494,12 +552,20 @@
     <string name="shopping_checklist_error">Une erreur est survenue lors du chargement de la liste de courses.</string>
     <string name="shopping_checklist_retry">Réessayer</string>
     <string name="shopping_checklist_save_error">Cet article n\'a pas pu être enregistré. Veuillez réessayer.</string>
+    <string name="shopping_checklist_paid_total">Total payé confirmé : %1$s</string>
     <plurals name="shopping_checklist_progress">
         <item quantity="one">%1$d sur %2$d acheté</item>
         <item quantity="many">%1$d sur %2$d achetés</item>
         <item quantity="other">%1$d sur %2$d achetés</item>
     </plurals>
-    <string name="shopping_checklist_quantity">Qté %1$d</string>
+    <string name="shopping_checklist_quantity_and_price">Qté %1$d · %2$s l\'unité</string>
+    <plurals name="shopping_checklist_item_description">
+        <item quantity="one">%1$s, quantité %2$d, %3$s l\'unité, %4$d acheté</item>
+        <item quantity="many">%1$s, quantité %2$d, %3$s l\'unité, %4$d achetés</item>
+        <item quantity="other">%1$s, quantité %2$d, %3$s l\'unité, %4$d achetés</item>
+    </plurals>
+    <string name="shopping_checklist_syncing">Synchronisation</string>
+    <string name="shopping_checklist_overridden">Certains articles ont changé pendant que vous étiez hors ligne : vos modifications sur ces articles n\'ont pas été enregistrées. Leur dernier état est affiché.</string>
     <string name="position_sharing_title">Partager ma position en direct</string>
     <string name="position_sharing_off">Le partage est désactivé</string>
     <string name="position_sharing_starting">Connexion au partage de position…</string>
@@ -595,4 +661,15 @@
     <string name="delivery_retry">Actualiser</string>
     <string name="delivery_updating">Mise à jour du suivi…</string>
     <string name="delivery_update_error">Suivi non mis à jour. Réessayez.</string>
+    <string name="problem_title">Problème de commande</string>
+    <string name="problem_missing">Articles manquants</string>
+    <string name="problem_no_show">Absence au rendez-vous</string>
+    <string name="problem_other">Autre</string>
+    <string name="problem_description">Décrivez le problème (500 caractères maximum)</string>
+    <string name="problem_send">Signaler le problème</string>
+    <string name="problem_reference">Référence : %1$s</string>
+    <string name="problem_open">Signalement ouvert : versement bloqué. Aucun remboursement automatique. Confirmez la réception ou convenez d’un remboursement.</string>
+    <string name="problem_resolved">Résolu par réception ou remboursement confirmé.</string>
+    <string name="problem_notification">Un participant a signalé un problème. Ouvrez la commande.</string>
+    <string name="problem_error">Signalement non confirmé. Actualisez avant de réessayer.</string>
 </resources>

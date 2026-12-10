@@ -1,6 +1,7 @@
 package com.commando.app.ui.orders
 
 // AI assistance: OpenAI Codex (#407 refund feedback).
+
 // AI assistance: Claude Code (#147, Commando cancellation #402); OpenAI Codex (cancellation dialog
 // and KDoc).
 import androidx.annotation.StringRes
@@ -40,11 +41,24 @@ import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.data.repository.payments.PaymentError
 import com.commando.app.data.repository.payments.PaymentResult
 import com.commando.app.data.repository.ratings.RatingError
-import com.commando.app.model.*
+import com.commando.app.model.COMMANDO_CANCELLATION_GRACE
+import com.commando.app.model.Location
+import com.commando.app.model.Order
+import com.commando.app.model.OrderDecision
+import com.commando.app.model.OrderItem
+import com.commando.app.model.OrderStatus
+import com.commando.app.model.Payment
+import com.commando.app.model.PaymentStatus
+import com.commando.app.model.Rating
+import com.commando.app.model.RefundStatus
+import com.commando.app.model.Trip
+import com.commando.app.model.TripStatus
+import com.commando.app.model.totalCents
 import com.commando.app.ui.chat.OrderChatEntry
 import com.commando.app.ui.theme.CommandoTheme
 import com.commando.app.ui.theme.RatingAmber
 import com.commando.app.ui.trips.formatTripDeparture
+import com.commando.app.ui.trips.localizedPlaceName
 import java.time.Instant
 
 /** Stable action selectors, independent of the presentation language. */
@@ -66,6 +80,7 @@ object OrderDetailsTestTags {
   const val RATING_COMMENT = "order_details_rating_comment"
   const val PAYMENT_STATUS = "order_details_payment_status"
   const val PAY = "order_details_pay"
+  const val COPY_ACTIONS = "order_details_copy_actions"
 }
 
 /**
@@ -119,7 +134,10 @@ fun OrderDetailsScreen(
     onRefundRefresh: () -> Unit = {},
     negotiation: (@Composable () -> Unit)? = null,
     delivery: (@Composable () -> Unit)? = null,
+    problem: (@Composable () -> Unit)? = null,
     onPaymentRefresh: (() -> Unit)? = null,
+    receipt: (@Composable () -> Unit)? = null,
+    handoff: (@Composable () -> Unit)? = null,
 ) {
   val colors = MaterialTheme.colorScheme
   Column(
@@ -183,9 +201,27 @@ fun OrderDetailsScreen(
       when (state) {
         is OrderDetailsUiState.Content -> {
           state.cachedAt?.let { com.commando.app.ui.components.CachedDataLabel(it) }
-          OrderDetailsContent(state.order, state.trip, termsInNegotiation = negotiation != null)
+          // A saved copy disables every server action (#621); say why instead of hiding it.
+          if (!state.live) {
+            Text(
+                stringResource(R.string.order_details_copy_actions),
+                Modifier.testTag(OrderDetailsTestTags.COPY_ACTIONS).semantics {
+                  liveRegion = LiveRegionMode.Polite
+                },
+                color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+          }
+          OrderDetailsContent(
+              state.order,
+              state.trip,
+              termsInNegotiation = negotiation != null,
+              handoff = handoff,
+          )
           negotiation?.invoke()
           delivery?.invoke()
+          problem?.invoke()
+          receipt?.invoke()
           state.payment?.let {
             OrderPaymentStatus(state, it, onPay.takeIf { negotiation == null }, onPaymentRefresh)
           }
@@ -272,6 +308,7 @@ private fun OrderStatusActions(
         is OrderMutationState.Failed ->
             when (mutation.error) {
               is OrderError.AlreadyDecided -> R.string.order_status_conflict
+              OrderError.TripFull -> R.string.order_trip_full
               OrderError.PaymentNotConfirmed -> R.string.order_handoff_payment_rejected
               OrderError.HandoffReplacementPending -> R.string.handoff_replacement_pending
               OrderError.HandoffRefundPending -> R.string.handoff_refund_pending
@@ -389,7 +426,12 @@ private fun OrderStatusActions(
 }
 
 @Composable
-private fun OrderDetailsContent(order: Order, trip: Trip, termsInNegotiation: Boolean) {
+private fun OrderDetailsContent(
+    order: Order,
+    trip: Trip,
+    termsInNegotiation: Boolean,
+    handoff: (@Composable () -> Unit)? = null,
+) {
   val locale = LocalConfiguration.current.locales[0]
   OrderDetailsCard {
     OrderDetailsSection(stringResource(R.string.order_details_trip))
@@ -406,7 +448,7 @@ private fun OrderDetailsContent(order: Order, trip: Trip, termsInNegotiation: Bo
                 Triple(
                     R.drawable.ic_trip_map_pin,
                     R.string.order_details_handoff,
-                    trip.handoffLocation.name,
+                    localizedPlaceName(trip.handoffLocation),
                 ),
         )
     fields.forEachIndexed { index, (icon, label, value) ->
@@ -414,6 +456,7 @@ private fun OrderDetailsContent(order: Order, trip: Trip, termsInNegotiation: Bo
       OrderDetailsField(icon, stringResource(label), value)
     }
   }
+  handoff?.invoke()
   OrderDetailsCard {
     OrderDetailsSection(stringResource(R.string.order_details_items))
     order.items.forEachIndexed { index, item ->
@@ -466,12 +509,35 @@ private fun OrderPaymentStatus(
         style = MaterialTheme.typography.titleMedium.copy(fontSize = 26.sp, lineHeight = 35.sp),
     )
     stored?.let { paid ->
-      paid.finalAmountCents
-          ?.takeIf { it < paid.amountCents }
-          ?.let { final ->
-            Text(stringResource(R.string.payment_final_total, money(final)))
-            Text(stringResource(R.string.payment_partial_refunded, money(paid.amountCents - final)))
-          }
+      if (paid.settlement != null) {
+        val settlement = paid.settlement
+        Text(stringResource(R.string.payment_final_total, money(settlement.finalAmountCents)))
+        if (settlement.refundedCents > 0)
+            Text(stringResource(R.string.payment_partial_refunded, money(settlement.refundedCents)))
+        val pendingLabel =
+            settlementHint(settlement.status, state.viewerId == state.order.requesterId)
+        pendingLabel?.let {
+          Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        }
+      } else
+          paid.finalAmountCents
+              ?.takeIf { it < paid.amountCents }
+              ?.let { final ->
+                Text(stringResource(R.string.payment_final_total, money(final)))
+                Text(
+                    stringResource(
+                        R.string.payment_partial_refunded,
+                        money(paid.amountCents - final),
+                    )
+                )
+              }
+    }
+    if (state.paymentRefreshError != null) {
+      Text(
+          stringResource(R.string.settlement_refresh_failed),
+          Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+          color = MaterialTheme.colorScheme.error,
+      )
     }
     if (state.paymentUnresolved && state.awaitsHandoffPayment) {
       Text(
@@ -481,7 +547,8 @@ private fun OrderPaymentStatus(
     }
     if (
         onPaymentRefresh != null &&
-            stored?.status != PaymentStatus.CONFIRMED &&
+            (stored?.status != PaymentStatus.CONFIRMED ||
+                stored.settlement?.status?.let { it != RefundStatus.CONFIRMED } == true) &&
             state.live &&
             state.order.status == OrderStatus.ACCEPTED
     ) {
@@ -504,6 +571,16 @@ private fun OrderPaymentStatus(
     }
   }
 }
+
+/** Owners observe the status; requester recovery and owner preparation are distinct actions. */
+private fun settlementHint(status: RefundStatus, requester: Boolean): Int? =
+    when (status) {
+      RefundStatus.PENDING -> R.string.settlement_pending
+      RefundStatus.FAILED -> R.string.settlement_failed
+      RefundStatus.UNCERTAIN ->
+          if (requester) R.string.settlement_uncertain else R.string.settlement_uncertain_owner
+      RefundStatus.CONFIRMED -> null
+    }
 
 /** Selectors shared by refund UI and its tests. */
 object OrderRefundTestTags {
@@ -532,10 +609,10 @@ private fun OrderRefundStatus(
         content.refund == null -> R.string.refund_required
         else ->
             when (content.refund.status) {
-              com.commando.app.model.RefundStatus.CONFIRMED -> R.string.refund_confirmed
-              com.commando.app.model.RefundStatus.PENDING -> R.string.refund_pending
-              com.commando.app.model.RefundStatus.FAILED -> R.string.refund_failed
-              com.commando.app.model.RefundStatus.UNCERTAIN -> R.string.refund_uncertain
+              RefundStatus.CONFIRMED -> R.string.refund_confirmed
+              RefundStatus.PENDING -> R.string.refund_pending
+              RefundStatus.FAILED -> R.string.refund_failed
+              RefundStatus.UNCERTAIN -> R.string.refund_uncertain
             }
       }
   OrderDetailsCard(modifier.testTag(OrderRefundTestTags.STATUS)) {
@@ -607,8 +684,9 @@ internal fun OrderDetailsCard(
   }
 }
 
+/** Accessible section heading; [label] is localized by the caller. */
 @Composable
-private fun OrderDetailsSection(label: String) {
+internal fun OrderDetailsSection(label: String) {
   Text(
       label,
       Modifier.semantics { heading() },

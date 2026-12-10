@@ -7,7 +7,6 @@ import com.commando.app.data.repository.orders.FirebaseOrderFirestoreDataSource
 import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.data.repository.orders.OrderFirestoreDocument
 import com.commando.app.data.repository.orders.OrderRepositoryFirestore
-import com.commando.app.data.repository.orders.ShoppingChecklistRepositoryFirestore
 import com.commando.app.data.repository.payments.FirebasePaymentDataSource
 import com.commando.app.data.repository.payments.PaymentRepositoryFirestore
 import com.commando.app.data.repository.payments.TransactionalPaymentRepository
@@ -33,6 +32,7 @@ import com.google.firebase.firestore.Transaction
 import io.mockk.every
 import io.mockk.mockk
 import java.time.Instant
+import java.util.UUID
 import java.util.concurrent.Executor
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.test.runTest
@@ -138,6 +138,10 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
         val unknown = ownerTrips.transitionTrip("missing-trip", transition)
         assertEquals("$transition on unknown trip", RepositoryResult.Error(NotFound), unknown)
       }
+      assertTrue(
+          "accept",
+          orders(owner).decideOrder(a.id, ACCEPT, a.revision) is RepositoryResult.Success,
+      )
       val closed = ownerTrips.transitionTrip(trip, CLOSE).successData()
 
       assertEquals(TripStatus.IN_PROGRESS, closed.status)
@@ -156,11 +160,7 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
           ownerTrips.transitionTrip(trip, COMPLETE),
       )
 
-      // Orders of a closed trip can still be settled; each step must succeed on its own.
-      assertTrue(
-          "accept",
-          orders(owner).decideOrder(a.id, ACCEPT, a.revision) is RepositoryResult.Success,
-      )
+      // Accepted orders of a closed trip can still be settled; pending orders can be rejected.
       seedStripeHandoffPayment(requester, a.id)
       assertTrue("ready", orders(owner).markReadyForHandoff(a.id) is RepositoryResult.Success)
       assertTrue("receipt", orders(requester).confirmReceipt(a.id) is RepositoryResult.Success)
@@ -265,6 +265,22 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
   }
 
   @Test
+  fun onlyTheTripOwnerOrTheNamedRequesterCanWriteTheWitness() = runTest {
+    withClients("owner" to true, "requester" to true, "outsider" to true) {
+        (owner, requester, outsider) ->
+      val trip = publishWithOrder(owner, requester)
+      val (order) = ordersOf(owner, trip)
+      val named = mapOf("lastOrderId" to order.id)
+      assertPermissionDenied("outsider") { witness(outsider, trip).set(named).await() }
+      assertPermissionDenied("tripless witness") {
+        witness(requester, UUID.randomUUID().toString()).set(named).await()
+      }
+      witness(owner, trip).set(named).await()
+      witness(requester, trip).set(named).await()
+    }
+  }
+
+  @Test
   fun tripWithoutCounterCannotEndUntilItsOrdersAreCounted() = runTest {
     withClients("owner" to true, "requester" to true) { (owner, requester) ->
       val trip = publishWithOrder(owner, requester)
@@ -316,23 +332,6 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
       // A status that no longer matches is neither written nor reported as open orders.
       val stale = firestore.transitionTrip(trip, "IN_PROGRESS", "COMPLETED", true)!!
       assertEquals(false to false, stale.written to stale.ordersOpen)
-    }
-  }
-
-  @Test
-  fun owner_keepsUsingTheShoppingChecklistAfterCloseAndComplete() = runTest {
-    withClients("owner" to true) { (owner) ->
-      val trip = publish(owner, "PUBLISHED")
-      val checklist =
-          ShoppingChecklistRepositoryFirestore({ owner.auth.currentUser?.uid }, owner.firestore)
-      val item = ShoppingChecklistItem("milk", "Milk", requiredQuantity = 2, purchased = false)
-      for (status in listOf("IN_PROGRESS", "COMPLETED")) {
-        updateDocumentAsOwner("trips/$trip", mapOf("status" to status))
-        val saved = checklist.setPurchased(trip, item, purchased = true)
-        assertTrue("$status save", saved is RepositoryResult.Success)
-        val progress = checklist.getPurchasedQuantities(trip) as RepositoryResult.Success
-        assertEquals(status, mapOf("milk" to 2L), progress.data)
-      }
     }
   }
 
@@ -535,10 +534,17 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
 
   /** Publishes a trip through the repository, then seeds [status] as the admin (clients cannot). */
   private suspend fun publish(owner: EmulatorClient, status: String): String {
-    val place = Location("EPFL", 46.5, 6.5)
+    val place = Location("Migros EPFL", 46.5, 6.5)
     val id =
         trips(owner)
-            .publishTrip(NewTrip(place, Instant.now().plusSeconds(TRIP_LEAD_SECONDS), place))
+            .publishTrip(
+                NewTrip(
+                    place,
+                    Instant.now().plusSeconds(TRIP_LEAD_SECONDS),
+                    place,
+                    capacity = 10,
+                )
+            )
             .successData()
             .id
     if (status != "PUBLISHED") updateDocumentAsOwner("trips/$id", mapOf("status" to status))

@@ -1,6 +1,6 @@
 package com.commando.app.ui.orders
 
-// AI assistance: Claude Code.
+// AI assistance: Claude Code; offline copy and syncing changes (#621).
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -25,13 +25,16 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.commando.app.R
 import com.commando.app.model.ShoppingChecklistItem
+import com.commando.app.ui.components.CachedDataLabel
 import com.commando.app.ui.components.SkeletonCard
 import com.commando.app.ui.components.StateCard
+import java.util.Locale
 
 /** Test tags of the shopping checklist screen. */
 object ShoppingChecklistTestTags {
@@ -43,6 +46,10 @@ object ShoppingChecklistTestTags {
   const val PROGRESS = "shopping_checklist_progress"
   const val SAVE_ERROR = "shopping_checklist_save_error"
   const val ITEM_PREFIX = "shopping_checklist_item_"
+  const val STORE_PREFIX = "shopping_checklist_store_"
+  const val TOTAL = "shopping_checklist_total"
+  const val OFFLINE = "shopping_checklist_offline"
+  const val OVERRIDDEN = "shopping_checklist_overridden"
 }
 
 // Same spacing as the Incoming Orders list.
@@ -95,15 +102,13 @@ fun ShoppingChecklistScreen(
           repeat(LOADING_PLACEHOLDER_COUNT) { SkeletonCard() }
         }
       }
-      is ShoppingChecklistUiState.Content -> ChecklistContent(state, onPurchasedChange)
-      ShoppingChecklistUiState.Empty ->
-          StateCard(
-              tag = ShoppingChecklistTestTags.EMPTY,
-              icon = R.drawable.ic_trip_shopping_bag,
-              message = stringResource(R.string.shopping_checklist_empty),
-              action = stringResource(R.string.shopping_checklist_refresh),
-              actionTag = ShoppingChecklistTestTags.REFRESH,
-              onAction = onRefresh,
+      is ShoppingChecklistUiState.Content -> ChecklistContent(state, onRefresh, onPurchasedChange)
+      ShoppingChecklistUiState.Empty -> EmptyChecklist(onRefresh)
+      ShoppingChecklistUiState.OfflineUnavailable ->
+          Text(
+              stringResource(R.string.offline_no_copy),
+              Modifier.testTag(ShoppingChecklistTestTags.OFFLINE),
+              color = colors.onSurfaceVariant,
           )
       is ShoppingChecklistUiState.Error ->
           StateCard(
@@ -118,13 +123,36 @@ fun ShoppingChecklistScreen(
   }
 }
 
-/** Progress, the optional save error, then one row per product. */
+@Composable
+private fun EmptyChecklist(onRefresh: () -> Unit) =
+    StateCard(
+        tag = ShoppingChecklistTestTags.EMPTY,
+        icon = R.drawable.ic_trip_shopping_bag,
+        message = stringResource(R.string.shopping_checklist_empty),
+        action = stringResource(R.string.shopping_checklist_refresh),
+        actionTag = ShoppingChecklistTestTags.REFRESH,
+        onAction = onRefresh,
+    )
+
+/** Saved-copy and overridden notes, progress, total, the save error, then rows by store. */
 @Composable
 private fun ChecklistContent(
     state: ShoppingChecklistUiState.Content,
+    onRefresh: () -> Unit,
     onPurchasedChange: (ShoppingChecklistItem, Boolean) -> Unit,
 ) {
   val colors = MaterialTheme.colorScheme
+  // A saved copy is never shown as current.
+  state.confirmedAt?.let { CachedDataLabel(it) }
+  if (state.overridden.isNotEmpty()) {
+    Text(
+        stringResource(R.string.shopping_checklist_overridden),
+        modifier = Modifier.testTag(ShoppingChecklistTestTags.OVERRIDDEN),
+        color = colors.onSurfaceVariant,
+        style = MaterialTheme.typography.bodyMedium,
+    )
+  }
+  if (state.items.isEmpty()) return EmptyChecklist(onRefresh)
   val purchased = state.items.count { it.purchased }
   Text(
       // The plural follows the purchased count, e.g. "1 sur 2 acheté" in French.
@@ -138,6 +166,12 @@ private fun ChecklistContent(
       color = colors.onBackground,
       style = MaterialTheme.typography.titleMedium,
   )
+  Text(
+      stringResource(R.string.shopping_checklist_paid_total, money(state.totalAmountCents)),
+      modifier = Modifier.testTag(ShoppingChecklistTestTags.TOTAL),
+      color = colors.onBackground,
+      style = MaterialTheme.typography.bodyMedium,
+  )
   if (state.saveError != null) {
     Text(
         stringResource(R.string.shopping_checklist_save_error),
@@ -147,19 +181,52 @@ private fun ChecklistContent(
     )
   }
   LazyColumn(contentPadding = PaddingValues(bottom = SCREEN_PADDING)) {
-    items(state.items, key = { it.productId }) { item ->
-      ChecklistRow(item) { purchased -> onPurchasedChange(item, purchased) }
-    }
+    state.items
+        .groupBy { it.storeId }
+        .forEach { (storeId, storeItems) ->
+          item(key = "store:$storeId") {
+            Text(
+                storeId.replaceFirstChar { it.titlecase(Locale.ROOT) },
+                modifier =
+                    Modifier.testTag(ShoppingChecklistTestTags.STORE_PREFIX + storeId).semantics {
+                      heading()
+                    },
+                color = colors.primary,
+                style = MaterialTheme.typography.titleMedium,
+            )
+          }
+          items(storeItems, key = { it.key }) { item ->
+            ChecklistRow(item, syncing = item.key in state.syncing) { purchased ->
+              onPurchasedChange(item, purchased)
+            }
+          }
+        }
   }
 }
 
-/** One product: a checkbox, its name and the quantity to buy; the whole row toggles it. */
+/** One product: a checkbox, its name, "Syncing" while a change waits, quantity and price. */
 @Composable
-private fun ChecklistRow(item: ShoppingChecklistItem, onPurchasedChange: (Boolean) -> Unit) {
+private fun ChecklistRow(
+    item: ShoppingChecklistItem,
+    syncing: Boolean,
+    onPurchasedChange: (Boolean) -> Unit,
+) {
   val colors = MaterialTheme.colorScheme
+  val syncingText = stringResource(R.string.shopping_checklist_syncing)
+  // The status is part of the row's description, so screen readers announce it with the item.
+  val description =
+      pluralStringResource(
+          R.plurals.shopping_checklist_item_description,
+          item.purchasedQuantity.toInt(),
+          item.name,
+          item.requiredQuantity,
+          money(item.unitPriceCents),
+          item.purchasedQuantity,
+      ) + if (syncing) ", $syncingText" else ""
   Row(
       Modifier.fillMaxWidth()
-          .testTag(ShoppingChecklistTestTags.ITEM_PREFIX + item.productId)
+          .testTag(ShoppingChecklistTestTags.ITEM_PREFIX + item.key)
+          .semantics { contentDescription = description }
           .toggleable(
               value = item.purchased,
               role = Role.Checkbox,
@@ -178,8 +245,20 @@ private fun ChecklistRow(item: ShoppingChecklistItem, onPurchasedChange: (Boolea
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
     )
+    if (syncing) {
+      Text(
+          syncingText,
+          modifier = Modifier.padding(end = ITEM_PADDING),
+          color = colors.onSurfaceVariant,
+          style = MaterialTheme.typography.bodySmall,
+      )
+    }
     Text(
-        stringResource(R.string.shopping_checklist_quantity, item.requiredQuantity),
+        stringResource(
+            R.string.shopping_checklist_quantity_and_price,
+            item.requiredQuantity,
+            money(item.unitPriceCents),
+        ),
         color = colors.onSurfaceVariant,
         style = MaterialTheme.typography.bodyMedium,
     )

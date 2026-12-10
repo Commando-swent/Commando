@@ -15,6 +15,7 @@ import com.commando.app.data.location.*
 import com.commando.app.data.repository.*
 import com.commando.app.data.repository.location.FakeCommandoPositionRepository
 import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.ratings.context
 import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.*
 import com.commando.app.model.authentication.FakeAuthRepository

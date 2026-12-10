@@ -16,6 +16,9 @@ enum class CreateTripError {
   DATE_IN_PAST,
   TIME_REQUIRED,
   TIME_IN_PAST,
+  RETURN_TIME_REQUIRED,
+  RETURN_NOT_AFTER_DEPARTURE,
+  CAPACITY_INVALID,
   HANDOFF_LOCATION_REQUIRED,
 }
 
@@ -27,12 +30,17 @@ enum class CreateTripError {
  */
 data class CreateTripUiState(
     val store: Location? = null,
+    val stores: List<Location> = listOfNotNull(store),
     val date: LocalDate? = null,
     val time: LocalTime? = null,
+    val returnTime: LocalTime? = null,
+    val capacity: String = "",
     val handoffLocation: Location? = null,
     val storeError: CreateTripError? = null,
     val dateError: CreateTripError? = null,
     val timeError: CreateTripError? = null,
+    val returnTimeError: CreateTripError? = null,
+    val capacityError: CreateTripError? = null,
     val handoffLocationError: CreateTripError? = null,
     /** True when every field is valid and nothing is being or has been published. */
     val canPublish: Boolean = false,
@@ -51,4 +59,6 @@ data class CreateTripUiState(
     val isOffline: Boolean = false,
     /** Set once the trip has been published; the form is then locked. */
     val publishedTrip: Trip? = null,
+    /** True while the trip overlaps another published trip and the user must choose to go on. */
+    val showOverlapWarning: Boolean = false,
 )

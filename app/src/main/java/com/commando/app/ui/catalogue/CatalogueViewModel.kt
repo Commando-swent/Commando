@@ -1,12 +1,14 @@
 package com.commando.app.ui.catalogue
 
-// AI assistance: Claude Code.
+// AI assistance: Claude Code (offline session copy of loaded pages, #620).
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.commando.app.data.cache.SessionCache
 import com.commando.app.data.repository.catalogue.MAX_PRODUCT_QUERY_LIMIT
 import com.commando.app.data.repository.catalogue.MAX_SEARCH_QUERY_LENGTH
 import com.commando.app.data.repository.catalogue.ProductError
 import com.commando.app.data.repository.catalogue.ProductRepository
+import com.commando.app.data.repository.catalogue.ProductResult
 import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.trips.TripError
 import com.commando.app.data.repository.trips.TripRepository
@@ -14,16 +16,21 @@ import com.commando.app.model.MAX_ORDER_PRODUCTS
 import com.commando.app.model.OrderDraft
 import com.commando.app.model.OrderItem
 import com.commando.app.model.Product
+import com.commando.app.model.ProductPage
 import com.commando.app.model.Trip
-import com.commando.app.model.storeIdFor
 import com.commando.app.ui.common.runUiOperation
 import com.commando.app.ui.orders.OrderDraftState
+import com.commando.app.ui.trips.tripDetailsKey
+import java.time.Instant
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -43,6 +50,8 @@ sealed interface CatalogueContent {
       val loadMoreError: ProductError? = null,
       /** Exact stored [Product.category] these results are limited to; null for every category. */
       val category: String? = null,
+      /** Set when these pages are the session copy confirmed then, shown because a read failed. */
+      val confirmedAt: Instant? = null,
   ) : CatalogueContent {
     val canLoadMore: Boolean
       get() = nextCursor != null && !isLoadingMore
@@ -112,10 +121,18 @@ data class CatalogueUiState(
     val category: String? = null,
     val tab: CatalogueTab = CatalogueTab.CATALOGUE,
     val favourites: FavouritesContent = FavouritesContent.Loading,
+    /** Searching and loading more are refused offline; loaded pages and the basket stay. */
+    val offline: Boolean = false,
+    /**
+     * A new order on this trip may already be sent: the basket is locked until Review settles it.
+     */
+    val pendingOrder: Boolean = false,
     /** Product IDs whose optimistic favourite change is still being saved. */
     val pendingFavourites: Set<String> = emptySet(),
     /** Feedback still to show, in order: the latest failure and add, and each pending Undo. */
     val favouriteNotices: List<FavouriteNotice> = emptyList(),
+    /** Chain whose catalogue is shown; null means the trip's first store. */
+    val selectedStoreId: String? = null,
 ) {
   /** The notice the snackbar shows now; the next one waits until it is dismissed. */
   val favouriteNotice: FavouriteNotice?
@@ -124,8 +141,12 @@ data class CatalogueUiState(
   val products: List<Product>
     get() = (content as? CatalogueContent.Loaded)?.products.orEmpty()
 
+  /** Every chain the trip visits, the named store's first; one for a legacy trip. */
+  val storeIds: List<String>
+    get() = trip?.storeIds.orEmpty()
+
   val storeId: String?
-    get() = trip?.let { storeIdFor(it.store.name) }
+    get() = selectedStoreId ?: storeIds.firstOrNull()
 
   val showsFavourites: Boolean
     get() = storeId != null && favourites !is FavouritesContent.Unsupported
@@ -135,7 +156,7 @@ data class CatalogueUiState(
 
   /** Searching needs the trip's chain; it stays possible after a failed search. */
   val canSearch: Boolean
-    get() = trip != null && content !is CatalogueContent.UnsupportedStore
+    get() = trip != null && !offline && content !is CatalogueContent.UnsupportedStore
 
   val selectedCount: Long
     get() = items.sumOf { it.quantity.toLong() }
@@ -153,7 +174,9 @@ data class CatalogueUiState(
     get() = items.size > MAX_ORDER_PRODUCTS
 
   val canContinue: Boolean
-    get() = trip != null && items.isNotEmpty() && !hasTooManyProducts && estimatedCents != null
+    get() =
+        trip != null &&
+            (pendingOrder || (items.isNotEmpty() && !hasTooManyProducts && estimatedCents != null))
 
   fun quantityOf(productId: String): Int = items.find { it.productId == productId }?.quantity ?: 0
 }
@@ -170,6 +193,9 @@ class CatalogueViewModel(
     private val productRepository: ProductRepository,
     private val draft: OrderDraftState,
     private val searchDebounceMillis: Long = SEARCH_DEBOUNCE_MILLIS,
+    private val cache: SessionCache? = null,
+    private val online: StateFlow<Boolean> = MutableStateFlow(true),
+    private val pendingIntent: Flow<Boolean> = flowOf(false),
 ) : ViewModel() {
   private val mutableState: MutableStateFlow<CatalogueUiState>
   val uiState: StateFlow<CatalogueUiState>
@@ -178,14 +204,33 @@ class CatalogueViewModel(
   private var categoriesJob: Job? = null
   private var favouritesJob: Job? = null
   private var categoriesFailed = false
+  /** The trip shown is the session copy, read because the trip read failed: re-read it online. */
+  private var tripFromCache = false
   private val removedFavourites = mutableMapOf<String, FavouriteEntry>()
 
   init {
     require(tripId.isNotBlank())
     // Reopening the same trip keeps its selection; another trip starts an empty draft.
     draft.startTrip(tripId)
-    mutableState = MutableStateFlow(CatalogueUiState(items = itemsOf(draft.draft.value)))
+    mutableState =
+        MutableStateFlow(
+            CatalogueUiState(items = itemsOf(draft.draft.value), offline = !online.value)
+        )
     uiState = mutableState.asStateFlow()
+    viewModelScope.launch {
+      pendingIntent.collect { pending -> mutableState.update { it.copy(pendingOrder = pending) } }
+    }
+    viewModelScope.launch {
+      online.collect { up ->
+        mutableState.update { it.copy(offline = !up) }
+        val loaded = mutableState.value.content as? CatalogueContent.Loaded
+        // Offline, the pages shown are marked with the time the server last confirmed them.
+        if (!up && loaded != null && loaded.confirmedAt == null) markAsCopy(loaded)
+        // Back online, a session copy is read again; a read never writes anything.
+        val copy = (mutableState.value.content as? CatalogueContent.Loaded)?.confirmedAt != null
+        if (up && (copy || tripFromCache)) search(debounce = false)
+      }
+    }
     viewModelScope.launch {
       draft.draft.collect { current -> mutableState.update { it.copy(items = itemsOf(current)) } }
     }
@@ -194,6 +239,7 @@ class CatalogueViewModel(
 
   /** Each change restarts a debounced search; results of an older query are never shown. */
   fun onQueryChange(query: String) {
+    if (!online.value) return
     val previous = mutableState.value.query
     mutableState.update { it.copy(query = query) }
     if (query.trim() != previous.trim()) search(debounce = true)
@@ -203,8 +249,31 @@ class CatalogueViewModel(
 
   /** Filters on one stored [category] value, or none for null, from the first page. */
   fun selectCategory(category: String?) {
-    if (category == mutableState.value.category) return
+    if (category == mutableState.value.category || !online.value) return
     mutableState.update { it.copy(category = category) }
+    search(debounce = false)
+  }
+
+  /**
+   * Shows [storeId]'s catalogue from its first page. Products already selected from any store stay
+   * in the draft; replies still in flight for the previous store are cancelled and never shown.
+   */
+  fun selectStore(storeId: String) {
+    val state = mutableState.value
+    if (storeId == state.storeId || storeId !in state.storeIds) return
+    categoriesJob?.cancel()
+    favouritesJob?.cancel()
+    // Undo would restore a removal into the new store's favourites, so it ends with the old store.
+    mutableState.update {
+      it.copy(
+          selectedStoreId = storeId,
+          category = null,
+          categories = emptyList(),
+          favouriteNotices = it.favouriteNotices.filterNot { n -> n is FavouriteNotice.Removed },
+      )
+    }
+    loadCategories(storeId)
+    loadFavourites(storeId)
     search(debounce = false)
   }
 
@@ -251,11 +320,15 @@ class CatalogueViewModel(
   }
 
   /**
-   * Repeats a failed first page; ignored while a search is already running or once products are
-   * loaded, so it never drops them. A failed later page is retried through [loadMore].
+   * Repeats a failed first page, or reads a session copy again online; ignored while a search is
+   * running or once confirmed products are loaded, so it never drops them. A failed later page is
+   * retried through [loadMore].
    */
   fun retry() {
-    if (searchJob?.isActive == true || mutableState.value.content is CatalogueContent.Loaded) return
+    val loaded = mutableState.value.content as? CatalogueContent.Loaded
+    // A session copy can be read again online; confirmed pages are never dropped.
+    if (searchJob?.isActive == true || (loaded != null && loaded.confirmedAt == null)) return
+    if (!online.value && loaded != null) return
     search(debounce = false)
   }
 
@@ -263,9 +336,9 @@ class CatalogueViewModel(
   fun loadMore() {
     val loaded = mutableState.value.content as? CatalogueContent.Loaded ?: return
     val cursor = loaded.nextCursor
-    val storeId = mutableState.value.trip?.let { storeIdFor(it.store.name) }
+    val storeId = mutableState.value.storeId
     // A pending search will replace these results; never extend them with another page.
-    if (searchJob?.isActive == true) return
+    if (searchJob?.isActive == true || !online.value || loaded.confirmedAt != null) return
     if (!loaded.canLoadMore || cursor == null || storeId == null) return
     setLoaded { it.copy(isLoadingMore = true, loadMoreError = null) }
     pageJob = viewModelScope.launch {
@@ -281,22 +354,39 @@ class CatalogueViewModel(
           }
       // A new search cancels this job; never append a page to another query's results.
       ensureActive()
-      setLoaded { current ->
-        when (result) {
-          is RepositoryResult.Success -> {
-            val known = current.products.mapTo(HashSet()) { it.id }
-            val page = result.data.products.filter { it.belongsTo(storeId) && it.id !in known }
-            current.copy(
-                products = current.products + page,
-                nextCursor = result.data.nextCursor,
-                isLoadingMore = false,
-            )
-          }
-          is RepositoryResult.Error ->
-              current.copy(isLoadingMore = false, loadMoreError = result.error)
+      applyPage(storeId, loaded, result)
+    }
+  }
+
+  private fun applyPage(
+      storeId: String,
+      loaded: CatalogueContent.Loaded,
+      result: ProductResult<ProductPage>,
+  ) {
+    // No longer readable: neither these pages nor their session copy may stay (same as page 1).
+    if (result is RepositoryResult.Error && result.error == ProductError.PermissionDenied) {
+      cache?.remove(pagesKey(storeId, loaded.query, loaded.category))
+      mutableState.update { it.copy(content = CatalogueContent.ProductsFailed(result.error)) }
+      return
+    }
+    setLoaded { current ->
+      when (result) {
+        is RepositoryResult.Success -> {
+          val known = current.products.mapTo(HashSet()) { it.id }
+          val page = result.data.products.filter { it.belongsTo(storeId) && it.id !in known }
+          current.copy(
+              products = current.products + page,
+              nextCursor = result.data.nextCursor,
+              isLoadingMore = false,
+          )
         }
+        is RepositoryResult.Error ->
+            current.copy(isLoadingMore = false, loadMoreError = result.error)
       }
     }
+    // Outside the state update, which may run more than once.
+    val pages = mutableState.value.content as? CatalogueContent.Loaded
+    if (result is RepositoryResult.Success && pages != null) confirm(storeId, pages)
   }
 
   fun add(productId: String) {
@@ -357,32 +447,68 @@ class CatalogueViewModel(
 
   private suspend fun loadFirstPage(query: String, category: String?): CatalogueContent {
     val trip =
-        mutableState.value.trip
+        mutableState.value.trip?.takeUnless { tripFromCache }
             ?: when (val result = tripRepository.getTripById(tripId)) {
-              is RepositoryResult.Success -> result.data.also(::onTripLoaded)
-              is RepositoryResult.Error -> return CatalogueContent.TripFailed(result.error)
+              is RepositoryResult.Success ->
+                  result.data.also {
+                    cache?.put(tripDetailsKey(tripId), it)
+                    onTripLoaded(it, fromCache = false)
+                  }
+              is RepositoryResult.Error -> {
+                // Same rule as Trip Details: only a transient failure may show the session copy.
+                if (!result.error.isTransient()) {
+                  cache?.remove(tripDetailsKey(tripId))
+                  tripFromCache = false
+                  // The trip error is shown on the Catalogue tab only.
+                  mutableState.update { it.copy(trip = null, tab = CatalogueTab.CATALOGUE) }
+                }
+                // A trip still shown here is the cached one: a confirmed trip is never re-read.
+                mutableState.value.trip
+                    ?: cache?.get(tripDetailsKey(tripId))?.value?.also {
+                      onTripLoaded(it, fromCache = true)
+                    }
+                    ?: return CatalogueContent.TripFailed(result.error)
+              }
             }
     val storeId =
-        storeIdFor(trip.store.name) ?: return CatalogueContent.UnsupportedStore(trip.store.name)
+        mutableState.value.storeId ?: return CatalogueContent.UnsupportedStore(trip.store.name)
     val result =
-        productRepository.searchProducts(
-            storeId,
-            query,
-            cursor = null,
-            MAX_PRODUCT_QUERY_LIMIT,
-            category,
-        )
+        try {
+          productRepository.searchProducts(
+              storeId,
+              query,
+              cursor = null,
+              MAX_PRODUCT_QUERY_LIMIT,
+              category,
+          )
+        } catch (cancelled: CancellationException) {
+          throw cancelled
+        } catch (_: Exception) {
+          // A thrown read is an unknown failure too, so it may show the session copy.
+          RepositoryResult.Error(ProductError.Unknown)
+        }
     return when (result) {
       // Never show, or let the requester select, a product from another chain.
       is RepositoryResult.Success ->
           CatalogueContent.Loaded(
-              result.data.products.filter { it.belongsTo(storeId) }.distinctBy { it.id },
-              query,
-              result.data.nextCursor,
-              category = category,
-          )
+                  result.data.products.filter { it.belongsTo(storeId) }.distinctBy { it.id },
+                  query,
+                  result.data.nextCursor,
+                  category = category,
+              )
+              .also { confirm(storeId, it) }
       is RepositoryResult.Error ->
           when (result.error) {
+            // No longer readable: the session copy must not be shown either.
+            ProductError.PermissionDenied -> {
+              cache?.remove(pagesKey(storeId, query, category))
+              CatalogueContent.ProductsFailed(result.error)
+            }
+            ProductError.NetworkError,
+            ProductError.Unknown ->
+                cache?.get(pagesKey(storeId, query, category))?.let {
+                  it.value.copy(confirmedAt = it.confirmedAt)
+                } ?: CatalogueContent.ProductsFailed(result.error)
             ProductError.InvalidStore -> CatalogueContent.UnsupportedStore(trip.store.name)
             // Too short or too long to search, such as "a": checked before any Firestore read.
             ProductError.InvalidQuery -> CatalogueContent.UnsearchableQuery(query)
@@ -392,9 +518,10 @@ class CatalogueViewModel(
   }
 
   /** Loads category and favourite metadata once beside the first page for a supported trip. */
-  private fun onTripLoaded(trip: Trip) {
-    val storeId = storeIdFor(trip.store.name)
-    draft.recoverForTrip(trip.id, storeId)
+  private fun onTripLoaded(trip: Trip, fromCache: Boolean) {
+    tripFromCache = fromCache
+    val storeId = trip.storeIds.firstOrNull()
+    draft.recoverForTrip(trip.id, trip.storeIds)
     mutableState.update {
       it.copy(
           trip = trip,
@@ -416,6 +543,8 @@ class CatalogueViewModel(
           runUiOperation(onFailure = { _ -> null }) {
             (productRepository.getCategories(storeId) as? RepositoryResult.Success)?.data
           }
+      // A store switch cancels this read; its categories belong to the previous store.
+      ensureActive()
       categoriesFailed = categories == null
       mutableState.update { it.copy(categories = categories.orEmpty().distinct()) }
     }
@@ -477,6 +606,7 @@ class CatalogueViewModel(
           entry,
           result is RepositoryResult.Success,
           reportSuccess,
+          storeId,
       )
     }
   }
@@ -488,13 +618,15 @@ class CatalogueViewModel(
       entry: FavouriteEntry,
       saved: Boolean,
       reportSuccess: Boolean,
+      storeId: String,
   ) {
     if (saved && favourite) removedFavourites.remove(productId)
     if (saved && !favourite) removedFavourites[productId] = entry
     mutableState.update {
       it.copy(
+          // After a store switch, never roll back into another store's favourites.
           favourites =
-              if (saved) it.favourites
+              if (saved || it.storeId != storeId) it.favourites
               else it.favourites.withFavourite(productId, !favourite, entry),
           pendingFavourites = it.pendingFavourites - productId,
           favouriteNotices =
@@ -548,13 +680,35 @@ class CatalogueViewModel(
     }
   }
 
+  /** Keeps the confirmed pages for this trip, store, category and query for the session. */
+  private fun confirm(storeId: String, pages: CatalogueContent.Loaded) {
+    cache?.put(pagesKey(storeId, pages.query, pages.category), pages)
+  }
+
+  /** Marks fresh pages as the session copy, with the time the cache confirmed them. */
+  private fun markAsCopy(loaded: CatalogueContent.Loaded) {
+    val storeId = mutableState.value.storeId ?: return
+    val confirmedAt = cache?.get(pagesKey(storeId, loaded.query, loaded.category))?.confirmedAt
+    if (confirmedAt != null) setLoaded { it.copy(confirmedAt = confirmedAt) }
+  }
+
+  private fun pagesKey(storeId: String, query: String, category: String?) =
+      // Length prefixes keep two different (category, query) pairs from sharing one key.
+      SessionCache.key<CatalogueContent.Loaded>(
+          listOf(tripId, storeId, category ?: "\u0000", query).joinToString("") {
+            "${it.length}:$it"
+          }
+      )
+
+  private fun TripError.isTransient() = this == TripError.NetworkError || this == TripError.Unknown
+
   private fun Product.belongsTo(storeId: String) =
       this.storeId == storeId && id.isNotBlank() && name.isNotBlank() && priceCents >= 0
 
   private fun itemsOf(current: OrderDraft) =
       if (current.tripId == tripId) current.items else emptyList()
 
-  private fun ownsDraft() = draft.draft.value.tripId == tripId
+  private fun ownsDraft() = draft.draft.value.tripId == tripId && !mutableState.value.pendingOrder
 
   private fun quantityInDraft(productId: String) =
       itemsOf(draft.draft.value).find { it.productId == productId }?.quantity ?: 0

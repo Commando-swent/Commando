@@ -73,11 +73,29 @@ class NotificationFrenchScreenTest {
     compose.onNodeWithTag(NotificationTestTags.READ + rejected.event.id).assertDoesNotExist()
     compose
         .onNodeWithTag(NotificationTestTags.LIST)
-        .performScrollToKey(notifications.last().event.id)
+        .performScrollToKey(
+            notifications.first { it.event.type == NotificationEventType.ORDER_CANCELLED }.event.id
+        )
     compose
         .onNodeWithText(compose.activity.getString(R.string.notifications_cancelled))
         .assertIsDisplayed()
   }
+
+  @Test
+  fun finalAmountShowsFrenchWording() =
+      showEvent(
+          NotificationEventType.ORDER_FINAL_AMOUNT,
+          R.string.notification_final_amount,
+          R.string.notification_final_amount_body,
+      )
+
+  @Test
+  fun partialRefundShowsFrenchWording() =
+      showEvent(
+          NotificationEventType.ORDER_PARTIAL_REFUND,
+          R.string.notification_partial_refund,
+          R.string.notification_partial_refund_body,
+      )
 
   @Test
   fun handoffShowsFrenchReadyWording() =
@@ -181,6 +199,15 @@ class NotificationFrenchScreenTest {
     org.junit.Assert.assertEquals(
         "Cette commande a été annulée.",
         compose.activity.getString(R.string.notifications_cancelled_body),
+    )
+  }
+
+  @Test
+  fun problemNotificationShowsItsExplanationInFrench() {
+    showEvent(
+        NotificationEventType.ORDER_PROBLEM,
+        R.string.problem_title,
+        R.string.problem_notification,
     )
   }
 

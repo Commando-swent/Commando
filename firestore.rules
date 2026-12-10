@@ -21,7 +21,11 @@ service cloud.firestore {
         "handoffLocation",
         "status",
         "createdAt",
-        "updatedAt"
+        "updatedAt",
+        "storeIds",
+        "capacity",
+        "acceptedOrderCount",
+        "returnAt"
       ]) && data.keys().hasOnly([
         "ownerId",
         "store",
@@ -30,7 +34,11 @@ service cloud.firestore {
         "status",
         "createdAt",
         "updatedAt",
-        "openOrderCount"
+        "openOrderCount",
+        "storeIds",
+        "capacity",
+        "acceptedOrderCount",
+        "returnAt"
       ]);
     }
 
@@ -62,7 +70,13 @@ service cloud.firestore {
         && isValidLocation(data.handoffLocation)
         && isValidTripStatus(data.status)
         && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
+        && data.updatedAt is timestamp
+        && data.storeIds is list
+        && data.storeIds.size() > 0 && data.storeIds.size() <= 5
+        && ["migros", "coop", "denner", "aldi", "lidl"].hasAll(data.storeIds)
+        && data.capacity is int && data.capacity > 0 && data.capacity <= 2147483647
+        && data.acceptedOrderCount is int && data.acceptedOrderCount == 0
+        && data.returnAt is timestamp && data.returnAt > data.scheduledAt;
     }
 
     // Live positions (#259). Eligibility witnesses are revalidated, never trusted client ACLs.
@@ -183,24 +197,60 @@ service cloud.firestore {
 
     // Trip and witness side: the counter of [tripId] moved by one, never below zero, with the
     // creation or settlement of [orderId], which the order rules validate in the same request.
-    function isOpenOrderCountMove(tripId, orderId) {
-      let before = get(/databases/$(database)/documents/trips/$(tripId)).data;
-      let count = getAfter(/databases/$(database)/documents/trips/$(tripId)).data.openOrderCount;
+    function isOpenOrderCountMove(tripId, orderId, before, after) {
+      let count = after.openOrderCount;
       let orderPath = /databases/$(database)/documents/orders/$(orderId);
+      let existed = exists(orderPath);
+      let oldOrder = existed ? get(orderPath).data : null;
       let order = getAfter(orderPath).data;
       return "openOrderCount" in before
         && orderId is string && orderId.matches('[^/]+')
         && count is int && count >= 0
         && order.tripId == tripId
-        && ((!exists(orderPath) && order.status == "PENDING" && count == before.openOrderCount + 1)
-          || (exists(orderPath) && !isSettledOrderStatus(get(orderPath).data.status)
-            && isSettledOrderStatus(order.status) && count == before.openOrderCount - 1));
+        && ((!existed && order.status == "PENDING" && count == before.openOrderCount + 1)
+          || (oldOrder != null && !isSettledOrderStatus(oldOrder.status)
+            && isSettledOrderStatus(order.status) && count == before.openOrderCount - 1
+            && (!("capacity" in before) || oldOrder.status != "ACCEPTED"
+              || order.status != "CANCELLED"
+              || after.acceptedOrderCount == before.acceptedOrderCount - 1)));
+    }
+
+    // The witness binds the counter step to [orderId], so one step cannot cover a batch of orders.
+    function movesAcceptedOrderCount(tripId, orderId, delta) {
+      let path = /databases/$(database)/documents/trips/$(tripId);
+      let before = get(path).data;
+      return before.ownerId == request.auth.uid
+        && (!("capacity" in before)
+          || (getAfter(orderCounterWitness(tripId)).data.lastOrderId == orderId
+            && getAfter(path).data.acceptedOrderCount == before.acceptedOrderCount + delta));
+    }
+
+    function isAcceptedOrderCountMove(tripId, orderId, before, after) {
+      let orderPath = /databases/$(database)/documents/orders/$(orderId);
+      let oldOrder = get(orderPath).data;
+      let order = getAfter(orderPath).data;
+      return "capacity" in before
+        && order.tripId == tripId
+        && ((oldOrder.status == "PENDING" && order.status == "ACCEPTED"
+              && before.status == "PUBLISHED"
+              && after.acceptedOrderCount == before.acceptedOrderCount + 1
+              && after.acceptedOrderCount <= before.capacity)
+          || (oldOrder.status == "ACCEPTED" && order.status == "CANCELLED"
+              && after.acceptedOrderCount == before.acceptedOrderCount - 1
+              && after.acceptedOrderCount >= 0));
     }
 
     match /tripOrderCounterWrites/{tripId} {
       allow create, update: if isCampusVerified()
         && request.resource.data.keys().hasOnly(["lastOrderId"])
-        && isOpenOrderCountMove(tripId, request.resource.data.lastOrderId);
+        && request.resource.data.lastOrderId is string
+        && request.resource.data.lastOrderId.matches('[^/]+')
+        // Cheap party guard; the trip and order rules validate the counter move itself.
+        && (get(/databases/$(database)/documents/trips/$(tripId)).data.ownerId == request.auth.uid
+          || (getAfter(/databases/$(database)/documents/orders/$(request.resource.data.lastOrderId))
+              .data.requesterId == request.auth.uid
+            && getAfter(/databases/$(database)/documents/orders/$(request.resource.data.lastOrderId))
+              .data.tripId == tripId));
       allow read, delete: if false;
     }
 
@@ -234,7 +284,25 @@ service cloud.firestore {
 
       allow update: if isCampusVerified()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["openOrderCount"])
-        && isOpenOrderCountMove(tripId, getAfter(orderCounterWitness(tripId)).data.lastOrderId);
+        && isOpenOrderCountMove(tripId, getAfter(orderCounterWitness(tripId)).data.lastOrderId,
+          resource.data, request.resource.data);
+
+      allow update: if isCampusVerified()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["acceptedOrderCount"])
+        && isAcceptedOrderCountMove(tripId,
+          getAfter(orderCounterWitness(tripId)).data.lastOrderId,
+          resource.data, request.resource.data);
+
+      allow update: if isCampusVerified()
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(["openOrderCount", "acceptedOrderCount"])
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasAll(["openOrderCount", "acceptedOrderCount"])
+        && isOpenOrderCountMove(tripId, getAfter(orderCounterWitness(tripId)).data.lastOrderId,
+          resource.data, request.resource.data)
+        && isAcceptedOrderCountMove(tripId,
+          getAfter(orderCounterWitness(tripId)).data.lastOrderId,
+          resource.data, request.resource.data);
 
       // The app never deletes trips; deleting and recreating one would bypass the transitions and
       // strand its orders.
@@ -323,11 +391,12 @@ service cloud.firestore {
 
     function cancellationRefundMatchesAmount(orderId, refund, payment) {
       let path = /databases/$(database)/documents/orderSettlements/$(orderId);
-      return !existsAfter(path) ? refund.amountCents == payment.amountCents
-        : getAfter(path).data.status == "CONFIRMED"
-          && getAfter(path).data.capturedCents == payment.amountCents
-          && refund.amountCents == getAfter(path).data.finalAmountCents
-          && payment.amountCents == refund.amountCents + getAfter(path).data.refundedCents;
+      let settlement = getAfter(path);
+      return settlement == null ? refund.amountCents == payment.amountCents
+        : settlement.data.status == "CONFIRMED"
+          && settlement.data.capturedCents == payment.amountCents
+          && refund.amountCents == settlement.data.finalAmountCents
+          && payment.amountCents == refund.amountCents + settlement.data.refundedCents;
     }
 
     function refundMatchesPayment(orderId, refund, payment, order) {
@@ -344,6 +413,8 @@ service cloud.firestore {
     function paidCancellationAllowed(orderId, order) {
       let path = /databases/$(database)/documents/refunds/$(orderId);
       return hasNoPayment(orderId) ? !existsAfter(path)
+          && (order.status != "ACCEPTED" || !("paymentDueAt" in order)
+            || request.time < order.paymentDueAt)
         : existsAfter(path) && getAfter(path).data.status == "CONFIRMED"
           && refundMatchesPayment(orderId, getAfter(path).data,
             getAfter(/databases/$(database)/documents/payments/$(orderId)).data, order);
@@ -357,10 +428,16 @@ service cloud.firestore {
         .data.occurredAt + duration.value(10, 'm');
     }
 
-    function penaltyFreeCancellation(orderId) {
+    function isLateCancellation(orderId) {
       let path = /databases/$(database)/documents/orderEvents/$(orderId + "_ORDER_ACCEPTED");
-      return !exists(path) || (get(path).data.occurredAt <= request.time
-        && request.time < cancellationGraceEnds(orderId));
+      let payment = get(/databases/$(database)/documents/payments/$(orderId));
+      let paid = payment != null && payment.data.get("provider", "") == "stripe"
+        && payment.data.status == "CONFIRMED";
+      let refund = paid ? get(/databases/$(database)/documents/stripeRefunds/$(orderId)) : null;
+      let requestedAt = refund != null ? refund.data.get("cancellationRequestedAt", request.time) : request.time;
+      // Null means invalid evidence, never an early cancellation. Absence alone uses request.time.
+      return requestedAt is timestamp && requestedAt <= request.time
+        ? exists(path) && requestedAt >= cancellationGraceEnds(orderId) : null;
     }
 
     function reliabilityCountersIncrement(ownerId, completed) {
@@ -391,14 +468,15 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/trips/$(before.tripId)).data.ownerId == ownerId
         && request.auth.uid == (completed ? before.requesterId : ownerId)
         && (completed || (before.status == "ACCEPTED" && after.status == "CANCELLED"
-          && request.time >= cancellationGraceEnds(orderId)))
+          && isLateCancellation(orderId) == true))
         && witness.keys().hasAll(["lastOrderId"]) && witness.keys().hasOnly(["lastOrderId"])
         && witness.lastOrderId == orderId && reliabilityCountersIncrement(ownerId, completed);
     }
 
     function recordsReliability(orderId, order, completed) {
       let owner = get(/databases/$(database)/documents/trips/$(order.tripId)).data.ownerId;
-      return getAfter(/databases/$(database)/documents/reliabilitySummaryWrites/$(owner)).data.lastOrderId == orderId
+      let witness = getAfter(/databases/$(database)/documents/reliabilitySummaryWrites/$(owner));
+      return witness != null && witness.data.lastOrderId == orderId
         && reliabilityCountersIncrement(owner, completed);
     }
 
@@ -529,7 +607,36 @@ service cloud.firestore {
       // Queries must filter by requesterId == uid, or by a tripId the caller owns (#147).
       allow list: if isAuthenticated()
         && (resource.data.requesterId == request.auth.uid || ownsOrderTrip(resource.data));
+
+      // Keep acceptance below the rules expression limit while preserving the same atomic checks.
       allow update: if isCampusVerified()
+        && resource.data.status == "PENDING"
+        && request.resource.data.status == "ACCEPTED"
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status"])
+        && resource.data.requesterId != request.auth.uid
+        && !stripeCheckoutRequired()
+        && !existsAfter(/databases/$(database)/documents/refunds/$(orderId))
+        && !exists(/databases/$(database)/documents/orderOffers/$(orderId))
+        && movesAcceptedOrderCount(resource.data.tripId, orderId, 1)
+        && hasOrderEvent(orderId, "ORDER_ACCEPTED", resource.data.requesterId);
+
+      // Keep paid owner cancellation within the rules expression budget.
+      allow update: if resource.data.status == "ACCEPTED"
+        && request.resource.data.status == "CANCELLED"
+        && isCampusVerified() && ownsOrderTrip(resource.data)
+        && resource.data.requesterId != request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status"])
+        && paidCancellationAllowed(orderId, resource.data)
+        && movesOpenOrderCount(resource.data.tripId, orderId, -1)
+        && hasCancellationEvents(orderId, resource.data)
+        && (recordsReliability(orderId, resource.data, false)
+          || (isLateCancellation(orderId) == false
+            && (!exists(/databases/$(database)/documents/orderEvents/$(orderId + "_ORDER_ACCEPTED"))
+              || get(/databases/$(database)/documents/orderEvents/$(orderId + "_ORDER_ACCEPTED")).data.occurredAt <= request.time)));
+
+      allow update: if isCampusVerified()
+        && !(resource.data.status == "PENDING" && request.resource.data.status == "ACCEPTED")
+        && !(resource.data.status == "ACCEPTED" && request.resource.data.status == "CANCELLED")
         && (request.resource.data.status != "REJECTED" || hasNoPayment(orderId))
         && (request.resource.data.status != "READY_FOR_HANDOFF"
           || ((!stripeCheckoutRequired() || resource.data.get("paymentProvider", "") == "stripe")
@@ -544,17 +651,12 @@ service cloud.firestore {
         && ((ownsOrderTrip(resource.data)
               && resource.data.requesterId != request.auth.uid
               && ((resource.data.status == "PENDING"
-                    && (request.resource.data.status == "REJECTED"
-                      || (request.resource.data.status == "ACCEPTED" && !stripeCheckoutRequired()))
+                    && request.resource.data.status == "REJECTED"
                     && !exists(/databases/$(database)/documents/orderOffers/$(orderId))
                     && hasOrderEvent(orderId, "ORDER_" + request.resource.data.status, resource.data.requesterId))
                   || (resource.data.status == "ACCEPTED"
                     && request.resource.data.status == "READY_FOR_HANDOFF"
-                    && hasOrderEvent(orderId, "ORDER_READY_FOR_HANDOFF", resource.data.requesterId))
-                  // Commando cancellation (#388) publishes its trusted cancellation time.
-                  || (resource.data.status == "ACCEPTED"
-                    && request.resource.data.status == "CANCELLED"
-                    && (penaltyFreeCancellation(orderId) || recordsReliability(orderId, resource.data, false)))))
+                    && hasOrderEvent(orderId, "ORDER_READY_FOR_HANDOFF", resource.data.requesterId))))
             || (resource.data.status == "PENDING"
               && resource.data.requesterId == request.auth.uid
               && request.resource.data.status == "CANCELLED")
@@ -694,19 +796,23 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/trips/$(tripId)).data.ownerId == request.auth.uid;
     }
 
-    // One document per checked product, so progress is as unbounded as the trip's orders.
-    // Unchecking deletes the document. The key is the SHA-256 of the product ID, which may
-    // contain characters that document IDs cannot; one product has exactly one document.
+    // Legacy per-product progress (#193), replaced by lineGroups (#593). The app no longer reads
+    // it, so it stays readable to the owner but nobody can write it.
     match /shoppingChecklists/{tripId}/items/{key} {
-      allow read, delete: if isAuthenticated() && ownsTrip(tripId);
-      allow create, update: if isCampusVerified() && ownsTrip(tripId)
-        && request.resource.data.keys().hasAll(["productId", "quantity", "updatedAt"])
-        && request.resource.data.keys().hasOnly(["productId", "quantity", "updatedAt"])
-        && request.resource.data.productId is string
-        && key == hashing.sha256(request.resource.data.productId).toHexString().lower()
-        && request.resource.data.quantity is int
-        && request.resource.data.quantity > 0
-        && request.resource.data.updatedAt == request.time;
+      allow read: if isAuthenticated() && ownsTrip(tripId);
+      allow write: if false;
+    }
+
+    // #593: trusted callable writes per-order-line progress. Direct client writes are denied so a
+    // grouped toggle is not constrained by Rules document-access calls and cannot forge paid lines.
+    match /shoppingChecklists/{tripId}/lineGroups/{key} {
+      allow get, list: if isAuthenticated() && ownsTrip(tripId);
+      allow create, update, delete: if false;
+    }
+
+    // Durable idempotency receipts are backend-only and may contain another requester's order ID.
+    match /shoppingChecklists/{tripId}/operations/{operationId} {
+      allow read, write: if false;
     }
 
     // Grocery substitutions (#490), AI assistance: Claude Code. Only the order's requester and
@@ -784,6 +890,44 @@ service cloud.firestore {
         && request.resource.data.preference in ["ASK_ME", "SKIP"]
         && request.resource.data.updatedAt == request.time;
       allow delete: if false;
+    }
+
+    // One receipt per order; repeating an upload replaces the same document. Participant-only
+    // reads remain available after delivery. 204800 is the existing shared photo limit.
+    match /orders/{orderId}/receipts/{receiptId} {
+      allow get: if receiptId == "current" && substitutionParticipant(orderId);
+      allow create, update: if receiptId == "current" && isCampusVerified()
+        && ownsOrderTrip(substitutionOrder(orderId))
+        && substitutionOrder(orderId).requesterId != request.auth.uid
+        && substitutionOrder(orderId).status in ["ACCEPTED", "READY_FOR_HANDOFF"]
+        && request.resource.data.keys().hasAll(["tripId", "photo", "updatedAt"])
+        && request.resource.data.keys().hasOnly(["tripId", "photo", "updatedAt"])
+        && request.resource.data.tripId == substitutionOrder(orderId).tripId
+        && request.resource.data.photo is bytes
+        && request.resource.data.photo.size() > 0
+        && request.resource.data.photo.size() <= 204800
+        && request.resource.data.updatedAt == request.time;
+      allow list, delete: if false;
+    }
+
+    // Private handoff instructions (#557): only the order's participants, only while it is active.
+    // 200 mirrors MAX_HANDOFF_INSTRUCTIONS_LENGTH in model/HandoffDetails.kt; "" clears them.
+    function handoffActive(orderId) {
+      return substitutionOrder(orderId).status in ["ACCEPTED", "READY_FOR_HANDOFF"];
+    }
+
+    match /orders/{orderId}/handoff/{documentId} {
+      allow get: if documentId == "details"
+        && substitutionParticipant(orderId) && handoffActive(orderId);
+      allow create, update: if documentId == "details" && isCampusVerified()
+        && substitutionOrder(orderId).requesterId == request.auth.uid
+        && handoffActive(orderId)
+        && request.resource.data.keys().hasAll(["instructions", "updatedAt"])
+        && request.resource.data.keys().hasOnly(["instructions", "updatedAt"])
+        && request.resource.data.instructions is string
+        && request.resource.data.instructions.size() <= 200
+        && request.resource.data.updatedAt == request.time;
+      allow list, delete: if false;
     }
 
     // REFERENCE_<key> is the requester's photo of the wanted item; REPLACEMENT_<key> is the
@@ -882,6 +1026,11 @@ service cloud.firestore {
     }
 
     // Trusted callable owns delivery writes and its atomic arrival event (#573).
+    match /orderProblems/{orderId} {
+      allow get: if substitutionParticipant(orderId);
+      allow list, write: if false;
+    }
+
     match /deliveryProgress/{orderId} {
       allow get: if substitutionParticipant(orderId);
       allow list, write: if false;

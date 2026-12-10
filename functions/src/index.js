@@ -4,10 +4,14 @@ const { getFirestore } = require("firebase-admin/firestore");
 const { defineSecret, defineString } = require("firebase-functions/params");
 const { HttpsError, onCall, onRequest } = require("firebase-functions/v2/https");
 const logger = require("firebase-functions/logger");
+const { onDocumentWritten } = require("firebase-functions/v2/firestore");
+const { reportOrderProblem, resolveOrderProblem } = require("./order-problems");
 const { updateDeliveryProgress } = require("./delivery-progress");
 const { negotiateOrder } = require("./order-negotiation");
+const { expireUnpaidOrder } = require("./order-expiry");
 const { createPaymentService } = require("./payment-service");
 const { createStripeProvider, verifyStripeEvent } = require("./stripe-provider");
+const { setShoppingChecklistPurchased } = require("./shopping-checklist");
 
 initializeApp();
 
@@ -48,9 +52,17 @@ function endpoint(handler, dependsOnStripe = true) {
   });
 }
 
+exports.reportOrderProblem = endpoint((_payments, uid, data) => reportOrderProblem(getFirestore(), uid, data), false);
+for (const [name, collection] of [["resolveProblemOnReceipt", "orders"], ["resolveProblemOnRefund", "refunds"], ["resolveProblemOnSettlement", "orderSettlements"]]) {
+  exports[name] = onDocumentWritten({ region, document: collection + "/{orderId}" },
+    (event) => resolveOrderProblem(getFirestore(), event.params.orderId));
+}
 exports.updateDeliveryProgress = endpoint((_payments, uid, data) => updateDeliveryProgress(getFirestore(), uid, data), false);
+exports.setShoppingChecklistPurchased = endpoint(
+  (_payments, uid, data) => setShoppingChecklistPurchased(getFirestore(), uid, data), false);
 exports.proposeOrderTerms = endpoint((_payments, uid, data) => negotiateOrder(getFirestore(), uid, data, "propose"), false);
 exports.respondToOrderTerms = endpoint((_payments, uid, data) => negotiateOrder(getFirestore(), uid, data, "respond"), false);
+exports.expireUnpaidOrder = endpoint((_payments, uid, data) => expireUnpaidOrder(getFirestore(), uid, onlyOrderId(data)), false);
 exports.startStripeOnboarding = endpoint((payments, uid, _data, email) => payments.startOnboarding(uid, email));
 exports.getStripeOnboardingStatus = endpoint((payments, uid) => payments.getOnboardingStatus(uid));
 exports.getStripeCheckoutOptions = endpoint(async (payments) => {
@@ -98,6 +110,7 @@ exports.stripePaymentWebhook = onRequest({ region, secrets: [stripeKey, signingS
     if (refundEvents.has(event.type)) {
       await payments.reconcileRefund(event.data.object);
       await payments.reconcileHandoffRefund(event.data.object);
+      await payments.reconcileLateRefund(event.data.object);
     } else await payments.reconcilePayment(event.data.object, true);
     return response.sendStatus(204);
   } catch (error) {

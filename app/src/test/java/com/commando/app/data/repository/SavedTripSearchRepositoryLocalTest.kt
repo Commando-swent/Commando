@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.test.core.app.ApplicationProvider
 import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.common.field
+import com.commando.app.data.repository.ratings.context
 import com.commando.app.data.repository.trips.SavedTripSearchRepositoryLocal
 import com.commando.app.data.repository.trips.TripError
 import com.commando.app.data.repository.trips.TripResult
@@ -190,6 +192,29 @@ class SavedTripSearchRepositoryLocalTest {
 
     assertEquals(RepositoryResult.Success(Unit), repository.renameSearch(first.id, "  Renamed  "))
     assertEquals(listOf(first.copy(name = "Renamed"), second), repo().getSavedSearches().ok())
+  }
+
+  @Test
+  fun aNameAlreadyUsedIsRefusedIgnoringCaseAndSpacesWithoutWriting() = runTest {
+    val repository = repo()
+    val coop = repository.saveSearch("Weekend Coop", custom).ok()
+    clock = t0.plusSeconds(1)
+    val other = repository.saveSearch("Other", TripSearchCriteria()).ok()
+    val stored = prefs.getString("alice", null)
+    val duplicate = RepositoryResult.Error(TripError.DuplicateName)
+
+    assertEquals(duplicate, repository.saveSearch("  weekend  coop ", custom))
+    assertEquals(duplicate, repository.saveSearch("WEEKEND \t COOP", TripSearchCriteria()))
+    assertEquals(duplicate, repository.renameSearch(other.id, "weekend Coop"))
+    assertEquals(stored, prefs.getString("alice", null))
+
+    // A preset may keep its own name with another case; another user may reuse the name.
+    assertEquals(RepositoryResult.Success(Unit), repository.renameSearch(coop.id, "WEEKEND COOP"))
+    assertEquals("WEEKEND COOP", repo().getSavedSearches().ok().first().name)
+    // The space between words counts: removing it gives another name.
+    assertEquals("WeekendCoop", repository.saveSearch("WeekendCoop", custom).ok().name)
+    uid = "bob"
+    assertEquals("Weekend Coop", repository.saveSearch("Weekend Coop", custom).ok().name)
   }
 
   @Test

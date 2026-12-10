@@ -14,6 +14,7 @@ import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.orders.FakeOrderRepository
 import com.commando.app.data.repository.orders.OrderResult
 import com.commando.app.data.repository.ratings.FakeRatingRepository
+import com.commando.app.data.repository.ratings.context
 import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.*
 import com.commando.app.model.authentication.FakeAuthRepository

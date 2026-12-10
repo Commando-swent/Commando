@@ -14,6 +14,7 @@ import com.commando.app.data.repository.*
 import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.data.repository.orders.OrderRepositoryFirestore
+import com.commando.app.data.repository.ratings.context
 import com.commando.app.data.repository.trips.TripRepositoryFirestore
 import com.commando.app.model.*
 import com.commando.app.model.authentication.AuthRepositoryFirebase

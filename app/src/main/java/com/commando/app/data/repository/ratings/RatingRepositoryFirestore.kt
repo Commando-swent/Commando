@@ -111,7 +111,8 @@ internal constructor(
   override suspend fun getRatingSummary(commandoId: String): RatingResult<RatingSummary> =
       session { _, _ ->
         requireRating(commandoId.isDocumentId())
-        val (count, total) = source.get(SUMMARIES, commandoId).summary(commandoId)
+        val (count, total) =
+            source.transaction { it.get(SUMMARIES, commandoId) }.summary(commandoId)
         RatingSummary(commandoId, count, if (count == 0) null else total.toDouble() / count)
       }
 

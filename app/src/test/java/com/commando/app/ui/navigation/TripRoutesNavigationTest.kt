@@ -78,7 +78,12 @@ class TripRoutesNavigationTest {
           time,
           "alice",
       )
-  private val coop = migros.copy(id = "coop", store = Location("Coop Renens", 46.53, 6.64))
+  private val coop =
+      migros.copy(
+          id = "coop",
+          store = Location("Coop Renens", 46.53, 6.64),
+          storeIds = listOf("coop"),
+      )
   // Same chain as the preset, but over 1 km from CE building, so only the point hides it.
   private val farCoop = coop.copy(id = "far-coop", handoffLocation = Location("Far", 46.53, 6.58))
   private val carolsCoop = coop.copy(id = "carols-coop", ownerId = "carol")
@@ -453,7 +458,10 @@ class TripRoutesNavigationTest {
     click(HomeTestTags.TRIP_ACTION)
     click(CreateTripScreenTestTags.STORE_FIELD)
     click(CreateTripScreenTestTags.locationOption("Coop Ecublens"))
-    click(CreateTripScreenTestTags.HANDOFF_LOCATION_FIELD)
+    compose
+        .onNodeWithTag(CreateTripScreenTestTags.HANDOFF_LOCATION_FIELD)
+        .performScrollTo()
+        .performClick()
     click(CreateTripScreenTestTags.locationOption("CE building"))
     click(CreateTripScreenTestTags.DATE_FIELD)
     // Any day of next month is in the future; the default 12:00 time is then valid too.
@@ -462,6 +470,10 @@ class TripRoutesNavigationTest {
     confirmDialog()
     click(CreateTripScreenTestTags.TIME_FIELD)
     confirmDialog()
+    compose
+        .onNodeWithTag(CreateTripScreenTestTags.CAPACITY_FIELD)
+        .performScrollTo()
+        .performTextInput("1")
     click(CreateTripScreenTestTags.PUBLISH_BUTTON)
     compose.onNodeWithText(string(R.string.create_trip_published)).assertExists()
     // Virtual time: Home is reached once the short confirmation snackbar has timed out.

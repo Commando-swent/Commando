@@ -2,6 +2,7 @@ package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex. Scripted transport; not a two-account device journey.
 import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.common.field
 import com.commando.app.data.repository.orders.FirebaseNegotiationSource
 import com.commando.app.data.repository.orders.NegotiationSource
 import com.commando.app.data.repository.orders.OrderError
@@ -174,6 +175,18 @@ class OrderNegotiationRepositoryFirestoreTest {
   }
 
   @Test
+  fun initialOfferUsesTheTripReturnTimeLikeTheServer() {
+    val returnAt = initial.trip.scheduledAt.plusSeconds(5_400)
+    val trip = initial.trip.copy(returnAt = returnAt)
+    assertEquals(returnAt, decodeNegotiation(initial.order, trip, null, null)!!.offer.terms.at)
+    val legacy = initial.trip.copy(returnAt = null)
+    assertEquals(
+        legacy.scheduledAt,
+        decodeNegotiation(initial.order, legacy, null, null)!!.offer.terms.at,
+    )
+  }
+
+  @Test
   fun counterofferKeepsPersistedTerms() {
     val offer = offer(1L, initial.trip.ownerId)
     assertEquals(
@@ -317,6 +330,7 @@ class OrderNegotiationRepositoryFirestoreTest {
             FirebaseFunctionsException.Code.NOT_FOUND to OrderError.NotFound,
             FirebaseFunctionsException.Code.INVALID_ARGUMENT to OrderError.InvalidData,
             FirebaseFunctionsException.Code.FAILED_PRECONDITION to OrderError.InvalidData,
+            FirebaseFunctionsException.Code.RESOURCE_EXHAUSTED to OrderError.TripFull,
         )
     for ((code, error) in cases) {
       response = { throw functionFailure(code) }

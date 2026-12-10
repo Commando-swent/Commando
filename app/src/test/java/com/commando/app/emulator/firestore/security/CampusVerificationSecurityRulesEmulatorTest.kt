@@ -13,7 +13,6 @@ import com.google.firebase.Timestamp
 import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.Source
-import java.security.MessageDigest
 import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.tasks.await
@@ -64,7 +63,7 @@ class CampusVerificationSecurityRulesEmulatorTest {
     }
   }
 
-  /** Covers trips, orders, chat, payments, positions, checklists and profile/preferences writes. */
+  /** Covers trips, orders, chat, payments, positions and profile/preferences writes. */
   @Test
   fun coreWritesNeedAVerifiedExactCampusEmail() = runTest {
     val clients = listOf("campus", "unverified", "gmail", "sub", "suffix", "prefix")
@@ -146,16 +145,6 @@ class CampusVerificationSecurityRulesEmulatorTest {
                           .commit()
                           .await()
                     },
-                "checklist item" to
-                    {
-                      val key =
-                          MessageDigest.getInstance("SHA-256")
-                              .digest("milk".toByteArray())
-                              .joinToString("") { "%02x".format(it) }
-                      db.document("shoppingChecklists/$own/items/$key")
-                          .set(mapOf("productId" to "milk", "quantity" to 1, "updatedAt" to now))
-                          .await()
-                    },
                 "notification preferences" to
                     {
                       db.document("users/$uid/notificationPreferences/settings")
@@ -212,14 +201,18 @@ class CampusVerificationSecurityRulesEmulatorTest {
   }
 
   private fun trip(ownerId: String, status: String): Map<String, Any> {
-    val place = mapOf("name" to "EPFL", "latitude" to 46.5, "longitude" to 6.5)
+    val place = mapOf("name" to "Migros EPFL", "latitude" to 46.5, "longitude" to 6.5)
     val now = Timestamp.now()
     return mapOf(
         "ownerId" to ownerId,
         "store" to place,
+        "storeIds" to listOf("migros"),
+        "capacity" to 10,
+        "acceptedOrderCount" to 0,
         "handoffLocation" to place,
         "status" to status,
         "scheduledAt" to Timestamp(now.seconds + 3600, 0),
+        "returnAt" to Timestamp(now.seconds + 7200, 0),
         "createdAt" to now,
         "updatedAt" to now,
         "openOrderCount" to 0,
@@ -227,7 +220,7 @@ class CampusVerificationSecurityRulesEmulatorTest {
   }
 
   private val location = Location("Migros EPFL", 46.52, 6.57)
-  private val newTrip = NewTrip(location, Instant.now().plusSeconds(3600), location)
+  private val newTrip = NewTrip(location, Instant.now().plusSeconds(3600), location, capacity = 10)
 
   private fun trips(client: EmulatorClient) =
       TripRepositoryFirestore(AuthRepositoryFirebase(client.auth), client.firestore)

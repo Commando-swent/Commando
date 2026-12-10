@@ -1,9 +1,12 @@
 package com.commando.app.ui.orders
 
 // AI assistance: OpenAI Codex (cancellation regression tests).
-// AI assistance: Claude Code.
+// AI assistance: Claude Code (offline copy tests, #621).
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.commando.app.data.repository.orders.OrderError
@@ -165,5 +168,30 @@ class IncomingOrdersScreenTest {
     compose.onNodeWithText("Something went wrong while loading the orders.").assertIsDisplayed()
     compose.onNodeWithTag(IncomingOrdersTestTags.RETRY).performClick()
     compose.runOnIdle { assertEquals(1, retries) }
+  }
+
+  @Test
+  fun sessionCopyIsMarkedNotCurrentAndOfflineWithoutCopySaysSo() {
+    var state by
+        mutableStateOf<IncomingOrdersUiState>(
+            IncomingOrdersUiState.Content(listOf(IncomingOrderRow(pending)), confirmedAt = time)
+        )
+    compose.setContent { MaterialTheme { IncomingOrdersScreen(state, {}, {}) } }
+    compose.onNodeWithText("Saved copy", substring = true).assertIsDisplayed()
+    card(pending).assertIsDisplayed()
+
+    state = IncomingOrdersUiState.Content(emptyList(), confirmedAt = time)
+    // The same empty card as online, with its Refresh, under the saved-copy label.
+    compose.onNodeWithTag(IncomingOrdersTestTags.EMPTY).assertIsDisplayed()
+    compose.onNodeWithText("No orders on this trip yet.").assertIsDisplayed()
+    compose.onNodeWithText("Saved copy", substring = true).assertIsDisplayed()
+    compose.onNodeWithTag(IncomingOrdersTestTags.REFRESH).assertIsDisplayed()
+
+    state = IncomingOrdersUiState.OfflineUnavailable
+    compose
+        .onNodeWithTag(IncomingOrdersTestTags.OFFLINE)
+        .assertIsDisplayed()
+        .assert(hasText("No saved copy is available offline."))
+    compose.onNodeWithText("Saved copy", substring = true).assertDoesNotExist()
   }
 }

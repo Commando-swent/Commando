@@ -1,15 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="create_trip_store_label">Store</string>
+    <string name="create_trip_store_label">Stores</string>
     <string name="create_trip_store_placeholder">Select a store</string>
-    <string name="create_trip_store_helper">Where you\'ll do the shopping on this run.</string>
+    <string name="create_trip_store_helper">Catalogue stores visited on this run.</string>
     <string name="create_trip_date_label">Date</string>
     <string name="create_trip_date_placeholder">Select date</string>
     <string name="create_trip_date_helper">Today or later</string>
     <string name="create_trip_time_label">Shopping time</string>
     <string name="create_trip_time_placeholder">Select time</string>
     <string name="create_trip_time_helper">Must be in the future</string>
-    <string name="create_trip_handoff_label">Handoff location</string>
+    <string name="create_trip_return_time_label">Return time</string>
+    <string name="create_trip_return_helper">Default handoff time; each order can negotiate another.</string>
+    <string name="create_trip_capacity_label">Order capacity</string>
+    <string name="create_trip_capacity_helper">Maximum number of accepted orders.</string>
+    <string name="create_trip_handoff_label">Return location</string>
     <string name="create_trip_handoff_placeholder">Select a meeting point</string>
     <string name="create_trip_handoff_helper">Where requesters meet you to collect their groceries.</string>
     <string name="create_trip_error_store_required">Choose a store.</string>
@@ -17,6 +21,9 @@
     <string name="create_trip_error_date_in_past">Choose today or a later date.</string>
     <string name="create_trip_error_time_required">Choose a time.</string>
     <string name="create_trip_error_time_in_past">That time has already passed.</string>
+    <string name="create_trip_error_return_time_required">Choose a return time.</string>
+    <string name="create_trip_error_return_after_departure">Return must be after the shopping time.</string>
+    <string name="create_trip_error_capacity">Enter a capacity of at least one order.</string>
     <string name="create_trip_error_handoff_required">Choose where you will hand over the groceries.</string>
 
     <string name="create_trip_dialog_ok">OK</string>
@@ -40,4 +47,8 @@
     <string name="create_trip_date_today">Today, %1$s</string>
     <string name="create_trip_date_tomorrow">Tomorrow, %1$s</string>
     <string name="create_trip_published">Trip published</string>
+    <string name="create_trip_overlap_title">You already have a trip at this time</string>
+    <string name="create_trip_overlap_message">This trip overlaps another trip you have published. You can publish it anyway or go back and change it.</string>
+    <string name="create_trip_overlap_publish_anyway">Publish anyway</string>
+    <string name="create_trip_overlap_go_back">Go back</string>
 </resources>

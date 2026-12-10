@@ -3,6 +3,7 @@ package com.commando.app.emulator.firestore.security
 // AI assistance: Claude Code (#449); OpenAI Codex for notification safeguards (#509).
 import com.commando.app.data.repository.*
 import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.common.field
 import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.data.repository.orders.OrderRepositoryFirestore
 import com.commando.app.data.repository.orders.OrderResult
@@ -14,6 +15,7 @@ import com.commando.app.data.repository.payments.PaymentRepository
 import com.commando.app.data.repository.payments.PaymentRepositoryFirestore
 import com.commando.app.data.repository.payments.TransactionalPaymentRepository
 import com.commando.app.data.repository.payments.firestoreFields
+import com.commando.app.data.repository.ratings.summary
 import com.commando.app.model.*
 import com.commando.app.testing.PaymentFixtures
 import com.google.firebase.Timestamp
@@ -685,14 +687,17 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
                 "termsRevision" to order.revision.toLong(),
                 "capturedCents" to order.totalCents,
                 "finalAmountCents" to order.totalCents - 25,
-                "refundedCents" to 25L,
+                "refundedCents" to 0L,
             ),
         )
         assertEquals(
             null,
             (repo(owner).getPayment(order.id) as RepositoryResult.Success).data!!.finalAmountCents,
         )
-        updateDocumentAsOwner("orderSettlements/${order.id}", mapOf("status" to "CONFIRMED"))
+        updateDocumentAsOwner(
+            "orderSettlements/${order.id}",
+            mapOf("status" to "CONFIRMED", "refundedCents" to 25L),
+        )
         val paid = (repo(owner).getPayment(order.id) as RepositoryResult.Success).data!!
         assertEquals(order.totalCents - 25, paid.finalAmountCents)
         val settlementPath = "orderSettlements/${order.id}"

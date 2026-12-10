@@ -17,11 +17,13 @@ import com.commando.app.data.repository.orders.isValid
 import com.commando.app.model.Location
 import com.commando.app.model.NewTrip
 import com.commando.app.model.OrderStatus
+import com.commando.app.model.SUPPORTED_STORE_IDS
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
 import com.commando.app.model.TripTransition
 import com.commando.app.model.authentication.AuthRepository
 import com.commando.app.model.blocksTripCompletion
+import com.commando.app.model.storeIdFor
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -75,7 +77,7 @@ internal constructor(
 
   override suspend fun publishTrip(tripId: String, newTrip: NewTrip): TripResult<Trip> {
     val creationTime = now()
-    if (!tripId.isDocumentId() || !newTrip.store.isValid() || !newTrip.handoffLocation.isValid()) {
+    if (!tripId.isDocumentId() || !newTrip.isValid()) {
       return RepositoryResult.Error(TripError.InvalidData)
     }
 
@@ -409,13 +411,27 @@ private fun NewTrip.toFirestoreData(ownerId: String, creationTime: Instant): Map
     mapOf(
         FIELD_OWNER_ID to ownerId,
         FIELD_STORE to store.toFirestoreData(),
+        FIELD_STORE_IDS to storeIds,
+        FIELD_CAPACITY to capacity.toLong(),
+        FIELD_ACCEPTED_ORDER_COUNT to 0L,
         FIELD_SCHEDULED_AT to scheduledAt.toTimestamp(),
+        FIELD_RETURN_AT to returnAt.toTimestamp(),
         FIELD_HANDOFF_LOCATION to handoffLocation.toFirestoreData(),
         FIELD_STATUS to TripStatus.PUBLISHED.name,
         FIELD_CREATED_AT to creationTime.toTimestamp(),
         FIELD_UPDATED_AT to creationTime.toTimestamp(),
         FIELD_OPEN_ORDER_COUNT to 0L,
     )
+
+private fun NewTrip.isValid(): Boolean =
+    store.isValid() &&
+        handoffLocation.isValid() &&
+        storeIds.isNotEmpty() &&
+        storeIds.distinct().size == storeIds.size &&
+        storeIds.all { it in SUPPORTED_STORE_IDS } &&
+        storeIds.first() == storeIdFor(store.name) &&
+        capacity > 0 &&
+        returnAt > scheduledAt
 
 private fun Location.toFirestoreData(): Map<String, Any> =
     mapOf(
@@ -433,10 +449,35 @@ internal fun TripFirestoreDocument.toTrip(): Trip? {
   val status = TripStatus.entries.firstOrNull { it.name == statusName } ?: return null
   val createdAt = data[FIELD_CREATED_AT].toInstant() ?: return null
   val updatedAt = data[FIELD_UPDATED_AT].toInstant() ?: return null
+  val hasCapacityContract =
+      listOf(FIELD_STORE_IDS, FIELD_CAPACITY, FIELD_ACCEPTED_ORDER_COUNT, FIELD_RETURN_AT)
+          .any(data::containsKey)
+  val storeIds =
+      if (hasCapacityContract) {
+        data.field<List<*>>(FIELD_STORE_IDS)?.map { it as? String ?: return null } ?: return null
+      } else {
+        listOfNotNull(storeIdFor(store.name))
+      }
+  val capacity =
+      if (hasCapacityContract) data[FIELD_CAPACITY].toPositiveInt() ?: return null else null
+  val acceptedOrderCount =
+      if (hasCapacityContract) data[FIELD_ACCEPTED_ORDER_COUNT].toNonNegativeInt() ?: return null
+      else 0
+  val returnAt = if (hasCapacityContract) data[FIELD_RETURN_AT].toInstant() ?: return null else null
 
   if (id.isBlank() || ownerId.isBlank() || !store.isValid() || !handoffLocation.isValid()) {
     return null
   }
+  if (
+      hasCapacityContract &&
+          (storeIds.isEmpty() ||
+              storeIds.distinct().size != storeIds.size ||
+              storeIds.any { it !in SUPPORTED_STORE_IDS } ||
+              storeIds.first() != storeIdFor(store.name) ||
+              acceptedOrderCount > capacity!! ||
+              returnAt!! <= scheduledAt)
+  )
+      return null
 
   return Trip(
       id = id,
@@ -447,8 +488,21 @@ internal fun TripFirestoreDocument.toTrip(): Trip? {
       status = status,
       createdAt = createdAt,
       updatedAt = updatedAt,
+      storeIds = storeIds,
+      capacity = capacity,
+      acceptedOrderCount = acceptedOrderCount,
+      returnAt = returnAt,
   )
 }
+
+private fun Any?.toPositiveInt(): Int? = toNonNegativeInt()?.takeIf { it > 0 }
+
+private fun Any?.toNonNegativeInt(): Int? =
+    when (this) {
+      is Int -> takeIf { it >= 0 }
+      is Long -> takeIf { it in 0..Int.MAX_VALUE.toLong() }?.toInt()
+      else -> null
+    }
 
 private fun Any?.toLocation(): Location? {
   val data = this as? Map<*, *> ?: return null
@@ -502,6 +556,7 @@ private fun FirestoreFailure.toTripError(notFoundError: TripError): TripError =
 internal const val TRIPS_COLLECTION = "trips"
 /** Open orders of a trip, kept by the order writes and checked by the rules (#449). */
 internal const val FIELD_OPEN_ORDER_COUNT = "openOrderCount"
+internal const val FIELD_ACCEPTED_ORDER_COUNT = "acceptedOrderCount"
 /** Private witness naming the order that last moved a trip's [FIELD_OPEN_ORDER_COUNT]. */
 internal const val ORDER_COUNTER_WRITES_COLLECTION = "tripOrderCounterWrites"
 internal const val FIELD_LAST_ORDER_ID = "lastOrderId"
@@ -509,7 +564,10 @@ private const val ORDERS_COLLECTION = "orders"
 private const val FIELD_ORDER_TRIP_ID = "tripId"
 private const val FIELD_OWNER_ID = "ownerId"
 private const val FIELD_STORE = "store"
+private const val FIELD_STORE_IDS = "storeIds"
+private const val FIELD_CAPACITY = "capacity"
 private const val FIELD_SCHEDULED_AT = "scheduledAt"
+private const val FIELD_RETURN_AT = "returnAt"
 private const val FIELD_HANDOFF_LOCATION = "handoffLocation"
 private const val FIELD_STATUS = "status"
 private const val FIELD_CREATED_AT = "createdAt"

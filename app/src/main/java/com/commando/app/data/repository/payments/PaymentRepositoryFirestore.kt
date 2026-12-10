@@ -110,10 +110,10 @@ internal fun FirestoreDocument.toPayment() =
         data.field<String>("provider"),
     )
 
-/** Adds a confirmed settlement only after validating the capture, revision and refund balance. */
+/** Reads all settlement outcomes; the lifecycle's final amount stays absent until confirmation. */
 internal fun Payment.withSettlement(order: Order, settlement: FirestoreDocument?): Payment {
   val fields = settlement?.data ?: return this
-  if (fields.field<String>("status") != "CONFIRMED") return this
+  val settlementStatus = fields.paymentEnum<RefundStatus>("status")
   val final = fields.paymentField<Long>("finalAmountCents")
   val refunded = fields.paymentField<Long>("refundedCents")
   requirePayment(
@@ -122,9 +122,13 @@ internal fun Payment.withSettlement(order: Order, settlement: FirestoreDocument?
           fields.paymentField<Long>("termsRevision") == order.revision.toLong() &&
           fields.paymentField<Long>("capturedCents") == amountCents &&
           final in 0..amountCents &&
-          refunded == amountCents - final
+          if (settlementStatus == RefundStatus.CONFIRMED) refunded == amountCents - final
+          else refunded == 0L
   )
-  return copy(finalAmountCents = final)
+  return copy(
+      finalAmountCents = final.takeIf { settlementStatus == RefundStatus.CONFIRMED },
+      settlement = FinalSettlement(final, refunded, settlementStatus),
+  )
 }
 
 internal fun Payment.firestoreFields(): Map<String, Any> =

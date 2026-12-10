@@ -491,16 +491,20 @@ class CommandoPositionSecurityRulesEmulatorTest {
 
   private suspend fun trip(owner: EmulatorClient): String {
     val now = Instant.now()
-    val location = mapOf("name" to "EPFL", "latitude" to 46.52, "longitude" to 6.56)
+    val location = mapOf("name" to "Migros EPFL", "latitude" to 46.52, "longitude" to 6.56)
     return owner.firestore
         .collection("trips")
         .add(
             mapOf(
                 "ownerId" to owner.auth.currentUser!!.uid,
                 "store" to location,
+                "storeIds" to listOf("migros"),
+                "capacity" to 10,
+                "acceptedOrderCount" to 0,
                 "handoffLocation" to location,
                 "status" to "PUBLISHED",
                 "scheduledAt" to Timestamp(now.plusSeconds(3600)),
+                "returnAt" to Timestamp(now.plusSeconds(7200)),
                 "createdAt" to Timestamp(now),
                 "updatedAt" to Timestamp(now),
                 "openOrderCount" to 0,

@@ -5,6 +5,7 @@ const { requireCondition, validDocumentId } = require("./payment-contract");
 const maxInt = 2_147_483_647;
 const maxHandoffLocationLength = 1000;
 const maxTimestampMillis = 253402300799999;
+const paymentDeadlineDurationMs = 30 * 60_000;
 
 function isNonNegativeInt(value) {
   return Number.isInteger(value) && value >= 0 && value <= maxInt;
@@ -66,7 +67,7 @@ function currentOffer(order, trip, revision, persisted) {
   // A pending requester edit advances the order revision without rewriting the old offer.
   const offer = {
     revision, proposerId: order.requesterId, feeCents: order.commissionCents,
-    location: trip.handoffLocation?.name, at: trip.scheduledAt, status: "OPEN",
+    location: trip.handoffLocation?.name, at: trip.returnAt ?? trip.scheduledAt, status: "OPEN",
   };
   requireCondition(validTerms(offer), "failed-precondition", "Invalid initial order terms.");
   return offer;
@@ -125,7 +126,17 @@ async function negotiateOrder(db, uid, input, action) {
       const accepted = decision === "ACCEPT";
       const type = accepted ? "ORDER_ACCEPTED" : "ORDER_REJECTED";
       if (accepted) {
-        requireCondition(offer.at.toMillis() > Date.now(), "aborted", "The offer handoff has expired.");
+        if (trip.capacity !== undefined) {
+          requireCondition(Number.isSafeInteger(trip.capacity) && trip.capacity > 0 &&
+            Number.isSafeInteger(trip.acceptedOrderCount) && trip.acceptedOrderCount >= 0,
+          "failed-precondition", "Invalid trip capacity.");
+          requireCondition(trip.acceptedOrderCount < trip.capacity,
+            "resource-exhausted", "Trip is full.");
+          tx.update(tripDoc.ref, { acceptedOrderCount: FieldValue.increment(1) });
+        }
+        const acceptedAtMs = Date.now();
+        requireCondition(order.paymentDueAt === undefined, "failed-precondition", "The payment deadline is already set.");
+        requireCondition(offer.at.toMillis() > acceptedAtMs, "aborted", "The offer handoff has expired.");
         // A trip moved after the offer must not freeze a handoff that now precedes the trip.
         requireCondition(trip.scheduledAt instanceof Timestamp &&
           offer.at.toMillis() >= trip.scheduledAt.toMillis(), "aborted", "The offer handoff has expired.");
@@ -133,7 +144,8 @@ async function negotiateOrder(db, uid, input, action) {
           feeCents: offer.feeCents, location: offer.location, at: offer.at,
           totalCents: acceptedTotal(order, offer.feeCents) };
         tx.update(orderRef, { status: "ACCEPTED", commissionCents: offer.feeCents,
-          agreedTerms: agreement, paymentProvider: "stripe" });
+          agreedTerms: agreement, paymentProvider: "stripe",
+          paymentDueAt: Timestamp.fromMillis(acceptedAtMs + paymentDeadlineDurationMs) });
       } else {
         requireCondition(Number.isSafeInteger(trip.openOrderCount) && trip.openOrderCount > 0,
           "failed-precondition", "Invalid open-order count.");

@@ -3,12 +3,14 @@ package com.commando.app.data.repository.trips
 // AI assistance: Claude Code.
 import android.content.Context
 import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.ratings.context
 import com.commando.app.model.DeparturePeriod
 import com.commando.app.model.SavedTripSearch
 import com.commando.app.model.StoreFilter
 import com.commando.app.model.TripSearchCriteria
 import com.commando.app.model.TripSort
 import com.commando.app.model.normalizedSearchName
+import com.commando.app.model.sameSearchName
 import java.time.Instant
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -36,7 +38,7 @@ class SavedTripSearchRepositoryLocal(
 
   override suspend fun getSavedSearches(): TripResult<List<SavedTripSearch>> {
     val uid = currentUserId() ?: return RepositoryResult.Error(TripError.PermissionDenied)
-    return edit(uid) { it }
+    return edit(uid) { RepositoryResult.Success(it) }
   }
 
   override suspend fun saveSearch(
@@ -48,32 +50,44 @@ class SavedTripSearchRepositoryLocal(
     // Stored as epoch milliseconds, so the returned preset must equal the one read back.
     val createdAt = now().truncatedTo(ChronoUnit.MILLIS)
     val saved = SavedTripSearch(UUID.randomUUID().toString(), valid, criteria, createdAt)
-    return edit(uid) { it + saved }.map { saved }
+    return edit(uid) { searches ->
+          if (searches.any { sameSearchName(it.name, valid) }) DUPLICATE
+          else RepositoryResult.Success(searches + saved)
+        }
+        .map { saved }
   }
 
   override suspend fun renameSearch(id: String, name: String): TripResult<Unit> {
     val uid = currentUserId() ?: return RepositoryResult.Error(TripError.PermissionDenied)
     val valid = normalizedSearchName(name) ?: return RepositoryResult.Error(TripError.InvalidData)
     return edit(uid) { searches ->
-          if (searches.none { it.id == id }) return@edit null
-          searches.map { if (it.id == id) it.copy(name = valid) else it }
+          when {
+            searches.none { it.id == id } -> RepositoryResult.Error(TripError.NotFound)
+            // A preset may keep its own name with another case or spacing.
+            searches.any { it.id != id && sameSearchName(it.name, valid) } -> DUPLICATE
+            else ->
+                RepositoryResult.Success(
+                    searches.map { if (it.id == id) it.copy(name = valid) else it }
+                )
+          }
         }
         .map {}
   }
 
   override suspend fun deleteSearch(id: String): TripResult<Unit> {
     val uid = currentUserId() ?: return RepositoryResult.Error(TripError.PermissionDenied)
-    return edit(uid) { searches -> searches.filterNot { it.id == id } }.map {}
+    return edit(uid) { searches -> RepositoryResult.Success(searches.filterNot { it.id == id }) }
+        .map {}
   }
 
   /**
    * Reads [uid]'s list, applies [change] and stores the result when it differs. [uid] is the one
-   * operation's account: if the session changed meanwhile, nothing is read or written. A null
-   * result from [change] means the targeted preset does not exist.
+   * operation's account: if the session changed meanwhile, nothing is read or written. An error
+   * from [change] is returned as it is, and nothing is written.
    */
   private suspend fun edit(
       uid: String,
-      change: (List<SavedTripSearch>) -> List<SavedTripSearch>?,
+      change: (List<SavedTripSearch>) -> TripResult<List<SavedTripSearch>>,
   ): TripResult<List<SavedTripSearch>> =
       withContext(ioDispatcher) {
         // ponytail: one lock for all users; per-user locks if presets ever see real contention.
@@ -91,7 +105,10 @@ class SavedTripSearchRepositoryLocal(
               readSearches(stored)
                   ?: return@withContext RepositoryResult.Error(TripError.InvalidData)
           val updated =
-              change(current) ?: return@withContext RepositoryResult.Error(TripError.NotFound)
+              when (val changed = change(current)) {
+                is RepositoryResult.Success -> changed.data
+                is RepositoryResult.Error -> return@withContext changed
+              }
           // commit(), not apply(): success is only reported once the change is on disk.
           if (
               updated != current &&
@@ -106,6 +123,7 @@ class SavedTripSearchRepositoryLocal(
   private companion object {
     const val PREFERENCES = "saved_trip_searches"
     val LOCK = Any()
+    val DUPLICATE = RepositoryResult.Error(TripError.DuplicateName)
   }
 }
 

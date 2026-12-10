@@ -3,15 +3,18 @@ package com.commando.app.data.repository.trips
 // AI assistance: Claude Code for trip transitions (#233, #449) and idempotent publication
 // (#394); OpenAI Codex for live feeds.
 import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.common.field
 import com.commando.app.data.repository.common.isDocumentId
 import com.commando.app.data.repository.orders.isValid
 import com.commando.app.model.Location
 import com.commando.app.model.NewTrip
 import com.commando.app.model.OrderStatus
+import com.commando.app.model.SUPPORTED_STORE_IDS
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
 import com.commando.app.model.TripTransition
 import com.commando.app.model.blocksTripCompletion
+import com.commando.app.model.storeIdFor
 import java.time.Instant
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
@@ -67,6 +70,9 @@ class FakeTripRepository(
             status = TripStatus.PUBLISHED,
             createdAt = createdAt,
             updatedAt = createdAt,
+            storeIds = newTrip.storeIds,
+            capacity = newTrip.capacity,
+            returnAt = newTrip.returnAt,
         )
     trips[trip.id] = trip
     changes.value += 1
@@ -125,7 +131,15 @@ class FakeTripRepository(
   }
 
   private fun NewTrip.isValid(currentTime: Instant): Boolean =
-      store.isValid() && handoffLocation.isValid() && scheduledAt > currentTime
+      store.isValid() &&
+          handoffLocation.isValid() &&
+          scheduledAt > currentTime &&
+          storeIds.isNotEmpty() &&
+          storeIds.distinct().size == storeIds.size &&
+          storeIds.all { it in SUPPORTED_STORE_IDS } &&
+          storeIds.first() == storeIdFor(store.name) &&
+          capacity > 0 &&
+          returnAt > scheduledAt
 
   private fun Location.isValid(): Boolean =
       name.isNotBlank() &&

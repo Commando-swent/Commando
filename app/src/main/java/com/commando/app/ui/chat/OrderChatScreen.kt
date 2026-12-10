@@ -32,6 +32,7 @@ import com.commando.app.model.*
 import com.commando.app.ui.orders.OrderStatusBadge
 import com.commando.app.ui.orders.orderStatusLabel
 import com.commando.app.ui.theme.*
+import com.commando.app.ui.trips.localizedPlaceName
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -306,7 +307,10 @@ private fun ChatOrderContext(context: ChatContext, onInfo: () -> Unit) {
             style = MaterialTheme.typography.bodyMedium,
         )
         Text(
-            stringResource(R.string.order_handoff, context.trip.handoffLocation.name),
+            stringResource(
+                R.string.order_handoff,
+                localizedPlaceName(context.trip.handoffLocation),
+            ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

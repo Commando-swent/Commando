@@ -520,6 +520,7 @@ class TripDetailsScreenTest {
     )
     compose
         .onNodeWithText("Add items to this run")
+        .performScrollTo()
         .assertIsDisplayed()
         .assertIsNotEnabled()
         .performTouchInput { click() }

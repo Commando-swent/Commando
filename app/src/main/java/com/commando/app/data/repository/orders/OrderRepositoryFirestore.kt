@@ -8,6 +8,7 @@ import com.commando.app.data.cache.FirestoreWriteGate
 import com.commando.app.data.repository.common.FirestoreDocument
 import com.commando.app.data.repository.common.FirestoreFailure
 import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.common.field
 import com.commando.app.data.repository.common.isDocumentId
 import com.commando.app.data.repository.common.observeServerDocuments
 import com.commando.app.data.repository.common.requireServerConfirmation
@@ -15,8 +16,11 @@ import com.commando.app.data.repository.common.toFirestoreDocument
 import com.commando.app.data.repository.common.toFirestoreFailure
 import com.commando.app.data.repository.notifications.NotificationFirestoreData
 import com.commando.app.data.repository.payments.PaymentFailure
+import com.commando.app.data.repository.payments.firestoreFields
 import com.commando.app.data.repository.payments.toPayment
 import com.commando.app.data.repository.payments.withSettlement
+import com.commando.app.data.repository.ratings.context
+import com.commando.app.data.repository.trips.FIELD_ACCEPTED_ORDER_COUNT
 import com.commando.app.data.repository.trips.FIELD_LAST_ORDER_ID
 import com.commando.app.data.repository.trips.FIELD_OPEN_ORDER_COUNT
 import com.commando.app.data.repository.trips.ORDER_COUNTER_WRITES_COLLECTION
@@ -27,6 +31,7 @@ import com.commando.app.model.OrderDecision
 import com.commando.app.model.OrderDraft
 import com.commando.app.model.OrderStatus
 import com.commando.app.model.Payment
+import com.commando.app.model.TripStatus
 import com.commando.app.model.authorizesHandoff
 import com.commando.app.model.blocksTripCompletion
 import com.google.firebase.FirebaseApp
@@ -40,7 +45,8 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.Transaction
-import com.google.firebase.firestore.WriteBatch
+import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.functions.FirebaseFunctionsException
 import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -62,6 +68,12 @@ internal constructor(
     private val currentUserId: () -> String?,
     private val now: () -> Instant = Instant::now,
     private val newId: () -> String = { UUID.randomUUID().toString() },
+    private val expireOrder: suspend (String) -> Unit = { orderId ->
+      FirebaseFunctions.getInstance("europe-west6")
+          .getHttpsCallable("expireUnpaidOrder")
+          .call(mapOf("orderId" to orderId))
+          .await()
+    },
 ) : OrderRepository {
   constructor(
       currentUserId: () -> String?,
@@ -72,23 +84,26 @@ internal constructor(
   )
 
   private val submissions = Mutex()
-  private val pending = mutableMapOf<Pair<String, OrderDraft>, String>()
 
-  override suspend fun createOrder(draft: OrderDraft): OrderResult<Order> = submissions.withLock {
-    session { uid -> createForSession(draft, uid) }
-  }
+  override fun newOrderId() = newId()
 
-  private suspend fun createForSession(draft: OrderDraft, uid: String): OrderResult<Order> {
-    val input = draft.copy(items = ArrayList(draft.items))
-    if (!input.isValid() || !input.tripId.isDocumentId()) return failure(OrderError.InvalidData)
-    val key = uid to input
-    // Retain the ID across uncertain writes/confirmation failures, including cancellation.
-    pending[key]?.let { id ->
-      source.get(id)?.let { document ->
-        val result = decode(document)
-        if (result is RepositoryResult.Success && sameSession(uid)) pending.remove(key)
-        return result
+  override suspend fun createOrder(draft: OrderDraft, intentId: String?): OrderResult<Order> =
+      submissions.withLock {
+        session { uid -> createForSession(draft, intentId ?: newId(), uid) }
       }
+
+  private suspend fun createForSession(
+      draft: OrderDraft,
+      id: String,
+      uid: String,
+  ): OrderResult<Order> {
+    val input = draft.copy(items = ArrayList(draft.items))
+    if (!input.isValid() || !input.tripId.isDocumentId() || !id.isDocumentId()) {
+      return failure(OrderError.InvalidData)
+    }
+    // An earlier attempt may have committed: its order is a success only if it is this intent.
+    source.get(id)?.let {
+      return sameIntent(decode(it), input, uid)
     }
     val trip = source.getTrip(input.tripId) ?: return failure(OrderError.NotFound)
     if (!sameSession(uid)) return failure(OrderError.NotAuthenticated)
@@ -97,17 +112,17 @@ internal constructor(
     if (trip["status"] != "PUBLISHED" || departure == null || departure.toInstant() <= now()) {
       return failure(OrderError.InvalidData)
     }
-    val id = pending.getOrPut(key, newId)
-    val result =
-        decode(
-            source.create(
-                id,
-                input.firestoreFields(uid),
-            )
-        )
-    if (result is RepositoryResult.Success && sameSession(uid)) pending.remove(key)
-    return result
+    return sameIntent(decode(source.create(id, input.firestoreFields(uid))), input, uid)
   }
+
+  /** An order already stored under the intent's ID is a success only if it resolves this intent. */
+  private suspend fun sameIntent(stored: OrderResult<Order>, input: OrderDraft, uid: String) =
+      when {
+        stored !is RepositoryResult.Success -> stored
+        !sameSession(uid) -> failure(OrderError.NotAuthenticated)
+        stored.data.resolvesIntent(uid, input) -> stored
+        else -> failure(OrderError.InvalidData)
+      }
 
   override suspend fun getMyOrders(): OrderResult<List<Order>> =
       session(distinguishNetworkFailure = true) { uid ->
@@ -185,18 +200,22 @@ internal constructor(
   }
 
   /** Checks trip ownership, then reads the trip's orders from the server; see the interface. */
-  override suspend fun getOrdersForTrip(tripId: String): OrderResult<List<Order>> = session { uid ->
-    if (!tripId.isDocumentId()) return@session failure(OrderError.InvalidData)
-    // Rules enforce ownership independently; this check also covers a readable PUBLISHED trip.
-    if (source.getTrip(tripId)?.get("ownerId") != uid) {
-      return@session failure(OrderError.PermissionDenied)
-    }
-    if (!sameSession(uid)) return@session failure(OrderError.NotAuthenticated)
-    val documents = source.getForTrip(tripId)
-    val orders = documents.map { it.toOrder() ?: return@session failure(OrderError.InvalidData) }
-    if (orders.any { it.tripId != tripId }) return@session failure(OrderError.PermissionDenied)
-    RepositoryResult.Success(orders.sortedWith(NEWEST_ORDER_FIRST))
-  }
+  override suspend fun getOrdersForTrip(tripId: String): OrderResult<List<Order>> =
+      // An unreachable server is NetworkError, so Incoming orders may show its session copy (#621).
+      session(distinguishNetworkFailure = true) { uid ->
+        if (!tripId.isDocumentId()) return@session failure(OrderError.InvalidData)
+        // Rules enforce ownership independently; this check also covers a readable PUBLISHED trip.
+        if (source.getTrip(tripId)?.get("ownerId") != uid) {
+          return@session failure(OrderError.PermissionDenied)
+        }
+        if (!sameSession(uid)) return@session failure(OrderError.NotAuthenticated)
+        val documents = source.getForTrip(tripId)
+        val orders = documents.map {
+          it.toOrder() ?: return@session failure(OrderError.InvalidData)
+        }
+        if (orders.any { it.tripId != tripId }) return@session failure(OrderError.PermissionDenied)
+        RepositoryResult.Success(orders.sortedWith(NEWEST_ORDER_FIRST))
+      }
 
   override suspend fun decideOrder(
       orderId: String,
@@ -217,6 +236,25 @@ internal constructor(
       runTransition(orderId, OrderStatus.ACCEPTED, OrderStatus.CANCELLED) { uid ->
         source.cancelAccepted(orderId, uid)
       }
+
+  override suspend fun expireUnpaidOrder(orderId: String): OrderResult<Order> = session { uid ->
+    if (!orderId.isDocumentId()) return@session failure(OrderError.InvalidData)
+    try {
+      expireOrder(orderId)
+    } catch (exception: FirebaseFunctionsException) {
+      return@session failure(
+          when (exception.code) {
+            FirebaseFunctionsException.Code.UNAUTHENTICATED -> OrderError.NotAuthenticated
+            FirebaseFunctionsException.Code.PERMISSION_DENIED -> OrderError.PermissionDenied
+            FirebaseFunctionsException.Code.NOT_FOUND -> OrderError.NotFound
+            FirebaseFunctionsException.Code.FAILED_PRECONDITION -> OrderError.ExpiryUnavailable
+            else -> OrderError.Unknown
+          }
+      )
+    }
+    if (!sameSession(uid)) return@session failure(OrderError.NotAuthenticated)
+    getOrderById(orderId)
+  }
 
   /** Confirms receipt for the persisted requester; see [OrderRepository.confirmReceipt]. */
   override suspend fun confirmReceipt(orderId: String): OrderResult<Order> =
@@ -258,6 +296,7 @@ internal constructor(
     } catch (exception: Exception) {
       currentCoroutineContext().ensureActive()
       if (!sameSession(uid)) return failure(OrderError.NotAuthenticated)
+      if (exception is TripFullException) return failure(OrderError.TripFull)
       if (exception is HandoffPaymentNotConfirmed) return failure(OrderError.PaymentNotConfirmed)
       val error = exception.toFirestoreFailure()
       failure(
@@ -295,7 +334,10 @@ internal interface OrderFirestoreDataSource {
       expectedRevision: Int,
   ): OrderFirestoreDocument
 
-  /** Writes the order and placement event atomically, then confirms the server snapshot. */
+  /**
+   * Creates the order, its placement event and trip counter in one transaction only if [id] is
+   * absent, then confirms the server snapshot. A transaction is never queued offline.
+   */
   suspend fun create(id: String, data: Map<String, Any?>): OrderFirestoreDocument
 
   /** Server snapshot, or null for a readable missing document; denied reads still throw. */
@@ -354,22 +396,30 @@ internal class FirebaseOrderFirestoreDataSource(
 
   override suspend fun create(id: String, data: Map<String, Any?>): OrderFirestoreDocument {
     val ref = orders.document(id)
-    val trip = getTrip(data.getValue("tripId") as String)
+    val tripId = data.getValue("tripId") as String
+    // Read outside the transaction: the trip is not a precondition, so concurrent orders on one
+    // trip do not conflict over it (the counter update is a server-side increment).
     val recipient =
-        trip?.get("ownerId") as? String
+        tripReference(tripId).get(Source.SERVER).await().getString("ownerId")
             ?: throw FirebaseFirestoreException(
                 "Order creation failed",
                 FirebaseFirestoreException.Code.NOT_FOUND,
             )
-    // The trip read above suspends: sign-out may have started, so the gate admits the batch (#542).
+    // The gate refuses the hand-off once sign-out has started (#542). The callback may rerun: it
+    // only reads and writes, and an existing order is left untouched for the caller to compare.
     writes
         .enqueue {
-          firestore.runBatch { batch ->
-            batch.set(ref, data)
-            batch.setEvent(id, recipient, NotificationEventType.ORDER_PLACED)
-            val tripId = data.getValue("tripId") as String
-            batch.update(tripReference(tripId), openOrderCountMove(1))
-            batch.set(counterWitness(tripId), mapOf(FIELD_LAST_ORDER_ID to id))
+          firestore.runTransaction { transaction ->
+            if (transaction.get(ref).exists()) return@runTransaction
+            transaction.set(ref, data)
+            transaction.set(
+                firestore
+                    .collection(NotificationFirestoreData.EVENTS)
+                    .document(NotificationEventType.ORDER_PLACED.eventId(id)),
+                publishedEvent(id, recipient, NotificationEventType.ORDER_PLACED),
+            )
+            transaction.update(tripReference(tripId), openOrderCountMove(1))
+            transaction.set(counterWitness(tripId), mapOf(FIELD_LAST_ORDER_ID to id))
           }
         }
         .await()
@@ -535,6 +585,10 @@ internal class FirebaseOrderFirestoreDataSource(
       val ref = database.collection("orders").document(id)
       val document = transaction.readOrder(ref, uid, requester)
       val changesOrder = write && document.canTransition(from, expectedRevision)
+      // Owner decisions on capacity trips reserve or release a place in this transaction (#591).
+      val acceptedOrderCount =
+          if (changesOrder && !requester) transaction.nextAcceptedOrderCount(document, from, target)
+          else null
       if (changesOrder && from == OrderStatus.ACCEPTED && target == OrderStatus.READY_FOR_HANDOFF) {
         transaction.requireHandoffPayment(ref, document)
       }
@@ -554,20 +608,33 @@ internal class FirebaseOrderFirestoreDataSource(
             ownerId,
             notifyRequester = !requester,
             countLateCancellation,
+            acceptedOrderCount,
         )
-      } else document
+      } else {
+        ensureSession()
+        document
+      }
     }
     suspend fun readBack() = attempt(write = false).await().also { ensureSession() }
     // The owner cannot read the requester's ORDER_ACCEPTED event to select the late path directly.
     // Firestore rules classify cancellation using server-side timing; denial alone proves nothing.
-    val retryLateCancellation: (suspend () -> OrderFirestoreDocument)? =
-        if (!requester && from == OrderStatus.ACCEPTED && target == OrderStatus.CANCELLED) {
-          { attempt(write = true, countLateCancellation = true).await() }
-        } else null
+    // A concurrent acceptance makes rules deny a stale capacity count, which Firestore never
+    // retries; one fresh transaction re-reads the trip and reports TripFull instead.
+    val retryDenied: (suspend () -> OrderFirestoreDocument)? =
+        when {
+          requester -> null
+          from == OrderStatus.ACCEPTED && target == OrderStatus.CANCELLED -> {
+            { attempt(write = true, countLateCancellation = true).await() }
+          }
+          from == OrderStatus.PENDING && target == OrderStatus.ACCEPTED -> {
+            { attempt(write = true).await() }
+          }
+          else -> null
+        }
     return try {
           attempt(write = true).await()
         } catch (failure: FirebaseFirestoreException) {
-          reconcileFailedTransition(failure, from, target, ::readBack, retryLateCancellation)
+          reconcileFailedTransition(failure, from, target, ::readBack, retryDenied)
         }
         .also { ensureSession() }
   }
@@ -580,6 +647,7 @@ internal class FirebaseOrderFirestoreDataSource(
       ownerId: String?,
       notifyRequester: Boolean,
       countLateCancellation: Boolean,
+      acceptedOrderCount: Long?,
   ): OrderFirestoreDocument {
     ownerId?.let {
       if (target == OrderStatus.DELIVERED || countLateCancellation) {
@@ -594,12 +662,47 @@ internal class FirebaseOrderFirestoreDataSource(
     if (target != OrderStatus.CANCELLED) {
       if (notifyRequester) setDecisionEvent(ref, document, target)
     }
-    if (!target.blocksTripCompletion()) {
-      val tripId = document.data.getValue("tripId") as String
-      update(tripReference(tripId), openOrderCountMove(-1))
+    val tripId = document.data.getValue("tripId") as String
+    val tripUpdates = mutableMapOf<String, Any>()
+    acceptedOrderCount?.let { tripUpdates[FIELD_ACCEPTED_ORDER_COUNT] = it }
+    if (!target.blocksTripCompletion()) tripUpdates.putAll(openOrderCountMove(-1))
+    if (tripUpdates.isNotEmpty()) {
+      update(tripReference(tripId), tripUpdates)
       set(counterWitness(tripId), mapOf(FIELD_LAST_ORDER_ID to ref.id))
     }
     return document.copy(data = document.data + ("status" to status))
+  }
+
+  /** Legacy trips remain unlimited; capacity trips reserve/release in this order transaction. */
+  private fun Transaction.nextAcceptedOrderCount(
+      order: OrderFirestoreDocument,
+      from: OrderStatus,
+      target: OrderStatus,
+  ): Long? {
+    val accepts = from == OrderStatus.PENDING && target == OrderStatus.ACCEPTED
+    val releases = from == OrderStatus.ACCEPTED && target == OrderStatus.CANCELLED
+    if (!accepts && !releases) return null
+    val tripId =
+        order.data.field<String>("tripId")
+            ?: throw transitionError(FirebaseFirestoreException.Code.INVALID_ARGUMENT)
+    val trip = get(tripReference(tripId))
+    val capacity = trip.getLong("capacity") ?: return null
+    val accepted =
+        trip.getLong(FIELD_ACCEPTED_ORDER_COUNT)
+            ?: throw transitionError(FirebaseFirestoreException.Code.INVALID_ARGUMENT)
+    if (capacity <= 0 || accepted < 0 || accepted > capacity) {
+      throw transitionError(FirebaseFirestoreException.Code.INVALID_ARGUMENT)
+    }
+    if (accepts) {
+      if (trip.getString("status") != TripStatus.PUBLISHED.name) {
+        throw transitionError(FirebaseFirestoreException.Code.FAILED_PRECONDITION)
+      }
+      if (accepted == capacity) throw TripFullException()
+    }
+    if (releases && accepted == 0L) {
+      throw transitionError(FirebaseFirestoreException.Code.INVALID_ARGUMENT)
+    }
+    return accepted + if (accepts) 1 else -1
   }
 
   /**
@@ -659,22 +762,22 @@ internal class FirebaseOrderFirestoreDataSource(
    * read-only [readBack] without replaying the write. If connectivity is still unavailable, that
    * read fails too and its error propagates. An unchanged order preserves the original failure;
    * changed states are classified by the existing repository. A denial still permits the
-   * server-validated late alternative.
+   * server-validated late alternative, and a denied acceptance one fresh capacity read.
    */
   private suspend fun reconcileFailedTransition(
       failure: FirebaseFirestoreException,
       from: OrderStatus,
       target: OrderStatus,
       readBack: suspend () -> OrderFirestoreDocument,
-      retryLateCancellation: (suspend () -> OrderFirestoreDocument)?,
+      retryDenied: (suspend () -> OrderFirestoreDocument)?,
   ): OrderFirestoreDocument {
     if (failure.code != FirebaseFirestoreException.Code.PERMISSION_DENIED)
         return reconcileCancellationTransportFailure(failure, from, target, readBack)
     val persisted = readBack()
     if (persisted.data["status"] != from.name) return persisted
-    if (retryLateCancellation == null) throw failure
+    if (retryDenied == null) throw failure
     return try {
-      retryLateCancellation()
+      retryDenied()
     } catch (retryFailure: FirebaseFirestoreException) {
       if (retryFailure.code != FirebaseFirestoreException.Code.PERMISSION_DENIED)
           return reconcileCancellationTransportFailure(retryFailure, from, target, readBack)
@@ -808,13 +911,6 @@ internal class FirebaseOrderFirestoreDataSource(
     )
   }
 
-  private fun WriteBatch.setEvent(id: String, recipient: String, type: NotificationEventType) {
-    set(
-        firestore.collection(NotificationFirestoreData.EVENTS).document(type.eventId(id)),
-        publishedEvent(id, recipient, type),
-    )
-  }
-
   private fun publishedEvent(id: String, recipient: String, type: NotificationEventType) =
       mapOf(
           NotificationFirestoreData.ORDER_ID to id,
@@ -829,6 +925,8 @@ internal class FirebaseOrderFirestoreDataSource(
  * [OrderError.PaymentNotConfirmed].
  */
 internal class HandoffPaymentNotConfirmed : RuntimeException()
+
+internal class TripFullException : RuntimeException()
 
 private fun failure(error: OrderError) = RepositoryResult.Error(error)
 

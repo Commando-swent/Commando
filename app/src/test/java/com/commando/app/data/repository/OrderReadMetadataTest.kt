@@ -1,6 +1,6 @@
 package com.commando.app.data.repository
 
-// AI assistance: OpenAI Codex.
+// AI assistance: OpenAI Codex; Claude Code (incoming orders network error, #621).
 import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.data.repository.orders.OrderRepositoryFirestore
@@ -68,7 +68,11 @@ class OrderReadMetadataTest {
     every { snapshot.metadata.hasPendingWrites() } returns true
     val repository = OrderRepositoryFirestore({ "owner" }, firestore)
 
-    assertEquals(RepositoryResult.Error(OrderError.Unknown), repository.getOrdersForTrip("trip"))
+    // Like the requester history: not a confirmation, so the session copy may be shown (#621).
+    assertEquals(
+        RepositoryResult.Error(OrderError.NetworkError),
+        repository.getOrdersForTrip("trip"),
+    )
     verify(exactly = 0) { snapshot.documents }
   }
 }

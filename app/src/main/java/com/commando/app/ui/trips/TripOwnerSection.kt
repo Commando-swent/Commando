@@ -161,5 +161,6 @@ private fun TripError.transitionMessage(): Int =
       TripError.NetworkError -> R.string.trip_details_error_network
       TripError.PermissionDenied,
       TripError.InvalidData,
+      TripError.DuplicateName,
       TripError.Unknown -> R.string.trip_details_error_update
     }

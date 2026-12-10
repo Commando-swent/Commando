@@ -3,6 +3,7 @@ package com.commando.app.data.repository.payments
 import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.common.isDocumentId
 import com.commando.app.data.repository.orders.isValid
+import com.commando.app.data.repository.ratings.context
 import com.commando.app.model.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -77,6 +78,10 @@ internal class TransactionalPaymentRepository(
       operation(orderId) { context, order, uid ->
         val payment = context.payment ?: throw PaymentFailure(PaymentError.NOT_CAPTURED)
         requirePayment(payment.status == PaymentStatus.CONFIRMED, PaymentError.NOT_CAPTURED)
+        requirePayment(
+            payment.settlement == null || payment.settlement.status == RefundStatus.CONFIRMED,
+            PaymentError.INELIGIBLE,
+        )
         val previous = context.refund
         requirePayment(
             previous == null || previous.requestedBy == uid,
@@ -96,7 +101,7 @@ internal class TransactionalPaymentRepository(
                     payment.id,
                     order.requesterId,
                     uid,
-                    payment.amountCents,
+                    payment.finalAmountCents ?: payment.amountCents,
                     RefundStatus.PENDING,
                 )
         refund.copy(status = simulateRefund(refund)).also { save(it) }
@@ -156,7 +161,7 @@ internal class TransactionalPaymentRepository(
                 payment.status == PaymentStatus.CONFIRMED &&
                 refund.operationId == payment.refundOperationId() &&
                 refund.requesterId == order.requesterId &&
-                refund.amountCents == payment.amountCents &&
+                refund.amountCents == (payment.finalAmountCents ?: payment.amountCents) &&
                 refund.requestedBy in listOf(order.requesterId, owner),
         )
     return order

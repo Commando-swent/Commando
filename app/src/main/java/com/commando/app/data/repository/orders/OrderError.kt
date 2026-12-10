@@ -4,6 +4,9 @@ import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.model.Order
 
 sealed class OrderError {
+  /** The order cannot currently be closed for nonpayment. Refresh its status. */
+  data object ExpiryUnavailable : OrderError()
+
   data object NotAuthenticated : OrderError()
 
   data object NotFound : OrderError()
@@ -14,6 +17,9 @@ sealed class OrderError {
 
   /** Creation was rejected because the authenticated requester owns the persisted trip. */
   data object OwnTrip : OrderError()
+
+  /** Acceptance lost the last-place race or the trip was already full. */
+  data object TripFull : OrderError()
 
   /**
    * An authorized operation conflicts with persisted status or revision; the order need not be

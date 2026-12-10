@@ -13,6 +13,7 @@ import com.commando.app.data.repository.orders.OrderRepository
 import com.commando.app.data.repository.orders.OrderRepositoryFirestore
 import com.commando.app.data.repository.orders.OrderResult
 import com.commando.app.data.repository.orders.firestoreFields
+import com.commando.app.data.repository.payments.firestoreFields
 import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.data.repository.trips.TripError
 import com.commando.app.data.repository.trips.TripFirestoreDataSource

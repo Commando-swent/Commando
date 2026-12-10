@@ -1,8 +1,13 @@
 // AI assistance: OpenAI Codex. Provider payment orchestration for issue #484.
-const { currency, requireCondition, validDocumentId, newReservation, requireSafeCreationRetry } = require("./payment-contract");
+const { currency, creationRetryWindowMs, requireCondition, validDocumentId, newReservation, requireSafeCreationRetry } = require("./payment-contract");
 const { frozenAgreement } = require("./order-negotiation");
+const { paymentDeadlineReached } = require("./order-expiry");
 const { createHandoffSettlement } = require("./handoff-settlement");
 const { createRefundService } = require("./refund-service");
+const { createLateCaptureRefund } = require("./late-capture-refund");
+
+// Leave an hour for an in-flight create to settle after we stop issuing replays at 23h.
+const missingIntentGraceMs = 60 * 60 * 1000;
 
 const methods = {
   CARD: { stripeType: "card", minimum: 50, maximum: 99_999_999 },
@@ -16,7 +21,13 @@ function createPaymentService({ db, provider, now = Date.now }) {
   const tripRef = (id) => db.collection("trips").doc(id);
   const publicPaymentRef = (id) => db.collection("payments").doc(id);
   const privatePaymentRef = (id) => db.collection("stripePayments").doc(id);
+  const lateCapture = createLateCaptureRefund({ db, provider, now });
   const beneficiaryRef = (uid) => db.collection("stripeBeneficiaries").doc(uid);
+
+  function requireDeadlineOpen(deadline) {
+    requireCondition(!paymentDeadlineReached(deadline, now()), "failed-precondition",
+      "The payment deadline has passed. Refresh payment status.", { reason: "PAYMENT_DEADLINE_PASSED" });
+  }
 
   async function startOnboarding(uid, contactEmail) {
     const ref = beneficiaryRef(uid);
@@ -67,16 +78,19 @@ function createPaymentService({ db, provider, now = Date.now }) {
       requireCondition(order.requesterId === uid, "permission-denied", "Only the requester can pay.");
       const [previous, publicSnapshot] = await tx.getAll(privatePaymentRef(orderId), publicPaymentRef(orderId));
       const payment = publicSnapshot.data();
+      if (payment?.provider === "stripe" && payment.status === "CONFIRMED" && previous.exists) {
+        return { terminalStatus: payment.status };
+      }
+      requireDeadlineOpen(order.paymentDueAt);
       const retryCanceled = previous.exists && payment?.provider === "stripe" && payment.status === "FAILED";
       if (previous.exists && !retryCanceled) {
         const reservation = previous.data();
         requireCondition(payment?.provider === "stripe", "internal", "Payment state is inconsistent.");
-        if (payment.status === "CONFIRMED") {
-          return { terminalStatus: payment.status };
-        }
         requireCondition(payment.method === method, "failed-precondition",
           "This order already has a payment using a different method.");
         requireCondition(order.status === "ACCEPTED", "failed-precondition", "The order is no longer payable.");
+        requireCondition(!reservation.abandoned, "failed-precondition",
+          "This attempt is being cancelled. Refresh its status.");
         requireCondition(reservation.termsRevision !== undefined, "failed-precondition",
           "This older payment needs recovery. Refresh its status or contact support.");
         requireCondition(validDocumentId(order.tripId), "failed-precondition", "The order has no eligible Commando.");
@@ -86,7 +100,7 @@ function createPaymentService({ db, provider, now = Date.now }) {
           reservation.amountCents === agreement.totalCents && payment.amountCents === agreement.totalCents &&
           payment.orderId === orderId && payment.requesterId === uid && reservation.method === payment.method,
         "failed-precondition", "The agreement no longer matches this payment.");
-        return reservation;
+        return { ...reservation, paymentDueAt: order.paymentDueAt };
       }
 
       requireCondition(order.status === "ACCEPTED" && validDocumentId(order.tripId),
@@ -108,13 +122,14 @@ function createPaymentService({ db, provider, now = Date.now }) {
         "failed-precondition", "The accepted total is outside the limits of this payment method.", { reason: "PAYMENT_METHOD_LIMIT" });
       if (!verifiedAccountId) return { accountToVerify: accountId };
       requireCondition(verifiedAccountId === accountId, "aborted", "The beneficiary changed. Try again.");
+      requireDeadlineOpen(order.paymentDueAt);
       const reservation = { ...newReservation(now), accountId, amountCents, method, termsRevision: agreement.revision };
       if (paymentConfiguration) reservation.paymentConfiguration = paymentConfiguration;
       tx.set(privatePaymentRef(orderId), reservation);
       tx.set(publicPaymentRef(orderId), {
         orderId, requesterId: uid, amountCents, method, provider: "stripe", status: "PENDING",
       });
-      return reservation;
+      return { ...reservation, paymentDueAt: order.paymentDueAt };
     });
   }
 
@@ -131,27 +146,48 @@ function createPaymentService({ db, provider, now = Date.now }) {
     }
     if (reservation.terminalStatus) return { status: reservation.terminalStatus, clientSecret: null };
 
-    let intent;
-    if (reservation.intentId) {
-      intent = await provider.getPayment(reservation.intentId);
-    } else {
-      requireSafeCreationRetry(reservation, now);
-      intent = await provider.createPayment(orderId, reservation, methods[method].stripeType);
-    }
+    if (!reservation.intentId) requireDeadlineOpen(reservation.paymentDueAt);
+    const intent = await recoverIntent(orderId, reservation, true);
+    requireCondition(intent, "failed-precondition", "Stripe has not resolved this payment. Refresh its status.");
     const matchesReservation = intent.metadata?.commandoOrderId === orderId &&
       intent.metadata?.commandoOperationId === reservation.operationId;
     const status = matchesReservation ? await reconcilePayment(intent) : null;
     requireCondition(status, "internal", "Stripe returned an unrecognized payment.");
     const actionable = ["requires_payment_method", "requires_confirmation", "requires_action"].includes(intent.status);
-    return { status, clientSecret: status === "PENDING" && actionable ? intent.client_secret : null };
+    if (status === "PENDING" && actionable) requireDeadlineOpen(reservation.paymentDueAt);
+    return { status, clientSecret: status === "PENDING" && actionable && await canPresent(orderId, reservation) ? intent.client_secret : null };
+  }
+
+  async function canPresent(orderId, reservation) {
+    const [order, operation] = await db.getAll(orderRef(orderId), privatePaymentRef(orderId));
+    requireDeadlineOpen(order.data()?.paymentDueAt);
+    return order.data()?.status === "ACCEPTED" && operation.data()?.operationId === reservation.operationId &&
+      !operation.data()?.abandoned;
+  }
+
+  async function recoverIntent(orderId, reservation, mayCreate) {
+    if (reservation.intentId) return provider.getPayment(reservation.intentId);
+    if (mayCreate && !paymentDeadlineReached(reservation.paymentDueAt, now()) && reservation.termsRevision !== undefined &&
+        now() - reservation.reservedAt < creationRetryWindowMs) {
+      try {
+        return await provider.createPayment(orderId, reservation, methods[reservation.method].stripeType);
+      } catch (error) {
+        const found = await provider.findPayment?.(orderId, reservation);
+        if (found) return found;
+        throw error;
+      }
+    }
+    return await provider.findPayment?.(orderId, reservation) ?? null;
   }
 
   async function reconcilePayment(intent, verifiedEvent = false) {
     const orderId = intent.metadata?.commandoOrderId;
-    if (!validDocumentId(orderId) || intent.livemode !== false || intent.currency !== currency ||
+    if (!validDocumentId(orderId) || !validDocumentId(intent.id) ||
+        intent.livemode !== false || intent.currency !== currency ||
         !Array.isArray(intent.payment_method_types)) return null;
-    return db.runTransaction(async (tx) => {
-      const [privateSnapshot, publicSnapshot] = await tx.getAll(privatePaymentRef(orderId), publicPaymentRef(orderId));
+    const result = await db.runTransaction(async (tx) => {
+      const [privateSnapshot, publicSnapshot, order] =
+        await tx.getAll(privatePaymentRef(orderId), publicPaymentRef(orderId), orderRef(orderId));
       const reservation = privateSnapshot.data();
       const payment = publicSnapshot.data();
       if (!reservation || payment?.provider !== "stripe" ||
@@ -161,16 +197,28 @@ function createPaymentService({ db, provider, now = Date.now }) {
           intent.amount !== reservation.amountCents || payment.amountCents !== reservation.amountCents ||
           payment.method !== reservation.method ||
           intent.payment_method_types.length !== 1 ||
-          intent.payment_method_types[0] !== methods[reservation.method].stripeType) return null;
+          intent.payment_method_types[0] !== methods[reservation.method]?.stripeType ||
+          payment.orderId !== orderId || payment.requesterId !== order.data()?.requesterId) return null;
 
-      if (payment.status === "CONFIRMED" || payment.status === "FAILED") return payment.status;
+      const succeeded = verifiedEvent && intent.status === "succeeded" &&
+        intent.amount_received === reservation.amountCents;
+      if (succeeded && order.data()?.status === "CANCELLED") {
+        const refund = await lateCapture.reserve(tx, orderId, reservation, intent.id);
+        if (!reservation.intentId) tx.update(privateSnapshot.ref, { intentId: intent.id });
+        const pending = ["PENDING", "UNCERTAIN"].includes(payment.status);
+        if (pending) tx.update(publicSnapshot.ref, { status: "FAILED" });
+        return { status: pending ? "FAILED" : payment.status, refund };
+      }
+      if (payment.status === "CONFIRMED" || payment.status === "FAILED") return { status: payment.status };
       let status = "PENDING";
-      if (verifiedEvent && intent.status === "succeeded" && intent.amount_received === reservation.amountCents) status = "CONFIRMED";
+      if (succeeded) status = "CONFIRMED";
       if (intent.status === "canceled") status = "FAILED";
       if (!reservation.intentId) tx.update(privateSnapshot.ref, { intentId: intent.id });
       if (status !== payment.status) tx.update(publicSnapshot.ref, { status });
-      return status;
+      return { status };
     });
+    if (result?.refund) await lateCapture.resolve(orderId, result.refund);
+    return result?.status ?? null;
   }
 
   async function getPaymentStatus(uid, orderId) {
@@ -183,13 +231,69 @@ function createPaymentService({ db, provider, now = Date.now }) {
 
     const payment = (await publicPaymentRef(orderId).get()).data();
     if (!payment || payment.provider !== "stripe") return { status: null };
-    if (payment.status !== "PENDING") return { status: payment.status };
+    if (!["PENDING", "UNCERTAIN"].includes(payment.status)) return { status: payment.status };
     const operation = (await privatePaymentRef(orderId).get()).data();
-    if (!operation?.intentId) return { status: "PENDING" };
-    const intent = await provider.getPayment(operation.intentId);
+    if (!operation) return { status: payment.status };
+    if (operation.abandoned || paymentDeadlineReached(order.paymentDueAt, now()) ||
+        now() - operation.reservedAt >= creationRetryWindowMs) {
+      return abandonPayment(orderId, operation.operationId);
+    }
+    const intent = await recoverIntent(orderId, operation, false);
+    if (!intent) return { status: payment.status };
     const status = intent.metadata?.commandoOrderId === orderId ? await reconcilePayment(intent) : null;
     requireCondition(status, "internal", "Stripe returned an unrecognized payment.");
     return { status };
+  }
+
+  async function abandonPayment(orderId, operationId) {
+    const operation = await db.runTransaction(async (tx) => {
+      const [order, stored, payment] = await tx.getAll(orderRef(orderId), privatePaymentRef(orderId), publicPaymentRef(orderId));
+      const current = stored.data();
+      if (current?.operationId !== operationId || !["PENDING", "UNCERTAIN"].includes(payment.data()?.status) ||
+          order.data()?.status !== "ACCEPTED") return null;
+      if (!current.abandoned) tx.update(stored.ref, { abandoned: true });
+      return { ...current, paymentDueAt: order.data().paymentDueAt };
+    });
+    if (!operation) return { status: (await publicPaymentRef(orderId).get()).data()?.status ?? null };
+
+    const mayRelease = operation.termsRevision !== undefined && !operation.intentId &&
+      now() - operation.reservedAt >= creationRetryWindowMs + missingIntentGraceMs &&
+      typeof provider.findPayment === "function";
+    const intent = await recoverIntent(orderId, operation, true);
+    if (!intent && mayRelease) {
+      return db.runTransaction(async (tx) => {
+        const [order, stored, publicPayment] =
+          await tx.getAll(orderRef(orderId), privatePaymentRef(orderId), publicPaymentRef(orderId));
+        const current = stored.data();
+        const payment = publicPayment.data();
+        if (current?.operationId === operationId && current.abandoned && !current.intentId &&
+            order.data()?.status === "ACCEPTED" && payment?.provider === "stripe" &&
+            ["PENDING", "UNCERTAIN"].includes(payment.status)) {
+          tx.update(publicPayment.ref, { status: "FAILED" });
+          return { status: "FAILED" };
+        }
+        return { status: payment?.status ?? null };
+      });
+    }
+    if (!intent) return { status: (await publicPaymentRef(orderId).get()).data()?.status ?? null };
+    const status = intent.metadata?.commandoOrderId === orderId &&
+      intent.metadata?.commandoOperationId === operationId ? await reconcilePayment(intent) : null;
+    requireCondition(status, "aborted", "The payment attempt changed. Refresh its status.");
+    if (status !== "PENDING" || ["succeeded", "processing"].includes(intent.status)) return { status };
+    try {
+      const canceled = await provider.cancelPayment(intent.id, operationId);
+      const result = await reconcilePayment(canceled);
+      requireCondition(result, "aborted", "The payment attempt changed. Refresh its status.");
+      return { status: result };
+    } catch (error) {
+      const updated = await provider.getPayment(intent.id);
+      if (["processing", "succeeded", "canceled"].includes(updated.status)) {
+        const result = await reconcilePayment(updated);
+        requireCondition(result, "aborted", "The payment attempt changed. Refresh its status.");
+        return { status: result };
+      }
+      throw error;
+    }
   }
 
   async function cancelPayment(uid, orderId) {
@@ -202,17 +306,12 @@ function createPaymentService({ db, provider, now = Date.now }) {
     requireCondition(operation && paymentData?.provider === "stripe" &&
       order.data().status === "ACCEPTED", "failed-precondition", "There is no cancellable payment.");
     if (["CONFIRMED", "FAILED"].includes(paymentData.status)) return { status: paymentData.status };
-    requireCondition(validDocumentId(operation.intentId), "unavailable", operation.termsRevision === undefined
-      ? "This older payment needs recovery before it can be cancelled. Contact support."
-      : "Resume the payment before cancelling the attempt.");
-    const intent = await provider.getPayment(operation.intentId);
-    if (["succeeded", "processing", "canceled"].includes(intent.status)) {
-      return { status: await reconcilePayment(intent) };
+    if (operation.termsRevision === undefined && !operation.intentId) {
+      const intent = await recoverIntent(orderId, operation, false);
+      requireCondition(intent && await reconcilePayment(intent), "unavailable",
+        "This older payment needs recovery before it can be cancelled. Contact support.");
     }
-    const canceled = await provider.cancelPayment(operation.intentId, operation.operationId);
-    const status = await reconcilePayment(canceled);
-    requireCondition(status, "aborted", "The payment attempt changed. Refresh its status.");
-    return { status };
+    return abandonPayment(orderId, operation.operationId);
   }
 
   async function getCheckoutMethods() {
@@ -222,7 +321,7 @@ function createPaymentService({ db, provider, now = Date.now }) {
   }
 
   return { startOnboarding, getOnboardingStatus, startPayment, getPaymentStatus, reconcilePayment,
-    getCheckoutMethods, cancelPayment,
+    getCheckoutMethods, cancelPayment, reconcileLateRefund: lateCapture.reconcile,
     ...createRefundService({ db, provider, now, recoverHandoff }), prepareHandoff, reconcileHandoffRefund };
 }
 

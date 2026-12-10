@@ -189,10 +189,12 @@ class FakeRatingRepository(
         OrderError.NotFound -> RatingError.NotFound
         OrderError.PermissionDenied -> RatingError.PermissionDenied
         OrderError.OwnTrip,
+        OrderError.ExpiryUnavailable,
         OrderError.PaymentNotConfirmed,
         OrderError.HandoffReplacementPending,
         OrderError.HandoffRefundPending,
         OrderError.HandoffRefundFailed,
+        OrderError.TripFull,
         OrderError.InvalidData -> RatingError.InvalidData
         is OrderError.AlreadyDecided,
         OrderError.NetworkError,
@@ -207,6 +209,7 @@ class FakeRatingRepository(
         TripError.NetworkError,
         TripError.InvalidTransition,
         TripError.OrdersStillOpen,
+        TripError.DuplicateName,
         TripError.Unknown -> RatingError.Unknown
       }
 }

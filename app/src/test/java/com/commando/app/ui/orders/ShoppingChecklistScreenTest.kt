@@ -1,14 +1,27 @@
 package com.commando.app.ui.orders
 
-// AI assistance: Claude Code.
+// AI assistance: OpenAI Codex. #593 store sections, amounts and accessibility.
+// AI assistance: Claude Code; offline states (#621).
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.test.*
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.model.ShoppingChecklistItem
+import com.commando.app.model.ShoppingChecklistLine
+import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -20,8 +33,24 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34], qualifiers = "en-rUS")
 class ShoppingChecklistScreenTest {
   @get:Rule val compose = createComposeRule()
-  private val milk = ShoppingChecklistItem("milk", "Milk", 3, purchased = false)
-  private val bread = ShoppingChecklistItem("bread", "Bread", 1, purchased = true)
+
+  private fun item(store: String, product: String, name: String, purchased: Boolean) =
+      ShoppingChecklistItem(
+          key = "$product|$name|150",
+          storeId = store,
+          productId = product,
+          name = name,
+          unitPriceCents = 150,
+          requiredQuantity = 2,
+          purchasedQuantity = if (purchased) 2 else 0,
+          lines =
+              listOf(
+                  ShoppingChecklistLine("order-$product", 2, purchased, if (purchased) 1 else 0)
+              ),
+      )
+
+  private val milk = item("migros", "migros:milk", "Milk", false)
+  private val bread = item("coop", "coop:bread", "Bread", true)
   private var refreshes = 0
   private val toggles = mutableListOf<Pair<String, Boolean>>()
 
@@ -30,7 +59,7 @@ class ShoppingChecklistScreenTest {
       ShoppingChecklistScreen(
           state,
           { refreshes++ },
-          { item, value -> toggles += item.productId to value },
+          { row, value -> toggles += row.key to value },
       )
     }
   }
@@ -38,22 +67,28 @@ class ShoppingChecklistScreenTest {
   private fun tag(tag: String) = compose.onNodeWithTag(tag)
 
   private fun row(item: ShoppingChecklistItem) =
-      tag(ShoppingChecklistTestTags.ITEM_PREFIX + item.productId)
+      tag(ShoppingChecklistTestTags.ITEM_PREFIX + item.key)
 
   @Test
-  fun contentShowsProgressAndTogglesTheTappedItem() {
-    show(ShoppingChecklistUiState.Content(listOf(bread, milk)))
-    compose.onNodeWithText("Shopping list").assertIsDisplayed()
-    tag(ShoppingChecklistTestTags.PROGRESS).assertTextEquals("1 of 2 purchased")
-    row(milk).assertIsOff().assert(hasText("Milk")).assert(hasText("Qty 3")).performClick()
+  fun contentGroupsStoresShowsAmountsAndTogglesRows() {
+    show(ShoppingChecklistUiState.Content(listOf(bread, milk), totalAmountCents = 900))
+    tag(ShoppingChecklistTestTags.STORE_PREFIX + "coop").assertTextEquals("Coop")
+    tag(ShoppingChecklistTestTags.STORE_PREFIX + "migros").assertTextEquals("Migros")
+    tag(ShoppingChecklistTestTags.TOTAL).assertTextEquals("Confirmed paid total: CHF 9.00")
+    row(milk)
+        .assertIsOff()
+        .assert(hasText("Milk"))
+        .assert(hasText("Qty 2 · CHF 1.50 each"))
+        .assertContentDescriptionEquals("Milk, quantity 2, CHF 1.50 each, 0 purchased")
+        .performClick()
     row(bread).assertIsOn().performClick()
     tag(ShoppingChecklistTestTags.SAVE_ERROR).assertDoesNotExist()
-    compose.runOnIdle { assertEquals(listOf("milk" to true, "bread" to false), toggles) }
+    compose.runOnIdle { assertEquals(listOf(milk.key to true, bread.key to false), toggles) }
   }
 
   @Test
   fun saveErrorIsShown() {
-    show(ShoppingChecklistUiState.Content(listOf(milk), OrderError.Unknown))
+    show(ShoppingChecklistUiState.Content(listOf(milk), 300, OrderError.Unknown))
     tag(ShoppingChecklistTestTags.SAVE_ERROR)
         .assertTextEquals("This item could not be saved. Please try again.")
   }
@@ -77,5 +112,39 @@ class ShoppingChecklistScreenTest {
     tag(ShoppingChecklistTestTags.ERROR).assertIsDisplayed()
     tag(ShoppingChecklistTestTags.RETRY).performClick()
     compose.runOnIdle { assertEquals(2, refreshes) }
+  }
+
+  @Test
+  fun offlineStatesShowTheCopyTheSyncingItemsAndWhatTheServerOverrode() {
+    val savedAt = Instant.parse("2026-10-06T12:00:00Z")
+    var state by
+        mutableStateOf<ShoppingChecklistUiState>(
+            ShoppingChecklistUiState.Content(
+                listOf(bread, milk),
+                700,
+                confirmedAt = savedAt,
+                syncing = setOf(milk.key),
+            )
+        )
+    compose.setContent {
+      MaterialTheme { ShoppingChecklistScreen(state, { refreshes++ }, { _, _ -> }) }
+    }
+    compose.onNodeWithText("Saved copy", substring = true).assertIsDisplayed()
+    // The status is part of the row's description, so screen readers announce it with the item.
+    val milkRow = tag(ShoppingChecklistTestTags.ITEM_PREFIX + milk.key)
+    milkRow.assert(hasText("Syncing")).assert(hasContentDescription("Syncing", substring = true))
+    tag(ShoppingChecklistTestTags.ITEM_PREFIX + bread.key).assert(hasText("Syncing").not())
+    tag(ShoppingChecklistTestTags.OVERRIDDEN).assertDoesNotExist()
+
+    state = ShoppingChecklistUiState.Content(listOf(milk), 300, overridden = setOf(milk.key))
+    tag(ShoppingChecklistTestTags.OVERRIDDEN).assertIsDisplayed()
+    milkRow.assert(hasText("Syncing").not())
+
+    state = ShoppingChecklistUiState.Content(emptyList(), 0, confirmedAt = savedAt)
+    tag(ShoppingChecklistTestTags.EMPTY).assertIsDisplayed()
+    compose.onNodeWithText("Saved copy", substring = true).assertIsDisplayed()
+
+    state = ShoppingChecklistUiState.OfflineUnavailable
+    tag(ShoppingChecklistTestTags.OFFLINE).assertTextEquals("No saved copy is available offline.")
   }
 }

@@ -25,6 +25,7 @@ import com.commando.app.data.repository.orders.FakeOrderRepository
 import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.data.repository.orders.OrderRepository
 import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.orders.ReceiptRepository
 import com.commando.app.data.repository.payments.FakePaymentRepository
 import com.commando.app.data.repository.payments.PaymentRepository
 import com.commando.app.data.repository.ratings.FakeRatingRepository
@@ -118,6 +119,7 @@ class OrderNavigationTest {
         error("Order navigation must not initialize ratings")
       },
       payments: ((() -> String?) -> PaymentRepository)? = null,
+      receipts: ((() -> String?) -> ReceiptRepository)? = null,
   ) {
     content = {
       CommandoTheme {
@@ -128,6 +130,7 @@ class OrderNavigationTest {
             orderRepositoryFactory = factory,
             ratingRepositoryFactory = ratings,
             paymentRepositoryFactory = payments,
+            receiptFactory = receipts,
             positionRepositoryFactory = {
               positions ?: FakeCommandoPositionRepository(MutableStateFlow(auth.currentUser?.uid))
             },
@@ -146,6 +149,39 @@ class OrderNavigationTest {
   }
 
   private fun card() = compose.onNodeWithTag(MyOrdersTestTags.ORDER_CARD_PREFIX + order.id)
+
+  @Test
+  fun orderDetailsLoadsThePrivateReceiptThroughTheSessionFactory() {
+    var identity: (() -> String?)? = null
+    var loaded: String? = null
+    val receipt =
+        object : ReceiptRepository {
+          override suspend fun load(orderId: String): OrderResult<ByteArray?> {
+            loaded = orderId
+            return RepositoryResult.Success(null)
+          }
+
+          override suspend fun save(
+              tripId: String,
+              orderIds: List<String>,
+              photo: ByteArray,
+          ): OrderResult<Unit> = error("Read only")
+        }
+    show(
+        receipts = { supplied ->
+          identity = supplied
+          receipt
+        }
+    )
+    click(AppTestTags.ORDERS_BUTTON)
+    card().performClick()
+    compose
+        .onNodeWithText(compose.activity.getString(com.commando.app.R.string.receipt_title))
+        .performScrollTo()
+        .assertExists()
+    assertEquals(order.id, loaded)
+    assertEquals(alice.uid, identity?.invoke())
+  }
 
   @Test
   fun offlineHistoryOpensCachedDetailsAndRevalidatesOnReturn() {

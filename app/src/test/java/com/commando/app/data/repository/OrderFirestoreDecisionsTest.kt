@@ -2,6 +2,7 @@ package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex (#325).
 import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.common.field
 import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.data.repository.orders.OrderFirestoreDocument
 import com.commando.app.data.repository.orders.canTransition
@@ -14,6 +15,7 @@ import com.commando.app.data.repository.orders.revisionOrNull
 import com.commando.app.data.repository.orders.staleRevision
 import com.commando.app.data.repository.orders.toOrderError
 import com.commando.app.data.repository.orders.transitionResult
+import com.commando.app.data.repository.payments.firestoreFields
 import com.commando.app.model.*
 import com.google.firebase.Timestamp
 import java.time.Instant

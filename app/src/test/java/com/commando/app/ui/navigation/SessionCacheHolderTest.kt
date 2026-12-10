@@ -1,6 +1,7 @@
 package com.commando.app.ui.navigation
 
 // AI assistance: Claude Code (#394, sub-issue #428).
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import com.commando.app.MainDispatcherRule
 import com.commando.app.data.cache.SessionCache
@@ -28,7 +29,8 @@ class SessionCacheHolderTest {
   @After fun tearDown() = store.clear()
 
   private fun TestScope.holder(): SessionCacheHolder {
-    val session = SessionOrderViewModel("alice", auth) { FakeOrderRepository(it) }
+    val session =
+        SessionOrderViewModel("alice", auth, SavedStateHandle()) { FakeOrderRepository(it) }
     store.put("orders", session)
     val holder = SessionCacheHolder(SessionCache(session::currentUserId), session.sessionChanges)
     store.put("cache", holder)

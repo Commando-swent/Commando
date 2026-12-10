@@ -19,8 +19,16 @@ interface OrderRepository {
    * Derives requester identity from the session; never clears the caller's draft. Returns
    * [OrderError.OwnTrip] when the persisted trip belongs to that requester; backend ownership
    * restrictions remain authoritative even when UI validation is bypassed.
+   *
+   * A non-null [intentId] becomes the order ID: retrying with the same ID and data never creates a
+   * second order, and the same ID with other data, or another account's, is refused (#620). Callers
+   * that must survive an uncertain result keep it with the exact data (docs/offline-writes.md);
+   * null picks a new ID.
    */
-  suspend fun createOrder(draft: OrderDraft): OrderResult<Order>
+  suspend fun createOrder(draft: OrderDraft, intentId: String? = null): OrderResult<Order>
+
+  /** A fresh ID for a new order intent, kept by the caller before the first attempt (#620). */
+  fun newOrderId(): String = java.util.UUID.randomUUID().toString()
 
   /**
    * Atomically edits the persisted requester's PENDING order on an open, upcoming trip. Items and
@@ -61,7 +69,8 @@ interface OrderRepository {
    * Orders of [tripId] for the authenticated owner of that Trip, newest first; equal timestamps are
    * ordered by ID. Requesters and unrelated users are denied, even for orders they placed.
    * Firestore rejects an unconfirmed snapshot before decoding, so incoming orders and the shopping
-   * checklist never render a local overlay as settled server state.
+   * checklist never render a local overlay as settled server state. An unreachable server is
+   * [OrderError.NetworkError].
    */
   suspend fun getOrdersForTrip(tripId: String): OrderResult<List<Order>>
 
@@ -105,6 +114,9 @@ interface OrderRepository {
    *   sessions and [OrderError.PermissionDenied] for requesters and unrelated users.
    */
   suspend fun cancelAcceptedOrder(orderId: String): OrderResult<Order>
+
+  /** Closes a due, definitively unpaid order as its owner and returns the persisted result. */
+  suspend fun expireUnpaidOrder(orderId: String): OrderResult<Order>
 
   /**
    * Cancels the authenticated requester's pending order without deleting its history.

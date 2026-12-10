@@ -12,6 +12,7 @@ import com.commando.app.model.Location
 import com.commando.app.model.NewTrip
 import com.commando.app.model.Trip
 import com.commando.app.model.TripLocations
+import com.commando.app.model.TripStatus
 import com.commando.app.model.TripStatus.PUBLISHED
 import com.commando.app.model.TripTransition
 import com.commando.app.model.storeIdFor
@@ -20,6 +21,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +29,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -64,6 +67,8 @@ class CreateTripViewModelTest {
     viewModel.setStore(STORE)
     viewModel.setDate(TOMORROW)
     viewModel.setTime(LocalTime.of(18, 30))
+    viewModel.setReturnTime(LocalTime.of(19, 30))
+    viewModel.setCapacity("2")
     assertEquals(
         VALID_STATE.copy(handoffLocation = null, canPublish = false),
         viewModel.uiState.value,
@@ -85,6 +90,8 @@ class CreateTripViewModelTest {
             storeError = CreateTripError.STORE_REQUIRED,
             dateError = CreateTripError.DATE_REQUIRED,
             timeError = CreateTripError.TIME_REQUIRED,
+            returnTimeError = CreateTripError.RETURN_TIME_REQUIRED,
+            capacityError = CreateTripError.CAPACITY_INVALID,
             handoffLocationError = CreateTripError.HANDOFF_LOCATION_REQUIRED,
         ),
         viewModel.uiState.value,
@@ -481,11 +488,78 @@ class CreateTripViewModelTest {
   }
 
   @Test
+  fun defaultReturnTimeFollowsTheDepartureUntilTheUserPicksOne() {
+    val viewModel = createViewModel()
+    viewModel.setDate(TOMORROW)
+    viewModel.setTime(LocalTime.of(10, 0))
+    viewModel.setTime(LocalTime.of(12, 0))
+    assertEquals(LocalTime.of(13, 0), viewModel.uiState.value.returnTime)
+    assertNull(viewModel.uiState.value.returnTimeError)
+
+    // A wrapped default is invalid, so its error shows although the field was never touched.
+    viewModel.setTime(LocalTime.of(23, 30))
+    assertEquals(
+        CreateTripError.RETURN_NOT_AFTER_DEPARTURE,
+        viewModel.uiState.value.returnTimeError,
+    )
+
+    viewModel.setReturnTime(LocalTime.of(23, 45))
+    viewModel.setTime(LocalTime.of(22, 0))
+    assertEquals(LocalTime.of(23, 45), viewModel.uiState.value.returnTime)
+  }
+
+  @Test
+  fun offlinePublish_keepsTheDefaultReturnTimeFollowingTheDeparture() {
+    online.value = false
+    val viewModel = createViewModel()
+    viewModel.setStore(STORE)
+    viewModel.setDate(TOMORROW)
+    viewModel.setTime(LocalTime.of(10, 0))
+    viewModel.setCapacity("2")
+    viewModel.setHandoffLocation(HANDOFF)
+    viewModel.publish()
+    assertTrue(viewModel.uiState.value.isOffline)
+
+    viewModel.setTime(LocalTime.of(12, 0))
+
+    assertEquals(LocalTime.of(13, 0), viewModel.uiState.value.returnTime)
+    assertTrue(viewModel.uiState.value.canPublish)
+  }
+
+  @Test
+  fun storeReturnTimeAndCapacity_reportTheirOwnErrors() {
+    val viewModel = createViewModel()
+    viewModel.toggleStore(STORE)
+    viewModel.toggleStore(STORE)
+    assertEquals(CreateTripError.STORE_REQUIRED, viewModel.uiState.value.storeError)
+    viewModel.toggleStore(Location(name = "Corner shop", latitude = 46.5, longitude = 6.5))
+    assertEquals(CreateTripError.STORE_REQUIRED, viewModel.uiState.value.storeError)
+
+    viewModel.setReturnTime(LocalTime.of(18, 0))
+    assertNull(viewModel.uiState.value.returnTimeError) // No departure to compare yet.
+    viewModel.setDate(TOMORROW)
+    viewModel.setTime(LocalTime.of(18, 30))
+    assertEquals(
+        CreateTripError.RETURN_NOT_AFTER_DEPARTURE,
+        viewModel.uiState.value.returnTimeError,
+    )
+
+    listOf("", "abc", "0", "-1").forEach {
+      viewModel.setCapacity(it)
+      assertEquals(it, CreateTripError.CAPACITY_INVALID, viewModel.uiState.value.capacityError)
+    }
+    viewModel.setCapacity("3")
+    assertNull(viewModel.uiState.value.capacityError)
+  }
+
+  @Test
   fun malformedSavedIntent_isDroppedForAnEmptyForm() {
     // Too short, then the right size with an unreadable departure.
     listOf(
             arrayListOf("me", "trip-1", "not a date"),
             arrayListOf("me", "trip-1", *Array(7) { "?" }),
+            savedIntent(handoff = "Nowhere", storeId = storeIdFor(STORE.name)!!),
+            savedIntent(handoff = HANDOFF.name, storeId = "unknown-store"),
         )
         .forEach {
           val savedState = SavedStateHandle(mapOf(PENDING_KEY to it))
@@ -512,6 +586,128 @@ class CreateTripViewModelTest {
         }
   }
 
+  private fun existingTrip(
+      start: String,
+      end: String?,
+      status: TripStatus = PUBLISHED,
+      ownerId: String = "me",
+  ) =
+      PUBLISHED_TRIP.copy(
+          id = "existing-$start",
+          ownerId = ownerId,
+          scheduledAt = Instant.parse(start),
+          returnAt = end?.let(Instant::parse),
+          status = status,
+      )
+
+  private fun TestScope.publishWith(vararg trips: Trip): CreateTripViewModel {
+    repository.myTrips = { RepositoryResult.Success(trips.toList()) }
+    return createViewModel().apply {
+      fillValidForm()
+      publish()
+      advanceUntilIdle()
+    }
+  }
+
+  @Test
+  fun overlappingPublishedTrip_warnsWithoutPublishing() = runTest {
+    val viewModel = publishWith(existingTrip("2026-10-06T17:00:00Z", "2026-10-06T18:00:00Z"))
+
+    assertTrue(viewModel.uiState.value.showOverlapWarning)
+    assertTrue(viewModel.uiState.value.canPublish)
+    assertTrue(repository.published.isEmpty())
+  }
+
+  @Test
+  fun backToBackTrips_doNotWarn() = runTest {
+    val viewModel =
+        publishWith(
+            existingTrip("2026-10-06T15:30:00Z", "2026-10-06T16:30:00Z"),
+            existingTrip("2026-10-06T17:30:00Z", "2026-10-06T18:30:00Z"),
+        )
+
+    assertFalse(viewModel.uiState.value.showOverlapWarning)
+    assertEquals(listOf(NEW_TRIP), repository.published)
+  }
+
+  @Test
+  fun closedCompletedCancelledAndOtherOwnersTrips_doNotWarn() = runTest {
+    val start = "2026-10-06T17:00:00Z"
+    val end = "2026-10-06T18:00:00Z"
+    val viewModel =
+        publishWith(
+            existingTrip(start, end, TripStatus.IN_PROGRESS),
+            existingTrip(start, end, TripStatus.COMPLETED),
+            existingTrip(start, end, TripStatus.CANCELLED),
+            existingTrip(start, end, ownerId = "someone-else"),
+        )
+
+    assertFalse(viewModel.uiState.value.showOverlapWarning)
+    assertEquals(listOf(NEW_TRIP), repository.published)
+  }
+
+  @Test
+  fun legacyTripWithoutReturnTime_isAssumedToLastOneHour() = runTest {
+    val viewModel = publishWith(existingTrip("2026-10-06T16:00:00Z", null))
+
+    assertTrue(viewModel.uiState.value.showOverlapWarning)
+  }
+
+  @Test
+  fun publishAnyway_publishesTheTripOnce() = runTest {
+    val viewModel = publishWith(existingTrip("2026-10-06T17:00:00Z", "2026-10-06T18:00:00Z"))
+
+    viewModel.publishAnyway()
+    advanceUntilIdle()
+
+    assertFalse(viewModel.uiState.value.showOverlapWarning)
+    assertEquals(listOf(NEW_TRIP), repository.published)
+    assertEquals(PUBLISHED_TRIP, viewModel.uiState.value.publishedTrip)
+  }
+
+  @Test
+  fun goBack_closesTheWarningWithoutPublishing() = runTest {
+    val viewModel = publishWith(existingTrip("2026-10-06T17:00:00Z", "2026-10-06T18:00:00Z"))
+
+    viewModel.dismissOverlapWarning()
+    advanceUntilIdle()
+
+    assertFalse(viewModel.uiState.value.showOverlapWarning)
+    assertTrue(repository.published.isEmpty())
+  }
+
+  @Test
+  fun anEditAfterPublishAnyway_asksAgain() = runTest {
+    repository.result = RepositoryResult.Error(TripError.InvalidData)
+    val viewModel = publishWith(existingTrip("2026-10-06T17:00:00Z", "2026-10-06T18:00:00Z"))
+    viewModel.publishAnyway()
+    advanceUntilIdle()
+
+    viewModel.setCapacity("3")
+    viewModel.publish()
+    advanceUntilIdle()
+
+    assertTrue(viewModel.uiState.value.showOverlapWarning)
+    assertEquals(1, repository.published.size)
+  }
+
+  @Test
+  fun unreadableOrCancelledTripList_doesNotBlockPublishing() = runTest {
+    for (read in
+        listOf<suspend () -> TripResult<List<Trip>>>(
+            { RepositoryResult.Error(TripError.NetworkError) },
+            { throw CancellationException("read cancelled") },
+        )) {
+      repository = RecordingRepository().apply { myTrips = read }
+      val viewModel = createViewModel().apply { fillValidForm() }
+      viewModel.publish()
+      advanceUntilIdle()
+
+      assertFalse(viewModel.uiState.value.showOverlapWarning)
+      assertEquals(listOf(NEW_TRIP), repository.published)
+    }
+  }
+
   private fun createViewModel(
       clock: Clock = Clock.fixed(NOW, ZONE),
       userId: String = "me",
@@ -534,6 +730,8 @@ class CreateTripViewModelTest {
     setStore(STORE)
     setDate(date)
     setTime(time)
+    setReturnTime(time.plusHours(1))
+    setCapacity("2")
     setHandoffLocation(HANDOFF)
   }
 
@@ -547,6 +745,9 @@ class CreateTripViewModelTest {
 
     val tripIds = mutableListOf<String>()
 
+    /** The owner's trips read by the overlap check; unset, it fails like an unreachable server. */
+    var myTrips: suspend () -> TripResult<List<Trip>> = { error("not used") }
+
     override suspend fun publishTrip(tripId: String, newTrip: NewTrip): TripResult<Trip> {
       tripIds += tripId
       published += newTrip
@@ -559,7 +760,7 @@ class CreateTripViewModelTest {
 
     override suspend fun getUpcomingTrips() = error("not used")
 
-    override suspend fun getMyTrips() = error("not used")
+    override suspend fun getMyTrips() = myTrips()
 
     override suspend fun transitionTrip(tripId: String, transition: TripTransition) =
         error("not used")
@@ -596,20 +797,54 @@ class CreateTripViewModelTest {
     val HANDOFF: Location = TripLocations.handoffPoints[0]
     val OTHER_HANDOFF: Location = TripLocations.handoffPoints[1]
 
+    /** A well-formed saved intent except for [handoff] and [storeId]. */
+    fun savedIntent(handoff: String, storeId: String) =
+        arrayListOf(
+            "me",
+            "trip-1",
+            "2026-10-06T16:30:00Z",
+            "2026-10-06T17:30:00Z",
+            "2",
+            handoff,
+            storeId,
+        )
+
     val VALID_STATE =
         CreateTripUiState(
             store = STORE,
             date = TOMORROW,
             time = LocalTime.of(18, 30),
+            returnTime = LocalTime.of(19, 30),
+            capacity = "2",
             handoffLocation = HANDOFF,
             canPublish = true,
         )
 
     // 18:30 on 6 October in Zurich.
-    val NEW_TRIP = NewTrip(STORE, Instant.parse("2026-10-06T16:30:00Z"), HANDOFF)
+    val NEW_TRIP =
+        NewTrip(
+            STORE,
+            Instant.parse("2026-10-06T16:30:00Z"),
+            HANDOFF,
+            listOf("migros"),
+            2,
+            Instant.parse("2026-10-06T17:30:00Z"),
+        )
 
     val PUBLISHED_TRIP = NEW_TRIP.run {
-      Trip("trip-1", "owner-1", store, scheduledAt, handoffLocation, PUBLISHED, NOW, NOW)
+      Trip(
+          "trip-1",
+          "owner-1",
+          store,
+          scheduledAt,
+          handoffLocation,
+          PUBLISHED,
+          NOW,
+          NOW,
+          storeIds,
+          capacity,
+          returnAt = returnAt,
+      )
     }
   }
 }

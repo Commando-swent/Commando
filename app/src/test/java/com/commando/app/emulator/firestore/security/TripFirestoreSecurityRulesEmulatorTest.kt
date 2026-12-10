@@ -251,6 +251,11 @@ class TripFirestoreSecurityRulesEmulatorTest {
               "longitude outside range" to
                   storedTrip(ownerId, handoffLocation = handoffLocation(longitude = -180.1)),
               "wrong timestamp type" to (validTrip + ("scheduledAt" to "not-a-timestamp")),
+              "empty stores" to (validTrip + ("storeIds" to emptyList<String>())),
+              "invalid capacity" to (validTrip + ("capacity" to 0)),
+              "occupied on publish" to (validTrip + ("acceptedOrderCount" to 1)),
+              "return before departure" to
+                  (validTrip + ("returnAt" to validTrip.getValue("scheduledAt"))),
               "unknown status" to storedTrip(ownerId, status = "NOT_A_STATUS"),
           )
 
@@ -396,7 +401,11 @@ class TripFirestoreSecurityRulesEmulatorTest {
       mapOf(
           "ownerId" to ownerId,
           "store" to store,
+          "storeIds" to listOf("migros"),
+          "capacity" to 2,
+          "acceptedOrderCount" to 0,
           "scheduledAt" to Timestamp(scheduledAt.epochSecond, scheduledAt.nano),
+          "returnAt" to Timestamp(scheduledAt.plusSeconds(3_600).epochSecond, scheduledAt.nano),
           "handoffLocation" to handoffLocation,
           "status" to status,
           "createdAt" to Timestamp(NOW.epochSecond, NOW.nano),

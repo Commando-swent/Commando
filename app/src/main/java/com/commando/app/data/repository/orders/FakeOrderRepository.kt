@@ -5,6 +5,7 @@ package com.commando.app.data.repository.orders
 // AI assistance: Claude Code for refusing orders on non-published trips (#233) and Commando
 // cancellation of accepted orders (#401).
 import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.common.field
 import com.commando.app.data.repository.common.isDocumentId
 import com.commando.app.data.repository.payments.PaymentRepository
 import com.commando.app.data.repository.trips.TripError
@@ -13,9 +14,11 @@ import com.commando.app.model.Order
 import com.commando.app.model.OrderDecision
 import com.commando.app.model.OrderDraft
 import com.commando.app.model.OrderStatus
+import com.commando.app.model.PaymentStatus
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
 import com.commando.app.model.authorizesHandoff
+import com.commando.app.model.matchesOrder
 import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -76,29 +79,45 @@ class FakeOrderRepository(
     }
   }
 
-  override suspend fun createOrder(draft: OrderDraft): OrderResult<Order> = withSession { userId ->
-    val input = draft.copy(items = ArrayList(draft.items))
-    if (!input.isValid()) return@withSession RepositoryResult.Error(OrderError.InvalidData)
-    val tripError = creationTripError(input.tripId, userId)
-    if (tripError != null) return@withSession RepositoryResult.Error(tripError)
-    val id = newId()
-    if (id.isBlank() || orders.containsKey(id)) {
-      return@withSession RepositoryResult.Error(OrderError.Unknown)
-    }
-    val order =
-        Order(
-            id = id,
-            requesterId = userId,
-            tripId = input.tripId,
-            items = input.items,
-            commissionCents = input.commissionCents,
-            status = OrderStatus.PENDING,
-            createdAt = now(),
-        )
-    orders[id] = order
-    changes.value += 1
-    RepositoryResult.Success(order.snapshot())
-  }
+  override fun newOrderId() = newId()
+
+  override suspend fun createOrder(draft: OrderDraft, intentId: String?): OrderResult<Order> =
+      withSession { userId ->
+        val input = draft.copy(items = ArrayList(draft.items))
+        if (!input.isValid() || intentId?.isDocumentId() == false) {
+          return@withSession RepositoryResult.Error(OrderError.InvalidData)
+        }
+        // Same contract as Firestore: another account's order is unreadable (rules deny the get),
+        // and an existing order is this intent's result only if it resolves it.
+        intentId
+            ?.let { orders[it] }
+            ?.let { stored ->
+              return@withSession when {
+                stored.requesterId != userId -> RepositoryResult.Error(OrderError.PermissionDenied)
+                stored.resolvesIntent(userId, input) -> RepositoryResult.Success(stored.snapshot())
+                else -> RepositoryResult.Error(OrderError.InvalidData)
+              }
+            }
+        val tripError = creationTripError(input.tripId, userId)
+        if (tripError != null) return@withSession RepositoryResult.Error(tripError)
+        val id = intentId ?: newId()
+        if (id.isBlank() || orders.containsKey(id)) {
+          return@withSession RepositoryResult.Error(OrderError.Unknown)
+        }
+        val order =
+            Order(
+                id = id,
+                requesterId = userId,
+                tripId = input.tripId,
+                items = input.items,
+                commissionCents = input.commissionCents,
+                status = OrderStatus.PENDING,
+                createdAt = now(),
+            )
+        orders[id] = order
+        changes.value += 1
+        RepositoryResult.Success(order.snapshot())
+      }
 
   override suspend fun getMyOrders(): OrderResult<List<Order>> = withSession { userId ->
     RepositoryResult.Success(
@@ -201,6 +220,40 @@ class FakeOrderRepository(
 
   override suspend fun cancelAcceptedOrder(orderId: String): OrderResult<Order> =
       transitionOrder(orderId, OrderStatus.ACCEPTED, OrderStatus.CANCELLED)
+
+  override suspend fun expireUnpaidOrder(orderId: String): OrderResult<Order> = withSession { uid ->
+    if (!orderId.isDocumentId()) return@withSession RepositoryResult.Error(OrderError.InvalidData)
+    val order = orders[orderId] ?: return@withSession RepositoryResult.Error(OrderError.NotFound)
+    val denied = tripOwnerAccessError(order.tripId, uid)
+    if (denied != null || order.requesterId == uid)
+        return@withSession RepositoryResult.Error(denied ?: OrderError.PermissionDenied)
+    if (order.expiredUnpaid) return@withSession RepositoryResult.Success(order.snapshot())
+    val payment = paymentRepository?.getPayment(orderId) ?: RepositoryResult.Success(null)
+    if (currentUserId() != uid)
+        return@withSession RepositoryResult.Error(OrderError.NotAuthenticated)
+    val refund = paymentRepository?.getRefund(orderId) ?: RepositoryResult.Success(null)
+    if (currentUserId() != uid)
+        return@withSession RepositoryResult.Error(OrderError.NotAuthenticated)
+    if (
+        orders[orderId] != order ||
+            order.status != OrderStatus.ACCEPTED ||
+            order.paymentDueAt?.let { now() >= it } != true ||
+            payment !is RepositoryResult.Success ||
+            refund != RepositoryResult.Success(null) ||
+            payment.data?.let {
+              it.status != PaymentStatus.FAILED ||
+                  it.provider != "stripe" ||
+                  !it.matchesOrder(order) ||
+                  it.settlement != null ||
+                  it.finalAmountCents != null
+            } == true
+    )
+        return@withSession RepositoryResult.Error(OrderError.ExpiryUnavailable)
+    val closed = order.copy(status = OrderStatus.CANCELLED, expiredUnpaid = true)
+    orders[orderId] = closed
+    changes.value += 1
+    RepositoryResult.Success(closed.snapshot())
+  }
 
   override suspend fun confirmReceipt(orderId: String): OrderResult<Order> = withSession { userId ->
     if (!orderId.isDocumentId()) return@withSession RepositoryResult.Error(OrderError.InvalidData)

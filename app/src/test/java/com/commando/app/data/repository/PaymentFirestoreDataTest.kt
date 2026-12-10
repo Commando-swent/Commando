@@ -2,6 +2,7 @@ package com.commando.app.data.repository
 
 import com.commando.app.data.repository.common.FirestoreDocument
 import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.firestoreFields
 import com.commando.app.data.repository.payments.FirebasePaymentDataSource
 import com.commando.app.data.repository.payments.PaymentError
 import com.commando.app.data.repository.payments.PaymentFailure

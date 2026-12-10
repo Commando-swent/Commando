@@ -203,6 +203,7 @@ internal class StripeCheckoutPaymentRepository(
                               "CHECKOUT_UNAVAILABLE" -> PaymentError.CHECKOUT_UNAVAILABLE
                               "PAYMENT_METHOD_LIMIT" -> PaymentError.PAYMENT_METHOD_LIMIT
                               "PAYOUT_SETUP_REQUIRED" -> PaymentError.PAYOUT_SETUP_REQUIRED
+                              "PAYMENT_DEADLINE_PASSED" -> PaymentError.PAYMENT_DEADLINE_PASSED
                               else -> PaymentError.INELIGIBLE
                             }
                         else -> PaymentError.UNKNOWN

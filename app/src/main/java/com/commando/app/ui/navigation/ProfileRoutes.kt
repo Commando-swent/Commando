@@ -26,6 +26,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
 import com.commando.app.data.repository.notifications.NotificationRepository
 import com.commando.app.data.repository.payments.FirebasePayoutOnboardingRepository
+import com.commando.app.data.repository.ratings.RatingRepository
 import com.commando.app.model.authentication.AuthException
 import com.commando.app.ui.notifications.NotificationInboxScreen
 import com.commando.app.ui.notifications.NotificationPreferencesScreen
@@ -33,6 +34,8 @@ import com.commando.app.ui.notifications.NotificationsViewModel
 import com.commando.app.ui.orders.SessionOrderViewModel
 import com.commando.app.ui.profile.AppLanguage
 import com.commando.app.ui.profile.EditProfileScreen
+import com.commando.app.ui.profile.MyReviewsScreen
+import com.commando.app.ui.profile.MyReviewsViewModel
 import com.commando.app.ui.profile.PayoutOnboardingScreen
 import com.commando.app.ui.profile.PayoutOnboardingViewModel
 import com.commando.app.ui.profile.ProfileEditTestTags
@@ -47,6 +50,7 @@ import com.commando.app.ui.profile.PublicNameWritesViewModel
 import com.commando.app.ui.profile.UsualDeliveryLocationScreen
 import com.commando.app.ui.profile.UsualDeliveryLocationViewModel
 import com.commando.app.ui.profile.rememberProfilePhotoActions
+import com.commando.app.ui.trips.localizedPlaceName
 
 /**
  * The app-level account actions Profile triggers: [signOut] reports a failure through
@@ -65,6 +69,7 @@ internal data class ProfileRouteModels(
     val profile: ProfileViewModel,
     val usualLocation: UsualDeliveryLocationViewModel,
     val publicNameWrites: PublicNameWritesViewModel,
+    val ratingRepository: () -> RatingRepository,
 )
 
 /** Registers Profile and its settings pages around the app-owned shared Profile ViewModel. */
@@ -94,6 +99,7 @@ internal fun NavGraphBuilder.profileRoutes(
           // History is a child of Profile even when My Orders was opened earlier from a tab.
           navController.navigate(CommandoScreens.MyOrders.name) { launchSingleTop = true }
         },
+        onMyReviews = { navController.openScreen(CommandoScreens.MyReviews) },
         onHelp = { navController.openScreen(CommandoScreens.ProfileHelp) },
         onLanguage = { navController.openScreen(CommandoScreens.ProfileLanguage) },
         onNotifications = { navController.openScreen(CommandoScreens.Notifications) },
@@ -108,9 +114,23 @@ internal fun NavGraphBuilder.profileRoutes(
           profileViewModel.beginEditing()
           navController.navigate(CommandoScreens.EditProfile.name) { launchSingleTop = true }
         },
-        usualLocation = usual.location?.name,
+        usualLocation = usual.location?.let { localizedPlaceName(it) },
         onUsualLocation = { navController.openScreen(CommandoScreens.UsualDeliveryLocation) },
     )
+  }
+  composable(route = CommandoScreens.MyReviews.name) {
+    val model = viewModel {
+      MyReviewsViewModel(
+          session.trips,
+          session.orders.repository,
+          models.ratingRepository(),
+          session.publicProfiles,
+          session.orders::currentUserId,
+          session.orders.sessionChanges,
+      )
+    }
+    val state by model.uiState.collectAsState()
+    MyReviewsScreen(state, { navController.popBackStack() }, model::refresh)
   }
   composable(route = CommandoScreens.UsualDeliveryLocation.name) {
     val state by usualLocation.uiState.collectAsState()

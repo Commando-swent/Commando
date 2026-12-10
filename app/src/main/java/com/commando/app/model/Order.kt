@@ -2,7 +2,7 @@ package com.commando.app.model
 
 // AI assistance: OpenAI Codex (requester cancellation).
 // AI assistance: Claude Code for the shared item count and total, and the CANCELLED KDoc (#401).
-
+// AI assistance: OpenAI Codex for the payment deadline (#603).
 import java.time.Instant
 
 /** Maximum distinct products per order; mirrored by the production Firestore rules. */
@@ -54,6 +54,10 @@ data class Order(
     val createdAt: Instant,
     /** Monotonic edit revision; legacy documents without this field start at zero. */
     val revision: Int = 0,
+    /** Server-set payment deadline. Historical orders without it never expire for nonpayment. */
+    val paymentDueAt: Instant? = null,
+    /** True when the backend closed this order for nonpayment. */
+    val expiredUnpaid: Boolean = false,
 )
 
 /** Total quantity across products, e.g. two apples and one milk count as three items. */

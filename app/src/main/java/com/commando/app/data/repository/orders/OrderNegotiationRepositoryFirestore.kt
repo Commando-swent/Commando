@@ -152,6 +152,7 @@ internal class OrderNegotiationRepositoryFirestore(
                 // The server deterministically refused the write; nothing remains uncertain.
                 FirebaseFunctionsException.Code.INVALID_ARGUMENT,
                 FirebaseFunctionsException.Code.FAILED_PRECONDITION -> OrderError.InvalidData
+                FirebaseFunctionsException.Code.RESOURCE_EXHAUSTED -> OrderError.TripFull
                 else -> OrderError.Unknown
               }
           )
@@ -304,7 +305,11 @@ private fun unsettledOffer(
           ?: OrderOffer(
               order.revision,
               order.requesterId,
-              OrderTerms(order.commissionCents, trip.handoffLocation.name, trip.scheduledAt),
+              OrderTerms(
+                  order.commissionCents,
+                  trip.handoffLocation.name,
+                  trip.returnAt ?: trip.scheduledAt,
+              ),
           )
   val validTerms = offer.terms.location.isValidChatText() && offer.terms.at.toEpochMilli() > 0
   return if (validTerms) status to offer else null

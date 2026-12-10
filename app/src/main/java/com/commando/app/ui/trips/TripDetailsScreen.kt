@@ -159,11 +159,12 @@ fun TripDetailsScreen(
           TripDetailsButton(
               text = stringResource(R.string.trip_details_add_items),
               onClick = { onAddItems?.invoke(state.trip.id) },
-              // A closed trip refuses new orders, so only a published trip can be shopped from.
+              // A closed or full trip refuses new orders, so only an open one can be shopped from.
               enabled =
                   state.cachedAt == null &&
                       onAddItems != null &&
-                      state.trip.status == TripStatus.PUBLISHED,
+                      state.trip.status == TripStatus.PUBLISHED &&
+                      !state.trip.isFull,
           )
         }
         is TripDetailsUiState.Error -> {
@@ -195,7 +196,7 @@ private fun TripDetailsContent(
   val locale = LocalConfiguration.current.locales[0]
   TripDetailsCard {
     Text(
-        trip.store.name,
+        tripStoreNames(trip),
         modifier = Modifier.semantics { heading() },
         color = MaterialTheme.colorScheme.onSurface,
         style = MaterialTheme.typography.headlineSmall,
@@ -205,11 +206,22 @@ private fun TripDetailsContent(
         label = stringResource(R.string.trip_details_shopping_time),
         value = formatTripDeparture(trip.scheduledAt, locale),
     )
+    trip.returnAt?.let {
+      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+      TripDetailsField(
+          label = stringResource(R.string.trip_details_return),
+          value = formatTripDeparture(it, locale),
+      )
+    }
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     TripDetailsField(
         label = stringResource(R.string.trip_details_handoff),
-        value = trip.handoffLocation.name,
+        value = localizedPlaceName(trip.handoffLocation),
     )
+    tripAvailability(trip)?.let {
+      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+      TripDetailsField(label = stringResource(R.string.trip_details_availability), value = it)
+    }
     creator()
   }
 }

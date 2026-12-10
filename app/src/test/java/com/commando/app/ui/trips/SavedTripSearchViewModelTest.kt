@@ -99,6 +99,28 @@ class SavedTripSearchViewModelTest {
   }
 
   @Test
+  fun duplicateNamesAreReportedAndKeepTheList() = runTest {
+    val viewModel = SavedTripSearchViewModel(repository)
+    viewModel.save("Mine", migros)
+    viewModel.save("Other", coop)
+    advanceUntilIdle()
+    val before = viewModel.uiState.value.searches
+
+    viewModel.save(" mine ", coop)
+    advanceUntilIdle()
+    assertEquals(
+        SavedTripSearchUiState(before, error = TripError.DuplicateName),
+        viewModel.uiState.value,
+    )
+    viewModel.rename(viewModel.idOf("Other"), "MINE")
+    advanceUntilIdle()
+    assertEquals(
+        SavedTripSearchUiState(before, error = TripError.DuplicateName),
+        viewModel.uiState.value,
+    )
+  }
+
+  @Test
   fun renameAndDeleteChangeOnlyTheTargetPreset() = runTest {
     val viewModel = SavedTripSearchViewModel(repository)
     viewModel.save("Mine", migros)

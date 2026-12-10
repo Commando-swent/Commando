@@ -103,7 +103,7 @@ class TripEarningsCardTest {
   @Test
   fun ownerSeesTheEarningsEvenOnceTheTripHasEnded() {
     showOwnerDetails(content(650L, 2))
-    compose.onNodeWithTag(TripEarningsTestTags.CARD).assertIsDisplayed()
+    compose.onNodeWithTag(TripEarningsTestTags.CARD).performScrollTo().assertIsDisplayed()
     compose.onNodeWithTag(TripEarningsTestTags.AMOUNT).assertTextEquals("CHF 6.50")
     // A completed trip has no transition left, but its earnings stay visible.
     compose.onNodeWithTag(TripOwnerTestTags.TRANSITION).assertDoesNotExist()

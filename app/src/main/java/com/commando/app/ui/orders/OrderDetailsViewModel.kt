@@ -1,6 +1,7 @@
 package com.commando.app.ui.orders
 
-// AI assistance: OpenAI Codex (session guard and offline rating); cancellation (#402): Claude Code.
+// AI assistance: OpenAI Codex (session guard and offline rating); cancellation (#402) and the
+// payment-read block before cancelling (#621): Claude Code.
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.commando.app.data.cache.SessionCache
@@ -25,6 +26,7 @@ import com.commando.app.model.OrderStatus
 import com.commando.app.model.Payment
 import com.commando.app.model.PaymentStatus
 import com.commando.app.model.Rating
+import com.commando.app.model.RefundStatus
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
 import com.commando.app.model.authorizesHandoff
@@ -32,6 +34,7 @@ import com.commando.app.model.isActiveForTracking
 import com.commando.app.model.normalizeRatingComment
 import com.commando.app.ui.session.SessionGuard
 import java.time.Instant
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -98,6 +101,8 @@ sealed class OrderDetailsUiState {
       val cachedAt: Instant? = null,
       val refund: RefundUiState = RefundUiState.Hidden,
       val providerCheckout: Boolean = false,
+      /** Retained payment is display-only while refresh failed; sensitive actions stay disabled. */
+      val paymentRefreshError: PaymentError? = null,
   ) : OrderDetailsUiState() {
     private val isEligibleOwner: Boolean
       get() =
@@ -140,7 +145,8 @@ sealed class OrderDetailsUiState {
     private val paymentAuthorizesHandoff: Boolean
       get() {
         val stored = (payment as? RepositoryResult.Success)?.data
-        return (!providerCheckout || stored?.provider == "stripe") &&
+        return paymentRefreshError == null &&
+            (!providerCheckout || stored?.provider == "stripe") &&
             stored.authorizesHandoff(order)
       }
 
@@ -210,7 +216,13 @@ sealed class OrderDetailsUiState {
      * [OrderRepository.cancelAcceptedOrder] enforces persisted ownership and status.
      */
     val canCancelAccepted: Boolean
-      get() = isEligibleOwner && order.status == OrderStatus.ACCEPTED && !paymentUnresolved
+      get() =
+          isEligibleOwner &&
+              order.status == OrderStatus.ACCEPTED &&
+              !paymentUnresolved &&
+              paymentRefreshError == null &&
+              // Blocked until the payment was read again, for example after reconnecting (#621).
+              (!providerCheckout || payment is RepositoryResult.Success)
 
     /** Editing is requester-only and additionally requires an open trip. */
     val canEdit: Boolean
@@ -416,7 +428,7 @@ class OrderDetailsViewModel(
   }
 
   /** Reconciles payment status through one session-bound read before optional refund feedback. */
-  private fun loadPayment(loadRefund: Boolean = true) {
+  private fun loadPayment(loadRefund: Boolean = true, reconcileSettlement: Boolean = false) {
     val content = mutableState.value as? OrderDetailsUiState.Content ?: return
     val repository = paymentRepository ?: return
     val viewer = session.initialUserId
@@ -429,13 +441,43 @@ class OrderDetailsViewModel(
       mutableState.value = content.copy(refund = RefundUiState.Loading)
     }
     paymentReadJob = viewModelScope.launch {
+      if (reconcileSettlement && !recoverSettlement(repository)) return@launch
       val result = readPayment(repository)
       currentCoroutineContext().ensureActive()
       if (endSessionIfChanged()) return@launch
       val current = mutableState.value as? OrderDetailsUiState.Content ?: return@launch
-      mutableState.value = current.copy(payment = result)
-      if (loadRefund) refunds?.load(result, current.canCancel || current.canCancelAccepted)
+      val updated = current.withPaymentRead(result, reconcileSettlement)
+      mutableState.value = updated
+      if (loadRefund) refunds?.load(result, updated.canCancel || updated.canCancelAccepted)
     }
+  }
+
+  /** Keeps retry context on refresh failure and clears it after a successful read. */
+  private fun OrderDetailsUiState.Content.withPaymentRead(
+      result: PaymentResult<Payment?>,
+      retainSettlement: Boolean,
+  ): OrderDetailsUiState.Content =
+      if (retainSettlement && result is RepositoryResult.Error)
+          copy(paymentRefreshError = result.error)
+      else copy(payment = result, paymentRefreshError = null)
+
+  /** Stops the payment read if recovery fails or its session is no longer current. */
+  private suspend fun recoverSettlement(repository: PaymentRepository): Boolean {
+    val recovery =
+        try {
+          repository.getRefund(orderId)
+        } catch (cancelled: CancellationException) {
+          throw cancelled
+        } catch (failure: Exception) {
+          currentCoroutineContext().ensureActive()
+          RepositoryResult.Error(PaymentError.UNKNOWN)
+        }
+    currentCoroutineContext().ensureActive()
+    if (endSessionIfChanged()) return false
+    if (recovery !is RepositoryResult.Error) return true
+    val current = mutableState.value as? OrderDetailsUiState.Content ?: return false
+    mutableState.value = current.copy(paymentRefreshError = recovery.error)
+    return false
   }
 
   /** Reconciles the shared provider status without interrupting other order actions. */
@@ -443,7 +485,13 @@ class OrderDetailsViewModel(
     if (!usesProvider || endSessionIfChanged() || isOffline) return
     val content = mutableState.value as? OrderDetailsUiState.Content ?: return
     if (content.live && !content.isSaving && content.order.status == OrderStatus.ACCEPTED)
-        loadPayment(loadRefund = false)
+        loadPayment(
+            loadRefund = false,
+            reconcileSettlement =
+                (content.payment as? RepositoryResult.Success)?.data?.settlement?.status?.let {
+                  it != RefundStatus.CONFIRMED
+                } == true,
+        )
   }
 
   /** Re-reads payment and refund status without submitting a second operation. */

@@ -2,15 +2,19 @@ package com.commando.app.emulator.firestore.security
 
 // AI assistance: OpenAI Codex; trip-owner query tests (#147), trip seeding (#233), Commando
 // cancellation (#401), its race with handoff readiness and the open-order counter fixtures (#449):
-// Claude Code.
+// Claude Code; order intent reuse (#620): Claude Code.
+// AI assistance: OpenAI Codex for payment deadline rules regressions (#603).
 import com.commando.app.data.repository.*
 import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.common.field
+import com.commando.app.data.repository.notifications.NotificationFirestoreData
 import com.commando.app.data.repository.orders.FirebaseOrderFirestoreDataSource
 import com.commando.app.data.repository.orders.NEWEST_ORDER_FIRST
 import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.data.repository.orders.OrderRepositoryFirestore
 import com.commando.app.data.repository.orders.OrderResult
 import com.commando.app.data.repository.payments.PaymentRepositoryFirestore
+import com.commando.app.data.repository.ratings.summary
 import com.commando.app.model.*
 import com.commando.app.model.OrderDecision.ACCEPT
 import com.commando.app.model.OrderDecision.REJECT
@@ -36,6 +40,151 @@ import org.robolectric.RobolectricTestRunner
 /** Concrete adapter AND direct SDK access against production rules, never permissive rules. */
 @RunWith(RobolectricTestRunner::class)
 class OrderFirestoreSecurityRulesEmulatorTest {
+  /** Two intents sent at once on one trip both commit, each with its event and counter move. */
+  @Test
+  fun concurrentIntentsOnOneTripEachCreateTheirOrderEventAndCounterMove() = runTest {
+    withClients("owner" to true, "first" to true, "second" to true) { (owner, first, second) ->
+      val tripId = publish(owner)
+      val draft = OrderDraft(tripId, listOf(OrderItem("milk", "Milk", 220, 1)), 100)
+      val gate = CompletableDeferred<Unit>()
+      val attempts =
+          listOf(first to "intent-a", second to "intent-b").map { (client, intentId) ->
+            async(Dispatchers.Default) {
+              gate.await()
+              OrderRepositoryFirestore({ client.auth.currentUser?.uid }, client.firestore)
+                  .createOrder(draft, intentId)
+            }
+          }
+      gate.complete(Unit)
+
+      val outcomes = attempts.awaitAll()
+
+      assertTrue("Outcomes: $outcomes", outcomes.all { it is RepositoryResult.Success })
+      for (id in listOf("intent-a", "intent-b")) {
+        assertTrue(
+            owner.firestore
+                .collection(NotificationFirestoreData.EVENTS)
+                .document(NotificationEventType.ORDER_PLACED.eventId(id))
+                .get(Source.SERVER)
+                .await()
+                .exists()
+        )
+      }
+      val trip = owner.firestore.collection("trips").document(tripId).get(Source.SERVER).await()
+      assertEquals(2L, trip.getLong("openOrderCount"))
+    }
+  }
+
+  @Test
+  fun capacityReservesTheLastPlaceAtomicallyAndRejectsCounterBypass() = runTest {
+    withClients("owner" to true, "first" to true, "second" to true) { (owner, first, second) ->
+      val tripId = publishCapacityTrip(owner)
+      val pending = listOf(createOrder(first, tripId), createOrder(second, tripId))
+      val gate = CompletableDeferred<Unit>()
+      val attempts = pending.map {
+        async(Dispatchers.Default) {
+          gate.await()
+          orders(owner).decideOrder(it.id, ACCEPT, it.revision)
+        }
+      }
+      gate.complete(Unit)
+
+      val outcomes = attempts.awaitAll()
+
+      assertEquals(
+          "Acceptance outcomes: $outcomes",
+          1,
+          outcomes.count { it is RepositoryResult.Success },
+      )
+      assertEquals(
+          "Acceptance outcomes: $outcomes",
+          1,
+          outcomes.count { it == RepositoryResult.Error(OrderError.TripFull) },
+      )
+      val trip = owner.firestore.collection("trips").document(tripId)
+      assertEquals(1L, trip.get(Source.SERVER).await().getLong("acceptedOrderCount"))
+      assertPermissionDenied { trip.update("acceptedOrderCount", 0).await() }
+      val winner = pending.single {
+        (orders(owner).getOrderById(it.id) as RepositoryResult.Success).data.status ==
+            OrderStatus.ACCEPTED
+      }
+      assertTrue(orders(owner).cancelAcceptedOrder(winner.id) is RepositoryResult.Success)
+      assertEquals(0L, trip.get(Source.SERVER).await().getLong("acceptedOrderCount"))
+    }
+  }
+
+  @Test
+  fun oneCapacityStepCannotAcceptABatchOfOrders() = runTest {
+    withClients("owner" to true, "first" to true, "second" to true) { (owner, first, second) ->
+      val tripId = publishCapacityTrip(owner)
+      val pending = listOf(createOrder(first, tripId), createOrder(second, tripId))
+      val db = owner.firestore
+      val trip = db.collection("trips").document(tripId)
+
+      assertPermissionDenied {
+        db.runBatch { batch ->
+              pending.forEach {
+                batch.update(db.collection("orders").document(it.id), "status", "ACCEPTED")
+                batch.set(
+                    db.collection("orderEvents").document("${it.id}_ORDER_ACCEPTED"),
+                    event(it.id, it.requesterId, "ORDER_ACCEPTED"),
+                )
+              }
+              batch.update(trip, "acceptedOrderCount", 1)
+              batch.set(
+                  db.collection("tripOrderCounterWrites").document(tripId),
+                  mapOf("lastOrderId" to pending.first().id),
+              )
+            }
+            .await()
+      }
+
+      assertEquals(0L, trip.get(Source.SERVER).await().getLong("acceptedOrderCount"))
+      pending.forEach { assertEquals(OrderStatus.PENDING, orders(owner).statusOf(it.id)) }
+      val order = pending.first()
+      assertTrue(
+          orders(owner).decideOrder(order.id, ACCEPT, order.revision) is RepositoryResult.Success
+      )
+    }
+  }
+
+  @Test
+  fun capacityTransitionsRefuseCorruptOrClosedTripsWithoutChangingTheOrder() = runTest {
+    withClients("owner" to true, "requester" to true) { (owner, requester) ->
+      // Corrupt trips would break later classes listing upcoming trips in the shared emulator.
+      val trips = mutableListOf<String>()
+      try {
+        listOf(
+                mapOf("acceptedOrderCount" to null),
+                mapOf("acceptedOrderCount" to 2),
+                mapOf("status" to "IN_PROGRESS"),
+            )
+            .forEach { corruption ->
+              val tripId = publishCapacityTrip(owner).also(trips::add)
+              val order = createOrder(requester, tripId)
+              updateDocumentAsOwner("trips/$tripId", corruption)
+
+              val result = orders(owner).decideOrder(order.id, ACCEPT, order.revision)
+
+              assertFalse("$corruption: $result", result is RepositoryResult.Success)
+              assertEquals(OrderStatus.PENDING, orders(owner).statusOf(order.id))
+            }
+
+        val tripId = publishCapacityTrip(owner).also(trips::add)
+        val order = createOrder(requester, tripId)
+        assertTrue(
+            orders(owner).decideOrder(order.id, ACCEPT, order.revision) is RepositoryResult.Success
+        )
+        updateDocumentAsOwner("trips/$tripId", mapOf("acceptedOrderCount" to 0))
+
+        assertFalse(orders(owner).cancelAcceptedOrder(order.id) is RepositoryResult.Success)
+        assertEquals(OrderStatus.ACCEPTED, orders(owner).statusOf(order.id))
+      } finally {
+        trips.forEach { deleteDocumentAsOwner("trips/$it") }
+      }
+    }
+  }
+
   @Test
   fun deliverySummaryAndWitnessRequireCampusEligibility() =
       withReliability { owner, requester, order ->
@@ -84,6 +233,10 @@ class OrderFirestoreSecurityRulesEmulatorTest {
       val tripId = publish(owner)
       val acceptedBeforeCutover = createOrder(requester, tripId)
       writeDecision(owner, acceptedBeforeCutover.id, "ACCEPTED")
+      assertEquals(
+          RepositoryResult.Success(acceptedBeforeCutover.copy(status = OrderStatus.ACCEPTED)),
+          orders(owner).getOrderById(acceptedBeforeCutover.id),
+      )
       val payment =
           PaymentRepositoryFirestore({ requester.auth.currentUser?.uid }, requester.firestore)
               .processPayment(acceptedBeforeCutover.id, PaymentMethod.CARD)
@@ -150,7 +303,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
   }
 
   @Test
-  fun legacyDecisionBatchCannotForgeAcceptedTerms() = runTest {
+  fun legacyDecisionBatchCannotForgeAcceptedTermsOrDeadline() = runTest {
     withClients("owner" to true, "requester" to true) { (owner, requester) ->
       val order = createOrder(requester, publish(owner))
       val ref = requester.firestore.collection("orders").document(order.id)
@@ -161,6 +314,14 @@ class OrderFirestoreSecurityRulesEmulatorTest {
             order.id,
             "ACCEPTED",
             mutation = mapOf("agreedTerms" to agreement(order, owner.auth.currentUser!!.uid)),
+        )
+      }
+      assertPermissionDenied {
+        writeDecision(
+            owner,
+            order.id,
+            "ACCEPTED",
+            mutation = mapOf("paymentDueAt" to FieldValue.serverTimestamp()),
         )
       }
       assertEquals(before, ref.get(Source.SERVER).await().data)
@@ -174,13 +335,17 @@ class OrderFirestoreSecurityRulesEmulatorTest {
   }
 
   @Test
-  fun acceptedTermsAndCommissionSurviveReadinessAndDelivery() =
+  fun acceptedTermsCommissionAndDeadlineSurviveReadinessAndDelivery() =
       withReliability { owner, requester, order ->
         seedStripeHandoffPayment(requester, order.id)
         val ref = requester.firestore.collection("orders").document(order.id)
         val payment = requester.firestore.collection("payments").document(order.id)
         val terms = agreement(order, owner.auth.currentUser!!.uid)
-        updateDocumentAsOwner("orders/${order.id}", mapOf("agreedTerms" to terms))
+        val deadline = Timestamp(order.createdAt.plusSeconds(1800))
+        updateDocumentAsOwner(
+            "orders/${order.id}",
+            mapOf("agreedTerms" to terms, "paymentDueAt" to deadline),
+        )
         val before = ref.get(Source.SERVER).await().data
         assertPermissionDenied {
           writeDecision(
@@ -190,12 +355,23 @@ class OrderFirestoreSecurityRulesEmulatorTest {
               mutation = mapOf("agreedTerms.location" to "Elsewhere"),
           )
         }
+        for (mutation in listOf(FieldValue.serverTimestamp(), FieldValue.delete())) {
+          assertPermissionDenied {
+            writeDecision(
+                owner,
+                order.id,
+                "READY_FOR_HANDOFF",
+                mutation = mapOf("paymentDueAt" to mutation),
+            )
+          }
+        }
         assertEquals(before, ref.get(Source.SERVER).await().data)
         assertTrue(orders(owner).markReadyForHandoff(order.id) is RepositoryResult.Success)
         assertTrue(orders(requester).confirmReceipt(order.id) is RepositoryResult.Success)
         val delivered = ref.get(Source.SERVER).await()
         assertEquals("DELIVERED", delivered.getString("status"))
         assertEquals(terms, delivered.get("agreedTerms"))
+        assertEquals(deadline, delivered.getTimestamp("paymentDueAt"))
         assertEquals(order.commissionCents.toLong(), delivered.getLong("commissionCents"))
         assertEquals(order.totalCents, payment.get(Source.SERVER).await().getLong("amountCents"))
       }
@@ -384,6 +560,39 @@ class OrderFirestoreSecurityRulesEmulatorTest {
                 repo.editOrder(saved.id, edited, saved.revision),
             )
       }
+    }
+  }
+
+  /** One intent ID creates one order and one counter move; nobody else can reuse it (#620). */
+  @Test
+  fun sameIntentCreatesOneOrderAndItsIdCannotBeReusedOrRewritten() = runTest {
+    withClients("owner" to true, "requester" to true, "outsider" to true) {
+        (owner, requester, outsider) ->
+      val tripId = publish(owner)
+      val repo = OrderRepositoryFirestore({ requester.auth.currentUser?.uid }, requester.firestore)
+      val draft = OrderDraft(tripId, listOf(OrderItem("milk", "Milk", 220, 1)), 100)
+      val saved = (repo.createOrder(draft, "intent-620") as RepositoryResult.Success).data
+      assertEquals(RepositoryResult.Success(saved), repo.createOrder(draft, "intent-620"))
+      assertEquals(
+          RepositoryResult.Error(OrderError.InvalidData),
+          repo.createOrder(draft.copy(commissionCents = 200), "intent-620"),
+      )
+      val others = OrderRepositoryFirestore({ outsider.auth.currentUser?.uid }, outsider.firestore)
+      assertEquals(
+          RepositoryResult.Error(OrderError.PermissionDenied),
+          others.createOrder(draft, "intent-620"),
+      )
+      // A direct overwrite of the existing order is refused by the rules, whoever sends it.
+      for (client in listOf(requester, outsider)) assertPermissionDenied {
+        client.firestore
+            .collection("orders")
+            .document("intent-620")
+            .set(mapOf("tripId" to tripId, "commissionCents" to 999))
+            .await()
+      }
+      assertEquals(RepositoryResult.Success(listOf(saved)), repo.getMyOrders())
+      val trip = owner.firestore.collection("trips").document(tripId).get(Source.SERVER).await()
+      assertEquals(1L, trip.getLong("openOrderCount"))
     }
   }
 
@@ -1444,6 +1653,105 @@ class OrderFirestoreSecurityRulesEmulatorTest {
       }
 
   @Test
+  fun overdueUnpaidOrderCannotBeCancelledOrExpiredThroughTheSdk() =
+      withReliability { owner, requester, order ->
+        updateDocumentAsOwner(
+            "orders/${order.id}",
+            mapOf("createdAt" to Timestamp(0, 0), "paymentDueAt" to Timestamp(1800, 0)),
+        )
+        assertPermissionDenied { writeDecision(owner, order.id, "CANCELLED") }
+        assertPermissionDenied {
+          writeDecision(owner, order.id, "CANCELLED", mutation = mapOf("expiredUnpaid" to true))
+        }
+        val type = "ORDER_EXPIRED"
+        assertPermissionDenied {
+          owner.firestore
+              .collection("orderEvents")
+              .document("${order.id}_$type")
+              .set(event(order.id, requester.auth.currentUser!!.uid, type))
+              .await()
+        }
+        val saved = (orders(requester).getOrderById(order.id) as RepositoryResult.Success).data
+        assertEquals(OrderStatus.ACCEPTED, saved.status)
+        assertFalse(saved.expiredUnpaid)
+        assertFalse(reliability(owner).get(Source.SERVER).await().exists())
+      }
+
+  @Test fun delayedRefundKeepsAnEarlyCancellationFree() = paidCancellationAt(1, false)
+
+  @Test fun legacyRefundWithoutTrustedRequestTimeKeepsLatePenalty() = paidCancellationAt(null, true)
+
+  @Test
+  fun legacyPrivateRefundWithoutTrustedRequestTimeKeepsLatePenalty() =
+      paidCancellationAt(null, true, storedLegacy = true)
+
+  @Test
+  fun earlyLegacyRefundWithoutTrustedRequestTimeRemainsFree() = paidCancellationAt(null, false)
+
+  @Test fun latePaidCancellationIsCountedOnce() = paidCancellationAt(600, true)
+
+  @Test fun malformedCancellationTimestampIsDenied() = invalidCancellationTimestamp("invalid")
+
+  @Test fun nullCancellationTimestampIsDenied() = invalidCancellationTimestamp(null)
+
+  @Test
+  fun futureCancellationTimestampIsDenied() =
+      invalidCancellationTimestamp(Timestamp(Instant.now().plusSeconds(86_400)))
+
+  private fun invalidCancellationTimestamp(value: Any?) =
+      withReliability { owner, requester, order ->
+        seedStripeHandoffPayment(requester, order.id)
+        seedCancellationRefund(owner, order)
+        createDocumentAsOwner("stripeRefunds", order.id, mapOf("cancellationRequestedAt" to value))
+        val trip = owner.firestore.collection("trips").document(order.tripId)
+        val before = trip.get(Source.SERVER).await().data
+        assertEquals(
+            RepositoryResult.Error(OrderError.PermissionDenied),
+            orders(owner).cancelAcceptedOrder(order.id),
+        )
+        assertPermissionDenied { writeDecision(owner, order.id, "CANCELLED") }
+        assertEquals(RepositoryResult.Success(order), orders(owner).getOrderById(order.id))
+        assertEquals(before, trip.get(Source.SERVER).await().data)
+        assertFalse(reliability(owner).get(Source.SERVER).await().exists())
+      }
+
+  private fun paidCancellationAt(seconds: Long?, late: Boolean, storedLegacy: Boolean = false) =
+      withReliability(late = seconds != null || late) { owner, requester, order ->
+        seedStripeHandoffPayment(requester, order.id)
+        seedCancellationRefund(owner, order)
+        if (seconds != null || storedLegacy)
+            createDocumentAsOwner(
+                "stripeRefunds",
+                order.id,
+                if (seconds == null) emptyMap()
+                else mapOf("cancellationRequestedAt" to Timestamp(seconds, 0)),
+            )
+        repeat(2) {
+          assertTrue(orders(owner).cancelAcceptedOrder(order.id) is RepositoryResult.Success)
+        }
+        assertEquals(
+            if (late) counts(0, 1) else null,
+            reliability(owner).get(Source.SERVER).await().data,
+        )
+      }
+
+  private fun seedCancellationRefund(owner: EmulatorClient, order: Order) =
+      createDocumentAsOwner(
+          "refunds",
+          order.id,
+          mapOf(
+              "operationId" to "refund-${order.id}",
+              "orderId" to order.id,
+              "paymentId" to order.id,
+              "requesterId" to order.requesterId,
+              "requestedBy" to owner.auth.currentUser!!.uid,
+              "amountCents" to order.totalCents,
+              "status" to "CONFIRMED",
+              "updatedAt" to Timestamp.now(),
+          ),
+      )
+
+  @Test
   fun cancellationNineMinutesAfterAcceptancePreservesCounters() =
       withReliability(late = false) { owner, requester, order ->
         val acceptedAt =
@@ -1899,24 +2207,53 @@ class OrderFirestoreSecurityRulesEmulatorTest {
               as RepositoryResult.Success)
           .data
 
+  /** A one-place Migros trip with the capacity contract, seeded past the creation rules. */
+  private fun publishCapacityTrip(owner: EmulatorClient): String {
+    val now = Instant.now()
+    val location = mapOf("name" to "Migros", "latitude" to 46.5, "longitude" to 6.5)
+    return UUID.randomUUID().toString().also {
+      createDocumentAsOwner(
+          "trips",
+          it,
+          mapOf(
+              "ownerId" to owner.auth.currentUser!!.uid,
+              "store" to location,
+              "storeIds" to listOf("migros"),
+              "capacity" to 1,
+              "acceptedOrderCount" to 0,
+              "scheduledAt" to Timestamp(now.epochSecond + 3600, 0),
+              "returnAt" to Timestamp(now.epochSecond + 7200, 0),
+              "handoffLocation" to location,
+              "status" to "PUBLISHED",
+              "createdAt" to Timestamp(now.epochSecond, 0),
+              "updatedAt" to Timestamp(now.epochSecond, 0),
+              "openOrderCount" to 0,
+          ),
+      )
+    }
+  }
+
+  private suspend fun OrderRepositoryFirestore.statusOf(orderId: String) =
+      (getOrderById(orderId) as RepositoryResult.Success).data.status
+
   private suspend fun publish(owner: EmulatorClient): String {
     val time = Instant.now()
     val location = mapOf("name" to "EPFL", "latitude" to 46.5, "longitude" to 6.5)
-    return owner.firestore
-        .collection("trips")
-        .add(
-            mapOf(
-                "ownerId" to owner.auth.currentUser!!.uid,
-                "store" to location,
-                "handoffLocation" to location,
-                "status" to "PUBLISHED",
-                "scheduledAt" to Timestamp(time.epochSecond + 3600, 0),
-                "createdAt" to Timestamp(time.epochSecond, 0),
-                "updatedAt" to Timestamp(time.epochSecond, 0),
-                "openOrderCount" to 0,
-            )
-        )
-        .await()
-        .id
+    return UUID.randomUUID().toString().also {
+      createDocumentAsOwner(
+          "trips",
+          it,
+          mapOf(
+              "ownerId" to owner.auth.currentUser!!.uid,
+              "store" to location,
+              "handoffLocation" to location,
+              "status" to "PUBLISHED",
+              "scheduledAt" to Timestamp(time.epochSecond + 3600, 0),
+              "createdAt" to Timestamp(time.epochSecond, 0),
+              "updatedAt" to Timestamp(time.epochSecond, 0),
+              "openOrderCount" to 0,
+          ),
+      )
+    }
   }
 }

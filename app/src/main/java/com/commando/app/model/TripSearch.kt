@@ -6,7 +6,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
-/** Supermarket chain a requester can filter trips by; [storeId] matches [storeIdFor]. */
+/** Supermarket chain a requester can filter trips by; [storeId] matches one of [Trip.storeIds]. */
 enum class StoreFilter(val storeId: String?) {
   ALL(null),
   MIGROS("migros"),
@@ -133,8 +133,8 @@ fun searchTrips(
       if (!criteria.isActive) located
       else
           located.filter { trip ->
-            (criteria.store.storeId == null ||
-                storeIdFor(trip.store.name) == criteria.store.storeId) &&
+            // A multi-store trip matches any chain it visits.
+            (criteria.store.storeId == null || criteria.store.storeId in trip.storeIds) &&
                 (window == null || trip.scheduledAt in window)
           }
   // An invalid point already emptied the list in filterTripsServing.

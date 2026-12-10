@@ -3,6 +3,7 @@ package com.commando.app.data.repository.profile
 // AI assistance: Claude Code, sign-out write gate (#542).
 import com.commando.app.data.cache.FirestoreWriteGate
 import com.commando.app.data.repository.common.isDocumentId
+import com.commando.app.data.repository.ratings.context
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext

@@ -1,6 +1,7 @@
 package com.commando.app.ui.orders
 
 // AI assistance: OpenAI Codex. Claude Code: session ended before sign-out (#464).
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import com.commando.app.data.repository.*
@@ -81,10 +82,44 @@ class SessionOrderViewModelTest {
   private fun session() =
       keep(
           "session",
-          SessionOrderViewModel("alice", auth) {
-            FakeOrderRepository(it, now = { time }, newId = { "order / % 雪" })
+          SessionOrderViewModel("alice", auth, SavedStateHandle()) {
+            FakeOrderRepository(it, now = { time }, newId = { "order % 雪" })
           },
       )
+
+  @Test
+  fun substitutionChoicesFollowTheBasketOrItsUnsettledIntent() = runTest {
+    val session = session()
+    val milk = OrderItem("milk", "Milk", 220, 1)
+    val photo = ReferencePhoto(byteArrayOf(1))
+    val choices =
+        SubstitutionDraft(
+            mapOf("milk" to SubstitutionPreference.ASK_ME, "eggs" to SubstitutionPreference.SKIP),
+            mapOf("milk" to photo),
+        )
+    val drafts = session.substitutionDrafts
+    val cart = session.draftFor(trip.id)
+    cart.addItem(milk)
+    drafts[trip.id] = choices
+    advanceUntilIdle()
+
+    cart.addItem(milk.copy(quantity = 2)) // Eggs is not in the basket.
+    advanceUntilIdle()
+    assertEquals(choices.only(setOf("milk")), drafts[trip.id])
+
+    // An unsettled order keeps its choices for the retry, even when another trip is opened.
+    session.intents.set(trip.id, "order-1" to OrderDraft(trip.id, listOf(milk), 100))
+    session.draftFor("other trip")
+    advanceUntilIdle()
+    assertSame(photo, drafts[trip.id].photos["milk"])
+
+    // Without it, the abandoned basket loses them: adding milk again starts without a photo.
+    session.intents.set(trip.id, null)
+    session.draftFor("third trip")
+    session.draftFor(trip.id).addItem(milk)
+    advanceUntilIdle()
+    assertEquals(SubstitutionDraft(), drafts[trip.id])
+  }
 
   @Test
   fun signingOutEndsTheSessionIdentityUntilItFails() {
@@ -107,6 +142,8 @@ class SessionOrderViewModelTest {
     assertNotSame(cart, edit)
     assertSame(edit, session.draftForEdit(saved.copy(revision = 4)))
     assertEquals(3, edit.expectedRevision)
+    session.finishEdit(null) // A new order has no edit to finish.
+    assertSame(edit, session.draftForEdit(saved))
     session.finishEdit(saved.id)
     assertEquals(listOf(item), cart.draft.value.items)
     auth.signOut()
@@ -118,7 +155,12 @@ class SessionOrderViewModelTest {
     val session = session()
     assertThrows(IllegalArgumentException::class.java) { OrderDraftState("") }
     assertThrows(IllegalArgumentException::class.java) {
-      ReviewOrderViewModel(session.repository, session.draftFor(trip.id), "saved")
+      ReviewOrderViewModel(
+          session.repository,
+          session.draftFor(trip.id),
+          "saved",
+          OrderIntents(SavedStateHandle(), null),
+      )
     }
     assertThrows(IllegalArgumentException::class.java) {
       OrderDraftState(trip.id, OrderDraft("different-trip", emptyList()))
@@ -133,7 +175,15 @@ class SessionOrderViewModelTest {
     runCurrent()
     catalogue.add("milk")
     runCurrent()
-    val review = keep("review", ReviewOrderViewModel(session.repository, session.draftFor(trip.id)))
+    val review =
+        keep(
+            "review",
+            ReviewOrderViewModel(
+                session.repository,
+                session.draftFor(trip.id),
+                intents = OrderIntents(SavedStateHandle(), null),
+            ),
+        )
     runCurrent()
     review.changeQuantity("milk", 1)
     runCurrent()
@@ -165,7 +215,15 @@ class SessionOrderViewModelTest {
     val catalogue = keep("catalogue", CatalogueViewModel(trip.id, trips, products, draft))
     runCurrent()
     catalogue.add("milk")
-    val review = keep("review", ReviewOrderViewModel(session.repository, draft))
+    val review =
+        keep(
+            "review",
+            ReviewOrderViewModel(
+                session.repository,
+                draft,
+                intents = OrderIntents(SavedStateHandle(), null),
+            ),
+        )
     runCurrent()
     assertSame(draft, session.draftFor("another-trip"))
     catalogue.add("milk")

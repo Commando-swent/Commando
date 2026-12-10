@@ -6,6 +6,7 @@ import android.content.SharedPreferences
 import androidx.test.core.app.ApplicationProvider
 import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.profile.UsualDeliveryLocationRepositoryLocal
+import com.commando.app.data.repository.ratings.context
 import com.commando.app.data.repository.trips.TripError
 import com.commando.app.model.Location
 import com.commando.app.model.TripLocations

@@ -6,6 +6,7 @@ import com.commando.app.data.repository.*
 import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.ratings.RatingError
 import com.commando.app.data.repository.ratings.RatingResult
+import com.commando.app.data.repository.ratings.summary
 import com.commando.app.model.RatingSummary
 import com.commando.app.model.ReliabilitySummary
 import kotlinx.coroutines.*

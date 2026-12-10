@@ -7,7 +7,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -22,6 +24,10 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.commando.app.data.repository.orders.DeliveryProgressRepository
+import com.commando.app.data.repository.orders.HandoffDetailsRepository
+import com.commando.app.data.repository.orders.OrderProblemRepository
+import com.commando.app.data.repository.orders.ReceiptPhotoEncoder
+import com.commando.app.data.repository.orders.ReceiptRepository
 import com.commando.app.data.repository.payments.PaymentRepository
 import com.commando.app.data.repository.ratings.RatingRepository
 import com.commando.app.model.OrderStatus
@@ -29,6 +35,8 @@ import com.commando.app.ui.orders.CheckoutScreen
 import com.commando.app.ui.orders.CheckoutViewModel
 import com.commando.app.ui.orders.DeliveryProgressPanel
 import com.commando.app.ui.orders.DeliveryProgressViewModel
+import com.commando.app.ui.orders.HandoffDetailsPanel
+import com.commando.app.ui.orders.HandoffDetailsViewModel
 import com.commando.app.ui.orders.IncomingOrdersScreen
 import com.commando.app.ui.orders.IncomingOrdersViewModel
 import com.commando.app.ui.orders.MyOrdersScreen
@@ -40,33 +48,55 @@ import com.commando.app.ui.orders.OrderNegotiationIntegration
 import com.commando.app.ui.orders.OrderNegotiationPanel
 import com.commando.app.ui.orders.OrderNegotiationState
 import com.commando.app.ui.orders.OrderNegotiationViewModel
+import com.commando.app.ui.orders.OrderProblemPanel
+import com.commando.app.ui.orders.OrderProblemViewModel
+import com.commando.app.ui.orders.ProblemOrder
+import com.commando.app.ui.orders.ReceiptEntry
+import com.commando.app.ui.orders.ReceiptViewModel
 import com.commando.app.ui.orders.ShoppingChecklistScreen
 import com.commando.app.ui.orders.ShoppingChecklistViewModel
 import com.commando.app.ui.orders.withNegotiation
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 
 /** Set by chat and checkout on return so Order Details reloads the persisted order. */
 internal const val ORDER_DETAILS_REFRESH_REQUESTED = "refreshOrderAfterChat"
 
+// AI assistance: OpenAI Codex grouped the app graph callbacks without changing route behavior.
+/** Session-aware repository factories and navigation action supplied by the app graph. */
+internal data class OrdersRouteCallbacks(
+    val ratingRepositoryFactory: (() -> String?) -> RatingRepository,
+    val paymentRepositoryFactory: ((() -> String?) -> PaymentRepository)?,
+    val onBrowseTrips: () -> Unit,
+    val deliveryFactory: ((() -> String?) -> DeliveryProgressRepository)?,
+    val problemFactory: ((() -> String?) -> OrderProblemRepository)?,
+    val handoffFactory: ((() -> String?) -> HandoffDetailsRepository)? = null,
+    val receiptFactory: ((() -> String?) -> ReceiptRepository)? = null,
+)
+
 /**
  * Registers My Orders, Order Details, Incoming Orders and the Shopping Checklist. Every order
  * ViewModel reads the [session]'s repositories, so signing out discards them with the session.
- * [userId] is the signed-in requester, [ratingRepositoryFactory] builds the receipt rating
- * repository for the session, and [onBrowseTrips] leaves an empty My Orders for the trips list. A
- * null [paymentRepositoryFactory] hides the payment status and checkout, and refunds (#407) reuse
- * the same payment repository.
+ * [userId] is the signed-in requester. [callbacks] supplies session-aware repository factories and
+ * the action that leaves an empty My Orders for the trips list. A null payment factory hides the
+ * payment status and checkout, and refunds (#407) reuse the same payment repository.
  */
 internal fun NavGraphBuilder.ordersRoutes(
     navController: NavHostController,
     session: SessionDependencies,
     userId: String,
-    ratingRepositoryFactory: (() -> String?) -> RatingRepository,
-    paymentRepositoryFactory: ((() -> String?) -> PaymentRepository)?,
+    callbacks: OrdersRouteCallbacks,
     online: StateFlow<Boolean>,
-    onBrowseTrips: () -> Unit,
     negotiation: OrderNegotiationIntegration? = null,
-    deliveryFactory: ((() -> String?) -> DeliveryProgressRepository)? = null,
 ) {
+  val (
+      ratingRepositoryFactory,
+      paymentRepositoryFactory,
+      onBrowseTrips,
+      deliveryFactory,
+      problemFactory,
+      handoffFactory) =
+      callbacks
   val orders = session.orders
   val tripRepository = session.trips
   composable(route = CommandoScreens.MyOrders.name) { entry ->
@@ -138,9 +168,76 @@ internal fun NavGraphBuilder.ordersRoutes(
         )
       }
     }
+    val handoff: HandoffDetailsViewModel? = handoffFactory?.let { factory ->
+      viewModel(viewModelStoreOwner = entry) {
+        HandoffDetailsViewModel(
+            orderId,
+            factory(orders::currentUserId),
+            orders::currentUserId,
+            orders.sessionChanges,
+            online,
+            session.cache,
+        )
+      }
+    }
+    val problems: OrderProblemViewModel? = problemFactory?.let { factory ->
+      viewModel(viewModelStoreOwner = entry) {
+        OrderProblemViewModel(
+            orderId,
+            factory(orders::currentUserId),
+            orders::currentUserId,
+            orders.sessionChanges,
+            online,
+            model.uiState.map { state ->
+              (state as? OrderDetailsUiState.Content)?.let {
+                ProblemOrder(it.order.status, it.live)
+              }
+            },
+        )
+      }
+    }
     val state by model.uiState.collectAsState()
+    val context = LocalContext.current
+    val encoder =
+        remember(context) {
+          ReceiptPhotoEncoder(
+              context.applicationContext.contentResolver,
+              cameraAuthority = "${context.packageName}.receipt-files",
+          )
+        }
+    val receipt: ReceiptViewModel? =
+        callbacks.receiptFactory?.let { factory ->
+          viewModel(viewModelStoreOwner = entry) {
+            ReceiptViewModel(
+                orderId,
+                factory,
+                orders::currentUserId,
+                orders.sessionChanges,
+                model.uiState,
+                encoder::encode,
+            )
+          }
+        }
+    receipt?.let { RefreshOnResume(it, it::refresh) }
     val ratingState by model.ratingState.collectAsState()
     OrderDetailsScreen(
+        receipt = receipt?.let { controller -> { ReceiptEntry(controller) } },
+        handoff =
+            handoff?.let { controller ->
+              {
+                (state as? OrderDetailsUiState.Content)?.order?.let {
+                  HandoffEntry(controller, it.status, isRequester = it.requesterId == userId)
+                }
+              }
+            },
+        problem =
+            problems?.let { controller ->
+              {
+                val reportState by controller.state.collectAsState()
+                if (reportState.visible)
+                    OrderProblemPanel(reportState, controller::report, controller::retry)
+              }
+            },
         delivery =
             progress?.let { controller ->
               {
@@ -228,6 +325,8 @@ internal fun NavGraphBuilder.ordersRoutes(
               publicProfiles = session.publicProfiles,
               currentUserId = orders::currentUserId,
               sessionChanges = orders.sessionChanges,
+              cache = session.cache,
+              online = online,
           )
         }
     RefreshOnResume(incomingOrdersViewModel, incomingOrdersViewModel::refresh)
@@ -255,7 +354,13 @@ internal fun NavGraphBuilder.ordersRoutes(
     // Reloading on resume picks up orders accepted while the checklist was in the background.
     val checklist: ShoppingChecklistViewModel =
         viewModel(viewModelStoreOwner = entry) {
-          ShoppingChecklistViewModel(orders.repository, session.checklists, tripId)
+          ShoppingChecklistViewModel(
+              orders.repository,
+              session.checklists,
+              tripId,
+              cache = session.cache,
+              online = online,
+          )
         }
     RefreshOnResume(checklist, checklist::refresh)
     ShoppingChecklistScreen(viewModel = checklist)
@@ -363,6 +468,31 @@ private fun RefreshOrderAfterChat(entry: NavBackStackEntry, model: OrderDetailsV
       model.retry()
     }
   }
+}
+
+/**
+ * Private handoff card (#557). It reads again on each resume, so a participant coming back from the
+ * chat or another app does not act on an outdated meeting point.
+ */
+@Composable
+internal fun HandoffEntry(
+    model: HandoffDetailsViewModel,
+    status: OrderStatus,
+    isRequester: Boolean,
+) {
+  RefreshOnResume(model, model::resume)
+  val state by model.state.collectAsState()
+  HandoffDetailsPanel(
+      state,
+      status,
+      isRequester,
+      onStart = model::start,
+      onEdit = model::edit,
+      onDraft = model::updateDraft,
+      onCancel = model::cancelEdit,
+      onSave = model::save,
+      onRetry = model::retry,
+  )
 }
 
 /**

@@ -97,6 +97,32 @@ class OrderDetailsViewModelTest {
   private val trips = RecordingTrips()
 
   @Test
+  fun replacedDeadlineCancelsStaleTimerAndScopeCancellationStopsUpdates() = runTest {
+    val state = kotlinx.coroutines.flow.MutableStateFlow<Instant?>(Instant.EPOCH.plusMillis(100))
+    val reached = mutableListOf<Instant?>()
+    val timer = launch {
+      state.onDeadline({ Instant.EPOCH.plusMillis(testScheduler.currentTime) }, { it }) {
+        reached += it
+        null
+      }
+    }
+    runCurrent()
+    state.value = Instant.EPOCH.plusMillis(200)
+    runCurrent()
+    testScheduler.advanceTimeBy(100)
+    runCurrent()
+    assertTrue(reached.isEmpty())
+    testScheduler.advanceTimeBy(100)
+    runCurrent()
+    assertEquals(listOf(Instant.EPOCH.plusMillis(200)), reached)
+    state.value = Instant.EPOCH.plusMillis(300)
+    runCurrent()
+    timer.cancel()
+    advanceUntilIdle()
+    assertEquals(1, reached.size)
+  }
+
+  @Test
   fun ratingSubmissionChecksSessionEvenBeforeTheNextStateUpdate() = runTest {
     var viewer = order.requesterId
     val vm = OrderDetailsViewModel(order.id, orders, trips, { viewer })
@@ -175,6 +201,64 @@ class OrderDetailsViewModelTest {
     online.value = false
     advanceUntilIdle()
     assertEquals(OrderDetailsUiState.OfflineUnavailable, vm.uiState.value)
+  }
+
+  @Test
+  fun expiryEligibilityRequiresLiveOwnerAndDefinitiveUnpaidEvidence() {
+    val due = accepted.copy(paymentDueAt = Instant.EPOCH)
+    val eligible =
+        OrderDetailsUiState.Content(
+            due,
+            trip,
+            trip.ownerId,
+            payment = RepositoryResult.Success(null),
+        )
+    assertTrue(eligible.canExpire)
+    for (status in com.commando.app.model.PaymentStatus.entries) {
+      val content =
+          eligible.copy(
+              payment = RepositoryResult.Success(OrderPaymentFixture.payment(status)),
+              providerCheckout = true,
+          )
+      assertEquals(status == com.commando.app.model.PaymentStatus.FAILED, content.canExpire)
+      assertEquals(
+          status in
+              listOf(
+                  com.commando.app.model.PaymentStatus.PENDING,
+                  com.commando.app.model.PaymentStatus.UNCERTAIN,
+              ),
+          content.paymentUnresolved,
+      )
+    }
+    for (blocked in
+        listOf(
+            eligible.copy(live = false),
+            eligible.copy(viewerId = due.requesterId),
+            eligible.copy(deadlinePassed = false),
+            eligible.copy(payment = null),
+            eligible.copy(order = due.copy(status = OrderStatus.CANCELLED)),
+        )) {
+      assertFalse(blocked.canExpire)
+    }
+  }
+
+  @Test
+  fun elapsedDeadlineDoesNotAuthorizeExpiryWithoutPaymentEvidence() = runTest {
+    val dated = accepted.copy(paymentDueAt = Instant.now().plusSeconds(60))
+    orders.lookup = { RepositoryResult.Success(dated) }
+    val vm = OrderDetailsViewModel(order.id, orders, trips, { trip.ownerId })
+    vm.refreshOrderAndPayment()
+    runCurrent()
+    assertFalse((vm.uiState.value as OrderDetailsUiState.Content).deadlinePassed)
+    advanceUntilIdle()
+    val expired = vm.uiState.value as OrderDetailsUiState.Content
+    assertTrue(expired.deadlinePassed)
+    vm.expireUnpaidOrder()
+    advanceUntilIdle()
+    assertEquals(expired, vm.uiState.value)
+    vm.refreshOrderAndPayment()
+    runCurrent()
+    assertFalse((vm.uiState.value as OrderDetailsUiState.Content).deadlinePassed)
   }
 
   @Test

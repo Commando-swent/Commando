@@ -6,6 +6,7 @@ import com.commando.app.data.repository.common.isDocumentId
 import com.commando.app.model.MAX_PROBLEM_DESCRIPTION_LENGTH
 import com.commando.app.model.OrderProblem
 import com.commando.app.model.ProblemType
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.functions.FirebaseFunctions
@@ -57,25 +58,26 @@ class OrderProblemRepositoryFirestore(
                   !snapshot.metadata.isFromCache &&
                   !snapshot.metadata.hasPendingWrites()
           ) {
-            val type = ProblemType.entries.find { it.name == (snapshot.get("type") as? String) }
-            val description = snapshot.get("description") as? String
-            val status = snapshot.get("status") as? String
-            trySend(
-                when {
-                  !snapshot.exists() -> RepositoryResult.Success(null)
-                  type == null ||
-                      description.isNullOrBlank() ||
-                      status !in listOf("OPEN", "RESOLVED") ->
-                      RepositoryResult.Error(OrderError.InvalidData)
-                  else ->
-                      RepositoryResult.Success(
-                          OrderProblem(orderId, type, description, status == "RESOLVED")
-                      )
-                }
-            )
+            trySend(decodeProblem(orderId, snapshot))
           }
         }
     awaitClose { registration.remove() }
+  }
+
+  private fun decodeProblem(
+      orderId: String,
+      snapshot: DocumentSnapshot,
+  ): OrderResult<OrderProblem?> {
+    val type = ProblemType.entries.find { it.name == (snapshot.get("type") as? String) }
+    val description = snapshot.get("description") as? String
+    val status = snapshot.get("status") as? String
+    return when {
+      !snapshot.exists() -> RepositoryResult.Success(null)
+      type == null || description.isNullOrBlank() || status !in listOf("OPEN", "RESOLVED") ->
+          RepositoryResult.Error(OrderError.InvalidData)
+      else ->
+          RepositoryResult.Success(OrderProblem(orderId, type, description, status == "RESOLVED"))
+    }
   }
 
   override suspend fun report(

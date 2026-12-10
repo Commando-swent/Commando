@@ -26,6 +26,7 @@ import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.data.repository.orders.OrderRepository
 import com.commando.app.data.repository.orders.OrderResult
 import com.commando.app.data.repository.orders.ReceiptRepository
+import com.commando.app.data.repository.orders.SubstitutionRepository
 import com.commando.app.data.repository.payments.FakePaymentRepository
 import com.commando.app.data.repository.payments.PaymentRepository
 import com.commando.app.data.repository.ratings.FakeRatingRepository
@@ -34,6 +35,9 @@ import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.data.repository.trips.TripRepository
 import com.commando.app.data.repository.trips.TripResult
 import com.commando.app.model.*
+import com.commando.app.model.ReplacementProposal
+import com.commando.app.model.ReplacementResponse
+import com.commando.app.model.ReplacementStatus
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.auth.GoogleCredentialClient
 import com.commando.app.ui.home.HomeTestTags
@@ -44,7 +48,11 @@ import com.commando.app.ui.map.PositionSharingTestTags
 import com.commando.app.ui.orders.MyOrdersTestTags
 import com.commando.app.ui.orders.OrderDetailsTestTags
 import com.commando.app.ui.orders.RatingDialogTestTags
+import com.commando.app.ui.orders.ReplacementAnswerTestTags
 import com.commando.app.ui.theme.CommandoTheme
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.mockk
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -120,6 +128,7 @@ class OrderNavigationTest {
       },
       payments: ((() -> String?) -> PaymentRepository)? = null,
       receipts: ((() -> String?) -> ReceiptRepository)? = null,
+      replacements: ((() -> String?) -> SubstitutionRepository)? = null,
   ) {
     content = {
       CommandoTheme {
@@ -131,6 +140,7 @@ class OrderNavigationTest {
             ratingRepositoryFactory = ratings,
             paymentRepositoryFactory = payments,
             receiptFactory = receipts,
+            replacementFactory = replacements,
             positionRepositoryFactory = {
               positions ?: FakeCommandoPositionRepository(MutableStateFlow(auth.currentUser?.uid))
             },
@@ -493,5 +503,42 @@ class OrderNavigationTest {
     back()
     compose.onNodeWithTag(HomeTestTags.CURRENT_TRIP).assertIsDisplayed()
     compose.onNodeWithTag(AppTestTags.COMMANDO_MODE).assertIsSelected()
+  }
+
+  @Test
+  fun requesterAnswersAReplacementFromOrderDetails() {
+    val accepted = order.copy(status = OrderStatus.ACCEPTED)
+    decorate = { delegate ->
+      object : OrderRepository by delegate {
+        override suspend fun getOrderById(orderId: String) = RepositoryResult.Success(accepted)
+      }
+    }
+    val substitutions = mockk<SubstitutionRepository>()
+    val proposal =
+        ReplacementProposal("milk", "Oat milk", 210, ReplacementResponse.PENDING, Instant.now())
+    coEvery { substitutions.getReplacements(order.id) } returns
+        RepositoryResult.Success(mapOf("milk" to proposal))
+    coEvery { substitutions.loadReplacementPhoto(order.id, "milk") } returns
+        RepositoryResult.Success(null)
+    coEvery { substitutions.respondToReplacement(order.id, "milk", true) } returns
+        RepositoryResult.Success(ReplacementStatus.ACCEPTED)
+    var identity: (() -> String?)? = null
+    show(
+        tripRepository =
+            FakeTripRepository("owner", initialTrips = listOf(trip.copy(ownerId = "owner"))),
+        replacements = { supplied ->
+          identity = supplied
+          substitutions
+        },
+    )
+    click(AppTestTags.ORDERS_BUTTON)
+    card().performClick()
+    compose.onNodeWithText("Oat milk").performScrollTo().assertIsDisplayed()
+    compose.onNodeWithTag(ReplacementAnswerTestTags.accept("milk")).performScrollTo().performClick()
+    compose
+        .onNodeWithTag(ReplacementAnswerTestTags.status("milk"))
+        .assertTextEquals("Accepted: your Commando buys this replacement.")
+    coVerify(exactly = 1) { substitutions.respondToReplacement(order.id, "milk", true) }
+    assertEquals(alice.uid, identity?.invoke())
   }
 }

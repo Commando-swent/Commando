@@ -14,6 +14,18 @@ function validDocumentId(id) {
     !(id.startsWith("__") && id.endsWith("__"));
 }
 
+/** Maps provider refund outcomes; an unknown value never proves success or failure. */
+function refundStatusFromProvider(status) {
+  switch (status) {
+    case "succeeded": return "CONFIRMED";
+    case "failed":
+    case "canceled": return "FAILED";
+    case "pending":
+    case "requires_action": return "PENDING";
+    default: return "UNCERTAIN";
+  }
+}
+
 function newReservation(now) {
   return { operationId: randomUUID(), reservedAt: now() };
 }
@@ -24,4 +36,4 @@ function requireSafeCreationRetry(reservation, now) {
 }
 
 module.exports = { currency, creationRetryWindowMs, requireCondition, validDocumentId,
-  newReservation, requireSafeCreationRetry };
+  newReservation, requireSafeCreationRetry, refundStatusFromProvider };

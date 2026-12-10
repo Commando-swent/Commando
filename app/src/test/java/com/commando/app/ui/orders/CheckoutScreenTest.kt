@@ -4,6 +4,7 @@ package com.commando.app.ui.orders
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -312,13 +313,29 @@ class CheckoutScreenTest {
 
   @Test
   fun pendingPaymentIsShownAsInProgressAndOnlyChecksItsStatus() {
-    show(CheckoutUiState.Content(order, trip, payment(PaymentStatus.PENDING)))
-    compose.onNodeWithTag(CheckoutTestTags.NOTICE).assert(hasText("Payment in progress", true))
+    val pending = CheckoutUiState.Content(order, trip, payment(PaymentStatus.PENDING))
+    val current = mutableStateOf(pending)
+    show(current)
+    val notice = compose.onNodeWithTag(CheckoutTestTags.NOTICE)
+    notice.assert(hasText("Payment in progress", true))
     compose
         .onNodeWithTag(CheckoutTestTags.PRIMARY)
         .assertTextEquals("Check payment status")
         .performClick()
     assertEquals(listOf("refresh"), events)
+    current.value = pending.copy(deadlineElapsed = true)
+    notice.assert(hasText("Payment in progress", true))
+    current.value = current.value.copy(payment = payment(PaymentStatus.UNCERTAIN))
+    notice.assert(hasText("Payment not confirmed yet", true))
+    current.value = current.value.copy(payment = null)
+    notice.assert(hasText("Payment deadline passed", true))
+    notice.assert(
+        SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+    )
+    compose.onNodeWithTag(CheckoutTestTags.METHOD_CARD).assertIsNotEnabled()
+    compose.onNodeWithTag(CheckoutTestTags.PRIMARY).assertTextEquals("Check payment status")
+    compose.onNodeWithTag(CheckoutTestTags.PRIMARY).performClick()
+    assertEquals(listOf("refresh", "refresh"), events)
   }
 
   @Test

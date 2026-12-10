@@ -99,6 +99,18 @@ class NotificationNavigationTest {
   }
 
   @Test
+  fun expiredOrderNotificationOpensTheOrderAndMarksItRead() {
+    val expired = notice.copy(event = notice.event.copy(type = NotificationEventType.ORDER_EXPIRED))
+    repository.entries = listOf(expired)
+    openInbox()
+    node(NotificationTestTags.ORDER + expired.event.id).performScrollTo().performClick()
+    compose.runOnIdle {
+      assertEquals(listOf(expired.event.orderId), requestedOrders)
+      assertEquals(listOf(expired.event.id), repository.markedIds)
+    }
+  }
+
+  @Test
   fun unreadOpenNavigatesImmediatelyAndRepeatedClicksPushOnlyOneOrder() {
     val saved = CompletableDeferred<OrderResult<Unit>>()
     repository.mark = { saved.await() }

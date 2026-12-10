@@ -46,7 +46,7 @@ async function resolveOrderProblem(db, orderId) {
     const [report, order, refund, settlement, payment] = await tx.getAll(ref, db.doc("orders/" + orderId),
       db.doc("refunds/" + orderId), db.doc("orderSettlements/" + orderId), db.doc("payments/" + orderId));
     const problem = report.data();
-    if (!problem || problem.status !== "OPEN") return;
+    if (problem?.status !== "OPEN") return;
     const confirmedAfter = (record) => record?.status === "CONFIRMED" && record.updatedAt &&
       (record.updatedAt.seconds > problem.createdAt.seconds ||
         (record.updatedAt.seconds === problem.createdAt.seconds && record.updatedAt.nanoseconds >= problem.createdAt.nanoseconds));

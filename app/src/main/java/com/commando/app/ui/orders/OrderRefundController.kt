@@ -69,7 +69,7 @@ internal class OrderRefundController(
     cancelRead()
     return try {
       val result = safely {
-        when (val saved = snapshot(payment, true)) {
+        when (val saved = snapshot(payment, true, cancelling = true)) {
           is RefundUiState.Content -> settle(saved)
           else -> saved
         }
@@ -112,6 +112,7 @@ internal class OrderRefundController(
   private suspend fun snapshot(
       payment: PaymentResult<Payment?>,
       showEmpty: Boolean,
+      cancelling: Boolean = false,
   ): RefundUiState =
       when (payment) {
         is RepositoryResult.Error -> RefundUiState.Unavailable(payment.error)
@@ -119,7 +120,8 @@ internal class OrderRefundController(
           val paid = payment.data
           when {
             paid == null || paid.status == PaymentStatus.FAILED -> RefundUiState.Hidden
-            paid.status != PaymentStatus.CONFIRMED -> RefundUiState.Content(paid, null)
+            paid.status != PaymentStatus.CONFIRMED ->
+                if (cancelling) RefundUiState.Content(paid, null) else RefundUiState.Hidden
             else ->
                 when (val refund = repository.getRefund(orderId)) {
                   is RepositoryResult.Error -> RefundUiState.Unavailable(refund.error)

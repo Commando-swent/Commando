@@ -451,13 +451,27 @@ class SubstitutionSecurityRulesEmulatorTest {
         assertNotNull(data["proposedAt"])
         val loaded = repo(reader).loadReplacementPhoto(s.orderId, milk)
         assertArrayEquals(photo, (loaded as RepositoryResult.Success).data)
+        val replacements =
+            (repo(reader).getReplacements(s.orderId) as RepositoryResult.Success).data
+        assertEquals(setOf(milk), replacements.keys)
+        assertEquals("Oat milk", replacements.getValue(milk).name)
+        assertEquals(250, replacements.getValue(milk).unitPriceCents)
       }
+      // A proposal written outside the app with a missing field is skipped (#657).
+      createDocumentAsOwner(
+          "orders/${s.orderId}/replacementProposals",
+          documentKey(bread),
+          mapOf("productId" to bread, "name" to "Rye"),
+      )
+      val replacements = repo(s.requester).getReplacements(s.orderId)
+      assertEquals(setOf(milk), (replacements as RepositoryResult.Success).data.keys)
       val listed =
           s.requester.firestore
               .collection("orders/${s.orderId}/replacementProposals")
               .get(Source.SERVER)
               .await()
-      assertEquals(1, listed.size())
+      // The direct list still returns the malformed proposal that the repository skips.
+      assertEquals(2, listed.size())
       for (client in listOf(s.outsider, s.signedOut)) {
         assertPermissionDenied("proposal get") {
           s.ref(client, "replacementProposals", key).get(Source.SERVER).await()
@@ -475,6 +489,14 @@ class SubstitutionSecurityRulesEmulatorTest {
       assertEquals(
           denied(OrderError.PermissionDenied),
           repo(s.outsider).loadReplacementPhoto(s.orderId, milk),
+      )
+      assertEquals(
+          denied(OrderError.PermissionDenied),
+          repo(s.outsider).getReplacements(s.orderId),
+      )
+      assertEquals(
+          denied(OrderError.NotAuthenticated),
+          repo(s.signedOut).getReplacements(s.orderId),
       )
       assertEquals(
           denied(OrderError.NotAuthenticated),

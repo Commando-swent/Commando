@@ -186,7 +186,7 @@ class ReplacementProposalViewModelTest {
       }
 
   @Test
-  fun invalidFormIsNotSentAndALateSendAfterClosingIsDropped() =
+  fun invalidFormIsNotSentAndASendingSheetStaysOpenUntilItsResult() =
       runTest(main.dispatcher) {
         val gate = CompletableDeferred<OrderResult<Unit>>()
         coEvery { substitutions.proposeReplacement(any(), any(), any(), any(), any()) } coAnswers
@@ -204,9 +204,14 @@ class ReplacementProposalViewModelTest {
         vm.setPrice("2")
         vm.send()
         advanceUntilIdle()
-        vm.close()
+        assertTrue(vm.uiState.value!!.saving)
+        // The Commando sees whether the proposal was sent before the sheet can close.
+        assertFalse(vm.close())
         gate.complete(OrderResult.Success(Unit))
         advanceUntilIdle()
+        assertTrue(vm.uiState.value!!.lines.single { it.orderId == "early" }.replacementSent)
+        assertFalse(vm.uiState.value!!.saving)
+        assertTrue(vm.close())
         assertNull(vm.uiState.value)
       }
 
@@ -379,7 +384,7 @@ class ReplacementProposalViewModelTest {
       }
 
   @Test
-  fun confirmSkip_dropsALateResultAfterTheSheetCloses() =
+  fun confirmSkip_keepsTheSheetOpenUntilTheSaveEnds() =
       runTest(main.dispatcher) {
         val gate = CompletableDeferred<OrderResult<Unit>>()
         coEvery { substitutions.skipItem("late", "coop:milk") } coAnswers { gate.await() }
@@ -388,9 +393,13 @@ class ReplacementProposalViewModelTest {
         vm.open(milk)
         advanceUntilIdle()
         vm.confirmSkip("late")
-        vm.close()
-        gate.complete(OrderResult.Success(Unit))
+        assertTrue(vm.uiState.value!!.saving)
+        // Closing now would reload the list before the skip is saved and hide a failure.
+        assertFalse(vm.close())
+        gate.complete(OrderResult.Error(OrderError.NetworkError))
         advanceUntilIdle()
+        assertEquals(OrderError.NetworkError, vm.uiState.value!!.lines[1].skipError)
+        assertTrue(vm.close())
         assertNull(vm.uiState.value)
       }
 }

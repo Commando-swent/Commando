@@ -118,9 +118,20 @@ class ShoppingChecklistRepositoryFirestoreTest {
     every { groups().get(Source.SERVER) } returns Tasks.forResult(query(*groups))
   }
 
-  private fun line(orderId: String, productId: String, purchased: Boolean, version: Any?) =
+  private fun line(
+      orderId: String,
+      productId: String,
+      purchased: Boolean,
+      version: Any?,
+      updatedAt: Any? = null,
+  ) =
       "$orderId/$productId" to
-          mapOf("orderId" to orderId, "purchased" to purchased, "version" to version)
+          mapOf(
+              "orderId" to orderId,
+              "purchased" to purchased,
+              "version" to version,
+              "updatedAt" to updatedAt,
+          )
 
   private fun group(productId: String, lines: Any?) =
       snapshot(productId, mapOf("productId" to productId, "lines" to lines))
@@ -167,7 +178,7 @@ class ShoppingChecklistRepositoryFirestoreTest {
         group(
             "migros:milk",
             mapOf(
-                line("a", "migros:milk", true, 3L),
+                line("a", "migros:milk", true, 3L, Timestamp(now)),
                 "x" to emptyMap<String, Any>(),
                 "notAMap" to "value",
                 "z" to mapOf("orderId" to "z", "version" to 1L),
@@ -199,7 +210,7 @@ class ShoppingChecklistRepositoryFirestoreTest {
     assertEquals(listOf("Milk", "Rye bread"), checklist.items.map { it.name }.sorted())
     val milkRow = checklist.items.single { it.productId == "migros:milk" }
     assertEquals(
-        listOf(ShoppingChecklistLine("a", 2, true, 3), ShoppingChecklistLine("g", 2)),
+        listOf(ShoppingChecklistLine("a", 2, true, 3, now), ShoppingChecklistLine("g", 2)),
         milkRow.lines,
     )
     assertEquals(2L, milkRow.purchasedQuantity)

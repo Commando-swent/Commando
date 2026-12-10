@@ -7,12 +7,16 @@ import java.time.Instant
 /** Order statuses whose products the trip owner still has to buy. */
 val SHOPPING_ELIGIBLE_STATUSES: Set<OrderStatus> = setOf(OrderStatus.ACCEPTED)
 
-/** Purchase progress for one immutable `(orderId, productId)` line. */
+/**
+ * Purchase progress for one immutable `(orderId, productId)` line; [updatedAt] is the server time
+ * of its last save, null when it was never saved.
+ */
 data class ShoppingChecklistLine(
     val orderId: String,
     val quantity: Int,
     val purchased: Boolean = false,
     val version: Long = 0,
+    val updatedAt: Instant? = null,
 )
 
 /**
@@ -85,9 +89,10 @@ data class ShoppingChecklist(
  * Builds the checklist of [tripId] from its ACCEPTED, Stripe-confirmed [paidOrders]; simulated
  * payments never contribute. A line with a pending, declined or expired replacement stays on its
  * product's row as a proposal, which is not bought; an accepted one is shown under the
- * replacement's name and price. A confirmed skip also stays on its row, as not bought. [progress]
- * maps a product ID to its stored lines by [lineIdentity]. Rows are sorted by store, then name; the
- * total uses each order's final amount once settled.
+ * replacement's name and price, unbought until ticked after the proposal. A confirmed skip also
+ * stays on its row, as not bought. [progress] maps a product ID to its stored lines by
+ * [lineIdentity]. Rows are sorted by store, then name; the total uses each order's final amount
+ * once settled.
  */
 fun buildShoppingChecklist(
     tripId: String,
@@ -122,7 +127,17 @@ fun buildShoppingChecklist(
               }
               val accepted = replacement?.takeIf { proposal == null }
               val stored =
-                  progress[item.productId].orEmpty()[lineIdentity(paid.order.id, item.productId)]
+                  progress[item.productId]
+                      .orEmpty()[lineIdentity(paid.order.id, item.productId)]
+                      ?.let { line ->
+                        // A tick saved before the proposal was for the original product: the
+                        // replacement starts unbought, with the version its next tick must name.
+                        if (
+                            accepted == null || line.updatedAt?.isAfter(accepted.proposedAt) == true
+                        )
+                            line
+                        else line.copy(purchased = false)
+                      }
               EffectiveLine(
                   paid.order.id,
                   item,

@@ -152,6 +152,40 @@ class ShoppingChecklistTest {
   }
 
   @Test
+  fun aTickSavedBeforeTheProposalDoesNotBuyTheAcceptedReplacement() {
+    fun line(orderId: String, savedAt: Instant) =
+        lineIdentity(orderId, milk.productId) to
+            ShoppingChecklistLine(orderId, 2, purchased = true, version = 3, updatedAt = savedAt)
+    val result =
+        build(
+            swapped("before", ReplacementResponse.ACCEPTED),
+            swapped("after", ReplacementResponse.ACCEPTED),
+            swapped("unknown", ReplacementResponse.ACCEPTED),
+            progress =
+                mapOf(
+                    milk.productId to
+                        mapOf(
+                            line("before", now.minusSeconds(60)),
+                            line("after", now.plusSeconds(60)),
+                            lineIdentity("unknown", milk.productId) to
+                                ShoppingChecklistLine("unknown", 2, purchased = true, version = 1),
+                        )
+                ),
+        )
+
+    val oat = result.items.single()
+    // Milk ticked before the oat drink was proposed: the oat drink is still to buy, and its next
+    // tick names the stored version.
+    assertEquals(
+        listOf("after" to true, "before" to false, "unknown" to false),
+        oat.lines.map { it.orderId to it.purchased },
+    )
+    assertEquals(listOf(3L, 3L, 1L), oat.lines.map { it.version })
+    assertEquals(2L, oat.purchasedQuantity)
+    assertFalse(oat.purchased)
+  }
+
+  @Test
   fun proposedLineSharesItsRowWithTheLinesStillToBuy() {
     val row =
         build(paid(order("plain", milk)), swapped("pending", ReplacementResponse.PENDING))

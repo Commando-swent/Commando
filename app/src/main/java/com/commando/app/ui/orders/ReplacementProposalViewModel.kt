@@ -68,6 +68,10 @@ data class ReplacementSheetState(
     val form: ReplacementForm? = null,
 )
 
+/** True while a proposal or a skip of the sheet is being saved; the sheet then stays open. */
+val ReplacementSheetState.saving: Boolean
+  get() = form?.sending == true || lines.any { it.skipping }
+
 /**
  * True when the loaded sheet has a line for [orderId] whose requester chose "Ask me" and that has
  * no replacement yet, so a proposal can be written for it.
@@ -140,11 +144,16 @@ class ReplacementProposalViewModel(
     state.value?.let { open(it.item) }
   }
 
-  /** Closes the sheet and drops its pending results. */
-  fun close() {
+  /**
+   * Closes the sheet and drops its pending results, and returns true. While it is [saving], the
+   * sheet stays open so the Commando sees the result, and this returns false.
+   */
+  fun close(): Boolean {
+    if (state.value?.saving == true) return false
     sheetRequest++
     photoRequest++
     state.value = null
+    return true
   }
 
   /**

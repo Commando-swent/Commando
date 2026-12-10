@@ -427,6 +427,31 @@ class ShoppingChecklistViewModelTest {
   }
 
   @Test
+  fun aFailedQuietReadKeepsTheListAndAnEmptyOneReplacesIt() = runTest {
+    checklist.replacementsFor = { mapOf(milk.productId to proposal(ReplacementResponse.PENDING)) }
+    val list = viewModel()
+    list.refresh()
+    advanceUntilIdle()
+    list.followProposals()
+    // Stopped even if an assertion fails, or the endless follower would keep the test running.
+    try {
+      // The read fails: the list stays shown.
+      checklist.forcedError = OrderError.Unknown
+      advanceTimeBy(REFRESH + 1)
+      runCurrent()
+      assertEquals(milk.productId, list.content().items.single().productId)
+      // The last order leaves the trip while its proposal waits: the list empties.
+      checklist.forcedError = null
+      checklist.paymentFor = { null }
+      advanceTimeBy(REFRESH)
+      runCurrent()
+      assertEquals(ShoppingChecklistUiState.Empty, list.uiState.value)
+    } finally {
+      list.stopFollowingProposals()
+    }
+  }
+
+  @Test
   fun followingAgainKeepsOneFollowerAndStoppingEndsTheReloads() = runTest {
     checklist.replacementsFor = { mapOf(milk.productId to proposal(ReplacementResponse.PENDING)) }
     val list = viewModel(counting, milkAndBread)

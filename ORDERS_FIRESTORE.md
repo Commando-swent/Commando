@@ -206,7 +206,9 @@ Per-order-line progress is written only by `setShoppingChecklistPurchased`:
   globally unique `<storeId>:<productId>` order snapshot ID. It stores `productId`, derived `storeId`,
   server `updatedAt`, and `lines`, a map keyed by lowercase SHA-256 of `orderId + "/" + productId`.
   Each line has immutable `orderId`, boolean `purchased`, positive integer `version`, stable
-  `lastOperationId` and server `updatedAt`. Absence means unpurchased version zero.
+  `lastOperationId` and server `updatedAt`. Absence means unpurchased version zero. A line whose
+  replacement was accepted keeps its key; the app shows it unpurchased while its `updatedAt` is not
+  after the proposal's `proposedAt`, so a tick of the original product never buys the replacement.
 - `shoppingChecklists/{tripId}/operations/{operationId}` is an immutable backend-only receipt with
   `actorId`, `itemKey`, sorted `lineKeys`, boolean `purchased`, `expectedVersions`, `resultVersions` (by order ID)
   and server `createdAt`.

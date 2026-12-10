@@ -10,6 +10,7 @@ import com.commando.app.model.ShoppingChecklistItem
 import com.commando.app.model.ShoppingChecklistLine
 import com.commando.app.model.buildShoppingChecklist
 import com.commando.app.model.lineIdentity
+import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
@@ -18,6 +19,7 @@ import com.google.firebase.functions.FirebaseFunctionsException
 import java.io.IOException
 import java.security.MessageDigest
 import java.time.Clock
+import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -147,8 +149,12 @@ class ShoppingChecklistRepositoryFirestore(
               val version =
                   (fields["version"] as? Number)?.toLong()?.takeIf { it > 0 }
                       ?: return@mapNotNull null
+              val updatedAt =
+                  (fields["updatedAt"] as? Timestamp)?.let {
+                    Instant.ofEpochSecond(it.seconds, it.nanoseconds.toLong())
+                  }
               lineIdentity(orderId, productId) to
-                  ShoppingChecklistLine(orderId, quantity = 0, purchased, version)
+                  ShoppingChecklistLine(orderId, quantity = 0, purchased, version, updatedAt)
             }
             .toMap()
     return productId to lines

@@ -85,7 +85,7 @@ class FakeShoppingChecklistRepository(private val currentUserId: () -> String?) 
             item.lines.associate { line ->
               val version = line.version + 1
               product[lineIdentity(line.orderId, item.productId)] =
-                  line.copy(purchased = purchased, version = version)
+                  line.copy(purchased = purchased, version = version, updatedAt = now)
               line.orderId to version
             }
         receipts[receiptKey] = Receipt(purchased, payload, result)

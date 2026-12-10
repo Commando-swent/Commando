@@ -17,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -78,10 +79,7 @@ fun ReplacementSheet(viewModel: ReplacementProposalViewModel, onClosed: () -> Un
   val actions =
       remember(viewModel) {
         ReplacementSheetActions(
-            onDismiss = {
-              viewModel.close()
-              closed()
-            },
+            onDismiss = { if (viewModel.close()) closed() },
             onRefresh = viewModel::refresh,
             onPropose = viewModel::startProposal,
             onCancel = viewModel::cancelProposal,
@@ -120,9 +118,15 @@ data class ReplacementSheetActions(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReplacementSheet(sheet: ReplacementSheetState, actions: ReplacementSheetActions) {
+  // While a save is in flight, swiping, tapping outside and Back keep the sheet open.
+  val saving by rememberUpdatedState(sheet.saving)
   ModalBottomSheet(
       onDismissRequest = actions.onDismiss,
-      sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+      sheetState =
+          rememberModalBottomSheetState(
+              skipPartiallyExpanded = true,
+              confirmValueChange = { it != SheetValue.Hidden || !saving },
+          ),
   ) {
     Column(
         Modifier.fillMaxWidth()

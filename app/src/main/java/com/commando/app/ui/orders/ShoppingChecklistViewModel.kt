@@ -161,13 +161,15 @@ class ShoppingChecklistViewModel(
       saves.joinAll()
       val state = fetch()
       if (load != latestLoad) return@launch
-      // A tick saved after this read would be shown undone; the next quiet reload catches up.
-      if (quiet && (savesStarted != savesBefore || state !is ShoppingChecklistUiState.Content)) {
-        return@launch
-      }
+      // A tick saved after this read would be shown undone; the next quiet reload catches up. A
+      // failed quiet read keeps the list shown; an empty one means the last order left.
+      if (quiet && (savesStarted != savesBefore || state.isFailedRead())) return@launch
       publish(withPendingSent(state))
     }
   }
+
+  private fun ShoppingChecklistUiState.isFailedRead() =
+      this !is ShoppingChecklistUiState.Content && this !is ShoppingChecklistUiState.Empty
 
   /** Shows the saved copy offline, and again once [previous], an older load, has ended. */
   private fun showSavedCopy(previous: Job?, load: Int) {

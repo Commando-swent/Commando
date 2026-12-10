@@ -3,7 +3,7 @@
     <string name="substitution_if_unavailable">If unavailable:</string>
     <string name="substitution_ask_me">Ask me</string>
     <string name="substitution_skip">Skip it</string>
-    <string name="substitution_row_description">If %1$s is unavailable: %2$s</string>
+    <string name="substitution_row_description">If %1$s is unavailable: %2$s. %3$s</string>
     <string name="substitution_sheet_title">If %1$s is unavailable</string>
     <string name="substitution_sheet_subtitle">Your Commando follows your choice while shopping.</string>
     <string name="substitution_ask_me_first">Ask me first</string>
@@ -15,4 +15,16 @@
     <string name="substitution_save_failed">Your order is placed, but some choices were not saved. You can retry.</string>
     <string name="substitution_retry">Retry</string>
     <string name="substitution_locked">Your substitution choices could not be saved because the order can no longer be changed. Items without a saved choice use “Ask me first”.</string>
+    <string name="substitution_photo_label">Reference photo · optional</string>
+    <string name="substitution_photo_add">Take or choose a photo</string>
+    <string name="substitution_photo_row_add">Add photo</string>
+    <string name="substitution_photo_added">Photo added</string>
+    <string name="substitution_photo_none">No photo</string>
+    <string name="substitution_photo_not_needed">No photo needed</string>
+    <string name="substitution_photo_replace">Replace</string>
+    <string name="substitution_photo_preparing">Preparing the photo…</string>
+    <string name="substitution_photo_failed">This photo could not be used. Try another one.</string>
+    <string name="substitution_photo_camera_unavailable">The camera could not open. Choose a photo from the gallery.</string>
+    <string name="substitution_photo_gallery_unavailable">The gallery could not open. Take a photo instead.</string>
+    <string name="substitution_photo_privacy">Only you and your Commando can see this photo.</string>
 </resources>

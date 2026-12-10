@@ -143,6 +143,9 @@ private fun NavGraphBuilder.reviewOrderRoute(
                     lazy { SubstitutionRepositoryFirestore(orders::currentUserId) },
                     reviewOrderViewModel.uiState.map { it.order },
                     PhotoEncoder(resolver)::encode,
+                    // Kept by the session: leaving Review and retrying keeps the choices.
+                    orders.substitutionDrafts,
+                    tripId,
                 )
               }
           else null

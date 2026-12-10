@@ -20,6 +20,7 @@ import io.mockk.mockk
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -57,7 +58,10 @@ class SubstitutionChoicesViewModelTest {
   private fun viewModel(
       lazyRepository: Lazy<SubstitutionRepository> = lazyOf(repository),
       encodePhoto: suspend (ProfilePhotoSource) -> ByteArray = { jpeg },
-  ) = SubstitutionChoicesViewModel(lazyRepository, placed, encodePhoto)
+      drafts: SubstitutionDrafts = SubstitutionDrafts(),
+      placedOrder: Flow<Order?> = placed,
+      tripId: String = "trip-1",
+  ) = SubstitutionChoicesViewModel(lazyRepository, placedOrder, encodePhoto, drafts, tripId)
 
   private fun SubstitutionChoicesViewModel.choose(id: String, preference: SubstitutionPreference) {
     openSheet(id)
@@ -405,5 +409,35 @@ class SubstitutionChoicesViewModelTest {
         vm.attachPhoto(source)
         advanceUntilIdle()
         assertNull(vm.uiState.value.sheet)
+      }
+
+  @Test
+  fun newReviewAfterALostResponse_keepsTheChoicesAndSavesThemWhenTheRetryPlaces() =
+      runTest(main.dispatcher) {
+        // The first Review's submit was committed but its response was lost: it never places.
+        coEvery { repository.saveReferencePhoto("order-1", "milk", jpeg) } returns
+            OrderResult.Success(Unit)
+        coEvery { repository.setPreference("order-1", "eggs", SKIP) } returns
+            OrderResult.Success(Unit)
+        val drafts = SubstitutionDrafts()
+        val first = viewModel(drafts = drafts, placedOrder = MutableStateFlow(null))
+        first.openSheet("milk")
+        first.attachPhoto(source)
+        advanceUntilIdle()
+        first.savePreference()
+        first.choose("eggs", SKIP)
+        assertTrue(viewModel(drafts = drafts, tripId = "trip-2").uiState.value.photos.isEmpty())
+
+        // Review is left and reopened; its retry recovers the same order.
+        val reopened = viewModel(drafts = drafts)
+        assertArrayEquals(jpeg, reopened.uiState.value.photos["milk"]?.bytes)
+        assertEquals(SKIP, reopened.uiState.value.preferences["eggs"])
+        placed.value = order
+        advanceUntilIdle()
+
+        assertEquals(SubstitutionSaveStatus.SAVED, reopened.uiState.value.saveStatus)
+        coVerify(exactly = 1) { repository.saveReferencePhoto("order-1", "milk", jpeg) }
+        coVerify(exactly = 1) { repository.setPreference("order-1", "eggs", SKIP) }
+        assertEquals(SubstitutionDraft(), drafts["trip-1"])
       }
 }

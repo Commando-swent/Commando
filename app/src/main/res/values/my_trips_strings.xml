@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="my_trips_title">My Trips</string>
+    <string name="my_trips_past_title">Past trips</string>
     <string name="my_trips_subtitle">Trips you have published.</string>
     <string name="my_trips_loading">Loading your trips</string>
     <string name="my_trips_empty">No trips published yet.</string>

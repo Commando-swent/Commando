@@ -230,18 +230,8 @@ class OrderLifecycleJourneyTest {
       assertDeniedStatusWrite(client, pending.id, OrderStatus.READY_FOR_HANDOFF)
       back() // Incoming Orders owns the shopping-checklist entry point.
       click(IncomingOrdersTestTags.OPEN_CHECKLIST)
-      val purchasedTag = ShoppingChecklistTestTags.ITEM_PREFIX + product.id
-      awaitTag(purchasedTag)
-      compose.onNodeWithTag(purchasedTag).assertIsOff()
-      click(purchasedTag)
-      compose.waitUntil(ORDER_JOURNEY_WAIT_MILLIS) {
-        compose.onAllNodes(hasTestTag(purchasedTag) and isOn()).fetchSemanticsNodes().isNotEmpty()
-      }
-      assertEquals(
-          OrderResult.Success(mapOf(product.id to ORDER_QUANTITY.toLong())),
-          ShoppingChecklistRepositoryFirestore({ client.auth.currentUser?.uid }, client.firestore)
-              .getPurchasedQuantities(trip.id),
-      )
+      // Accepted but unpaid orders do not enter the Commando's shopping quantities (#593).
+      awaitTag(ShoppingChecklistTestTags.EMPTY)
       back()
       click(incoming)
       // The provider settles while Order Details is open. Refresh if its first read was earlier.

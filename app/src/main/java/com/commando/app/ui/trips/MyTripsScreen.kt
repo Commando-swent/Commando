@@ -18,6 +18,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.commando.app.R
@@ -36,6 +37,7 @@ object MyTripsTestTags {
   const val PUBLISH_TRIP = "my_trips_publish_trip"
   const val TRIP_CARD_PREFIX = "my_trips_card_"
   const val STATUS_PREFIX = "my_trips_status_"
+  const val PAST_HEADER = "my_trips_past_header"
 }
 
 @Composable
@@ -91,8 +93,22 @@ fun MyTripsScreen(
                 // Leaves room so the last card is not hidden behind the publish button.
                 contentPadding = PaddingValues(bottom = 96.dp),
             ) {
-              items(state.trips, key = Trip::id) { trip ->
-                TripCard(trip) { onTripSelected(trip.id) }
+              // The view model orders active trips first, so the history follows them.
+              val (past, active) = state.trips.partition { it.isPast() }
+              items(active, key = Trip::id) { trip -> TripCard(trip) { onTripSelected(trip.id) } }
+              if (past.isNotEmpty()) {
+                item(key = MyTripsTestTags.PAST_HEADER) {
+                  Text(
+                      stringResource(R.string.my_trips_past_title),
+                      modifier =
+                          Modifier.padding(start = 4.dp, top = 8.dp)
+                              .testTag(MyTripsTestTags.PAST_HEADER)
+                              .semantics { heading() },
+                      color = colors.onBackground,
+                      style = MaterialTheme.typography.titleMedium,
+                  )
+                }
+                items(past, key = Trip::id) { trip -> TripCard(trip) { onTripSelected(trip.id) } }
               }
             }
         MyTripsUiState.Empty ->

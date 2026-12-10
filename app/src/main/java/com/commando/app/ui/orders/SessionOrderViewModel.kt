@@ -37,6 +37,12 @@ class SessionOrderViewModel(
   /** Review's new-order intents for this account, kept beyond its own navigation entry. */
   val intents = OrderIntents(savedState, userId)
 
+  /**
+   * Review's committed substitution choices by trip, so a retried intent still saves them. They
+   * follow the basket: a discarded basket loses them unless its order intent is unsettled.
+   */
+  val substitutionDrafts = SubstitutionDrafts()
+
   val isDemo: Boolean
     get() = repository is FakeOrderRepository
 
@@ -63,7 +69,11 @@ class SessionOrderViewModel(
   /** Catalogue and Review must use this same instance, including when returning with Back. */
   fun draftFor(tripId: String): OrderDraftState {
     check(active && auth.currentUser?.uid == userId) { "Order session has ended" }
-    return sharedDraft?.also { it.startTrip(tripId) }
+    return sharedDraft?.also {
+      it.startTrip(tripId)
+      // Now, not in the collector: a quick return to the old trip must not skip the switch.
+      retainSubstitutions(it.draft.value)
+    }
         ?: OrderDraftState(tripId).also { draft ->
           sharedDraft = draft
           // Only this account's basket comes back; another account's is never shown (#620).
@@ -71,10 +81,16 @@ class SessionOrderViewModel(
             draft.restore(it.second)
           }
           viewModelScope.launch {
-            draft.draft.collect { savedState[BASKET_KEY] = it.toSavedState(userId) }
+            draft.draft.collect { basket ->
+              savedState[BASKET_KEY] = basket.toSavedState(userId)
+              retainSubstitutions(basket)
+            }
           }
         }
   }
+
+  private fun retainSubstitutions(basket: OrderDraft) =
+      substitutionDrafts.retain(basket) { intents[it] != null }
 
   /**
    * Whether this account has an unsettled new order on [tripId]; its basket stays locked (#620).
@@ -94,5 +110,6 @@ class SessionOrderViewModel(
     sharedDraft = null
     editDrafts.values.forEach { it.clear() }
     editDrafts.clear()
+    substitutionDrafts.clear()
   }
 }

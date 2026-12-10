@@ -102,8 +102,7 @@ class ReviewOrderViewModel(
   private val initial = shared.draft.value
   private val tripId = initial.tripId
   /** One intent per trip, so an uncertain order is still there when its trip is reopened. */
-  private var intent: Pair<String, OrderDraft>? =
-      if (editOrderId == null) intents.get(tripId) else null
+  private var intent: Pair<String, OrderDraft>? = if (editOrderId == null) intents[tripId] else null
     set(value) {
       field = value
       // An edit never owns this key: it must not erase the trip's uncertain new order.

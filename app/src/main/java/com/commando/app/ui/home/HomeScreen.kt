@@ -20,6 +20,7 @@ import com.commando.app.ui.navigation.AppMode
 import com.commando.app.ui.navigation.AppScaffold
 import com.commando.app.ui.navigation.CommandoScreens
 import com.commando.app.ui.navigation.NavigationTestTags
+import com.commando.app.ui.orders.MyOrdersUiState
 import com.commando.app.ui.theme.SampleAppTheme
 
 /** Trip actions become enabled when their destinations are connected by the navigation root. */
@@ -33,12 +34,34 @@ fun HomeScreen(
     onRetry: () -> Unit = {},
     onManageTrip: ((String) -> Unit)? = null,
     sharingControl: @Composable () -> Unit = {},
+    requesterOrders: MyOrdersUiState? = null,
+    onViewOrder: (String) -> Unit = {},
+    onViewAllOrders: () -> Unit = {},
+    onRetryOrders: () -> Unit = {},
 ) {
   if (mode == AppMode.Commando && tripState != HomeTripUiState.Empty) {
     HomeCurrentTrip(tripState, onRetry, onManageTrip, onPublishTrip, modifier, sharingControl)
     return
   }
   val requester = mode == AppMode.Requester
+  if (
+      requester &&
+          requesterOrders != null &&
+          requesterOrders != MyOrdersUiState.Empty &&
+          !(requesterOrders is MyOrdersUiState.Content &&
+              requesterOrders.confirmedAt == null &&
+              requesterOrders.activeOrders.isEmpty())
+  ) {
+    HomeRequesterOrders(
+        requesterOrders,
+        onViewOrder,
+        onViewAllOrders,
+        onRetryOrders,
+        onFindTrip,
+        modifier,
+    )
+    return
+  }
   Column(
       modifier
           .fillMaxSize()

@@ -6,17 +6,25 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import com.commando.app.R
+import com.commando.app.model.Order
+import com.commando.app.model.OrderStatus
 import com.commando.app.ui.navigation.AppMode
 import com.commando.app.ui.navigation.AppScaffold
 import com.commando.app.ui.navigation.CommandoScreens
+import com.commando.app.ui.orders.MyOrderRow
+import com.commando.app.ui.orders.MyOrdersUiState
 import com.commando.app.ui.theme.SampleAppTheme
 import java.io.File
+import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -81,6 +89,43 @@ class HomeScreenTest {
   fun unavailableTripDestinationIsDisabled() {
     compose.setContent { SampleAppTheme { HomeScreen(AppMode.Requester) } }
     compose.onNodeWithTag(HomeTestTags.TRIP_ACTION).assertIsNotEnabled()
+  }
+
+  @Test
+  fun requesterCanOpenTheReadyOrderAndSeeOtherActiveOrders() {
+    val order =
+        Order("pending", "trip", "requester", emptyList(), 0, OrderStatus.PENDING, Instant.EPOCH)
+    val ready = order.copy(id = "ready", status = OrderStatus.READY_FOR_HANDOFF)
+    val delivered =
+        order.copy(
+            id = "delivered",
+            status = OrderStatus.DELIVERED,
+            createdAt = Instant.EPOCH.plusSeconds(60),
+        )
+    var opened = ""
+    var openedAll = 0
+    compose.setContent {
+      SampleAppTheme {
+        HomeScreen(
+            AppMode.Requester,
+            requesterOrders =
+                MyOrdersUiState.Content(
+                    listOf(order, delivered, ready).map { MyOrderRow(it, null) }
+                ),
+            onViewOrder = { opened = it },
+            onViewAllOrders = { openedAll++ },
+        )
+      }
+    }
+    fun text(id: Int) = compose.onNodeWithText(compose.activity.getString(id))
+    text(R.string.home_current_order).assertIsDisplayed()
+    text(R.string.order_details_ready_for_handoff).assertIsDisplayed()
+    text(R.string.notifications_view_order).performClick()
+    text(R.string.my_orders_title).performClick()
+    compose.runOnIdle {
+      assertEquals(ready.id, opened)
+      assertEquals(1, openedAll)
+    }
   }
 
   private fun saveScreenshot(name: String) {

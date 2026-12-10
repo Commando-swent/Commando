@@ -38,8 +38,8 @@ interface SubstitutionRepository {
   /**
    * Trip owner only, while the order is ACCEPTED and the item is not "Skip it": stores the
    * replacement [name], [unitPriceCents] (CHF cents) and private [photo] for ordered [productId] in
-   * one write. [name] is trimmed before it is checked and stored. One proposal per item; a second
-   * one returns PermissionDenied.
+   * one online transaction, never queued offline. [name] is trimmed before it is checked and
+   * stored. One proposal per item; a second one returns PermissionDenied.
    */
   suspend fun proposeReplacement(
       orderId: String,

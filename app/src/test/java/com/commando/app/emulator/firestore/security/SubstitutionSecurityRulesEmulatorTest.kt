@@ -1,10 +1,12 @@
 package com.commando.app.emulator.firestore.security
 
-// AI assistance: Claude Code.
+// AI assistance: Claude Code; interrupted proposal (#655).
 import com.commando.app.data.repository.OrderError
 import com.commando.app.data.repository.OrderResult
 import com.commando.app.data.repository.SubstitutionRepositoryFirestore
 import com.commando.app.data.repository.documentKey
+import com.commando.app.data.repository.parseEmulatorHostAndPort
+import com.commando.app.emulator.auth.FirebaseAuthEmulator
 import com.commando.app.model.MAX_PRODUCT_PHOTO_BYTES
 import com.commando.app.model.MAX_REPLACEMENT_NAME_LENGTH
 import com.commando.app.model.OrderStatus
@@ -20,10 +22,14 @@ import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -114,32 +120,42 @@ class SubstitutionSecurityRulesEmulatorTest {
     withClients("owner" to true, "requester" to true, "outsider" to true, "signedOut" to false) {
         (owner, requester, outsider, signedOut) ->
       val id = owner.app.name
-      createDocumentAsOwner(
-          "trips",
-          id,
-          mapOf("ownerId" to owner.auth.currentUser!!.uid, "status" to "PUBLISHED"),
-      )
-      createDocumentAsOwner(
-          "orders",
-          id,
-          mapOf(
-              "tripId" to id,
-              "requesterId" to requester.auth.currentUser!!.uid,
-              "status" to status.name,
-              "items" to
-                  listOf(milk, bread).map {
-                    mapOf(
-                        "productId" to it,
-                        "name" to it,
-                        "unitPriceCents" to 100,
-                        "quantity" to 1,
-                    )
-                  },
-              "totalCents" to 200,
-          ),
-      )
+      seedOrder(owner, requester, id, status)
       test(Setup(owner, requester, outsider, signedOut, id))
     }
+  }
+
+  /** Seeds trip and order [id] of [owner] for [requester], with milk and bread at [status]. */
+  private fun seedOrder(
+      owner: EmulatorClient,
+      requester: EmulatorClient,
+      id: String,
+      status: OrderStatus,
+  ) {
+    createDocumentAsOwner(
+        "trips",
+        id,
+        mapOf("ownerId" to owner.auth.currentUser!!.uid, "status" to "PUBLISHED"),
+    )
+    createDocumentAsOwner(
+        "orders",
+        id,
+        mapOf(
+            "tripId" to id,
+            "requesterId" to requester.auth.currentUser!!.uid,
+            "status" to status.name,
+            "items" to
+                listOf(milk, bread).map {
+                  mapOf(
+                      "productId" to it,
+                      "name" to it,
+                      "unitPriceCents" to 100,
+                      "quantity" to 1,
+                  )
+                },
+            "totalCents" to 200,
+        ),
+    )
   }
 
   /** Seeds milk's PENDING proposal as the emulator owner, [age] old, with [changes] applied. */
@@ -549,6 +565,41 @@ class SubstitutionSecurityRulesEmulatorTest {
       assertFalse(proposal.exists())
       // No saved preference counts as "Ask me".
       assertEquals(ok, repo(s.owner).proposeReplacement(s.orderId, bread, "Rye", 300, photo))
+    }
+  }
+
+  @Test
+  fun interruptedProposalIsNeverSentOnReconnect() = FirebaseAuthEmulator.runTest {
+    withClients("requester" to true) { (requester) ->
+      val endpoint =
+          checkNotNull(System.getenv("FIRESTORE_EMULATOR_HOST")).parseEmulatorHostAndPort()
+      ReceiptConnectionProxy(endpoint).use { connection ->
+        withClients("owner" to true, firestoreEndpointOverride = connection.address) { (owner) ->
+          val id = owner.app.name
+          seedOrder(owner, requester, id, OrderStatus.ACCEPTED)
+          val proposal =
+              requester.firestore.document("orders/$id/replacementProposals/${documentKey(milk)}")
+          // Offline, the Commando starts sending, then leaves the form before it ends.
+          owner.firestore.disableNetwork().await()
+          connection.disconnect()
+          val send =
+              async(start = CoroutineStart.UNDISPATCHED) {
+                repo(owner).proposeReplacement(id, milk, "Oat milk", 250, photo)
+              }
+          try {
+            withTimeoutOrNull(1500) { send.join() }
+            send.cancelAndJoin()
+          } finally {
+            connection.reconnect()
+            owner.firestore.enableNetwork().await()
+          }
+          withTimeout(10000) { owner.firestore.waitForPendingWrites().await() }
+          // Nothing reached the requester, and the Commando can still propose.
+          assertFalse(proposal.get(Source.SERVER).await().exists())
+          assertEquals(ok, repo(owner).proposeReplacement(id, milk, "Soy milk", 240, photo))
+          assertEquals("Soy milk", proposal.get(Source.SERVER).await().getString("name"))
+        }
+      }
     }
   }
 

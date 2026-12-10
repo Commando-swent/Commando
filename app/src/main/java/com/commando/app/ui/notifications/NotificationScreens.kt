@@ -298,6 +298,7 @@ private fun NotificationCard(
         NotificationEventType.ORDER_PROBLEM -> R.string.problem_title
         NotificationEventType.ORDER_FINAL_AMOUNT -> R.string.notification_final_amount
         NotificationEventType.ORDER_PARTIAL_REFUND -> R.string.notification_partial_refund
+        NotificationEventType.PAYOUT_SENT -> R.string.earnings_notification_title
         NotificationEventType.COMMANDO_ARRIVED -> R.string.delivery_arrived
         NotificationEventType.ORDER_CANCELLED -> R.string.notifications_cancelled
         NotificationEventType.ORDER_EXPIRED -> R.string.payment_order_expired
@@ -311,6 +312,7 @@ private fun NotificationCard(
         NotificationEventType.ORDER_PROBLEM -> R.string.problem_notification
         NotificationEventType.ORDER_FINAL_AMOUNT -> R.string.notification_final_amount_body
         NotificationEventType.ORDER_PARTIAL_REFUND -> R.string.notification_partial_refund_body
+        NotificationEventType.PAYOUT_SENT -> R.string.earnings_notification_body
         NotificationEventType.COMMANDO_ARRIVED -> R.string.delivery_arrival_body
         NotificationEventType.ORDER_CANCELLED -> R.string.notifications_cancelled_body
         NotificationEventType.ORDER_EXPIRED -> R.string.payment_expired_requester

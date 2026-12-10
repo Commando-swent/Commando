@@ -280,3 +280,17 @@ no refund exists, verify the remaining refundable balance and issue the outstand
 from that same payment in the sandbox Dashboard. Record the replacement refund ID with
 the incident. The failed application operation remains an audit record. Never reset the
 reservation or replay an expired key to force a second refund.
+
+The receipt-confirmation transition to `DELIVERED` triggers payout. The backend checks the
+Stripe capture, confirmed settlement, current beneficiary, and problem-report status while
+reserving the transfer. It verifies the captured and refunded cents against Stripe before
+creating the transfer. `stripeOrderPayouts/{orderId}` stores the private operation and provider
+IDs. The operation never creates again after the safe idempotency window, but can reconcile a
+transfer found by its exact group and metadata. The recipient's `orderPayouts/{orderId}` holds only
+the order and beneficiary IDs, final CHF cents, status and update timestamp. The beneficiary can
+query their history from the server. Firebase clients cannot write either collection.
+
+`PENDING` is awaiting provider reconciliation, `SENT` means Stripe accepted the transfer to
+the connected account, and `NO_PAYOUT` means the settled amount was zero. Bank disbursement
+follows the connected account's Stripe payout schedule. The backend writes
+`orderEvents/{orderId}_PAYOUT_SENT` atomically with `SENT`, so inbox taps open Order Details.

@@ -15,6 +15,16 @@ function capturedPayment(c, id) {
     validDocumentId(c.captured.intentId), "data-loss", "The captured payment is inconsistent.");
 }
 
+function remainingCapture(payment, settlement) {
+  if (!settlement) return payment.amountCents;
+  requireCondition(settlement.status === "CONFIRMED" && settlement.capturedCents === payment.amountCents &&
+    Number.isSafeInteger(settlement.refundedCents) && settlement.refundedCents >= 0 &&
+    Number.isSafeInteger(settlement.finalAmountCents) && settlement.finalAmountCents >= 0 &&
+    payment.amountCents - settlement.refundedCents === settlement.finalAmountCents,
+  "failed-precondition", "Resolve the handoff refund before cancelling.", { reason: "INELIGIBLE" });
+  return settlement.finalAmountCents;
+}
+
 /** Reserves a full captured-payment refund before calling Stripe outside transactions. */
 function createRefundService({ db, provider, now, recoverHandoff }) {
   const ref = (collection, id) => db.collection(collection).doc(id);
@@ -30,16 +40,6 @@ function createRefundService({ db, provider, now, recoverHandoff }) {
       ref("refunds", id), ref("stripeRefunds", id), ref("orderSettlements", id));
     const [payment, captured, refund, operation, settlement] = docs.map((doc) => doc.data());
     return { order, owner, payment, captured, refund, operation, settlement };
-  }
-
-  function remainingCapture(payment, settlement) {
-    if (!settlement) return payment.amountCents;
-    requireCondition(settlement.status === "CONFIRMED" && settlement.capturedCents === payment.amountCents &&
-      Number.isSafeInteger(settlement.refundedCents) && settlement.refundedCents >= 0 &&
-      Number.isSafeInteger(settlement.finalAmountCents) && settlement.finalAmountCents >= 0 &&
-      payment.amountCents - settlement.refundedCents === settlement.finalAmountCents,
-    "failed-precondition", "Resolve the handoff refund before cancelling.", { reason: "INELIGIBLE" });
-    return settlement.finalAmountCents;
   }
 
   function matchingRefund(c, id) {

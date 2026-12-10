@@ -73,6 +73,31 @@ function currentOffer(order, trip, revision, persisted) {
   return offer;
 }
 
+function reserveTripCapacity(tx, tripRef, trip) {
+  if (trip.capacity === undefined) return;
+  requireCondition(Number.isSafeInteger(trip.capacity) && trip.capacity > 0 &&
+    Number.isSafeInteger(trip.acceptedOrderCount) && trip.acceptedOrderCount >= 0,
+  "failed-precondition", "Invalid trip capacity.");
+  requireCondition(trip.acceptedOrderCount < trip.capacity,
+    "resource-exhausted", "Trip is full.");
+  tx.update(tripRef, { acceptedOrderCount: FieldValue.increment(1) });
+}
+
+function acceptedOrderUpdate(order, trip, offer, revision, uid) {
+  const acceptedAtMs = Date.now();
+  requireCondition(order.paymentDueAt === undefined, "failed-precondition", "The payment deadline is already set.");
+  requireCondition(offer.at.toMillis() > acceptedAtMs, "aborted", "The offer handoff has expired.");
+  // A trip moved after the offer must not freeze a handoff that now precedes the trip.
+  requireCondition(trip.scheduledAt instanceof Timestamp &&
+    offer.at.toMillis() >= trip.scheduledAt.toMillis(), "aborted", "The offer handoff has expired.");
+  const agreement = { revision, proposerId: offer.proposerId, acceptedBy: uid,
+    feeCents: offer.feeCents, location: offer.location, at: offer.at,
+    totalCents: acceptedTotal(order, offer.feeCents) };
+  return { status: "ACCEPTED", commissionCents: offer.feeCents,
+    agreedTerms: agreement, paymentProvider: "stripe",
+    paymentDueAt: Timestamp.fromMillis(acceptedAtMs + paymentDeadlineDurationMs) };
+}
+
 async function negotiateOrder(db, uid, input, action) {
   const { orderId, operationId, expectedRevision, terms, decision } = input ?? {};
   requireCondition(validDocumentId(orderId) && validDocumentId(operationId) &&
@@ -126,26 +151,8 @@ async function negotiateOrder(db, uid, input, action) {
       const accepted = decision === "ACCEPT";
       const type = accepted ? "ORDER_ACCEPTED" : "ORDER_REJECTED";
       if (accepted) {
-        if (trip.capacity !== undefined) {
-          requireCondition(Number.isSafeInteger(trip.capacity) && trip.capacity > 0 &&
-            Number.isSafeInteger(trip.acceptedOrderCount) && trip.acceptedOrderCount >= 0,
-          "failed-precondition", "Invalid trip capacity.");
-          requireCondition(trip.acceptedOrderCount < trip.capacity,
-            "resource-exhausted", "Trip is full.");
-          tx.update(tripDoc.ref, { acceptedOrderCount: FieldValue.increment(1) });
-        }
-        const acceptedAtMs = Date.now();
-        requireCondition(order.paymentDueAt === undefined, "failed-precondition", "The payment deadline is already set.");
-        requireCondition(offer.at.toMillis() > acceptedAtMs, "aborted", "The offer handoff has expired.");
-        // A trip moved after the offer must not freeze a handoff that now precedes the trip.
-        requireCondition(trip.scheduledAt instanceof Timestamp &&
-          offer.at.toMillis() >= trip.scheduledAt.toMillis(), "aborted", "The offer handoff has expired.");
-        const agreement = { revision, proposerId: offer.proposerId, acceptedBy: uid,
-          feeCents: offer.feeCents, location: offer.location, at: offer.at,
-          totalCents: acceptedTotal(order, offer.feeCents) };
-        tx.update(orderRef, { status: "ACCEPTED", commissionCents: offer.feeCents,
-          agreedTerms: agreement, paymentProvider: "stripe",
-          paymentDueAt: Timestamp.fromMillis(acceptedAtMs + paymentDeadlineDurationMs) });
+        reserveTripCapacity(tx, tripDoc.ref, trip);
+        tx.update(orderRef, acceptedOrderUpdate(order, trip, offer, revision, uid));
       } else {
         requireCondition(Number.isSafeInteger(trip.openOrderCount) && trip.openOrderCount > 0,
           "failed-precondition", "Invalid open-order count.");

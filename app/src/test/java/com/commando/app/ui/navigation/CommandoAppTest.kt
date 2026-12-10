@@ -49,6 +49,7 @@ import com.commando.app.data.connectivity.FakeConnectivityMonitor
 import com.commando.app.data.repository.FakeCommandoPositionRepository
 import com.commando.app.data.repository.FakeOrderRepository
 import com.commando.app.data.repository.FakeTripRepository
+import com.commando.app.data.repository.OrderRepository
 import com.commando.app.data.repository.PublicProfileTestRepository
 import com.commando.app.data.repository.RatingError
 import com.commando.app.data.repository.RatingRepository
@@ -101,8 +102,12 @@ import com.commando.app.ui.trips.discoveryTrip
 import com.commando.app.ui.trips.onTripCard
 import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
+import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.QuerySnapshot
+import com.google.firebase.firestore.Source
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.functions.HttpsCallableResult
 import io.mockk.every
@@ -301,6 +306,58 @@ class CommandoAppTest {
     compose.onNodeWithTag(ProfileTestTags.FULL_NAME).assertTextEquals("Alice Smith")
   }
 
+  // AI assistance: OpenAI Codex (#571).
+  @Test
+  @Config(qualifiers = "en-rUS-w412dp-h830dp-mdpi")
+  fun commandoCanOpenEarningsAndFollowAnOrderFromProfile() {
+    val orderId = "settled-order"
+    val payout =
+        mockk<DocumentSnapshot> {
+          every { id } returns orderId
+          every { getString("orderId") } returns orderId
+          every { getString("commandoId") } returns alice.uid
+          every { getString("status") } returns "SENT"
+          every { getLong("amountCents") } returns 975L
+          every { getTimestamp("updatedAt") } returns Timestamp(1, 0)
+        }
+    val snapshot =
+        mockk<QuerySnapshot> {
+          every { metadata } returns mockk(relaxed = true)
+          every { documents } returns listOf(payout)
+        }
+    val auth = mockk<FirebaseAuth>()
+    val firestore = mockk<FirebaseFirestore>()
+    mockkStatic(FirebaseAuth::class, FirebaseFirestore::class)
+    every { FirebaseAuth.getInstance() } returns auth
+    every { FirebaseFirestore.getInstance() } returns firestore
+    every { auth.currentUser } returns mockk { every { uid } returns alice.uid }
+    every {
+      firestore.collection("orderPayouts").whereEqualTo("commandoId", alice.uid).get(Source.SERVER)
+    } returns Tasks.forResult(snapshot)
+
+    fun label(id: Int) = compose.activity.getString(id)
+    val requestedOrders = mutableListOf<String>()
+    show(
+        FakeAuthRepository(alice),
+        FakeTripRepository(alice.uid),
+        orderRead = { requestedOrders += it },
+    )
+    click(AppTestTags.PROFILE_BUTTON)
+    compose.onNodeWithText(label(R.string.earnings_title)).assertDoesNotExist()
+    click(AppTestTags.COMMANDO_MODE)
+    compose.onNodeWithText(label(R.string.earnings_title)).performScrollTo().performClick()
+    compose.onNodeWithText(label(R.string.earnings_refresh)).performScrollTo().performClick()
+    compose
+        .onNodeWithText(compose.activity.getString(R.string.earnings_order, "-order"))
+        .performScrollTo()
+        .performClick()
+    compose.onNodeWithText(label(R.string.order_details_title)).assertIsDisplayed()
+    compose.runOnIdle { assertEquals(setOf(orderId), requestedOrders.toSet()) }
+    compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+    compose.onNodeWithTag(ProfileTestTags.SETTINGS_BACK).performClick()
+    assertScreen(NavigationTestTags.PROFILE_SCREEN)
+  }
+
   @Test
   fun commandoCanReadHistoryAndBrowseTripsInRequesterMode() {
     show(FakeAuthRepository(alice))
@@ -460,6 +517,7 @@ class CommandoAppTest {
       ratings: ((() -> String?) -> RatingRepository)? = null,
       connectivity: ConnectivityMonitor? = FakeConnectivityMonitor(),
       cachePurger: FirestoreCachePurger? = null,
+      orderRead: ((String) -> Unit)? = null,
   ) {
     compose.setContent {
       SampleAppTheme {
@@ -472,7 +530,13 @@ class CommandoAppTest {
             ratingRepositoryFactory = ratings ?: { RecordingRatings(it, ratingIds) },
             orderRepositoryFactory = {
               sessionsStarted++
-              FakeOrderRepository(it, tripRepository = trips)
+              val orders = FakeOrderRepository(it, tripRepository = trips)
+              if (orderRead == null) orders
+              else
+                  object : OrderRepository by orders {
+                    override suspend fun getOrderById(orderId: String) =
+                        orders.getOrderById(orderId).also { orderRead(orderId) }
+                  }
             },
             positionRepositoryFactory = {
               FakeCommandoPositionRepository(MutableStateFlow(repository.currentUser?.uid))

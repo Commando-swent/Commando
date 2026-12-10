@@ -25,6 +25,29 @@ function finalAmount(order, proposals, at) {
   }, order.commissionCents);
 }
 
+function requireHandoffAccess(order, owner, uid, existingOnly) {
+  if (existingOnly) {
+    requireCondition(order.requesterId === uid, "permission-denied", "Only the requester can recover this settlement.");
+    return;
+  }
+  requireCondition(owner === uid && order.requesterId !== uid,
+    "permission-denied", "Only the Commando can prepare handoff.");
+}
+
+function requireConfirmedCapture(captured, paymentOp, agreement, order, orderId) {
+  requireCondition(captured?.provider === "stripe" && captured.status === "CONFIRMED" &&
+    captured.orderId === orderId && captured.requesterId === order.requesterId &&
+    captured.amountCents === agreement.totalCents && paymentOp?.termsRevision === agreement.revision &&
+    paymentOp.amountCents === captured.amountCents && validDocumentId(paymentOp.intentId) &&
+    validDocumentId(paymentOp.operationId), "failed-precondition", "Stripe has not confirmed this payment.",
+  { reason: "PAYMENT_UNCONFIRMED" });
+}
+
+function canReuseSettlementSummary(summary, orderStatus, existingOnly) {
+  return (existingOnly && (!summary || summary.status === "CONFIRMED")) ||
+    (summary && ["READY_FOR_HANDOFF", "DELIVERED"].includes(orderStatus));
+}
+
 function createHandoffSettlement({ db, provider, now = Date.now }) {
   const ref = (collection, id) => db.collection(collection).doc(id);
 
@@ -37,23 +60,15 @@ function createHandoffSettlement({ db, provider, now = Date.now }) {
         ref("trips", order.tripId), ref("payments", orderId), ref("stripePayments", orderId),
         ref("refunds", orderId), ref("orderSettlements", orderId), ref("stripeHandoffRefunds", orderId));
       const owner = trip.data()?.ownerId;
-      const isOwner = owner === uid && order.requesterId !== uid;
-      requireCondition(existingOnly ? order.requesterId === uid : isOwner,
-        "permission-denied", existingOnly ? "Only the requester can recover this settlement." : "Only the Commando can prepare handoff.");
+      requireHandoffAccess(order, owner, uid, existingOnly);
       const summary = summaryDoc.data();
-      if (existingOnly && (!summary || summary.status === "CONFIRMED")) return { summary };
-      if (summary && ["READY_FOR_HANDOFF", "DELIVERED"].includes(order.status)) return { summary };
+      if (canReuseSettlementSummary(summary, order.status, existingOnly)) return { summary };
       requireCondition(order.status === "ACCEPTED" && !cancelRefund.exists,
         "failed-precondition", "This order is no longer eligible for handoff.");
       const captured = payment.data();
       const paymentOp = capture.data();
       const agreement = frozenAgreement(order, owner);
-      requireCondition(captured?.provider === "stripe" && captured.status === "CONFIRMED" &&
-        captured.orderId === orderId && captured.requesterId === order.requesterId &&
-        captured.amountCents === agreement.totalCents && paymentOp?.termsRevision === agreement.revision &&
-        paymentOp.amountCents === captured.amountCents && validDocumentId(paymentOp.intentId) &&
-        validDocumentId(paymentOp.operationId), "failed-precondition", "Stripe has not confirmed this payment.",
-      { reason: "PAYMENT_UNCONFIRMED" });
+      requireConfirmedCapture(captured, paymentOp, agreement, order, orderId);
       const operation = operationDoc.data();
       if (summary) {
         if (summary.status === "CONFIRMED") return { summary };

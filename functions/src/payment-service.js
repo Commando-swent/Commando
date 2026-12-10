@@ -14,6 +14,18 @@ const methods = {
   TWINT: { stripeType: "twint", minimum: 50, maximum: 500_000 },
 };
 
+function matchesPaymentIntent(intent, reservation, payment, orderId, order) {
+  return reservation && payment?.provider === "stripe" &&
+    intent.metadata.commandoOperationId === reservation.operationId &&
+    intent.metadata.commandoAccountId === reservation.accountId &&
+    (!reservation.intentId || reservation.intentId === intent.id) &&
+    intent.amount === reservation.amountCents && payment.amountCents === reservation.amountCents &&
+    payment.method === reservation.method &&
+    intent.payment_method_types.length === 1 &&
+    intent.payment_method_types[0] === methods[reservation.method]?.stripeType &&
+    payment.orderId === orderId && payment.requesterId === order.data()?.requesterId;
+}
+
 /** Coordinates Firebase transactions with Stripe calls outside retryable transaction callbacks. */
 function createPaymentService({ db, provider, now = Date.now }) {
   const { prepareHandoff, recoverHandoff, reconcileHandoffRefund } = createHandoffSettlement({ db, provider, now });
@@ -190,15 +202,7 @@ function createPaymentService({ db, provider, now = Date.now }) {
         await tx.getAll(privatePaymentRef(orderId), publicPaymentRef(orderId), orderRef(orderId));
       const reservation = privateSnapshot.data();
       const payment = publicSnapshot.data();
-      if (!reservation || payment?.provider !== "stripe" ||
-          intent.metadata.commandoOperationId !== reservation.operationId ||
-          intent.metadata.commandoAccountId !== reservation.accountId ||
-          (reservation.intentId && reservation.intentId !== intent.id) ||
-          intent.amount !== reservation.amountCents || payment.amountCents !== reservation.amountCents ||
-          payment.method !== reservation.method ||
-          intent.payment_method_types.length !== 1 ||
-          intent.payment_method_types[0] !== methods[reservation.method]?.stripeType ||
-          payment.orderId !== orderId || payment.requesterId !== order.data()?.requesterId) return null;
+      if (!matchesPaymentIntent(intent, reservation, payment, orderId, order)) return null;
 
       const succeeded = verifiedEvent && intent.status === "succeeded" &&
         intent.amount_received === reservation.amountCents;
@@ -230,7 +234,7 @@ function createPaymentService({ db, provider, now = Date.now }) {
     requireCondition(order.requesterId === uid || ownsTrip, "permission-denied", "Only participants can read payment status.");
 
     const payment = (await publicPaymentRef(orderId).get()).data();
-    if (!payment || payment.provider !== "stripe") return { status: null };
+    if (payment?.provider !== "stripe") return { status: null };
     if (!["PENDING", "UNCERTAIN"].includes(payment.status)) return { status: payment.status };
     const operation = (await privatePaymentRef(orderId).get()).data();
     if (!operation) return { status: payment.status };

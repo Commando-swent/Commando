@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
@@ -404,9 +405,9 @@ internal fun NavGraphBuilder.ordersRoutes(
         }
     RefreshOnResume(checklist, checklist::refresh)
     // While shown, the list follows the requesters' answers to its pending proposals.
-    val owner = LocalLifecycleOwner.current
-    LaunchedEffect(checklist, owner) {
-      owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { checklist.followProposals() }
+    LifecycleResumeEffect(checklist) {
+      checklist.followProposals()
+      onPauseOrDispose { checklist.stopFollowingProposals() }
     }
     ShoppingChecklistScreen(viewModel = checklist, onItemUnavailable = replacements::open)
     // A sent proposal shows on its row with its status, so the list reloads on close.

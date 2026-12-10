@@ -363,7 +363,7 @@ class ShoppingChecklistViewModelTest {
     advanceUntilIdle()
     val shown = mutableListOf<ShoppingChecklistUiState>()
     backgroundScope.launch { list.uiState.collect { shown += it } }
-    backgroundScope.launch { list.followProposals() }
+    list.followProposals()
     runCurrent()
     // The requester accepts: the replacement becomes a row of its own that can be ticked.
     checklist.replacementsFor = { mapOf(milk.productId to proposal(ReplacementResponse.ACCEPTED)) }
@@ -376,6 +376,8 @@ class ShoppingChecklistViewModelTest {
     runCurrent()
     assertTrue(list.content().items.single().purchased)
     assertTrue(shown.none { it == ShoppingChecklistUiState.Loading })
+    // The follower lives in the ViewModel scope: stop it so the test can end.
+    list.stopFollowingProposals()
   }
 
   @Test
@@ -396,7 +398,7 @@ class ShoppingChecklistViewModelTest {
     val list = viewModel(slowSaves, milkAndBread)
     list.refresh()
     advanceUntilIdle()
-    backgroundScope.launch { list.followProposals() }
+    list.followProposals()
     // Nothing waits for an answer: no reload.
     advanceTimeBy(3 * REFRESH)
     runCurrent()
@@ -420,6 +422,27 @@ class ShoppingChecklistViewModelTest {
     runCurrent()
     assertEquals(3, reads)
     assertTrue(list.content().items.single { it.productId == bread.productId }.purchased)
+    // The follower lives in the ViewModel scope: stop it so the test can end.
+    list.stopFollowingProposals()
+  }
+
+  @Test
+  fun followingAgainKeepsOneFollowerAndStoppingEndsTheReloads() = runTest {
+    checklist.replacementsFor = { mapOf(milk.productId to proposal(ReplacementResponse.PENDING)) }
+    val list = viewModel(counting, milkAndBread)
+    list.refresh()
+    advanceUntilIdle()
+    // The screen resumes twice: one reload per period, not two.
+    list.followProposals()
+    list.followProposals()
+    advanceTimeBy(REFRESH + 1)
+    runCurrent()
+    assertEquals(2, reads)
+    // The screen pauses: the waiting proposal is no longer followed.
+    list.stopFollowingProposals()
+    advanceTimeBy(3 * REFRESH)
+    runCurrent()
+    assertEquals(2, reads)
   }
 
   @Test
@@ -446,7 +469,7 @@ class ShoppingChecklistViewModelTest {
         )
     list.refresh()
     advanceUntilIdle()
-    backgroundScope.launch { list.followProposals() }
+    list.followProposals()
     holdReads = true
     advanceTimeBy(REFRESH + 1)
     runCurrent()
@@ -464,5 +487,7 @@ class ShoppingChecklistViewModelTest {
     advanceTimeBy(3 * REFRESH)
     runCurrent()
     assertEquals(2, reads)
+    // The follower lives in the ViewModel scope: stop it so the test can end.
+    list.stopFollowingProposals()
   }
 }

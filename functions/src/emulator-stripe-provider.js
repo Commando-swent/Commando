@@ -11,7 +11,7 @@ const intentCollection = "emulatorStripePaymentIntents";
  * never run in the emulator, and `.env.local` is never deployed.
  */
 function usesEmulatorStripe(env = process.env) {
-  return env.FUNCTIONS_EMULATOR === "true" && /^demo-/.test(env.GCLOUD_PROJECT ?? "") &&
+  return env.FUNCTIONS_EMULATOR === "true" && (env.GCLOUD_PROJECT ?? "").startsWith("demo-") &&
     env.COMMANDO_EMULATOR_STRIPE === "true";
 }
 

@@ -26,6 +26,7 @@ test("the stand-in needs the emulator, a demo project and an explicit opt-in", (
   for (const env of [
     { ...emulator, FUNCTIONS_EMULATOR: undefined },
     { ...emulator, GCLOUD_PROJECT: "command-o" },
+    { ...emulator, GCLOUD_PROJECT: undefined },
     { ...emulator, COMMANDO_EMULATOR_STRIPE: undefined },
     {},
   ]) {

@@ -195,7 +195,10 @@ class ShoppingChecklistScreenTest {
         )
     status("b").assertTextEquals("Soy milk at CHF 1.20 ×1 declined: do not buy.")
     status("c").assertTextEquals("Rice milk at CHF 1.20 ×1: no answer in time, do not buy.")
-    // The row is neither counted nor checkable, and offers no second proposal.
+    // The row shows no quantity to buy, is neither counted nor checkable, and offers no
+    // second proposal.
+    row(onlyProposed).assertContentDescriptionEquals("Milk")
+    compose.onNodeWithText("Qty 0 · CHF 1.50 each", useUnmergedTree = true).assertDoesNotExist()
     tag(ShoppingChecklistTestTags.PROGRESS).assertTextEquals("1 of 1 purchased")
     row(onlyProposed).performClick()
     assertEquals(emptyList<Pair<String, Boolean>>(), toggles)

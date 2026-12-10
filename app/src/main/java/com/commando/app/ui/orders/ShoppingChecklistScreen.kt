@@ -252,15 +252,19 @@ private fun ChecklistRow(
 ) {
   val syncingText = stringResource(R.string.shopping_checklist_syncing)
   // The status is part of the row's description, so screen readers announce it with the item.
-  val description =
-      pluralStringResource(
-          R.plurals.shopping_checklist_item_description,
-          item.purchasedQuantity.toInt(),
-          item.name,
-          item.requiredQuantity,
-          money(item.unitPriceCents),
-          item.purchasedQuantity,
-      ) + if (syncing) ", $syncingText" else ""
+  // A row with only proposals has nothing to buy: its proposals say what to do.
+  val itemDescription =
+      if (item.lines.isEmpty()) item.name
+      else
+          pluralStringResource(
+              R.plurals.shopping_checklist_item_description,
+              item.purchasedQuantity.toInt(),
+              item.name,
+              item.requiredQuantity,
+              money(item.unitPriceCents),
+              item.purchasedQuantity,
+          )
+  val description = itemDescription + if (syncing) ", $syncingText" else ""
   Column {
     ChecklistRowContent(item, description, syncing, onUnavailable, onPurchasedChange)
     item.proposals.forEach { ProposalStatus(item.key, it) }
@@ -304,15 +308,17 @@ private fun ChecklistRowContent(
           maxLines = ITEM_NAME_MAX_LINES,
           overflow = TextOverflow.Ellipsis,
       )
-      Text(
-          stringResource(
-              R.string.shopping_checklist_quantity_and_price,
-              item.requiredQuantity,
-              money(item.unitPriceCents),
-          ),
-          color = colors.onSurfaceVariant,
-          style = MaterialTheme.typography.bodyMedium,
-      )
+      if (checkable) {
+        Text(
+            stringResource(
+                R.string.shopping_checklist_quantity_and_price,
+                item.requiredQuantity,
+                money(item.unitPriceCents),
+            ),
+            color = colors.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+      }
       if (syncing) {
         Text(
             syncingText,

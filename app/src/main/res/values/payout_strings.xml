@@ -18,5 +18,4 @@
     <string name="payouts_ready_body">Stripe verified your payout details in test mode.</string>
     <string name="payouts_unavailable">Could not reach payout setup. Check your connection and try again.</string>
     <string name="payouts_retry">Retry</string>
-    <string name="payouts_back_to_profile">Back to profile</string>
 </resources>

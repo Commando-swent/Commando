@@ -285,7 +285,7 @@ class CommandoAppTest {
       assertEquals(Intent.ACTION_VIEW, launched.action)
       assertEquals(url, launched.dataString)
     }
-    compose.onNodeWithText("Back to profile").performScrollTo().performClick()
+    click(ProfileTestTags.SETTINGS_BACK)
     assertScreen(NavigationTestTags.PROFILE_SCREEN)
   }
 

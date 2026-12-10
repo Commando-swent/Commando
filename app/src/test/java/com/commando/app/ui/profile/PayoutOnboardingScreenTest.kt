@@ -3,9 +3,12 @@ package com.commando.app.ui.profile
 // AI assistance: OpenAI Codex (#484).
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -66,7 +69,10 @@ class PayoutOnboardingScreenTest {
     show(PayoutOnboardingState(status = PayoutSetupStatus.Ready), onBack = { backed++ })
 
     text(R.string.payouts_active).assertIsDisplayed()
-    text(R.string.payouts_back_to_profile).performScrollTo().performClick()
+    compose
+        .onAllNodesWithContentDescription(compose.activity.getString(R.string.nav_back))
+        .assertCountEquals(1)
+    compose.onNodeWithTag(ProfileTestTags.SETTINGS_BACK).performClick()
 
     compose.runOnIdle { assertEquals(1, backed) }
   }
@@ -79,10 +85,10 @@ class PayoutOnboardingScreenTest {
   }
 
   @Test
-  fun refreshingDisablesTheReadyAction() {
+  fun refreshingReadyStillAllowsTheSingleBackAction() {
     show(PayoutOnboardingState(status = PayoutSetupStatus.Ready, busy = true))
 
-    text(R.string.payouts_back_to_profile).assertIsNotEnabled()
+    compose.onNodeWithTag(ProfileTestTags.SETTINGS_BACK).assertIsEnabled()
   }
 
   @Test

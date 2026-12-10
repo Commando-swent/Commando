@@ -102,7 +102,7 @@ class AccountSwitchOfflineJourneyEmulatorTest {
       TripRepositoryFirestore(AuthRepositoryFirebase(auth), firestore(), identity(uid))
 
   private fun checklist(uid: String) =
-      ShoppingChecklistRepositoryFirestore(identity(uid), firestore(), writes)
+      ShoppingChecklistRepositoryFirestore(identity(uid), firestore())
 
   private fun positions(uid: String) =
       CommandoPositionRepositoryFirestore(identity(uid), firestore(), writes = writes)
@@ -145,7 +145,7 @@ class AccountSwitchOfflineJourneyEmulatorTest {
         assertTrue(shared.document("trips/${trip.id}").get(Source.CACHE).await().exists())
         assertTrue(trips(bob).getTripById(trip.id) is TripResult.Error)
         assertTrue(trips(bob).getMyTrips() is TripResult.Error)
-        assertTrue(checklist(bob).getPurchasedQuantities(trip.id) is OrderResult.Error)
+        assertTrue(checklist(bob).getChecklist(trip.id, emptyList()) is OrderResult.Error)
 
         // 5. The phone reconnects: the server refuses Alice's private data to Bob.
         shared.enableNetwork().await()
@@ -153,7 +153,7 @@ class AccountSwitchOfflineJourneyEmulatorTest {
         assertTrue(bobTrips.none { it.id == trip.id || it.ownerId == alice })
         assertEquals(
             OrderResult.Error(OrderError.PermissionDenied),
-            checklist(bob).getPurchasedQuantities(trip.id),
+            checklist(bob).getChecklist(trip.id, emptyList()),
         )
         val seen = mutableListOf<CommandoPosition?>()
         val refused = runCatching {

@@ -52,4 +52,5 @@
     <string name="trips_presets_duplicate">You already have a saved search with this name. Choose another name.</string>
     <string name="handoff_point_metro">EPFL metro station</string>
     <string name="handoff_point_building">%1$s building</string>
+    <string name="trips_location_choose">Choose a delivery point to show nearby trips.</string>
 </resources>

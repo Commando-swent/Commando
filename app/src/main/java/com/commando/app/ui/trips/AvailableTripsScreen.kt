@@ -167,8 +167,11 @@ fun AvailableTripsScreen(
             selected = selectedPoint,
             options = points,
             placeholder = R.string.trips_location_placeholder,
-            helper = R.string.trips_location_helper,
-            helperArgs = listOf(HANDOFF_RADIUS_METERS.toInt()),
+            helper =
+                if (selectedPoint == null) R.string.trips_location_choose
+                else R.string.trips_location_helper,
+            helperArgs =
+                if (selectedPoint == null) emptyList() else listOf(HANDOFF_RADIUS_METERS.toInt()),
             error = null,
             enabled = true,
             onSelected = onSelectPoint,

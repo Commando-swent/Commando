@@ -301,7 +301,8 @@ class AvailableTripsScreenTest {
     val picked = mutableListOf<Location>()
     showFilter(AvailableTripsUiState.Content(listOf(trip)), null, onSelect = { picked.add(it) })
     val helper = string(R.string.trips_location_helper, HANDOFF_RADIUS_METERS.toInt())
-    compose.onNodeWithText(helper).assertIsDisplayed().assertTextEquals(helper)
+    compose.onNodeWithText(helper).assertDoesNotExist()
+    compose.onNodeWithText(string(R.string.trips_location_choose)).assertIsDisplayed()
     compose
         .onNodeWithTag(AvailableTripsScreenTestTags.LOCATION_FIELD)
         .assert(hasText(string(R.string.trips_location_placeholder)))

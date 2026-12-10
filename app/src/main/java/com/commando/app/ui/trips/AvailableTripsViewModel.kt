@@ -46,6 +46,7 @@ class AvailableTripsViewModel(
     loadImmediately: Boolean = true,
     criteria: StateFlow<TripSearchCriteria> = MutableStateFlow(TripSearchCriteria()),
     clock: Clock = Clock.systemDefaultZone(),
+    requesterId: String? = null,
 ) : ViewModel() {
   private val mutableState = MutableStateFlow<AvailableTripsUiState>(AvailableTripsUiState.Loading)
   val uiState: StateFlow<AvailableTripsUiState> = mutableState.asStateFlow()
@@ -59,6 +60,7 @@ class AvailableTripsViewModel(
           ::show,
           { mutableState.value = AvailableTripsUiState.Loading },
           { mutableState.value = AvailableTripsUiState.Error(it) },
+          excludedOwnerId = requesterId,
       )
 
   init {

@@ -90,6 +90,7 @@ internal fun NavGraphBuilder.tripRoutes(
         entry,
         navController,
         tripRepository,
+        session.userId,
         locationFilter,
         savedSearchViewModel,
         usualLocation,
@@ -144,14 +145,16 @@ internal fun NavGraphBuilder.tripRoutes(
       }
     }
     val ratings = rememberTripRating(ownerId, entry, session, canReadLive)
-    val isTripOwner = session.mode() == AppMode.Commando && ownerId == session.userId
+    val isOwner = ownerId == session.userId
+    val isTripOwner = session.mode() == AppMode.Commando && isOwner
+    val allowOrdering = session.mode() == AppMode.Requester && !isOwner
     val showOwnerActions = isTripOwner && (canReadLive || content.transitionInProgress)
     val ratingState = key(ownerId) { ratings?.uiState?.collectAsState()?.value }
     TripDetailsScreen(
         viewModel = tripDetailsViewModel,
         onBack = { navController.popBackStack() },
         onAddItems =
-            if (canReadLive && session.mode() == AppMode.Requester) {
+            if (canReadLive && allowOrdering) {
               { selectedTripId ->
                 navController.navigate(CommandoScreens.catalogueRoute(selectedTripId))
               }
@@ -165,6 +168,7 @@ internal fun NavGraphBuilder.tripRoutes(
               }
             } else null,
         showOwnerActions = showOwnerActions,
+        allowOrdering = allowOrdering,
         ratingState =
             ratingState.takeIf {
               canReadLive || it is TripRatingUiState.Content || it == TripRatingUiState.Empty
@@ -241,6 +245,7 @@ private fun AvailableTripsRoute(
     entry: NavBackStackEntry,
     navController: NavHostController,
     tripRepository: TripRepository,
+    requesterId: String,
     locationFilter: TripLocationFilterViewModel,
     savedSearchViewModel: SavedTripSearchViewModel,
     usualLocation: UsualDeliveryLocationViewModel,
@@ -253,6 +258,7 @@ private fun AvailableTripsRoute(
             locationFilter.selected,
             loadImmediately = false,
             criteria = locationFilter.criteria,
+            requesterId = requesterId,
         )
       }
   RefreshOnResume(availableTripsViewModel, availableTripsViewModel::retry)

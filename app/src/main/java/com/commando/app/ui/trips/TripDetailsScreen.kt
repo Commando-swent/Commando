@@ -15,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -29,6 +30,7 @@ import com.commando.app.model.ReliabilitySummary
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
 import com.commando.app.ui.components.CachedDataLabel
+import com.commando.app.ui.navigation.AppTestTags
 
 /**
  * Details of the trip loaded by [viewModel]. [onAddItems] opens the catalogue (disabled when null);
@@ -53,6 +55,7 @@ fun TripDetailsScreen(
     earningsViewModel: TripEarningsViewModel? = null,
     reliabilityState: RatingResult<ReliabilitySummary>? = null,
     onRetryReliability: () -> Unit = {},
+    allowOrdering: Boolean = true,
 ) {
   val state by viewModel.uiState.collectAsState()
   val earnings = earningsViewModel?.uiState?.collectAsState()?.value
@@ -79,18 +82,18 @@ fun TripDetailsScreen(
       commandoName,
       reliabilityState,
       onRetryReliability,
+      allowOrdering,
   )
 }
 
 /**
  * Stateless trip details for [state]. Both actions receive the trip ID: [onAddItems] opens the
- * catalogue (disabled when null, or once the trip is no longer published) and [onViewOrders] opens
- * the incoming orders (hidden when null). [ownerControls] shows the owner's section when not null.
- * Back and View orders are disabled while a close or complete is being written. Optional
- * [ratingState] is independent of trip actions; [onRetryRating] reloads only ratings.
- * [commandoName] must belong to the trip owner; null uses a generic label without exposing IDs.
- * [reliabilityState] loads independently (null means loading); [onRetryReliability] retries only
- * reliability.
+ * catalogue when [allowOrdering] is true and the trip can accept orders. [onViewOrders] opens the
+ * incoming orders (hidden when null). [ownerControls] shows the owner's section when not null. Back
+ * and View orders are disabled while a close or complete is being written. Optional [ratingState]
+ * is independent of trip actions; [onRetryRating] reloads only ratings. [commandoName] must belong
+ * to the trip owner; null uses a generic label without exposing IDs. [reliabilityState] loads
+ * independently (null means loading); [onRetryReliability] retries only reliability.
  */
 @Composable
 fun TripDetailsScreen(
@@ -106,6 +109,7 @@ fun TripDetailsScreen(
     commandoName: String? = null,
     reliabilityState: RatingResult<ReliabilitySummary>? = null,
     onRetryReliability: () -> Unit = {},
+    allowOrdering: Boolean = true,
 ) {
   Column(
       modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()
@@ -117,7 +121,7 @@ fun TripDetailsScreen(
     TextButton(
         onClick = onBack,
         enabled = !writing,
-        modifier = Modifier.padding(horizontal = 12.dp),
+        modifier = Modifier.padding(horizontal = 12.dp).testTag(AppTestTags.BACK_BUTTON),
         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary),
     ) {
       Text(stringResource(R.string.trip_details_back))
@@ -156,16 +160,24 @@ fun TripDetailsScreen(
                 enabled = !writing,
             )
           }
-          TripDetailsButton(
-              text = stringResource(R.string.trip_details_add_items),
-              onClick = { onAddItems?.invoke(state.trip.id) },
-              // A closed or full trip refuses new orders, so only an open one can be shopped from.
-              enabled =
-                  state.cachedAt == null &&
-                      onAddItems != null &&
-                      state.trip.status == TripStatus.PUBLISHED &&
-                      !state.trip.isFull,
-          )
+          if (allowOrdering) {
+            val explanation =
+                when {
+                  state.trip.status != TripStatus.PUBLISHED -> R.string.trip_details_ordering_closed
+                  state.trip.isFull -> R.string.trip_details_ordering_full
+                  state.cachedAt != null || onAddItems == null ->
+                      R.string.trip_details_ordering_offline
+                  else -> null
+                }
+            TripDetailsButton(
+                text = stringResource(R.string.trip_details_add_items),
+                onClick = { onAddItems?.invoke(state.trip.id) },
+                enabled = explanation == null,
+            )
+            explanation?.let {
+              Text(stringResource(it), style = MaterialTheme.typography.bodyMedium)
+            }
+          }
         }
         is TripDetailsUiState.Error -> {
           val notFound = state.error == TripError.NotFound

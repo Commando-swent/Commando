@@ -149,12 +149,12 @@ class IncomingOrdersNavigationTest {
     )
   }
 
-  private fun show() {
+  private fun show(availableTrips: FakeTripRepository = trips) {
     compose.setContent {
       SampleAppTheme {
         CommandoApp(
             auth,
-            trips,
+            availableTrips,
             credentials,
             orderRepositoryFactory = factory,
             problemFactory = if (problemsEnabled) ({ _ -> problems }) else null,
@@ -229,9 +229,22 @@ class IncomingOrdersNavigationTest {
 
   @Test
   fun requesterModeDoesNotOfferTheTripOrders() {
-    show()
+    val other =
+        trip.copy(
+            id = "other-trip",
+            ownerId = "bob",
+            store = trip.store.copy(name = "Migros Ecublens"),
+        )
+    show(
+        FakeTripRepository(
+            "alice",
+            now = { time.minusSeconds(60) },
+            initialTrips = listOf(trip, other),
+        )
+    )
     click(AppTestTags.TRIPS_BUTTON)
-    compose.onNodeWithText(trip.store.name).performClick()
+    compose.onNodeWithText(trip.store.name).assertDoesNotExist()
+    compose.onNodeWithText(other.store.name).performClick()
     compose.onNodeWithText("Add items to this run").assertExists()
     compose.onNodeWithText("View orders").assertDoesNotExist()
   }

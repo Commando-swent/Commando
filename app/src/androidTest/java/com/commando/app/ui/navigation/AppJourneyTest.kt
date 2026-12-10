@@ -207,7 +207,7 @@ class AppJourneyTest {
     compose.onAllNodes(ownTripCard).assertCountEquals(1)
     compose.onNode(ownTripCard).performClick()
     compose.onNodeWithText(TripLocations.stores[0].name).assertIsDisplayed()
-    compose.onNodeWithText("Add items to this run").assertIsNotEnabled()
+    compose.onNodeWithText("Add items to this run").assertDoesNotExist()
     back()
     compose.onNodeWithTag(MyTripsTestTags.SCREEN).assertIsDisplayed()
     click(AppTestTags.PROFILE_BUTTON)

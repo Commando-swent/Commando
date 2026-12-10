@@ -29,11 +29,7 @@ import com.commando.app.ui.components.ConnectivityBanner
 
 /** Detail destinations without their own back control; they get the shared back bar. */
 private val BACK_BAR_SCREENS =
-    setOf(
-        CommandoScreens.TripDetails,
-        CommandoScreens.IncomingOrders,
-        CommandoScreens.ShoppingChecklist,
-    )
+    setOf(CommandoScreens.IncomingOrders, CommandoScreens.ShoppingChecklist)
 
 /** Shared layout for authenticated destinations; content owns neither bars nor navigation. */
 @Composable

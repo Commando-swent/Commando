@@ -11,6 +11,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasTestTag
@@ -550,7 +552,7 @@ class CommandoAppTest {
     compose.onNodeWithTag(AppTestTags.TOP_BAR).assertDoesNotExist()
     compose.onNodeWithTag(AppTestTags.BOTTOM_BAR).assertDoesNotExist()
     compose.onNodeWithTag(AppTestTags.BACK_BUTTON).assertIsDisplayed()
-    compose.onNodeWithText("Back").assertIsDisplayed()
+    compose.onAllNodes(hasText("Back") or hasContentDescription("Back")).assertCountEquals(1)
     compose.onNodeWithText(trip.store.name).assertIsDisplayed()
     val expectedTime =
         DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)

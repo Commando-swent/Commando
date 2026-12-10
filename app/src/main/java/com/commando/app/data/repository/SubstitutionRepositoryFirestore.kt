@@ -1,6 +1,6 @@
 package com.commando.app.data.repository
 
-// AI assistance: Claude Code; online-only proposals (#655).
+// AI assistance: Claude Code; online-only proposals and confirmed skips (#655).
 import com.commando.app.data.cache.FirestoreWriteGate
 import com.commando.app.model.ReplacementProposal
 import com.commando.app.model.ReplacementResponse
@@ -147,6 +147,38 @@ class SubstitutionRepositoryFirestore(
         Unit
       }
 
+  override suspend fun skipItem(orderId: String, productId: String) =
+      session(orderId, productId) { uid ->
+        val caller = currentCoroutineContext()
+        fun guard() {
+          caller.ensureActive()
+          check(currentUserId() == uid) { "The skip session ended" }
+        }
+        val skip = itemDocument(orderId, SKIPPED_ITEMS, documentKey(productId))
+        // Online only, as for proposals; a skip that already landed is not written again.
+        writes
+            .enqueue {
+              guard()
+              firestore.runTransaction { transaction ->
+                guard()
+                val stored = transaction.get(skip)
+                writes.enqueue {
+                  guard()
+                  if (!stored.exists()) {
+                    transaction.set(
+                        skip,
+                        mapOf(PRODUCT_ID to productId, SKIPPED_AT to FieldValue.serverTimestamp()),
+                    )
+                  }
+                  guard()
+                }
+                Unit
+              }
+            }
+            .await()
+        Unit
+      }
+
   override suspend fun getReplacements(orderId: String) =
       session(orderId) {
         val documents = order(orderId).collection(PROPOSALS).get(Source.SERVER).await().documents
@@ -256,6 +288,8 @@ private const val PHOTOS = "productPhotos"
 private const val REFERENCE_PHOTO_PREFIX = "REFERENCE_"
 private const val REPLACEMENT_PHOTO_PREFIX = "REPLACEMENT_"
 private const val PROPOSALS = "replacementProposals"
+private const val SKIPPED_ITEMS = "skippedItems"
+private const val SKIPPED_AT = "skippedAt"
 private const val PRODUCT_ID = "productId"
 private const val PREFERENCE = "preference"
 private const val PHOTO = "photo"

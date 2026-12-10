@@ -1,6 +1,6 @@
 package com.commando.app.ui.orders
 
-// AI assistance: Claude Code.
+// AI assistance: Claude Code; confirmed skips (#655).
 import com.commando.app.MainDispatcherRule
 import com.commando.app.data.repository.OrderError
 import com.commando.app.data.repository.OrderResult
@@ -340,5 +340,57 @@ class ReplacementProposalViewModelTest {
         // Opening the same line again, while not sending, starts an empty form.
         vm.startProposal("late")
         assertEquals(ReplacementForm("late"), vm.uiState.value!!.form)
+      }
+
+  @Test
+  fun confirmSkip_recordsOnlyASkipItLineOnceAndRetriesAfterAFailure() =
+      runTest(main.dispatcher) {
+        val gate = CompletableDeferred<OrderResult<Unit>>()
+        coEvery { substitutions.skipItem("late", "coop:milk") } coAnswers { gate.await() }
+        val vm = viewModel()
+        vm.open(milk)
+        // Before the sheet is loaded, and for an "Ask me" line, nothing is sent.
+        vm.confirmSkip("late")
+        advanceUntilIdle()
+        vm.confirmSkip("early")
+        vm.confirmSkip("unknown")
+        vm.confirmSkip("late")
+        vm.confirmSkip("late")
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value!!.lines[1].skipping)
+        gate.complete(OrderResult.Error(OrderError.NetworkError))
+        advanceUntilIdle()
+        val failed = vm.uiState.value!!.lines[1]
+        assertFalse(failed.skipping)
+        assertFalse(failed.skipped)
+        assertEquals(OrderError.NetworkError, failed.skipError)
+        coVerify(exactly = 1) { substitutions.skipItem(any(), any()) }
+
+        coEvery { substitutions.skipItem("late", "coop:milk") } returns OrderResult.Success(Unit)
+        vm.confirmSkip("late")
+        advanceUntilIdle()
+        val skipped = vm.uiState.value!!.lines[1]
+        assertTrue(skipped.skipped)
+        assertNull(skipped.skipError)
+        assertEquals(vm.uiState.value!!.lines[0], vm.uiState.value!!.lines[0].copy(skipped = false))
+        vm.confirmSkip("late")
+        advanceUntilIdle()
+        coVerify(exactly = 2) { substitutions.skipItem(any(), any()) }
+      }
+
+  @Test
+  fun confirmSkip_dropsALateResultAfterTheSheetCloses() =
+      runTest(main.dispatcher) {
+        val gate = CompletableDeferred<OrderResult<Unit>>()
+        coEvery { substitutions.skipItem("late", "coop:milk") } coAnswers { gate.await() }
+        val vm = viewModel()
+        vm.confirmSkip("late")
+        vm.open(milk)
+        advanceUntilIdle()
+        vm.confirmSkip("late")
+        vm.close()
+        gate.complete(OrderResult.Success(Unit))
+        advanceUntilIdle()
+        assertNull(vm.uiState.value)
       }
 }

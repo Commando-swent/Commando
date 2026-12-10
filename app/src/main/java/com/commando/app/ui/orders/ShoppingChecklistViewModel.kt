@@ -283,8 +283,8 @@ class ShoppingChecklistViewModel(
       setPending(pending() - key)
       // Already on the server, e.g. a save that landed after a timeout.
       if (current?.purchased == tick.purchased) continue
-      // Only what the save sends counts: a proposal on another line of the row (e.g. one that
-      // expired meanwhile) does not change this tick.
+      // Only what the save sends counts: a proposal or a skip on another line of the row (e.g. a
+      // proposal that expired meanwhile) does not change this tick.
       if (current == null || current.tickData() != tick.base.tickData()) {
         overridden += key
         continue
@@ -389,8 +389,8 @@ internal fun checklistCopyKey(tripId: String) =
 internal fun checklistPendingKey(tripId: String) =
     SessionCache.key<Map<String, PendingTick>>("shopping-checklist-pending/$tripId")
 
-/** The row as a tick saves it: its lines and quantities, without the proposals shown under it. */
-private fun ShoppingChecklistItem.tickData() = copy(proposals = emptyList())
+/** The row as a tick saves it: its lines and quantities, without the lines it does not buy. */
+private fun ShoppingChecklistItem.tickData() = copy(proposals = emptyList(), skipped = emptyList())
 
 /** This row with every line [purchased], and the [versions] the server returned, if any. */
 private fun ShoppingChecklistItem.withPurchased(

@@ -25,6 +25,7 @@ import com.commando.app.model.ReplacementStatus
 import com.commando.app.model.ShoppingChecklistItem
 import com.commando.app.model.ShoppingChecklistLine
 import com.commando.app.model.ShoppingChecklistProposal
+import com.commando.app.model.ShoppingChecklistSkip
 import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -175,8 +176,14 @@ class ShoppingChecklistScreenTest {
             proposal("b", "Soy milk", ReplacementStatus.DECLINED),
             proposal("c", "Rice milk", ReplacementStatus.EXPIRED),
         )
-    // Every line of this row has a proposal, so it has nothing left to buy.
-    val onlyProposed = milk.copy(requiredQuantity = 0, lines = emptyList(), proposals = proposals)
+    // Every line of this row has a proposal or a skip, so it has nothing left to buy.
+    val onlyProposed =
+        milk.copy(
+            requiredQuantity = 0,
+            lines = emptyList(),
+            proposals = proposals,
+            skipped = listOf(ShoppingChecklistSkip("d", 2)),
+        )
     val unavailable = mutableListOf<String>()
     compose.setContent {
       MaterialTheme {
@@ -195,6 +202,8 @@ class ShoppingChecklistScreenTest {
         )
     status("b").assertTextEquals("Soy milk at CHF 1.20 ×1 declined: do not buy.")
     status("c").assertTextEquals("Rice milk at CHF 1.20 ×1: no answer in time, do not buy.")
+    tag(ShoppingChecklistTestTags.skip(onlyProposed.key, "d"))
+        .assertTextEquals("Skipped ×2: do not buy. The requester is not charged for them.")
     // The row shows no quantity to buy, is neither counted nor checkable, and offers no
     // second proposal.
     row(onlyProposed).assertContentDescriptionEquals("Milk")

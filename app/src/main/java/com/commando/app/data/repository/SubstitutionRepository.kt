@@ -1,6 +1,6 @@
 package com.commando.app.data.repository
 
-// AI assistance: Claude Code.
+// AI assistance: Claude Code; confirmed skips (#655).
 import com.commando.app.model.ReplacementProposal
 import com.commando.app.model.ReplacementStatus
 import com.commando.app.model.SubstitutionPreference
@@ -48,6 +48,13 @@ interface SubstitutionRepository {
       unitPriceCents: Int,
       photo: ByteArray,
   ): OrderResult<Unit>
+
+  /**
+   * Trip owner only, while the order is ACCEPTED and its requester chose "Skip it" for [productId]:
+   * records that the Commando does not buy the item, so the settlement does not charge it. One
+   * online transaction, never queued offline; repeating it after it landed returns Success.
+   */
+  suspend fun skipItem(orderId: String, productId: String): OrderResult<Unit>
 
   /**
    * Participant read of the replacement proposals of [orderId] by product ID; an item without a

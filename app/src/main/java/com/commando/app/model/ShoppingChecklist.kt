@@ -1,7 +1,7 @@
 package com.commando.app.model
 
 // AI assistance: Claude Code; OpenAI Codex (#593 paid, store-grouped checklist); Claude Code
-// (proposed replacements kept on their row, #655).
+// (proposed replacements kept on their row and confirmed skips, #655).
 import java.time.Instant
 
 /** Order statuses whose products the trip owner still has to buy. */
@@ -15,12 +15,19 @@ data class ShoppingChecklistLine(
     val version: Long = 0,
 )
 
-/** Provider-confirmed order plus its authoritative replacement outcomes. */
+/**
+ * Provider-confirmed order plus its authoritative replacement outcomes, and the product IDs of its
+ * "Skip it" items the Commando confirmed not buying ([skipped]).
+ */
 data class PaidShoppingOrder(
     val order: Order,
     val payment: Payment,
     val replacements: Map<String, ReplacementProposal> = emptyMap(),
+    val skipped: Set<String> = emptySet(),
 )
+
+/** A paid "Skip it" line the Commando confirmed not buying: [quantity] units in order [orderId]. */
+data class ShoppingChecklistSkip(val orderId: String, val quantity: Int)
 
 /**
  * A paid line the Commando proposed to replace and must not buy as ordered: [proposal] is pending,
@@ -45,6 +52,7 @@ data class ShoppingChecklistProposal(
  * @property lines one per order, each with its own progress and server version.
  * @property proposals lines of the same product with a pending, declined or expired replacement;
  *   they are not bought, so they count in neither quantity, and a row can have only these.
+ * @property skipped lines of the same product confirmed as skipped; like [proposals], not bought.
  */
 data class ShoppingChecklistItem(
     val key: String,
@@ -56,6 +64,7 @@ data class ShoppingChecklistItem(
     val purchasedQuantity: Long,
     val lines: List<ShoppingChecklistLine>,
     val proposals: List<ShoppingChecklistProposal> = emptyList(),
+    val skipped: List<ShoppingChecklistSkip> = emptyList(),
 ) {
   /**
    * True when every line is purchased. A line paid after the row was ticked unchecks it while the
@@ -76,8 +85,9 @@ data class ShoppingChecklist(
  * Builds the checklist of [tripId] from its ACCEPTED, Stripe-confirmed [paidOrders]; simulated
  * payments never contribute. A line with a pending, declined or expired replacement stays on its
  * product's row as a proposal, which is not bought; an accepted one is shown under the
- * replacement's name and price. [progress] maps a product ID to its stored lines by [lineIdentity].
- * Rows are sorted by store, then name; the total uses each order's final amount once settled.
+ * replacement's name and price. A confirmed skip also stays on its row, as not bought. [progress]
+ * maps a product ID to its stored lines by [lineIdentity]. Rows are sorted by store, then name; the
+ * total uses each order's final amount once settled.
  */
 fun buildShoppingChecklist(
     tripId: String,
@@ -98,7 +108,11 @@ fun buildShoppingChecklist(
           .sortedWith(compareBy<PaidShoppingOrder> { it.order.createdAt }.thenBy { it.order.id })
           .flatMap { paid ->
             paid.order.items.map { item ->
-              val replacement = paid.replacements[item.productId]
+              val skip =
+                  ShoppingChecklistSkip(paid.order.id, item.quantity).takeIf {
+                    item.productId in paid.skipped
+                  }
+              val replacement = paid.replacements[item.productId].takeIf { skip == null }
               // A replacement not accepted keeps the line on its product's row, as not bought.
               val proposal = replacement?.let { proposed ->
                 proposed
@@ -117,12 +131,13 @@ fun buildShoppingChecklist(
                   stored?.copy(quantity = item.quantity)
                       ?: ShoppingChecklistLine(paid.order.id, item.quantity),
                   proposal,
+                  skip,
               )
             }
           }
           .groupBy { Triple(it.item.productId, it.name, it.unitPriceCents) }
           .map { (identity, all) ->
-            val (proposed, lines) = all.partition { it.proposal != null }
+            val (notBought, lines) = all.partition { it.proposal != null || it.skip != null }
             val orderedLines = lines.sortedBy { it.orderId }
             ShoppingChecklistItem(
                 key = listOf(identity.first, identity.second, identity.third).joinToString("|"),
@@ -136,7 +151,8 @@ fun buildShoppingChecklist(
                         .filter { it.progress.purchased }
                         .sumOf { it.item.quantity.toLong() },
                 lines = orderedLines.map { it.progress },
-                proposals = proposed.mapNotNull { it.proposal }.sortedBy { it.orderId },
+                proposals = notBought.mapNotNull { it.proposal }.sortedBy { it.orderId },
+                skipped = notBought.mapNotNull { it.skip }.sortedBy { it.orderId },
             )
           }
           .sortedWith(
@@ -159,6 +175,7 @@ private data class EffectiveLine(
     val unitPriceCents: Int,
     val progress: ShoppingChecklistLine,
     val proposal: ShoppingChecklistProposal?,
+    val skip: ShoppingChecklistSkip?,
 )
 
 /**

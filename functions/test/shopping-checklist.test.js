@@ -1,4 +1,5 @@
 // AI assistance: OpenAI Codex. #593 atomic progress, payment filtering and replay regressions.
+// AI assistance: Claude Code; skipped items (#655).
 const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
 const { before, after, test } = require("node:test");
@@ -85,6 +86,15 @@ test("rejects outsiders, simulated payments and skipped replacements", async () 
     productId: f.productId, response: "DECLINED",
   });
   await assert.rejects(f.apply(f.input(randomUUID(), true, 0)), { code: "failed-precondition" });
+});
+
+test("a skipped item cannot be ticked", async () => {
+  const f = await fixture(1), orderId = f.orders[0];
+  await db.doc(`orders/${orderId}/skippedItems/${hash(f.productId)}`).set({
+    productId: f.productId, skippedAt: new Date(),
+  });
+  await assert.rejects(f.apply(f.input(randomUUID(), true, 0)), { code: "failed-precondition" });
+  assert.equal((await f.group.get()).exists, false);
 });
 
 test("an operation ID cannot be reused for another payload", async () => {

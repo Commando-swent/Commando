@@ -1,4 +1,5 @@
-// AI assistance: OpenAI Codex; Claude Code. Atomic per-line shopping progress for #593/#621.
+// AI assistance: OpenAI Codex; Claude Code. Atomic per-line shopping progress for #593/#621;
+// skipped items (#655).
 const { createHash } = require("node:crypto");
 const { FieldValue } = require("firebase-admin/firestore");
 const { requireCondition, validDocumentId } = require("./payment-contract");
@@ -39,14 +40,15 @@ async function requireEligibleLines(tx, db, uid, request) {
   // Read in the transaction, so an order cancelled before the commit aborts the write.
   const [tripDoc, ...snapshots] = await tx.getAll(db.doc("trips/" + tripId),
     ...ids.flatMap((orderId) => [db.doc("orders/" + orderId), db.doc("payments/" + orderId),
-      db.doc(`orders/${orderId}/replacementProposals/${itemKey}`)]));
+      db.doc(`orders/${orderId}/replacementProposals/${itemKey}`),
+      db.doc(`orders/${orderId}/skippedItems/${itemKey}`)]));
   const trip = tripDoc.data();
   requireCondition(trip?.ownerId === uid, "permission-denied", "Only the trip owner can shop.");
   requireCondition(Array.isArray(trip.storeIds) && trip.storeIds.includes(storeId),
     "failed-precondition", "The product does not belong to this trip.");
   ids.forEach((orderId, index) => {
-    const [order, payment, proposal] =
-      snapshots.slice(index * 3, index * 3 + 3).map((doc) => doc.data());
+    const [order, payment, proposal, skip] =
+      snapshots.slice(index * 4, index * 4 + 4).map((doc) => doc.data());
     requireCondition(order?.tripId === tripId && order.status === "ACCEPTED" &&
       order.requesterId !== uid && Array.isArray(order.items) &&
       order.items.filter((item) => item?.productId === productId).length === 1,
@@ -54,7 +56,8 @@ async function requireEligibleLines(tx, db, uid, request) {
     requireCondition(payment?.provider === "stripe" && payment.status === "CONFIRMED" &&
       payment.orderId === orderId && payment.requesterId === order.requesterId,
     "failed-precondition", "Stripe has not confirmed this order.");
-    requireCondition(!proposal || (proposal.productId === productId && proposal.response === "ACCEPTED"),
+    requireCondition(!skip && (!proposal ||
+      (proposal.productId === productId && proposal.response === "ACCEPTED")),
       "failed-precondition", "The item is skipped or its replacement is unresolved.");
   });
 }

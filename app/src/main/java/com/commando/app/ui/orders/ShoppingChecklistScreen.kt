@@ -57,8 +57,13 @@ object ShoppingChecklistTestTags {
   const val UNAVAILABLE_PREFIX = "shopping_checklist_unavailable_"
   const val PROPOSAL_PREFIX = "shopping_checklist_proposal_"
 
+  const val SKIP_PREFIX = "shopping_checklist_skip_"
+
   /** Status line of order [orderId]'s replacement under the row [itemKey]. */
   fun proposal(itemKey: String, orderId: String) = "$PROPOSAL_PREFIX${itemKey}_$orderId"
+
+  /** Status line of order [orderId]'s confirmed skip under the row [itemKey]. */
+  fun skip(itemKey: String, orderId: String) = "$SKIP_PREFIX${itemKey}_$orderId"
 }
 
 // Same spacing as the Incoming Orders list.
@@ -268,6 +273,12 @@ private fun ChecklistRow(
   Column {
     ChecklistRowContent(item, description, syncing, onUnavailable, onPurchasedChange)
     item.proposals.forEach { ProposalStatus(item.key, it) }
+    item.skipped.forEach {
+      NotBoughtStatus(
+          pluralStringResource(R.plurals.replacement_status_skipped, it.quantity, it.quantity),
+          ShoppingChecklistTestTags.skip(item.key, it.orderId),
+      )
+    }
   }
 }
 
@@ -344,7 +355,7 @@ private fun ChecklistRowContent(
 /** Status of one order's replacement under its row; the line is not bought. */
 @Composable
 private fun ProposalStatus(itemKey: String, line: ShoppingChecklistProposal) {
-  Text(
+  NotBoughtStatus(
       pluralStringResource(
           when (line.status) {
             ReplacementStatus.DECLINED -> R.plurals.replacement_status_declined
@@ -357,8 +368,16 @@ private fun ProposalStatus(itemKey: String, line: ShoppingChecklistProposal) {
           money(line.proposal.unitPriceCents),
           line.quantity,
       ),
-      Modifier.padding(start = PROPOSAL_START_PADDING, end = ITEM_PADDING)
-          .testTag(ShoppingChecklistTestTags.proposal(itemKey, line.orderId)),
+      ShoppingChecklistTestTags.proposal(itemKey, line.orderId),
+  )
+}
+
+/** One line under a row that is not bought, e.g. a proposal or a confirmed skip. */
+@Composable
+private fun NotBoughtStatus(text: String, tag: String) {
+  Text(
+      text,
+      Modifier.padding(start = PROPOSAL_START_PADDING, end = ITEM_PADDING).testTag(tag),
       color = MaterialTheme.colorScheme.onSurfaceVariant,
       style = MaterialTheme.typography.bodySmall,
   )

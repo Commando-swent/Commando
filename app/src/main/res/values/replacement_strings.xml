@@ -9,6 +9,9 @@
     <string name="replacement_order">Order %1$d · %2$d to buy</string>
     <string name="replacement_choice">Choice: %1$s</string>
     <string name="replacement_skip_hint">Do not buy a replacement.</string>
+    <string name="replacement_skip_confirm">Confirm it is not bought</string>
+    <string name="replacement_skipped">Skipped: not bought, and the requester is not charged for it.</string>
+    <string name="replacement_skip_failed">The skip could not be saved. Try again.</string>
     <string name="replacement_reference_photo">Requester’s reference photo</string>
     <string name="replacement_propose">Propose a replacement</string>
     <string name="replacement_photo_label">Replacement photo · required</string>
@@ -32,5 +35,9 @@
     <plurals name="replacement_status_expired">
         <item quantity="one">%1$s at %2$s ×%3$d: no answer in time, do not buy.</item>
         <item quantity="other">%1$s at %2$s ×%3$d: no answer in time, do not buy.</item>
+    </plurals>
+    <plurals name="replacement_status_skipped">
+        <item quantity="one">Skipped ×%1$d: do not buy. The requester is not charged for it.</item>
+        <item quantity="other">Skipped ×%1$d: do not buy. The requester is not charged for them.</item>
     </plurals>
 </resources>

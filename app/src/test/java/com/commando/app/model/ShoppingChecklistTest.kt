@@ -1,6 +1,7 @@
 package com.commando.app.model
 
 // AI assistance: OpenAI Codex. #593 paid, multi-store and item-outcome regressions.
+// AI assistance: Claude Code; confirmed skips (#655).
 import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -24,6 +25,7 @@ class ShoppingChecklistTest {
       provider: String? = "stripe",
       final: Long? = null,
       replacements: Map<String, ReplacementProposal> = emptyMap(),
+      skipped: Set<String> = emptySet(),
   ) =
       PaidShoppingOrder(
           order,
@@ -38,6 +40,7 @@ class ShoppingChecklistTest {
               final,
           ),
           replacements,
+          skipped,
       )
 
   private fun build(
@@ -157,6 +160,31 @@ class ShoppingChecklistTest {
     assertEquals(listOf("plain"), row.lines.map { it.orderId })
     assertEquals(2, row.requiredQuantity)
     assertEquals(listOf("pending"), row.proposals.map { it.orderId })
+  }
+
+  @Test
+  fun confirmedSkipStaysOnItsRowAsNotBoughtAndWinsOverAProposal() {
+    val proposed = swapped("both", ReplacementResponse.PENDING)
+    val row =
+        build(
+                paid(order("plain", milk)),
+                paid(order("skipped", milk.copy(quantity = 3)), skipped = setOf(milk.productId)),
+                proposed.copy(skipped = setOf(milk.productId)),
+            )
+            .items
+            .single()
+    assertEquals(listOf("plain"), row.lines.map { it.orderId })
+    assertEquals(2L, row.requiredQuantity)
+    assertEquals(
+        listOf(ShoppingChecklistSkip("both", 2), ShoppingChecklistSkip("skipped", 3)),
+        row.skipped,
+    )
+    assertTrue(row.proposals.isEmpty())
+    // A row with only skipped lines has nothing to buy.
+    val onlySkipped =
+        build(paid(order("skipped", milk), skipped = setOf(milk.productId))).items.single()
+    assertTrue(onlySkipped.lines.isEmpty())
+    assertFalse(onlySkipped.purchased)
   }
 
   @Test

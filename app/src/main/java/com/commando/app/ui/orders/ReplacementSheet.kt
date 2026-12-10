@@ -1,6 +1,6 @@
 package com.commando.app.ui.orders
 
-// AI assistance: Claude Code.
+// AI assistance: Claude Code; confirmed skips (#655).
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -59,6 +59,9 @@ object ReplacementTestTags {
   const val SEND = "replacement_send"
   const val CANCEL = "replacement_cancel"
   const val SEND_ERROR = "replacement_send_error"
+  const val SKIP = "replacement_skip_"
+  const val SKIPPED = "replacement_skipped_"
+  const val SKIP_ERROR = "replacement_skip_error_"
 }
 
 private val SHEET_PADDING = 24.dp
@@ -86,6 +89,7 @@ fun ReplacementSheet(viewModel: ReplacementProposalViewModel, onClosed: () -> Un
             onPrice = viewModel::setPrice,
             onPhoto = viewModel::attachPhoto,
             onSend = viewModel::send,
+            onSkip = viewModel::confirmSkip,
         )
       }
   sheet?.let { ReplacementSheet(it, actions) }
@@ -93,8 +97,8 @@ fun ReplacementSheet(viewModel: ReplacementProposalViewModel, onClosed: () -> Un
 
 /**
  * Callbacks of the replacement sheet: [onPropose] opens the form of an order ID, [onPhoto] receives
- * a picked photo, and the others map to the [ReplacementProposalViewModel] function of the same
- * name.
+ * a picked photo, [onSkip] confirms an order ID's "Skip it" line as not bought, and the others map
+ * to the [ReplacementProposalViewModel] function of the same name.
  */
 data class ReplacementSheetActions(
     val onDismiss: () -> Unit,
@@ -105,6 +109,7 @@ data class ReplacementSheetActions(
     val onPrice: (String) -> Unit,
     val onPhoto: (ProfilePhotoSource) -> Unit,
     val onSend: () -> Unit,
+    val onSkip: (String) -> Unit,
 )
 
 /**
@@ -228,8 +233,7 @@ private fun ReplacementLineSection(
               )
             }
           }
-      !askMe ->
-          Text(stringResource(R.string.replacement_skip_hint), color = colors.onSurfaceVariant)
+      !askMe -> SkipSection(index, line, actions)
       form != null -> ReplacementFormSection(paidUnitPriceCents, form, actions)
       else ->
           OutlinedButton(
@@ -239,6 +243,37 @@ private fun ReplacementLineSection(
             Text(stringResource(R.string.replacement_propose))
           }
     }
+  }
+}
+
+/**
+ * A "Skip it" line: the Commando confirms not buying it, so its requester is not charged for it.
+ */
+@Composable
+private fun SkipSection(index: Int, line: ReplacementLine, actions: ReplacementSheetActions) {
+  val colors = MaterialTheme.colorScheme
+  if (line.skipped) {
+    Text(
+        stringResource(R.string.replacement_skipped),
+        Modifier.testTag(ReplacementTestTags.SKIPPED + index),
+        style = MaterialTheme.typography.titleSmall,
+    )
+    return
+  }
+  Text(stringResource(R.string.replacement_skip_hint), color = colors.onSurfaceVariant)
+  line.skipError?.let {
+    Text(
+        stringResource(R.string.replacement_skip_failed),
+        Modifier.testTag(ReplacementTestTags.SKIP_ERROR + index),
+        color = colors.error,
+    )
+  }
+  OutlinedButton(
+      { actions.onSkip(line.orderId) },
+      Modifier.fillMaxWidth().testTag(ReplacementTestTags.SKIP + index),
+      enabled = !line.skipping,
+  ) {
+    Text(stringResource(R.string.replacement_skip_confirm))
   }
 }
 

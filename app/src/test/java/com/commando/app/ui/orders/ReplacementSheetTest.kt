@@ -1,6 +1,6 @@
 package com.commando.app.ui.orders
 
-// AI assistance: Claude Code.
+// AI assistance: Claude Code; confirmed skips (#655).
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +45,7 @@ class ReplacementSheetTest {
           onPrice = { calls += "price $it" },
           onPhoto = { calls += "photo" },
           onSend = { calls += "send" },
+          onSkip = { calls += "skip $it" },
       )
   private val milk =
       ShoppingChecklistItem(
@@ -102,6 +103,28 @@ class ReplacementSheetTest {
         .assertExists()
     tag(ReplacementTestTags.PROPOSE + 0).performScrollTo().performClick()
     compose.runOnIdle { assertEquals(listOf("propose o1"), calls) }
+  }
+
+  @Test
+  fun aSkipItLineIsConfirmedAsNotBought() {
+    var line by mutableStateOf(skip)
+    compose.setContent {
+      MaterialTheme { ReplacementSheet(ReplacementSheetState(milk, false, listOf(line)), actions) }
+    }
+    tag(ReplacementTestTags.SKIP_ERROR + 0).assertDoesNotExist()
+    tag(ReplacementTestTags.SKIP + 0).assertTextEquals("Confirm it is not bought").performClick()
+    compose.runOnIdle { assertEquals(listOf("skip o2"), calls) }
+    line = skip.copy(skipping = true)
+    tag(ReplacementTestTags.SKIP + 0).assertIsNotEnabled()
+    line = skip.copy(skipError = OrderError.NetworkError)
+    tag(ReplacementTestTags.SKIP_ERROR + 0)
+        .assertTextEquals("The skip could not be saved. Try again.")
+    tag(ReplacementTestTags.SKIP + 0).assertIsEnabled()
+    line = skip.copy(skipped = true)
+    tag(ReplacementTestTags.SKIPPED + 0)
+        .assertTextEquals("Skipped: not bought, and the requester is not charged for it.")
+    tag(ReplacementTestTags.SKIP + 0).assertDoesNotExist()
+    compose.onNodeWithText("Do not buy a replacement.").assertDoesNotExist()
   }
 
   @Test

@@ -352,12 +352,17 @@ order status.
   (`REPLACEMENT_ANSWER_WINDOW_MINUTES`, mirrored in the rules). The first answer wins. `EXPIRED` is
   never stored: the app derives it from `proposedAt`, and the rules refuse a late answer by server
   time. Without an answer the item is skipped.
+- `skippedItems/{key}`: a "Skip it" item the Commando confirmed not buying, with `productId` and a
+  server `skippedAt`. Only the trip owner creates it, once, while the order is `ACCEPTED` and not
+  settled, and only if the requester's saved preference is `SKIP`; nobody changes or deletes it.
+  The app sends it in one transaction, never queued offline. The shopping callable refuses to tick
+  a skipped line, and the handoff settlement does not charge it.
 - An answer never changes the order's `items` or `totalCents` (handoff needs
   `payment.amountCents == totalCents`). The proposal keeps the replacement's `unitPriceCents`; the
   price difference is paid or refunded at checkout, in a separate payment issue.
 
-Like the order itself, which clients cannot delete, preferences, photos and proposals are kept
-after the order ends. Deleting order data, photos included, belongs to a separate retention issue.
+Like the order itself, which clients cannot delete, preferences, photos, proposals and skips are
+kept after the order ends. Deleting order data, photos included, belongs to a separate retention issue.
 
 The rules are not live until they are deployed.
 

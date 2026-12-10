@@ -1,6 +1,7 @@
 package com.commando.app.data.repository
 
-// AI assistance: Claude Code; OpenAI Codex (#593 paid, store-grouped checklist).
+// AI assistance: Claude Code; OpenAI Codex (#593 paid, store-grouped checklist); Claude Code
+// (confirmed skips, #655).
 import com.commando.app.model.Order
 import com.commando.app.model.OrderStatus
 import com.commando.app.model.PaidShoppingOrder
@@ -113,7 +114,17 @@ class ShoppingChecklistRepositoryFirestore(
             // An unreadable proposal fails the load: dropping it shows a line the callable refuses.
             .map { it.toReplacementProposal() ?: throw PaymentFailure(PaymentError.INVALID_DATA) }
             .associateBy { it.productId }
-    return PaidShoppingOrder(order, payment, replacements)
+    val skipped =
+        db.collection("orders")
+            .document(order.id)
+            .collection("skippedItems")
+            .get(Source.SERVER)
+            .await()
+            .documents
+            // As for proposals, an unreadable skip fails the load.
+            .map { it.getString("productId") ?: throw PaymentFailure(PaymentError.INVALID_DATA) }
+            .toSet()
+    return PaidShoppingOrder(order, payment, replacements, skipped)
   }
 
   private suspend fun readProgress(

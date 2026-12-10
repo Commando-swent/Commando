@@ -1,6 +1,6 @@
 package com.commando.app.emulator.firestore.security
 
-// AI assistance: Claude Code; interrupted proposal (#655).
+// AI assistance: Claude Code; interrupted proposal and confirmed skips (#655).
 import com.commando.app.data.repository.OrderError
 import com.commando.app.data.repository.OrderResult
 import com.commando.app.data.repository.SubstitutionRepositoryFirestore
@@ -565,6 +565,99 @@ class SubstitutionSecurityRulesEmulatorTest {
       assertFalse(proposal.exists())
       // No saved preference counts as "Ask me".
       assertEquals(ok, repo(s.owner).proposeReplacement(s.orderId, bread, "Rye", 300, photo))
+    }
+  }
+
+  // ---- Confirmed skips (#655) ----
+
+  private fun Setup.skipRef(client: EmulatorClient, productId: String = milk) =
+      ref(client, "skippedItems", documentKey(productId))
+
+  private fun skipFields(productId: String = milk) =
+      mapOf("productId" to productId, "skippedAt" to FieldValue.serverTimestamp())
+
+  @Test
+  fun commandoConfirmsASkipItItemOnceAndBothParticipantsReadIt() = runTest {
+    withOrder(OrderStatus.ACCEPTED) { s ->
+      s.seedSkipPreference(milk)
+      assertEquals(ok, repo(s.owner).skipItem(s.orderId, milk))
+      // A repeat, e.g. after a lost reply, finds the skip and changes nothing.
+      assertEquals(ok, repo(s.owner).skipItem(s.orderId, milk))
+      for (reader in listOf(s.requester, s.owner)) {
+        val data = s.skipRef(reader).get(Source.SERVER).await().data.orEmpty()
+        assertEquals(setOf("productId", "skippedAt"), data.keys)
+        assertEquals(milk, data["productId"])
+        assertEquals(
+            1,
+            reader.firestore
+                .collection("orders/${s.orderId}/skippedItems")
+                .get(Source.SERVER)
+                .await()
+                .size(),
+        )
+      }
+      for (client in listOf(s.outsider, s.signedOut)) {
+        assertPermissionDenied("outsider get") { s.skipRef(client).get(Source.SERVER).await() }
+      }
+      assertPermissionDenied("update") {
+        s.skipRef(s.owner).update("skippedAt", FieldValue.serverTimestamp()).await()
+      }
+      assertPermissionDenied("delete") { s.skipRef(s.owner).delete().await() }
+    }
+  }
+
+  @Test
+  fun onlyTheCommandoSkipsOnlyASkipItItemOfAnAcceptedUnsettledOrder() = runTest {
+    val deniedSkip = denied(OrderError.PermissionDenied)
+    withOrder(OrderStatus.ACCEPTED) { s ->
+      s.seedSkipPreference(milk)
+      // No saved preference means "Ask me": that item gets a proposal, not a skip.
+      assertEquals(deniedSkip, repo(s.owner).skipItem(s.orderId, bread))
+      assertEquals(deniedSkip, repo(s.requester).skipItem(s.orderId, milk))
+      assertEquals(deniedSkip, repo(s.outsider).skipItem(s.orderId, milk))
+      assertEquals(
+          denied(OrderError.NotAuthenticated),
+          repo(s.signedOut).skipItem(s.orderId, milk),
+      )
+      createDocumentAsOwner("orderSettlements", s.orderId, mapOf("status" to "CONFIRMED"))
+      assertEquals(deniedSkip, repo(s.owner).skipItem(s.orderId, milk))
+      assertFalse(s.skipRef(s.requester).get(Source.SERVER).await().exists())
+    }
+    withOrder(OrderStatus.PENDING) { s ->
+      s.seedSkipPreference(milk)
+      assertEquals(deniedSkip, repo(s.owner).skipItem(s.orderId, milk))
+      updateDocumentAsOwner("orders/${s.orderId}", mapOf("status" to "READY_FOR_HANDOFF"))
+      assertEquals(deniedSkip, repo(s.owner).skipItem(s.orderId, milk))
+    }
+  }
+
+  @Test
+  fun directSkipWritesWithWrongShapeAreDenied() = runTest {
+    withOrder(OrderStatus.ACCEPTED) { s ->
+      s.seedSkipPreference(milk)
+      assertPermissionDenied("wrong key") {
+        s.ref(s.owner, "skippedItems", "wrong").set(skipFields()).await()
+      }
+      assertPermissionDenied("extra field") {
+        s.skipRef(s.owner).set(skipFields() + ("extra" to 1)).await()
+      }
+      assertPermissionDenied("client skippedAt") {
+        s.skipRef(s.owner).set(skipFields() + ("skippedAt" to Timestamp(0, 0))).await()
+      }
+      assertPermissionDenied("product not in the order") {
+        s.ref(s.owner, "skippedItems", documentKey("pear")).set(skipFields("pear")).await()
+      }
+      s.skipRef(s.owner).set(skipFields()).await()
+    }
+  }
+
+  @Test
+  fun skipNeedsAVerifiedCampusAccount() = runTest {
+    withOrder(OrderStatus.ACCEPTED) { s ->
+      s.seedSkipPreference(milk)
+      assertCampusWriteRequiresEligibility(s.owner) { actor ->
+        s.skipRef(actor).set(skipFields()).await()
+      }
     }
   }
 

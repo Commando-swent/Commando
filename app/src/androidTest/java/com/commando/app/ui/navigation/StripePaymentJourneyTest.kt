@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.commando.app.R
+import com.commando.app.data.connectivity.FakeConnectivityMonitor
 import com.commando.app.data.repository.FirebaseNegotiationSource
 import com.commando.app.data.repository.FirebasePayoutOnboardingRepository
 import com.commando.app.data.repository.FirebaseStripeRefundCall
@@ -158,6 +159,9 @@ class StripePaymentJourneyTest {
                     firestore,
                 )
               },
+              // The emulator's network is not always validated, which the real monitor reads as
+              // offline: Incoming Orders would then never query the server.
+              connectivityMonitor = FakeConnectivityMonitor(),
               negotiation =
                   OrderNegotiationIntegration { identity ->
                     OrderNegotiationRepositoryFirestore(

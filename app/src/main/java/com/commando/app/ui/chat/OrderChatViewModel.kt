@@ -344,7 +344,7 @@ class OrderChatViewModel(
 
   /** Reads only this account's server-confirmed snapshot, never Firestore's shared disk cache. */
   private fun restoreHistory(): Boolean {
-    val confirmed = cache.get(cacheKey) ?: return false
+    val confirmed = cache[cacheKey] ?: return false
     mutableState.update {
       it.copy(
           context = confirmed.value.context,

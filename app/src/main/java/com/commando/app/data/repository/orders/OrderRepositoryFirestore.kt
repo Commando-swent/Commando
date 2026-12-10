@@ -583,36 +583,25 @@ internal class FirebaseOrderFirestoreDataSource(
     ) = database.runTransaction { transaction ->
       ensureSession()
       val ref = database.collection("orders").document(id)
-      val document = transaction.readOrder(ref, uid, requester)
-      val changesOrder = write && document.canTransition(from, expectedRevision)
-      // Owner decisions on capacity trips reserve or release a place in this transaction (#591).
-      val acceptedOrderCount =
-          if (changesOrder && !requester) transaction.nextAcceptedOrderCount(document, from, target)
-          else null
-      if (changesOrder && from == OrderStatus.ACCEPTED && target == OrderStatus.READY_FOR_HANDOFF) {
-        transaction.requireHandoffPayment(ref, document)
-      }
-      val ownerId =
-          if (
-              changesOrder && (target == OrderStatus.DELIVERED || target == OrderStatus.CANCELLED)
-          ) {
-            transaction.readTripOwner(ref, document)
-          } else null
+      val plan =
+          transaction.prepareTransition(
+              ref,
+              TransitionRequest(uid, from, target, requester, write, expectedRevision),
+          )
       // Retried callbacks authorize current persisted data before writing.
       ensureSession()
-      if (changesOrder) {
+      if (plan.changesOrder) {
         transaction.applyOrderTransition(
             ref,
-            document,
+            plan.document,
             target,
-            ownerId,
+            plan.ownerId,
             notifyRequester = !requester,
             countLateCancellation,
-            acceptedOrderCount,
+            plan.acceptedOrderCount,
         )
       } else {
-        ensureSession()
-        document
+        plan.document
       }
     }
     suspend fun readBack() = attempt(write = false).await().also { ensureSession() }
@@ -621,15 +610,8 @@ internal class FirebaseOrderFirestoreDataSource(
     // A concurrent acceptance makes rules deny a stale capacity count, which Firestore never
     // retries; one fresh transaction re-reads the trip and reports TripFull instead.
     val retryDenied: (suspend () -> OrderFirestoreDocument)? =
-        when {
-          requester -> null
-          from == OrderStatus.ACCEPTED && target == OrderStatus.CANCELLED -> {
-            { attempt(write = true, countLateCancellation = true).await() }
-          }
-          from == OrderStatus.PENDING && target == OrderStatus.ACCEPTED -> {
-            { attempt(write = true).await() }
-          }
-          else -> null
+        deniedRetryMode(from, target, requester)?.let { late ->
+          { attempt(write = true, countLateCancellation = late).await() }
         }
     return try {
           attempt(write = true).await()
@@ -638,6 +620,61 @@ internal class FirebaseOrderFirestoreDataSource(
         }
         .also { ensureSession() }
   }
+
+  /** Inputs of one order transition attempt; [write] is false for a read-back. */
+  private data class TransitionRequest(
+      val uid: String,
+      val from: OrderStatus,
+      val target: OrderStatus,
+      val requester: Boolean,
+      val write: Boolean,
+      val expectedRevision: Int?,
+  )
+
+  /** Transactional reads of one attempt; writes happen only when [changesOrder] is true. */
+  private data class TransitionPlan(
+      val document: OrderFirestoreDocument,
+      val changesOrder: Boolean,
+      val acceptedOrderCount: Long?,
+      val ownerId: String?,
+  )
+
+  /**
+   * Reads the order and everything its transition depends on in this transaction: the trip place an
+   * owner decision reserves or releases (#591), the payment a handoff requires (#420) and the trip
+   * owner whose reliability a delivery or cancellation updates.
+   */
+  private fun Transaction.prepareTransition(
+      ref: DocumentReference,
+      request: TransitionRequest,
+  ): TransitionPlan {
+    val (uid, from, target, requester, write, expectedRevision) = request
+    val document = readOrder(ref, uid, requester)
+    if (!write || !document.canTransition(from, expectedRevision)) {
+      return TransitionPlan(document, changesOrder = false, null, null)
+    }
+    val acceptedOrderCount = if (requester) null else nextAcceptedOrderCount(document, from, target)
+    if (from == OrderStatus.ACCEPTED && target == OrderStatus.READY_FOR_HANDOFF) {
+      requireHandoffPayment(ref, document)
+    }
+    val ownerId =
+        if (target == OrderStatus.DELIVERED || target == OrderStatus.CANCELLED) {
+          readTripOwner(ref, document)
+        } else null
+    return TransitionPlan(document, changesOrder = true, acceptedOrderCount, ownerId)
+  }
+
+  /**
+   * Whether an owner decision denied by rules is retried once in a fresh transaction, and whether
+   * that retry counts a late cancellation; null means the denial is reconciled without a retry.
+   */
+  private fun deniedRetryMode(from: OrderStatus, target: OrderStatus, requester: Boolean) =
+      when {
+        requester -> null
+        from == OrderStatus.ACCEPTED && target == OrderStatus.CANCELLED -> true
+        from == OrderStatus.PENDING && target == OrderStatus.ACCEPTED -> false
+        else -> null
+      }
 
   /** Applies transition writes after all transactional reads and session checks. */
   private fun Transaction.applyOrderTransition(
@@ -659,9 +696,7 @@ internal class FirebaseOrderFirestoreDataSource(
     }
     val status = target.name
     update(ref, "status", status)
-    if (target != OrderStatus.CANCELLED) {
-      if (notifyRequester) setDecisionEvent(ref, document, target)
-    }
+    if (notifyRequester && target != OrderStatus.CANCELLED) setDecisionEvent(ref, document, target)
     val tripId = document.data.getValue("tripId") as String
     val tripUpdates = mutableMapOf<String, Any>()
     acceptedOrderCount?.let { tripUpdates[FIELD_ACCEPTED_ORDER_COUNT] = it }

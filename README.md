@@ -70,8 +70,9 @@ owns navigation (`CommandoScreens.kt`) and injects session-bound dependencies.
 - **Location:** device location for distances and live position sharing; a bundled OpenStreetMap
   campus map, so no map API key is needed ([`CAMPUS_MAP.md`](CAMPUS_MAP.md)).
 
-The [architecture page](https://github.com/Commando-swent/Commando/wiki/Architecture-Diagram) has the per-feature diagram, the order
-lifecycle and the payment states. Data contracts are in [`ORDERS_FIRESTORE.md`](ORDERS_FIRESTORE.md),
+The [architecture page](https://github.com/Commando-swent/Commando/wiki/Architecture-Diagram) explains the MVVM layers and what
+each connection uses; the order lifecycle is on [Orders & User Interactions](https://github.com/Commando-swent/Commando/wiki/Orders-and-User-Interactions).
+Data contracts are in [`ORDERS_FIRESTORE.md`](ORDERS_FIRESTORE.md),
 [`PAYMENTS_FIRESTORE.md`](PAYMENTS_FIRESTORE.md), [`NOTIFICATIONS.md`](NOTIFICATIONS.md) and
 [`LIVE_POSITIONS.md`](LIVE_POSITIONS.md).
 

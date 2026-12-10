@@ -239,6 +239,7 @@ class NotificationFirestoreSecurityRulesEmulatorTest {
                 setOf(ORDER_ACCEPTED, ORDER_REJECTED, ORDER_READY_FOR_HANDOFF, ORDER_CANCELLED) +
                     COMMANDO_ARRIVED +
                     ORDER_PROBLEM +
+                    ORDER_EXPIRED +
                     ORDER_FINAL_AMOUNT +
                     ORDER_PARTIAL_REFUND,
             NotificationPreferences(true, false) to setOf(ORDER_PLACED),

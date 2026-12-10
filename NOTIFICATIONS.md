@@ -10,6 +10,8 @@ orderEvents/{orderId}_{eventType} stores immutable orderId, recipientId, type an
 Types: ORDER_PLACED, ORDER_ACCEPTED, ORDER_REJECTED, ORDER_READY_FOR_HANDOFF and ORDER_CANCELLED.
 Additional owner cancellation IDs are `{orderId}_ORDER_CANCELLED_{ownerUid}`; legacy IDs remain readable.
 Valid future types are skipped; extra fields ignored.
+The trusted expiry callable publishes a requester `ORDER_EXPIRED` (`{orderId}_ORDER_EXPIRED`).
+It uses the order-decisions preference and opens Order Details.
 Malformed required fields still fail. Order creation publishes ORDER_PLACED in the same batch;
 Accept/Reject publishes its event in the same transaction. Rules require both writes together,
 validate the persisted transition and recipient, and deny event updates/deletes. Repeated decisions

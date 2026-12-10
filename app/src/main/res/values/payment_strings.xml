@@ -1,5 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="payment_deadline_at">Payment due %1$s</string>
+    <string name="payment_deadline_hint">An unpaid order can be closed after the deadline.</string>
+    <string name="payment_deadline_passed">Payment deadline passed</string>
+    <string name="payment_close_expired">Close expired order</string>
+    <string name="payment_expiry_eligible">Close this unpaid order without affecting your reliability score.</string>
+    <string name="payment_expiry_refresh">Refresh to check the latest payment and order status.</string>
+    <string name="payment_expiry_wait">The deadline has passed. Refresh to check the payment. This order can only be closed once the payment is resolved.</string>
+    <string name="payment_order_expired">Order expired</string>
+    <string name="payment_expired_owner">The order was closed for nonpayment. Your reliability score is unchanged.</string>
+    <string name="payment_expired_requester">The order was closed because no payment was confirmed by the deadline.</string>
     <string name="payment_title">Payment</string>
     <string name="payment_heading">Pay your commando</string>
     <string name="payment_intro">Your groceries and commission, in one payment.</string>
@@ -61,7 +71,7 @@
     <string name="payment_provider_failed">Stripe could not complete the payment. You can resume the same attempt.</string>
     <string name="payment_provider_unavailable">No payment method is available in this sandbox.</string>
     <string name="payment_sandbox_note">Stripe sandbox. Use test payment details only.</string>
-    <string name="payment_cancellation_wait">You can cancel this order after the payment resolves. Check its status or ask the requester to resume or cancel the payment.</string>
+    <string name="payment_cancellation_wait">Payment is being checked. Refresh its status before continuing.</string>
     <string name="payment_provider_card_footer">Enter your test card in the Stripe payment sheet.</string>
     <string name="handoff_replacement_pending">Wait for the requester to answer the replacement before handoff.</string>
     <string name="handoff_refund_pending">The partial refund is still processing. Tap Mark ready for handoff to check again.</string>

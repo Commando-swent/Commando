@@ -18,6 +18,7 @@ import com.commando.app.model.Payment
 import com.commando.app.model.PaymentMethod
 import com.commando.app.model.PaymentStatus
 import com.commando.app.ui.session.SessionGuard
+import java.time.Instant
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -49,6 +50,7 @@ class CheckoutViewModel(
     paymentRepositoryFactory: (() -> String?) -> PaymentRepository,
     currentUserId: () -> String?,
     sessionChanges: Flow<String?> = emptyFlow(),
+    private val now: () -> Instant = Instant::now,
 ) : ViewModel() {
   private val mutableState = MutableStateFlow<CheckoutUiState>(CheckoutUiState.Loading)
   val uiState: StateFlow<CheckoutUiState> = mutableState.asStateFlow()
@@ -66,6 +68,11 @@ class CheckoutViewModel(
   private var loading = false
 
   init {
+    viewModelScope.launch {
+      mutableState.onDeadline(now, { (it as? CheckoutUiState.Content)?.order?.paymentDueAt }) {
+        (it as CheckoutUiState.Content).copy(deadlineElapsed = true)
+      }
+    }
     viewModelScope.launch { sessionChanges.collect { if (session.hasEnded(it)) endSession() } }
     provider?.let { checkout ->
       viewModelScope.launch { checkout.changes(orderId).collect { refresh() } }
@@ -102,6 +109,7 @@ class CheckoutViewModel(
   fun pay() {
     if (endIfChanged()) return
     val content = mutableState.value as? CheckoutUiState.Content ?: return
+    if (content.deadlinePassedAt(now())) return load()
     if (!content.canPay) return
     provider?.let {
       return payWithProvider(content, it)
@@ -141,7 +149,10 @@ class CheckoutViewModel(
       val result = guarded { checkout.cancelAttempt(orderId) }
       if (endIfChanged()) return@launch
       if (result is PaymentResult.Success) load()
-      else mutableState.value = content.copy(error = PaymentError.UNKNOWN, processing = false)
+      else {
+        val current = mutableState.value as? CheckoutUiState.Content ?: return@launch
+        mutableState.value = current.copy(error = PaymentError.UNKNOWN, processing = false)
+      }
     }
   }
 
@@ -169,7 +180,12 @@ class CheckoutViewModel(
             when (result.error) {
               PaymentError.NOT_AUTHENTICATED -> endSession()
               in STALE_ORDER -> load()
-              else -> mutableState.value = content.copy(processing = false, error = result.error)
+              else ->
+                  mutableState.value =
+                      (mutableState.value as? CheckoutUiState.Content ?: return@launch).copy(
+                          processing = false,
+                          error = result.error,
+                      )
             }
       }
     }
@@ -183,8 +199,15 @@ class CheckoutViewModel(
   }
 
   /** Reject a queued presentation after sign-out or after the active checkout was cleared. */
-  internal fun canPresentProvider(): Boolean =
-      !endIfChanged() && (mutableState.value as? CheckoutUiState.Content)?.processing == true
+  internal fun canPresentProvider(now: Instant = this.now()): Boolean {
+    if (endIfChanged()) return false
+    val content = mutableState.value as? CheckoutUiState.Content ?: return false
+    if (content.deadlinePassedAt(now)) {
+      load()
+      return false
+    }
+    return content.processing
+  }
 
   private fun load(waitingForProvider: Boolean = false) {
     if (loading || endIfChanged()) return
@@ -233,9 +256,11 @@ class CheckoutViewModel(
         }
     // A confirmed payment stays viewable as a receipt after the order moves on.
     val payable = order.status == OrderStatus.ACCEPTED || payment?.status == PaymentStatus.CONFIRMED
-    if (!payable) return CheckoutUiState.Ineligible
-    val content = CheckoutUiState.Content(order, trip, payment)
-    if (provider == null || payment?.status == PaymentStatus.CONFIRMED) return content
+    if (!payable && !order.expiredUnpaid) return CheckoutUiState.Ineligible
+    val overdue = order.paymentDueAt?.let { now() >= it } == true
+    val content = CheckoutUiState.Content(order, trip, payment, deadlineElapsed = overdue)
+    if (provider == null || content.deadlinePassed || payment?.status == PaymentStatus.CONFIRMED)
+        return content
     return loadProviderOptions(content, provider)
   }
 

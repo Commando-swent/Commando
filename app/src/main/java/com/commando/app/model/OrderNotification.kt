@@ -11,6 +11,7 @@ enum class NotificationEventType {
   ORDER_READY_FOR_HANDOFF,
   /** A committed cancellation; owner cancellations also provide the trusted cancellation time. */
   ORDER_CANCELLED,
+  ORDER_EXPIRED,
   COMMANDO_ARRIVED,
   ORDER_PROBLEM,
   ORDER_FINAL_AMOUNT,
@@ -60,6 +61,7 @@ data class NotificationPreferences(
         NotificationEventType.ORDER_REJECTED,
         NotificationEventType.ORDER_READY_FOR_HANDOFF,
         NotificationEventType.ORDER_PROBLEM,
+        NotificationEventType.ORDER_EXPIRED,
         NotificationEventType.ORDER_FINAL_AMOUNT,
         NotificationEventType.ORDER_PARTIAL_REFUND,
         NotificationEventType.COMMANDO_ARRIVED,

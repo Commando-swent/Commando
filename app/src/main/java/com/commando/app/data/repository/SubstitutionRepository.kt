@@ -1,6 +1,7 @@
 package com.commando.app.data.repository
 
 // AI assistance: Claude Code.
+import com.commando.app.model.ReplacementProposal
 import com.commando.app.model.ReplacementStatus
 import com.commando.app.model.SubstitutionPreference
 
@@ -47,6 +48,12 @@ interface SubstitutionRepository {
       unitPriceCents: Int,
       photo: ByteArray,
   ): OrderResult<Unit>
+
+  /**
+   * Participant read of the replacement proposals of [orderId] by product ID; an item without a
+   * proposal has no entry, and malformed proposals are skipped.
+   */
+  suspend fun getReplacements(orderId: String): OrderResult<Map<String, ReplacementProposal>>
 
   /**
    * Participant read of the replacement photo of [productId]; Success(null) when none is stored.

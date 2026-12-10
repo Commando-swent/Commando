@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="replacement_answers_title">Remplacements proposés par votre Commando</string>
+    <string name="replacement_answers_loading">Chargement des remplacements…</string>
+    <string name="replacement_answers_error">Les remplacements n’ont pas pu être chargés.</string>
+    <string name="replacement_answer_instead_of">À la place de %1$s</string>
+    <string name="replacement_answer_price">%1$s l’unité au lieu de %2$s · ×%3$d</string>
+    <string name="replacement_answer_time_left">Répondez sous %1$s, sinon l’article n’est pas acheté.</string>
+    <string name="replacement_answer_accepted">Accepté : votre Commando achète ce remplacement.</string>
+    <string name="replacement_answer_declined">Refusé : l’article n’est pas acheté.</string>
+    <string name="replacement_answer_expired">Pas de réponse à temps : l’article n’est pas acheté.</string>
+    <string name="replacement_answer_failed">Votre réponse n’a pas pu être envoyée. Réessayez.</string>
+    <string name="replacement_answer_accept">Accepter</string>
+    <string name="replacement_answer_decline">Refuser</string>
+</resources>

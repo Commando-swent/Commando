@@ -30,6 +30,7 @@ import com.commando.app.data.repository.PaymentRepository
 import com.commando.app.data.repository.RatingRepository
 import com.commando.app.data.repository.ReceiptPhotoEncoder
 import com.commando.app.data.repository.ReceiptRepository
+import com.commando.app.data.repository.SubstitutionRepository
 import com.commando.app.model.OrderStatus
 import com.commando.app.ui.orders.CheckoutScreen
 import com.commando.app.ui.orders.CheckoutViewModel
@@ -53,6 +54,8 @@ import com.commando.app.ui.orders.OrderProblemViewModel
 import com.commando.app.ui.orders.ProblemOrder
 import com.commando.app.ui.orders.ReceiptEntry
 import com.commando.app.ui.orders.ReceiptViewModel
+import com.commando.app.ui.orders.ReplacementAnswerPanel
+import com.commando.app.ui.orders.ReplacementAnswerViewModel
 import com.commando.app.ui.orders.ShoppingChecklistScreen
 import com.commando.app.ui.orders.ShoppingChecklistViewModel
 import com.commando.app.ui.orders.withNegotiation
@@ -72,6 +75,8 @@ internal data class OrdersRouteCallbacks(
     val problemFactory: ((() -> String?) -> OrderProblemRepository)?,
     val handoffFactory: ((() -> String?) -> HandoffDetailsRepository)? = null,
     val receiptFactory: ((() -> String?) -> ReceiptRepository)? = null,
+    /** Substitution reads and answers (#657); null hides the requester's replacements. */
+    val replacementFactory: ((() -> String?) -> SubstitutionRepository)? = null,
 )
 
 /**
@@ -219,9 +224,29 @@ internal fun NavGraphBuilder.ordersRoutes(
           }
         }
     receipt?.let { RefreshOnResume(it, it::refresh) }
+    val replacements: ReplacementAnswerViewModel? =
+        callbacks.replacementFactory?.let { factory ->
+          viewModel(viewModelStoreOwner = entry) {
+            ReplacementAnswerViewModel(
+                orderId,
+                lazy { factory(orders::currentUserId) },
+                orders::currentUserId,
+                orders.sessionChanges,
+                model.uiState,
+            )
+          }
+        }
+    replacements?.let { RefreshOnResume(it, it::refresh) }
     val ratingState by model.ratingState.collectAsState()
     OrderDetailsScreen(
         receipt = receipt?.let { controller -> { ReceiptEntry(controller) } },
+        replacements =
+            replacements?.let { controller ->
+              {
+                val answers by controller.state.collectAsState()
+                ReplacementAnswerPanel(answers, controller::answer, controller::refresh)
+              }
+            },
         handoff =
             handoff?.let { controller ->
               {

@@ -110,6 +110,7 @@ object OrderDetailsTestTags {
  * @param onRefundRefresh Reconciles persisted refund status without submitting a refund.
  * @param onPaymentRefresh Reconciles a provider payment from either participant’s screen.
  * @param onExpire Requests server-validated closure for nonpayment.
+ * @param replacements The requester's replacement answers (#657); null hides them.
  */
 @Composable
 fun OrderDetailsScreen(
@@ -139,6 +140,7 @@ fun OrderDetailsScreen(
     receipt: (@Composable () -> Unit)? = null,
     handoff: (@Composable () -> Unit)? = null,
     onExpire: () -> Unit = {},
+    replacements: (@Composable () -> Unit)? = null,
 ) {
   val colors = MaterialTheme.colorScheme
   Column(
@@ -222,6 +224,7 @@ fun OrderDetailsScreen(
           )
           if (state.order.paymentDueAt == null) negotiation?.invoke()
           delivery?.invoke()
+          replacements?.invoke()
           problem?.invoke()
           receipt?.invoke()
           OrderPaymentSection(

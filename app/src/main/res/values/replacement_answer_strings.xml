@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="replacement_answers_title">Replacements from your Commando</string>
+    <string name="replacement_answers_loading">Loading replacements…</string>
+    <string name="replacement_answers_error">The replacements could not be loaded.</string>
+    <string name="replacement_answer_instead_of">Instead of %1$s</string>
+    <string name="replacement_answer_price">%1$s each instead of %2$s · ×%3$d</string>
+    <string name="replacement_answer_time_left">Answer within %1$s, or the item is skipped.</string>
+    <string name="replacement_answer_accepted">Accepted: your Commando buys this replacement.</string>
+    <string name="replacement_answer_declined">Declined: the item is skipped.</string>
+    <string name="replacement_answer_expired">No answer in time: the item is skipped.</string>
+    <string name="replacement_answer_failed">Your answer could not be sent. Try again.</string>
+    <string name="replacement_answer_accept">Accept</string>
+    <string name="replacement_answer_decline">Decline</string>
+</resources>

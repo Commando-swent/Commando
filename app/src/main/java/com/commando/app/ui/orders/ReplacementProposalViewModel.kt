@@ -13,6 +13,8 @@ import com.commando.app.model.SubstitutionPreference
 import com.commando.app.model.isValidReplacement
 import com.commando.app.model.preferenceFor
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -60,6 +62,18 @@ data class ReplacementSheetState(
     val error: OrderError? = null,
     val form: ReplacementForm? = null,
 )
+
+/**
+ * True when the loaded sheet has a line for [orderId] whose requester chose "Ask me" and that has
+ * no replacement yet, so a proposal can be written for it.
+ */
+fun ReplacementSheetState.canPropose(orderId: String): Boolean =
+    !loading &&
+        lines.any {
+          it.orderId == orderId &&
+              it.preference == SubstitutionPreference.ASK_ME &&
+              !it.replacementSent
+        }
 
 /**
  * The replacement's price in cents when this form can be sent: a photo is ready, the name is valid,
@@ -127,30 +141,37 @@ class ReplacementProposalViewModel(
     state.value = null
   }
 
-  /** Opens an empty replacement form for [orderId]. */
+  /**
+   * Opens an empty replacement form for [orderId] when [canPropose] allows it. While a form is
+   * being sent, no other form opens, so its result cannot land on another one.
+   */
   fun startProposal(orderId: String) {
+    val sheet = state.value ?: return
+    if (sheet.form?.sending == true || !sheet.canPropose(orderId)) return
     photoRequest++
-    state.update { it?.copy(form = ReplacementForm(orderId)) }
+    state.value = sheet.copy(form = ReplacementForm(orderId))
   }
 
-  /** Closes the form without sending. */
+  /** Closes the form without sending; a form being sent stays until its result arrives. */
   fun cancelProposal() {
+    if (state.value?.form?.sending == true) return
     photoRequest++
     state.update { it?.copy(form = null) }
   }
 
   /** Sets the replacement name, cut at [MAX_REPLACEMENT_NAME_LENGTH]. */
-  fun setName(name: String) = updateForm { it.copy(name = name.take(MAX_REPLACEMENT_NAME_LENGTH)) }
+  fun setName(name: String) = editForm { it.copy(name = name.take(MAX_REPLACEMENT_NAME_LENGTH)) }
 
   /** Sets the replacement price as typed. */
-  fun setPrice(price: String) = updateForm { it.copy(price = price) }
+  fun setPrice(price: String) = editForm { it.copy(price = price) }
 
   /**
    * Prepares the camera or gallery [source] as the replacement photo. The previous photo stays
    * until the new one is ready; if it cannot be used, the form reports it.
    */
   fun attachPhoto(source: ProfilePhotoSource) {
-    if (state.value?.form == null) return
+    val form = state.value?.form
+    if (form == null || form.sending) return
     val request = ++photoRequest
     updateForm { it.copy(preparingPhoto = true, photoFailed = false) }
     viewModelScope.launch {
@@ -158,7 +179,9 @@ class ReplacementProposalViewModel(
           try {
             ReferencePhoto(encodePhoto(source))
           } catch (cancelled: CancellationException) {
-            throw cancelled
+            // A cleared ViewModel stops here; an encoder that gave up only fails this photo.
+            currentCoroutineContext().ensureActive()
+            null
           } catch (_: Exception) {
             null
           }
@@ -177,6 +200,7 @@ class ReplacementProposalViewModel(
     val sheet = state.value ?: return
     val form = sheet.form ?: return
     val photo = form.photo ?: return
+    // The form exists only for a line that canPropose allowed, and a reload closes it.
     val cents = form.sendablePriceCents(sheet.item.unitPriceCents) ?: return
     val request = sheetRequest
     updateForm { it.copy(sending = true, error = null) }
@@ -210,6 +234,11 @@ class ReplacementProposalViewModel(
         is OrderResult.Error -> updateForm { it.copy(sending = false, error = result.error) }
       }
     }
+  }
+
+  // Edits of the user, ignored while the form is being sent so the sent values stay shown.
+  private fun editForm(change: (ReplacementForm) -> ReplacementForm) {
+    if (state.value?.form?.sending != true) updateForm(change)
   }
 
   private fun updateForm(change: (ReplacementForm) -> ReplacementForm) {

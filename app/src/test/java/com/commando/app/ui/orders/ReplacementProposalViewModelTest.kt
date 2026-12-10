@@ -266,16 +266,79 @@ class ReplacementProposalViewModelTest {
       }
 
   @Test
-  fun cancelledEncodingLeavesTheFormPreparing() =
+  fun cancelledEncodingWhileTheFormIsOpenReportsAnUnusablePhoto() =
       runTest(main.dispatcher) {
-        val vm = viewModel { throw CancellationException("cancelled") }
+        val vm = viewModel { throw CancellationException("encoder gave up") }
         vm.open(milk)
         advanceUntilIdle()
         vm.startProposal("early")
         vm.attachPhoto(source)
         advanceUntilIdle()
         val form = vm.uiState.value!!.form!!
-        assertTrue(form.preparingPhoto)
-        assertFalse(form.photoFailed)
+        assertFalse(form.preparingPhoto)
+        assertTrue(form.photoFailed)
+      }
+
+  @Test
+  fun onlyAnAskMeLineWithoutAProposalOpensAForm() =
+      runTest(main.dispatcher) {
+        coEvery { substitutions.proposeReplacement(any(), any(), any(), any(), any()) } returns
+            OrderResult.Success(Unit)
+        val vm = viewModel()
+        vm.open(milk)
+        // Lines are not loaded yet.
+        vm.startProposal("early")
+        assertNull(vm.uiState.value!!.form)
+        advanceUntilIdle()
+        // "late" chose "Skip it"; "other" is not an order of this item.
+        for (orderId in listOf("late", "other")) {
+          vm.startProposal(orderId)
+          assertNull(vm.uiState.value!!.form)
+          assertFalse(vm.uiState.value!!.canPropose(orderId))
+        }
+        vm.startProposal("early")
+        vm.attachPhoto(source)
+        advanceUntilIdle()
+        vm.setName("Oat milk")
+        vm.setPrice("2")
+        vm.send()
+        advanceUntilIdle()
+        // A second proposal for the same item is not offered.
+        vm.startProposal("early")
+        assertNull(vm.uiState.value!!.form)
+      }
+
+  @Test
+  fun formCannotChangeWhileItIsBeingSent() =
+      runTest(main.dispatcher) {
+        coEvery { substitutions.getPreferences("late") } returns OrderResult.Success(emptyMap())
+        val gate = CompletableDeferred<OrderResult<Unit>>()
+        coEvery { substitutions.proposeReplacement(any(), any(), any(), any(), any()) } coAnswers
+            {
+              gate.await()
+            }
+        val vm = viewModel()
+        vm.fillValidForm()
+        vm.send()
+        val sending = vm.uiState.value!!.form!!
+        vm.cancelProposal()
+        vm.startProposal("late")
+        vm.setName("Rice milk")
+        vm.setPrice("1")
+        vm.attachPhoto(source)
+        assertEquals(sending, vm.uiState.value!!.form)
+
+        // The delayed result lands on its own line, and only then can another form open.
+        gate.complete(OrderResult.Success(Unit))
+        advanceUntilIdle()
+        val (early, late) = vm.uiState.value!!.lines
+        assertTrue(early.replacementSent)
+        assertFalse(late.replacementSent)
+        assertNull(vm.uiState.value!!.form)
+        vm.startProposal("late")
+        vm.setName("Rice milk")
+        // Opening the same line again, while not sending, starts an empty form.
+        vm.startProposal("late")
+        assertEquals(ReplacementForm("late"), vm.uiState.value!!.form)
       }
 }

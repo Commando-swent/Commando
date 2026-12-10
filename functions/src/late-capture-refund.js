@@ -1,6 +1,8 @@
 // AI assistance: OpenAI Codex. Refunds provider captures that reach an already cancelled order.
-const { creationRetryWindowMs, currency, newReservation, requireCondition, validDocumentId } =
-  require("./payment-contract");
+const {
+  creationRetryWindowMs, currency, newReservation, requireCondition, validDocumentId,
+  refundStatusFromProvider,
+} = require("./payment-contract");
 
 function createLateCaptureRefund({ db, provider, now }) {
   const ref = (id) => db.collection("stripeLateCaptureRefunds").doc(id);
@@ -42,8 +44,8 @@ function createLateCaptureRefund({ db, provider, now }) {
           operation.intentId !== refund.payment_intent || operation.amountCents !== refund.amount ||
           (operation.refundId && operation.refundId !== refund.id)) return null;
       if (operation.status === "CONFIRMED") return operation.status;
-      const status = refund.status === "succeeded" ? "CONFIRMED" :
-        ["failed", "canceled"].includes(refund.status) ? "FAILED" : "PENDING";
+      const providerStatus = refundStatusFromProvider(refund.status);
+      const status = providerStatus === "UNCERTAIN" ? "PENDING" : providerStatus;
       if (operation.status === "FAILED" && status === "PENDING") return "FAILED";
       if (operation.status !== status || !operation.refundId) {
         tx.update(snapshot.ref, { refundId: refund.id, status });

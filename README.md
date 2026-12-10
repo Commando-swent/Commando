@@ -70,8 +70,9 @@ owns navigation (`CommandoScreens.kt`) and injects session-bound dependencies.
 - **Location:** device location for distances and live position sharing; a bundled OpenStreetMap
   campus map, so no map API key is needed ([`CAMPUS_MAP.md`](CAMPUS_MAP.md)).
 
-The [architecture page](https://github.com/Commando-swent/Commando/wiki/Architecture-Diagram) has the per-feature diagram, the order
-lifecycle and the payment states. Data contracts are in [`ORDERS_FIRESTORE.md`](ORDERS_FIRESTORE.md),
+The [architecture page](https://github.com/Commando-swent/Commando/wiki/Architecture-Diagram) explains the MVVM layers and what
+each connection uses; the order lifecycle is on [Orders & User Interactions](https://github.com/Commando-swent/Commando/wiki/Orders-and-User-Interactions).
+Data contracts are in [`ORDERS_FIRESTORE.md`](ORDERS_FIRESTORE.md),
 [`PAYMENTS_FIRESTORE.md`](PAYMENTS_FIRESTORE.md), [`NOTIFICATIONS.md`](NOTIFICATIONS.md) and
 [`LIVE_POSITIONS.md`](LIVE_POSITIONS.md).
 
@@ -265,6 +266,9 @@ DELIVERED. Only Stripe's servers are replaced. In the Functions emulator of a `d
 `functions/src/emulator-stripe-provider.js`, and the test plays Stripe's part
 (`EmulatorStripe.kt`): it completes the intent and signs the webhook event. Deployed functions
 never use the stand-in, so this test does not prove that the Stripe sandbox account works.
+The journey stops at DELIVERED; it does not validate a successful payout. The payout triggers
+remain enabled, but the stand-in does not implement charges or transfers, so an attempted
+emulator payout can fail and retry without contacting Stripe.
 
 Write the two emulator-only files as CI does, then add `functions` to the emulators and pass the
 webhook secret:

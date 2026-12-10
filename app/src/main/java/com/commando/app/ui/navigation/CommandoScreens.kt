@@ -25,6 +25,7 @@ enum class CommandoScreens(
   EditProfile(title = R.string.profile_edit_title),
   Profile(title = R.string.nav_profile, showModeSelector = true, showBottomBar = true),
   MyReviews(title = R.string.profile_my_reviews),
+  Earnings(title = R.string.earnings_title),
   PayoutOnboarding(title = R.string.payouts_title),
   ProfileHelp(title = R.string.profile_help),
   ProfileLanguage(title = R.string.profile_language),

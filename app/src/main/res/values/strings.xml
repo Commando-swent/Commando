@@ -83,4 +83,19 @@
     <string name="problem_resolved">Resolved by confirmed receipt or refund.</string>
     <string name="problem_notification">A participant reported a problem. Open the order.</string>
     <string name="problem_error">Could not confirm the report. Refresh before retrying.</string>
+    <string name="earnings_title">Earnings</string>
+    <string name="earnings_total">Total earned: %1$s</string>
+    <string name="earnings_empty">You have no settled orders yet.</string>
+    <string name="earnings_unavailable">Earnings are temporarily unavailable.</string>
+    <string name="earnings_refresh">Refresh</string>
+    <string name="earnings_pending">Transfer pending</string>
+    <string name="earnings_sent">Sent to Stripe</string>
+    <string name="earnings_no_payout">No transfer due</string>
+    <string name="earnings_order">Order %1$s</string>
+    <string name="earnings_updated">Updated %1$s</string>
+    <string name="earnings_amount_status">%1$s · %2$s</string>
+    <string name="earnings_notification_title">Earnings sent</string>
+    <string name="earnings_notification_body">Your earnings for this order were sent to your Stripe account.</string>
+    <string name="earnings_activity">Order activity</string>
+    <string name="earnings_total_pending">Pending transfers: %1$s</string>
 </resources>

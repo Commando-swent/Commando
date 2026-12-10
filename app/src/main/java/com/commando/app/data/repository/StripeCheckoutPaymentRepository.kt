@@ -184,28 +184,27 @@ internal class StripeCheckoutPaymentRepository(
             else
                 when (failure) {
                   is PaymentFailure -> failure.error
-                  is FirebaseFunctionsException ->
-                      when (failure.code) {
-                        FirebaseFunctionsException.Code.UNAUTHENTICATED ->
-                            PaymentError.NOT_AUTHENTICATED
-                        FirebaseFunctionsException.Code.PERMISSION_DENIED ->
-                            PaymentError.PERMISSION_DENIED
-                        FirebaseFunctionsException.Code.NOT_FOUND -> PaymentError.NOT_FOUND
-                        FirebaseFunctionsException.Code.INVALID_ARGUMENT ->
-                            PaymentError.INVALID_DATA
-                        FirebaseFunctionsException.Code.FAILED_PRECONDITION ->
-                            when ((failure.details as? Map<*, *>)?.get("reason")) {
-                              "CHECKOUT_UNAVAILABLE" -> PaymentError.CHECKOUT_UNAVAILABLE
-                              "PAYMENT_METHOD_LIMIT" -> PaymentError.PAYMENT_METHOD_LIMIT
-                              "PAYOUT_SETUP_REQUIRED" -> PaymentError.PAYOUT_SETUP_REQUIRED
-                              "PAYMENT_DEADLINE_PASSED" -> PaymentError.PAYMENT_DEADLINE_PASSED
-                              else -> PaymentError.INELIGIBLE
-                            }
-                        else -> PaymentError.UNKNOWN
-                      }
+                  is FirebaseFunctionsException -> paymentError(failure)
                   else -> PaymentError.UNKNOWN
                 },
         )
+      }
+
+  private fun paymentError(failure: FirebaseFunctionsException): PaymentError =
+      when (failure.code) {
+        FirebaseFunctionsException.Code.UNAUTHENTICATED -> PaymentError.NOT_AUTHENTICATED
+        FirebaseFunctionsException.Code.PERMISSION_DENIED -> PaymentError.PERMISSION_DENIED
+        FirebaseFunctionsException.Code.NOT_FOUND -> PaymentError.NOT_FOUND
+        FirebaseFunctionsException.Code.INVALID_ARGUMENT -> PaymentError.INVALID_DATA
+        FirebaseFunctionsException.Code.FAILED_PRECONDITION ->
+            when ((failure.details as? Map<*, *>)?.get("reason")) {
+              "CHECKOUT_UNAVAILABLE" -> PaymentError.CHECKOUT_UNAVAILABLE
+              "PAYMENT_METHOD_LIMIT" -> PaymentError.PAYMENT_METHOD_LIMIT
+              "PAYOUT_SETUP_REQUIRED" -> PaymentError.PAYOUT_SETUP_REQUIRED
+              "PAYMENT_DEADLINE_PASSED" -> PaymentError.PAYMENT_DEADLINE_PASSED
+              else -> PaymentError.INELIGIBLE
+            }
+        else -> PaymentError.UNKNOWN
       }
 
   private companion object {

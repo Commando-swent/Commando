@@ -9,6 +9,7 @@ const { reportOrderProblem, resolveOrderProblem } = require("./order-problems");
 const { updateDeliveryProgress } = require("./delivery-progress");
 const { negotiateOrder } = require("./order-negotiation");
 const { expireUnpaidOrder } = require("./order-expiry");
+const { createOrderPayout } = require("./order-payout");
 const { createPaymentService } = require("./payment-service");
 const { createStripeProvider, verifyStripeEvent } = require("./stripe-provider");
 const { setShoppingChecklistPurchased } = require("./shopping-checklist");
@@ -24,15 +25,35 @@ const twintConfiguration = defineString("STRIPE_TWINT_PAYMENT_CONFIGURATION", { 
 const publishableKey = defineString("STRIPE_TEST_PUBLISHABLE_KEY", { default: "" });
 const region = "europe-west6";
 
-function service() {
-  return createPaymentService({
-    db: getFirestore(),
-    provider: createStripeProvider(stripeKey.value(), {
-      returnUrl: () => onboardingReturn.value(),
-      refreshUrl: () => onboardingRefresh.value(),
-    }, (type) => type === "card" ? cardConfiguration.value() : twintConfiguration.value()),
-  });
+function stripeProvider() {
+  return createStripeProvider(stripeKey.value(), {
+    returnUrl: () => onboardingReturn.value(),
+    refreshUrl: () => onboardingRefresh.value(),
+  }, (type) => type === "card" ? cardConfiguration.value() : twintConfiguration.value());
 }
+
+function service() {
+  return createPaymentService({ db: getFirestore(), provider: stripeProvider() });
+}
+
+function payout(orderId) {
+  return createOrderPayout({ db: getFirestore(), getProvider: stripeProvider }).send(orderId);
+}
+
+exports.sendPayoutOnDelivery = onDocumentWritten({
+  region, document: "orders/{orderId}", secrets: [stripeKey], retry: true,
+}, async (event) => {
+  if (event.data?.after.data()?.status !== "DELIVERED" || event.data?.before.data()?.status === "DELIVERED") return;
+  await resolveOrderProblem(getFirestore(), event.params.orderId);
+  await payout(event.params.orderId);
+});
+
+exports.resumePayoutOnProblemResolution = onDocumentWritten({
+  region, document: "orderProblems/{orderId}", secrets: [stripeKey], retry: true,
+}, async (event) => {
+  if (event.data?.before.data()?.status !== "OPEN" || event.data?.after.data()?.status !== "RESOLVED") return;
+  await payout(event.params.orderId);
+});
 
 function endpoint(handler, dependsOnStripe = true) {
   return onCall({ region, secrets: dependsOnStripe ? [stripeKey] : [] }, async (request) => {

@@ -15,7 +15,8 @@ enum class NotificationEventType {
   COMMANDO_ARRIVED,
   ORDER_PROBLEM,
   ORDER_FINAL_AMOUNT,
-  ORDER_PARTIAL_REFUND;
+  ORDER_PARTIAL_REFUND,
+  PAYOUT_SENT;
 
   /** Legacy ID, or the additional cancellation recipient's ID; acceptance IDs never change. */
   fun eventId(orderId: String, additionalRecipientId: String? = null): String {
@@ -64,6 +65,7 @@ data class NotificationPreferences(
         NotificationEventType.ORDER_EXPIRED,
         NotificationEventType.ORDER_FINAL_AMOUNT,
         NotificationEventType.ORDER_PARTIAL_REFUND,
+        NotificationEventType.PAYOUT_SENT,
         NotificationEventType.COMMANDO_ARRIVED,
         NotificationEventType.ORDER_CANCELLED -> orderDecisions
       }

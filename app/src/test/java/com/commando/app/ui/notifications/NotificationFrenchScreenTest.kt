@@ -211,6 +211,15 @@ class NotificationFrenchScreenTest {
     )
   }
 
+  @Test
+  fun payoutNotificationShowsItsExplanationInFrench() {
+    showEvent(
+        NotificationEventType.PAYOUT_SENT,
+        R.string.earnings_notification_title,
+        R.string.earnings_notification_body,
+    )
+  }
+
   private fun showEvent(type: NotificationEventType, title: Int, body: Int) {
     val notification = notifications.single { it.event.type == type }
     compose.setContent {

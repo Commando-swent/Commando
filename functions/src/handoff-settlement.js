@@ -2,8 +2,10 @@
 const { createHash } = require("node:crypto");
 const { FieldValue } = require("firebase-admin/firestore");
 const { frozenAgreement } = require("./order-negotiation");
-const { currency, creationRetryWindowMs, requireCondition, validDocumentId, newReservation } =
-  require("./payment-contract");
+const {
+  currency, creationRetryWindowMs, requireCondition, validDocumentId, newReservation,
+  refundStatusFromProvider,
+} = require("./payment-contract");
 const replacementWindowMs = 5 * 60 * 1000;
 
 function finalAmount(order, proposals, at) {
@@ -97,9 +99,7 @@ function createHandoffSettlement({ db, provider, now = Date.now }) {
         summary.capturedCents - summary.finalAmountCents !== op.amountCents ||
         (op.refundId && op.refundId !== refund.id)) return null;
       if (summary.status === "CONFIRMED") return summary.status;
-      const status = refund.status === "succeeded" ? "CONFIRMED" :
-        ["failed", "canceled"].includes(refund.status) ? "FAILED" :
-        ["pending", "requires_action"].includes(refund.status) ? "PENDING" : "UNCERTAIN";
+      const status = refundStatusFromProvider(refund.status);
       if (summary.status === "FAILED" && !["FAILED", "CONFIRMED"].includes(status)) return summary.status;
       if (!op.refundId) tx.update(operationDoc.ref, { refundId: refund.id });
       tx.update(summaryDoc.ref, { status, refundedCents: status === "CONFIRMED" ? refund.amount : 0,

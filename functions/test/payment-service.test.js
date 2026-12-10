@@ -467,7 +467,10 @@ test("concurrent refunds reuse one captured total and leave cancellation to its 
   assert.equal(f.refunds.size, 1);
 });
 
-for (const [providerStatus, status] of [["pending", "PENDING"], ["failed", "FAILED"], ["unknown", "UNCERTAIN"]]) {
+for (const [providerStatus, status] of [
+  ["pending", "PENDING"], ["requires_action", "PENDING"],
+  ["failed", "FAILED"], ["canceled", "FAILED"], ["unknown", "UNCERTAIN"],
+]) {
   test(`provider refund ${providerStatus} stays ${status} without finalizing cancellation`, async () => {
     const f = await capturedRefundFixture();
     f.provider.refundStatus = providerStatus;

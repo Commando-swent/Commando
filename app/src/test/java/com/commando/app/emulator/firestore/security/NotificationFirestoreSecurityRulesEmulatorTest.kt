@@ -242,7 +242,8 @@ class NotificationFirestoreSecurityRulesEmulatorTest {
                     ORDER_PROBLEM +
                     ORDER_EXPIRED +
                     ORDER_FINAL_AMOUNT +
-                    ORDER_PARTIAL_REFUND,
+                    ORDER_PARTIAL_REFUND +
+                    PAYOUT_SENT,
             NotificationPreferences(true, false) to setOf(ORDER_PLACED),
         )) {
       withClients("recipient" to true) { (client) ->

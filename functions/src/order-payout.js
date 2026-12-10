@@ -4,6 +4,22 @@ const { creationRetryWindowMs, currency, newReservation, requireCondition, valid
   require("./payment-contract");
 const { requireProblemResolved } = require("./order-problems");
 
+async function identifyCharge(provider, orderId, operation, expectedCurrency) {
+  const intent = await provider.getPayment(operation.intentId);
+  requireCondition(intent.id === operation.intentId && intent.livemode === false &&
+    intent.status === "succeeded" && intent.amount_received === operation.capturedCents &&
+    intent.currency === expectedCurrency && intent.metadata?.commandoOrderId === orderId &&
+    intent.metadata?.commandoOperationId === operation.paymentOperationId &&
+    intent.metadata?.commandoAccountId === operation.accountId && validDocumentId(intent.latest_charge),
+  "data-loss", "Stripe returned an inconsistent capture.");
+  const charge = await provider.getCharge(intent.latest_charge);
+  requireCondition(charge.id === intent.latest_charge && charge.payment_intent === intent.id &&
+    charge.livemode === false && charge.captured === true && charge.currency === expectedCurrency &&
+    charge.amount_captured === operation.capturedCents && charge.amount_refunded === operation.refundedCents,
+  "failed-precondition", "Stripe refunds have not reached the settled amount.");
+  return charge.id;
+}
+
 function createOrderPayout({ db, getProvider, now = Date.now }) {
   const ref = (collection, id) => db.collection(collection).doc(id);
 
@@ -57,22 +73,6 @@ function createOrderPayout({ db, getProvider, now = Date.now }) {
     });
   }
 
-  async function identifyCharge(provider, orderId, operation) {
-    const intent = await provider.getPayment(operation.intentId);
-    requireCondition(intent.id === operation.intentId && intent.livemode === false &&
-      intent.status === "succeeded" && intent.amount_received === operation.capturedCents &&
-      intent.currency === currency && intent.metadata?.commandoOrderId === orderId &&
-      intent.metadata?.commandoOperationId === operation.paymentOperationId &&
-      intent.metadata?.commandoAccountId === operation.accountId && validDocumentId(intent.latest_charge),
-    "data-loss", "Stripe returned an inconsistent capture.");
-    const charge = await provider.getCharge(intent.latest_charge);
-    requireCondition(charge.id === intent.latest_charge && charge.payment_intent === intent.id &&
-      charge.livemode === false && charge.captured === true && charge.currency === currency &&
-      charge.amount_captured === operation.capturedCents && charge.amount_refunded === operation.refundedCents,
-    "failed-precondition", "Stripe refunds have not reached the settled amount.");
-    return charge.id;
-  }
-
   async function reconcile(orderId, operation, transfer) {
     requireCondition(transfer?.livemode === false && transfer.currency === currency &&
       transfer.destination === operation.accountId && transfer.amount === operation.amountCents &&
@@ -104,7 +104,7 @@ function createOrderPayout({ db, getProvider, now = Date.now }) {
       const existing = await provider.findTransfer(orderId, reserved);
       if (existing) return reconcile(orderId, reserved, existing);
     }
-    const chargeId = await identifyCharge(provider, orderId, reserved);
+    const chargeId = await identifyCharge(provider, orderId, reserved, currency);
     const operation = await db.runTransaction(async (tx) => {
       const record = await tx.get(ref("stripeOrderPayouts", orderId));
       const current = record.data();

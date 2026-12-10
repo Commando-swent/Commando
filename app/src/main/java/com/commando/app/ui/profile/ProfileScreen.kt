@@ -71,6 +71,7 @@ fun ProfileScreen(
     onUsualLocation: (() -> Unit)? = null,
     onPayouts: (() -> Unit)? = null,
     onMyReviews: (() -> Unit)? = null,
+    onEarnings: (() -> Unit)? = null,
 ) {
   val settingsScroll = rememberProfileScrollState()
   val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -165,6 +166,10 @@ fun ProfileScreen(
                   R.drawable.profile_my_reviews,
                   iconTint = MaterialTheme.colorScheme.primary,
               )
+            }
+            if (onEarnings != null) {
+              HorizontalDivider()
+              ProfileMenuRow(R.string.earnings_title, onEarnings)
             }
             if (onPayouts != null) {
               HorizontalDivider()

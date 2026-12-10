@@ -29,6 +29,9 @@ import io.mockk.mockk
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -37,6 +40,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+
+private const val REFRESH = 1_000L
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ShoppingChecklistViewModelTest {
@@ -52,8 +57,16 @@ class ShoppingChecklistViewModelTest {
       Order("order", trip.id, "requester", listOf(milk), 0, OrderStatus.ACCEPTED, now)
   private val orders = FakeOrderRepository({ sessionUser }, listOf(order), tripRepository = trips)
 
-  private fun viewModel(repository: ShoppingChecklistRepository = checklist) =
-      ShoppingChecklistViewModel(orders, repository, trip.id)
+  private fun viewModel(
+      repository: ShoppingChecklistRepository = checklist,
+      orderRepository: OrderRepository = orders,
+  ) =
+      ShoppingChecklistViewModel(
+          orderRepository,
+          repository,
+          trip.id,
+          proposalRefreshMillis = REFRESH,
+      )
 
   private fun ShoppingChecklistViewModel.content() =
       uiState.value as ShoppingChecklistUiState.Content
@@ -318,5 +331,138 @@ class ShoppingChecklistViewModelTest {
     list.setPurchased(row, true)
     advanceUntilIdle()
     assertFalse(list.content().items.single().purchased)
+  }
+
+  private val bread = OrderItem("migros:bread", "Bread", 300, 1)
+  /** The same order with milk and bread, to tick bread while milk's proposal waits. */
+  private val milkAndBread =
+      FakeOrderRepository(
+          { sessionUser },
+          listOf(order.copy(items = listOf(milk, bread))),
+          tripRepository = trips,
+      )
+
+  private fun proposal(response: ReplacementResponse) =
+      ReplacementProposal(milk.productId, "Oat milk", 150, response, now)
+
+  /**
+   * Counts the list reads, to see which reloads [ShoppingChecklistViewModel.followProposals] makes.
+   */
+  private var reads = 0
+  private val counting =
+      object : ShoppingChecklistRepository by checklist {
+        override suspend fun getChecklist(tripId: String, orders: List<Order>) =
+            checklist.getChecklist(tripId, orders).also { reads++ }
+      }
+
+  @Test
+  fun anAnswerReachesTheOpenListWhichNeverShowsLoading() = runTest {
+    checklist.replacementsFor = { mapOf(milk.productId to proposal(ReplacementResponse.PENDING)) }
+    val list = viewModel()
+    list.refresh()
+    advanceUntilIdle()
+    val shown = mutableListOf<ShoppingChecklistUiState>()
+    backgroundScope.launch { list.uiState.collect { shown += it } }
+    backgroundScope.launch { list.followProposals() }
+    runCurrent()
+    // The requester accepts: the replacement becomes a row of its own that can be ticked.
+    checklist.replacementsFor = { mapOf(milk.productId to proposal(ReplacementResponse.ACCEPTED)) }
+    advanceTimeBy(REFRESH + 1)
+    runCurrent()
+    val row = list.content().items.single()
+    assertEquals("Oat milk", row.name)
+    assertTrue(row.proposals.isEmpty())
+    list.setPurchased(row, true)
+    runCurrent()
+    assertTrue(list.content().items.single().purchased)
+    assertTrue(shown.none { it == ShoppingChecklistUiState.Loading })
+  }
+
+  @Test
+  fun theOpenListReloadsOnlyWhileAProposalWaitsAndNeverOverASave() = runTest {
+    val gate = CompletableDeferred<Unit>()
+    val slowSaves =
+        object : ShoppingChecklistRepository by counting {
+          override suspend fun setPurchased(
+              tripId: String,
+              item: ShoppingChecklistItem,
+              purchased: Boolean,
+              operationId: String,
+          ): OrderResult<Map<String, Long>> {
+            gate.await()
+            return checklist.setPurchased(tripId, item, purchased, operationId)
+          }
+        }
+    val list = viewModel(slowSaves, milkAndBread)
+    list.refresh()
+    advanceUntilIdle()
+    backgroundScope.launch { list.followProposals() }
+    // Nothing waits for an answer: no reload.
+    advanceTimeBy(3 * REFRESH)
+    runCurrent()
+    assertEquals(1, reads)
+    // A proposal waits, but a save is in flight: still no reload.
+    checklist.replacementsFor = { mapOf(milk.productId to proposal(ReplacementResponse.PENDING)) }
+    list.refresh()
+    advanceTimeBy(1)
+    runCurrent()
+    assertEquals(2, reads)
+    val breadRow = list.content().items.single { it.productId == bread.productId }
+    list.setPurchased(breadRow, true)
+    advanceTimeBy(REFRESH + 1)
+    runCurrent()
+    assertEquals(2, reads)
+    gate.complete(Unit)
+    runCurrent()
+    assertTrue(list.content().items.single { it.productId == bread.productId }.purchased)
+    // Once the save is done, the waiting proposal is followed again.
+    advanceTimeBy(REFRESH)
+    runCurrent()
+    assertEquals(3, reads)
+    assertTrue(list.content().items.single { it.productId == bread.productId }.purchased)
+  }
+
+  @Test
+  fun aQuietReloadReadBeforeATickIsDroppedAndOfflineNothingReloads() = runTest {
+    val readGate = CompletableDeferred<Unit>()
+    var holdReads = false
+    val slowReads =
+        object : ShoppingChecklistRepository by checklist {
+          override suspend fun getChecklist(tripId: String, orders: List<Order>) =
+              checklist.getChecklist(tripId, orders).also {
+                reads++
+                if (holdReads) readGate.await()
+              }
+        }
+    val online = MutableStateFlow(true)
+    checklist.replacementsFor = { mapOf(milk.productId to proposal(ReplacementResponse.PENDING)) }
+    val list =
+        ShoppingChecklistViewModel(
+            milkAndBread,
+            slowReads,
+            trip.id,
+            online = online,
+            proposalRefreshMillis = REFRESH,
+        )
+    list.refresh()
+    advanceUntilIdle()
+    backgroundScope.launch { list.followProposals() }
+    holdReads = true
+    advanceTimeBy(REFRESH + 1)
+    runCurrent()
+    assertEquals(2, reads)
+    // Bread is ticked while the quiet reload holds the list as it was before the tick.
+    list.setPurchased(list.content().items.single { it.productId == bread.productId }, true)
+    runCurrent()
+    holdReads = false
+    readGate.complete(Unit)
+    runCurrent()
+    assertTrue(list.content().items.single { it.productId == bread.productId }.purchased)
+    // Offline, the open list is not read again.
+    online.value = false
+    runCurrent()
+    advanceTimeBy(3 * REFRESH)
+    runCurrent()
+    assertEquals(2, reads)
   }
 }

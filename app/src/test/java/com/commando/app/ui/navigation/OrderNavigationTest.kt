@@ -419,7 +419,7 @@ class OrderNavigationTest {
     back()
     compose.onNodeWithTag(NavigationTestTags.HOME_SCREEN).assertIsDisplayed()
     click(AppTestTags.COMMANDO_MODE)
-    compose.onNodeWithTag(AppTestTags.ORDERS_BUTTON).assertIsNotEnabled()
+    compose.onNodeWithTag(AppTestTags.ORDERS_BUTTON).assertDoesNotExist()
   }
 
   @Test

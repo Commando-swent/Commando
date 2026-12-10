@@ -1048,9 +1048,11 @@ class CommandoAppTest {
     assertAvailableTripsRestored()
     compose.onNodeWithTag(AppTestTags.TRIPS_BUTTON).assertIsSelected()
     compose.onNodeWithTag(AppTestTags.REQUESTER_MODE).assertIsSelected()
-    compose.onNodeWithTag(AppTestTags.COMMANDO_MODE).assertIsNotEnabled()
+    compose.onNodeWithTag(AppTestTags.COMMANDO_MODE).assertIsEnabled()
     click(AppTestTags.COMMANDO_MODE)
-    compose.onNodeWithTag(AppTestTags.REQUESTER_MODE).assertIsSelected()
+    assertScreen(MyTripsTestTags.SCREEN)
+    compose.onNodeWithTag(AppTestTags.COMMANDO_MODE).assertIsSelected()
+    click(AppTestTags.REQUESTER_MODE)
     assertAvailableTripsRestored()
     click(AppTestTags.TRIPS_BUTTON)
     pressBack()
@@ -1089,15 +1091,12 @@ class CommandoAppTest {
     compose.onNodeWithText(firstTrip.store.name).assertDoesNotExist()
     compose.onNodeWithTag(AppTestTags.TRIPS_BUTTON).assertIsSelected()
     compose.onNodeWithTag(AppTestTags.COMMANDO_MODE).assertIsSelected()
-    compose.onNodeWithTag(AppTestTags.REQUESTER_MODE).assertIsNotEnabled().performClick()
-    compose.onNodeWithTag(AppTestTags.COMMANDO_MODE).assertIsSelected()
-    click(AppTestTags.TRIPS_BUTTON)
-    pressBack()
-    assertScreen(NavigationTestTags.HOME_SCREEN)
-    click(AppTestTags.REQUESTER_MODE)
-    click(AppTestTags.TRIPS_BUTTON)
+    compose.onNodeWithTag(AppTestTags.REQUESTER_MODE).assertIsEnabled().performClick()
+    compose.onNodeWithTag(AppTestTags.REQUESTER_MODE).assertIsSelected()
     compose.onNodeWithTag(MyTripsTestTags.SCREEN).assertDoesNotExist()
     compose.assertTripCard(firstTrip)
+    pressBack()
+    assertScreen(NavigationTestTags.HOME_SCREEN)
   }
 
   @Test
@@ -1196,7 +1195,7 @@ class CommandoAppTest {
     compose.onNodeWithTag(AppTestTags.REQUESTER_MODE).assertIsSelected()
     click(AppTestTags.TRIPS_BUTTON)
     compose.onNodeWithTag(AppTestTags.REQUESTER_MODE).assertIsSelected()
-    compose.onNodeWithTag(AppTestTags.COMMANDO_MODE).assertIsNotEnabled()
+    compose.onNodeWithTag(AppTestTags.COMMANDO_MODE).assertIsEnabled()
   }
 
   @Test

@@ -90,6 +90,7 @@ internal fun NavGraphBuilder.ordersRoutes(
     navController: NavHostController,
     session: SessionDependencies,
     userId: String,
+    myOrders: MyOrdersViewModel,
     callbacks: OrdersRouteCallbacks,
     online: StateFlow<Boolean>,
     negotiation: OrderNegotiationIntegration? = null,
@@ -104,21 +105,10 @@ internal fun NavGraphBuilder.ordersRoutes(
       callbacks
   val orders = session.orders
   val tripRepository = session.trips
-  composable(route = CommandoScreens.MyOrders.name) { entry ->
-    val model: MyOrdersViewModel =
-        viewModel(viewModelStoreOwner = entry) {
-          MyOrdersViewModel(
-              orders.repository,
-              tripRepository,
-              userId,
-              loadImmediately = false,
-              cache = session.cache,
-              online = online,
-          )
-        }
-    RefreshOnResume(model, model::retry)
+  composable(route = CommandoScreens.MyOrders.name) {
+    RefreshMyOrdersWhileVisible(myOrders)
     MyOrdersScreen(
-        viewModel = model,
+        viewModel = myOrders,
         requesterId = userId,
         onOrderClick = navController::openOrderDetails,
         onBrowseTrips = onBrowseTrips,
@@ -465,7 +455,7 @@ private fun NavGraphBuilder.checkoutRoute(
 }
 
 /** My Orders and Incoming Orders open the same details page without stacking copies of it. */
-private fun NavHostController.openOrderDetails(orderId: String) {
+internal fun NavHostController.openOrderDetails(orderId: String) {
   navigate(CommandoScreens.orderDetailsRoute(orderId)) { launchSingleTop = true }
 }
 
@@ -559,4 +549,16 @@ private fun NegotiationEntry(
               { _, _ -> model.checkout() }
           else null,
   )
+}
+
+/**
+ * Refreshes the shared order list on return and after connectivity changes on the visible route.
+ */
+@Composable
+internal fun RefreshMyOrdersWhileVisible(model: MyOrdersViewModel) {
+  val owner = LocalLifecycleOwner.current
+  RefreshOnResume(model, model::retry)
+  LaunchedEffect(owner, model) {
+    owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { model.observeConnectivity() }
+  }
 }

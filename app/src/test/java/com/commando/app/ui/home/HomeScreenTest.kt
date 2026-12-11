@@ -6,17 +6,27 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import com.commando.app.R
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.model.Order
+import com.commando.app.model.OrderStatus
 import com.commando.app.ui.navigation.AppMode
 import com.commando.app.ui.navigation.AppScaffold
 import com.commando.app.ui.navigation.CommandoScreens
+import com.commando.app.ui.orders.MyOrderRow
+import com.commando.app.ui.orders.MyOrdersUiState
 import com.commando.app.ui.theme.CommandoTheme
 import java.io.File
+import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -82,6 +92,124 @@ class HomeScreenTest {
     compose.setContent { CommandoTheme { HomeScreen(AppMode.Requester) } }
     compose.onNodeWithTag(HomeTestTags.TRIP_ACTION).assertIsNotEnabled()
   }
+
+  @Test
+  fun requesterCanOpenTheReadyOrderAndSeeOtherActiveOrders() {
+    val order =
+        Order("pending", "trip", "requester", emptyList(), 0, OrderStatus.PENDING, Instant.EPOCH)
+    val ready = order.copy(id = "ready", status = OrderStatus.READY_FOR_HANDOFF)
+    val delivered =
+        order.copy(
+            id = "delivered",
+            status = OrderStatus.DELIVERED,
+            createdAt = Instant.EPOCH.plusSeconds(60),
+        )
+    var opened = ""
+    var openedAll = 0
+    compose.setContent {
+      CommandoTheme {
+        AppScaffold(
+            CommandoScreens.Home,
+            AppMode.Requester,
+            {},
+            {},
+            {},
+            onOrders = {},
+        ) { padding ->
+          HomeScreen(
+              AppMode.Requester,
+              modifier = Modifier.padding(padding),
+              onFindTrip = {},
+              requesterOrders =
+                  MyOrdersUiState.Content(
+                      listOf(order, delivered, ready).map { MyOrderRow(it, null) }
+                  ),
+              onViewOrder = { opened = it },
+              onViewAllOrders = { openedAll++ },
+          )
+        }
+      }
+    }
+    text(R.string.home_current_order).assertIsDisplayed()
+    saveScreenshot("requester-current-order")
+    text(R.string.order_details_ready_for_handoff).assertIsDisplayed()
+    text(R.string.notifications_view_order).performClick()
+    text(R.string.my_orders_title).performClick()
+    compose.runOnIdle {
+      assertEquals(ready.id, opened)
+      assertEquals(1, openedAll)
+    }
+  }
+
+  @Test
+  fun cachedHistoryWithoutAnActiveOrderKeepsTripDiscovery() {
+    val delivered =
+        Order(
+            "delivered",
+            "trip",
+            "requester",
+            emptyList(),
+            0,
+            OrderStatus.DELIVERED,
+            Instant.EPOCH,
+        )
+    showRequesterFallback(
+        MyOrdersUiState.Content(listOf(MyOrderRow(delivered, null)), confirmedAt = Instant.EPOCH)
+    )
+    saveScreenshot("requester-cached-history")
+  }
+
+  @Test
+  fun loadingOrdersKeepsTripDiscoveryAvailable() {
+    showRequesterFallback(MyOrdersUiState.Loading)
+    text(R.string.my_orders_loading).performScrollTo().assertIsDisplayed()
+  }
+
+  @Test
+  fun orderLoadFailureKeepsTripDiscoveryAvailableAndRetries() {
+    var retries = 0
+    showRequesterFallback(MyOrdersUiState.Error(OrderError.NetworkError)) { retries++ }
+    text(R.string.my_orders_error).performScrollTo().assertIsDisplayed()
+    saveScreenshot("requester-order-error")
+    text(R.string.trips_retry).performScrollTo().performClick()
+    compose.runOnIdle { assertEquals(1, retries) }
+  }
+
+  @Test
+  fun offlineWithoutSavedOrdersKeepsTripDiscoveryAvailable() {
+    showRequesterFallback(MyOrdersUiState.OfflineUnavailable)
+    text(R.string.offline_no_copy).performScrollTo().assertIsDisplayed()
+  }
+
+  private fun showRequesterFallback(state: MyOrdersUiState, retry: () -> Unit = {}) {
+    var searches = 0
+    compose.setContent {
+      CommandoTheme {
+        AppScaffold(
+            CommandoScreens.Home,
+            AppMode.Requester,
+            onSwitchMode = {},
+            onHome = {},
+            onProfile = {},
+            onOrders = {},
+        ) { padding ->
+          HomeScreen(
+              mode = AppMode.Requester,
+              modifier = Modifier.padding(padding),
+              requesterOrders = state,
+              onFindTrip = { searches++ },
+              onRetryOrders = retry,
+          )
+        }
+      }
+    }
+    text(R.string.home_current_order).assertDoesNotExist()
+    text(R.string.home_requester_title).assertIsDisplayed()
+    compose.onNodeWithTag(HomeTestTags.TRIP_ACTION).performScrollTo().performClick()
+    compose.runOnIdle { assertEquals(1, searches) }
+  }
+
+  private fun text(id: Int) = compose.onNodeWithText(compose.activity.getString(id))
 
   private fun saveScreenshot(name: String) {
     val image = compose.onRoot().captureToImage().asAndroidBitmap()

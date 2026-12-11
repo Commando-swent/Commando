@@ -99,6 +99,23 @@ class MyOrdersViewModelTest {
       (state as MyOrdersUiState.Content).rows.map { it.order.id }
 
   @Test
+  fun activeOrdersPrioritizeStatusAndSortNewestFirstWithinEachStatus() {
+    val pendingNew = aliceNew.copy(id = "pending-new", createdAt = now.plusSeconds(180))
+    val pendingOld = aliceOld.copy(id = "pending-old")
+    val acceptedOld = aliceOld.copy(id = "accepted-old", status = OrderStatus.ACCEPTED)
+    val acceptedNew = aliceNew.copy(id = "accepted-new", status = OrderStatus.ACCEPTED)
+    val ready = aliceOld.copy(id = "ready", status = OrderStatus.READY_FOR_HANDOFF)
+    val delivered = pendingNew.copy(id = "delivered", status = OrderStatus.DELIVERED)
+    val rows = listOf(acceptedOld, pendingOld, pendingNew, delivered, ready, acceptedNew)
+    val state = MyOrdersUiState.Content(rows.map { MyOrderRow(it, trip) })
+
+    assertEquals(
+        listOf(ready, acceptedNew, acceptedOld, pendingNew, pendingOld).map(Order::id),
+        state.activeOrders.map { it.order.id },
+    )
+  }
+
+  @Test
   fun historyRefreshDropsDetailsOfAnOrderRemovedFromTheServerList() = runTest {
     val cache = com.commando.app.data.cache.SessionCache { sessionUser }
     cache.put(historyKey("alice"), listOf(MyOrderRow(aliceNew, trip)))

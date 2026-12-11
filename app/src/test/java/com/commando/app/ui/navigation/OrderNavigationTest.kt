@@ -427,7 +427,7 @@ class OrderNavigationTest {
   }
 
   @Test
-  fun ordersLoadOnceOnEntryAndRefreshOnceOnReturn() {
+  fun ordersRefreshOnHomeMyOrdersAndReturnFromDetails() {
     var reads = 0
     decorate = { delegate ->
       object : OrderRepository by delegate {
@@ -440,12 +440,12 @@ class OrderNavigationTest {
     show()
     click(AppTestTags.ORDERS_BUTTON)
     card().assertIsDisplayed()
-    compose.runOnIdle { assertEquals(1, reads) }
+    compose.runOnIdle { assertEquals(2, reads) }
     card().performClick()
     compose.onNodeWithText("Order details").assertIsDisplayed()
     back()
     card().assertIsDisplayed()
-    compose.runOnIdle { assertEquals(2, reads) }
+    compose.runOnIdle { assertEquals(3, reads) }
   }
 
   @Test

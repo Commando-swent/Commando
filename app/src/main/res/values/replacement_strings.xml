@@ -22,7 +22,7 @@
     <string name="replacement_cancel">Cancel</string>
     <string name="replacement_send_failed">The proposal could not be sent. Try again.</string>
     <string name="replacement_proposed">Proposed: %1$s, %2$s</string>
-    <string name="replacement_waiting">Waiting for the answer. The order stays on your list with its status.</string>
+    <string name="replacement_sent_hint">Proposal sent. The answer or the expiry shows on your shopping list.</string>
     <string name="replacement_already_sent">A replacement was already proposed for this order.</string>
     <plurals name="replacement_status_pending">
         <item quantity="one">%1$s at %2$s ×%3$d proposed: waiting for the answer, do not buy yet.</item>

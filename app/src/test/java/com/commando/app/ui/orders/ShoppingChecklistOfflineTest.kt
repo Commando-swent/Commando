@@ -139,6 +139,24 @@ class ShoppingChecklistOfflineTest {
   }
 
   @Test
+  fun anOfflineUntickAfterAnOnlineTickIsSentOnReconnect() = runTest {
+    server.now = now
+    val viewModel = model()
+    viewModel.setPurchased(viewModel.row(milk), true)
+    advanceUntilIdle()
+    // The save's time stays on the server: the shown copy keeps the time of the last read.
+    goOffline()
+    viewModel.setPurchased(viewModel.row(milk), false)
+
+    online.value = true
+    advanceUntilIdle()
+    assertEquals(listOf(milk.productId to true, milk.productId to false), sent)
+    assertEquals(emptySet<String>(), viewModel.content().overridden)
+    assertFalse(viewModel.row(milk).purchased)
+    assertFalse(serverPurchased(milk))
+  }
+
+  @Test
   fun leavingTheScreenKeepsThePendingTickAndTogglingBackDropsIt() = runTest {
     model()
     goOffline()

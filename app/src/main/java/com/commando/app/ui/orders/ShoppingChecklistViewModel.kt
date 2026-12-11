@@ -419,8 +419,16 @@ internal fun checklistCopyKey(tripId: String) =
 internal fun checklistPendingKey(tripId: String) =
     SessionCache.key<Map<String, PendingTick>>("shopping-checklist-pending/$tripId")
 
-/** The row as a tick saves it: its lines and quantities, without the lines it does not buy. */
-private fun ShoppingChecklistItem.tickData() = copy(proposals = emptyList(), skipped = emptyList())
+/**
+ * The row as a tick saves it: its lines, quantities and versions, without the lines it does not buy
+ * nor the save times, which a save of this app leaves unknown until the next read.
+ */
+private fun ShoppingChecklistItem.tickData() =
+    copy(
+        proposals = emptyList(),
+        skipped = emptyList(),
+        lines = lines.map { it.copy(updatedAt = null) },
+    )
 
 /** This row with every line [purchased], and the [versions] the server returned, if any. */
 private fun ShoppingChecklistItem.withPurchased(

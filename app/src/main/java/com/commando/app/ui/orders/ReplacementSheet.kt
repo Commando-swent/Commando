@@ -229,7 +229,7 @@ private fun ReplacementLineSection(
                   ),
                   style = MaterialTheme.typography.titleSmall,
               )
-              Text(stringResource(R.string.replacement_waiting), color = colors.onSurfaceVariant)
+              Text(stringResource(R.string.replacement_sent_hint), color = colors.onSurfaceVariant)
             } else {
               Text(
                   stringResource(R.string.replacement_already_sent),

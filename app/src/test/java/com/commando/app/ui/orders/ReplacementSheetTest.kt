@@ -99,7 +99,7 @@ class ReplacementSheetTest {
     compose.onNodeWithText("A replacement was already proposed for this order.").assertExists()
     compose.onNodeWithText("Proposed: Oat milk, CHF 2.00").assertExists()
     compose
-        .onNodeWithText("Waiting for the answer. The order stays on your list with its status.")
+        .onNodeWithText("Proposal sent. The answer or the expiry shows on your shopping list.")
         .assertExists()
     tag(ReplacementTestTags.PROPOSE + 0).performScrollTo().performClick()
     compose.runOnIdle { assertEquals(listOf("propose o1"), calls) }

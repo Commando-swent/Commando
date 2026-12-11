@@ -206,7 +206,9 @@ Per-order-line progress is written only by `setShoppingChecklistPurchased`:
   globally unique `<storeId>:<productId>` order snapshot ID. It stores `productId`, derived `storeId`,
   server `updatedAt`, and `lines`, a map keyed by lowercase SHA-256 of `orderId + "/" + productId`.
   Each line has immutable `orderId`, boolean `purchased`, positive integer `version`, stable
-  `lastOperationId` and server `updatedAt`. Absence means unpurchased version zero.
+  `lastOperationId` and server `updatedAt`. Absence means unpurchased version zero. A line whose
+  replacement was accepted keeps its key; the app shows it unpurchased while its `updatedAt` is not
+  after the proposal's `proposedAt`, so a tick of the original product never buys the replacement.
 - `shoppingChecklists/{tripId}/operations/{operationId}` is an immutable backend-only receipt with
   `actorId`, `itemKey`, sorted `lineKeys`, boolean `purchased`, `expectedVersions`, `resultVersions` (by order ID)
   and server `createdAt`.
@@ -343,20 +345,26 @@ order status.
 - `replacementProposals/{key}`: the Commando's replacement for an unavailable item, with `name`
   (non-blank, at most 100 UTF-16 code units, `MAX_REPLACEMENT_NAME_LENGTH`), `unitPriceCents`
   (>= 0), `response: "PENDING"` and a server `proposedAt`. The trip owner writes it while the
-  order is `ACCEPTED`, in one batch with `productPhotos/REPLACEMENT_{key}`, and only if the item is
-  not `SKIP` (no saved preference means "Ask me"). There is one proposal per item; nobody deletes
-  it.
+  order is `ACCEPTED`, together with `productPhotos/REPLACEMENT_{key}`, and only if the item is
+  not `SKIP` (no saved preference means "Ask me"). The app sends both in one transaction that reads
+  the order first, so a send made offline fails instead of being queued and replayed later. There
+  is one proposal per item; nobody deletes it.
 - Only the requester answers a proposal: `response` becomes `ACCEPTED` or `DECLINED` with a server
   `respondedAt`, once, while the order is `ACCEPTED` and before `proposedAt` plus 5 minutes
   (`REPLACEMENT_ANSWER_WINDOW_MINUTES`, mirrored in the rules). The first answer wins. `EXPIRED` is
   never stored: the app derives it from `proposedAt`, and the rules refuse a late answer by server
   time. Without an answer the item is skipped.
+- `skippedItems/{key}`: a "Skip it" item the Commando confirmed not buying, with `productId` and a
+  server `skippedAt`. Only the trip owner creates it, once, while the order is `ACCEPTED` and not
+  settled, and only if the requester's saved preference is `SKIP`; nobody changes or deletes it.
+  The app sends it in one transaction, never queued offline. The shopping callable refuses to tick
+  a skipped line, and the handoff settlement does not charge it.
 - An answer never changes the order's `items` or `totalCents` (handoff needs
   `payment.amountCents == totalCents`). The proposal keeps the replacement's `unitPriceCents`; the
   price difference is paid or refunded at checkout, in a separate payment issue.
 
-Like the order itself, which clients cannot delete, preferences, photos and proposals are kept
-after the order ends. Deleting order data, photos included, belongs to a separate retention issue.
+Like the order itself, which clients cannot delete, preferences, photos, proposals and skips are
+kept after the order ends. Deleting order data, photos included, belongs to a separate retention issue.
 
 The rules are not live until they are deployed.
 

@@ -1,6 +1,7 @@
 package com.commando.app.data.repository.orders
 
-// AI assistance: Claude Code; OpenAI Codex (#593 paid, store-grouped checklist).
+// AI assistance: Claude Code; OpenAI Codex (#593 paid, store-grouped checklist); Claude Code
+// (confirmed skips, #655).
 import com.commando.app.data.repository.common.FirestoreFailure
 import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.common.isDocumentId
@@ -18,6 +19,7 @@ import com.commando.app.model.ShoppingChecklistItem
 import com.commando.app.model.ShoppingChecklistLine
 import com.commando.app.model.buildShoppingChecklist
 import com.commando.app.model.lineIdentity
+import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
@@ -26,6 +28,7 @@ import com.google.firebase.functions.FirebaseFunctionsException
 import java.io.IOException
 import java.security.MessageDigest
 import java.time.Clock
+import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -122,7 +125,17 @@ class ShoppingChecklistRepositoryFirestore(
             // An unreadable proposal fails the load: dropping it shows a line the callable refuses.
             .map { it.toReplacementProposal() ?: throw PaymentFailure(PaymentError.INVALID_DATA) }
             .associateBy { it.productId }
-    return PaidShoppingOrder(order, payment, replacements)
+    val skipped =
+        db.collection("orders")
+            .document(order.id)
+            .collection("skippedItems")
+            .get(Source.SERVER)
+            .await()
+            .documents
+            // As for proposals, an unreadable skip fails the load.
+            .map { it.getString("productId") ?: throw PaymentFailure(PaymentError.INVALID_DATA) }
+            .toSet()
+    return PaidShoppingOrder(order, payment, replacements, skipped)
   }
 
   private suspend fun readProgress(
@@ -145,8 +158,12 @@ class ShoppingChecklistRepositoryFirestore(
               val version =
                   (fields["version"] as? Number)?.toLong()?.takeIf { it > 0 }
                       ?: return@mapNotNull null
+              val updatedAt =
+                  (fields["updatedAt"] as? Timestamp)?.let {
+                    Instant.ofEpochSecond(it.seconds, it.nanoseconds.toLong())
+                  }
               lineIdentity(orderId, productId) to
-                  ShoppingChecklistLine(orderId, quantity = 0, purchased, version)
+                  ShoppingChecklistLine(orderId, quantity = 0, purchased, version, updatedAt)
             }
             .toMap()
     return productId to lines

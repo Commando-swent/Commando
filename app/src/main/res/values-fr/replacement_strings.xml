@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="replacement_unavailable_action">Indisponible ?</string>
+    <string name="replacement_unavailable_description">Signaler %1$s comme indisponible</string>
+    <string name="replacement_sheet_title">%1$s est indisponible</string>
+    <string name="replacement_sheet_subtitle">Chaque demandeur a fait son choix. Proposez un remplacement à ceux qui veulent être consultés.</string>
+    <string name="replacement_loading">Chargement des commandes…</string>
+    <string name="replacement_error">Les commandes n’ont pas pu être chargées.</string>
+    <string name="replacement_order">Commande %1$d · %2$d à acheter</string>
+    <string name="replacement_choice">Choix : %1$s</string>
+    <string name="replacement_skip_hint">N’achetez pas de remplacement.</string>
+    <string name="replacement_skip_confirm">Confirmer qu’il n’est pas acheté</string>
+    <string name="replacement_skipped">Sauté : pas acheté, et le demandeur ne le paie pas.</string>
+    <string name="replacement_skip_failed">L’article sauté n’a pas pu être enregistré. Réessayez.</string>
+    <string name="replacement_reference_photo">Photo de référence du demandeur</string>
+    <string name="replacement_propose">Proposer un remplacement</string>
+    <string name="replacement_photo_label">Photo du remplacement · obligatoire</string>
+    <string name="replacement_name">Nom du remplacement</string>
+    <string name="replacement_price">Prix unitaire (CHF)</string>
+    <string name="replacement_price_limit">Au plus %1$s, le prix payé</string>
+    <string name="replacement_send">Envoyer la proposition</string>
+    <string name="replacement_cancel">Annuler</string>
+    <string name="replacement_send_failed">La proposition n’a pas pu être envoyée. Réessayez.</string>
+    <string name="replacement_proposed">Proposé : %1$s, %2$s</string>
+    <string name="replacement_sent_hint">Proposition envoyée. La réponse ou l’expiration s’affiche dans votre liste de courses.</string>
+    <string name="replacement_already_sent">Un remplacement a déjà été proposé pour cette commande.</string>
+    <plurals name="replacement_status_pending">
+        <item quantity="one">%1$s à %2$s ×%3$d proposé : en attente de la réponse, ne l’achetez pas encore.</item>
+        <item quantity="many">%1$s à %2$s ×%3$d proposé : en attente de la réponse, ne l’achetez pas encore.</item>
+        <item quantity="other">%1$s à %2$s ×%3$d proposé : en attente de la réponse, ne l’achetez pas encore.</item>
+    </plurals>
+    <plurals name="replacement_status_declined">
+        <item quantity="one">%1$s à %2$s ×%3$d refusé : ne l’achetez pas.</item>
+        <item quantity="many">%1$s à %2$s ×%3$d refusé : ne l’achetez pas.</item>
+        <item quantity="other">%1$s à %2$s ×%3$d refusé : ne l’achetez pas.</item>
+    </plurals>
+    <plurals name="replacement_status_expired">
+        <item quantity="one">%1$s à %2$s ×%3$d : pas de réponse à temps, ne l’achetez pas.</item>
+        <item quantity="many">%1$s à %2$s ×%3$d : pas de réponse à temps, ne l’achetez pas.</item>
+        <item quantity="other">%1$s à %2$s ×%3$d : pas de réponse à temps, ne l’achetez pas.</item>
+    </plurals>
+    <plurals name="replacement_status_skipped">
+        <item quantity="one">Sauté ×%1$d : ne l’achetez pas. Le demandeur ne le paie pas.</item>
+        <item quantity="many">Sautés ×%1$d : ne les achetez pas. Le demandeur ne les paie pas.</item>
+        <item quantity="other">Sautés ×%1$d : ne les achetez pas. Le demandeur ne les paie pas.</item>
+    </plurals>
+</resources>

@@ -1,6 +1,7 @@
 package com.commando.app.data.repository.orders
 
-// AI assistance: Claude Code; OpenAI Codex (#593 paid, store-grouped checklist).
+// AI assistance: Claude Code; OpenAI Codex (#593 paid, store-grouped checklist); Claude Code
+// (confirmed skips, #655).
 import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.common.isDocumentId
 import com.commando.app.model.Order
@@ -43,11 +44,15 @@ class FakeShoppingChecklistRepository(private val currentUserId: () -> String?) 
     )
   }
   var replacementsFor: (Order) -> Map<String, ReplacementProposal> = { emptyMap() }
+  /** Product IDs of [Order]'s confirmed skips, as `orders/{id}/skippedItems` holds them. */
+  var skippedFor: (Order) -> Set<String> = { emptySet() }
 
   override suspend fun getChecklist(tripId: String, orders: List<Order>) =
       withSession(tripId) { key ->
         val paid = orders.mapNotNull { order ->
-          paymentFor(order)?.let { PaidShoppingOrder(order, it, replacementsFor(order)) }
+          paymentFor(order)?.let {
+            PaidShoppingOrder(order, it, replacementsFor(order), skippedFor(order))
+          }
         }
         RepositoryResult.Success(buildShoppingChecklist(tripId, paid, progress[key].orEmpty(), now))
       }
@@ -82,7 +87,7 @@ class FakeShoppingChecklistRepository(private val currentUserId: () -> String?) 
             item.lines.associate { line ->
               val version = line.version + 1
               product[lineIdentity(line.orderId, item.productId)] =
-                  line.copy(purchased = purchased, version = version)
+                  line.copy(purchased = purchased, version = version, updatedAt = now)
               line.orderId to version
             }
         receipts[receiptKey] = Receipt(purchased, payload, result)

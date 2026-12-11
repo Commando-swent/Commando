@@ -1,6 +1,6 @@
 package com.commando.app.ui.orders
 
-// AI assistance: Claude Code.
+// AI assistance: Claude Code; confirmed skips (#655).
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.commando.app.data.repository.common.RepositoryResult
@@ -26,6 +26,8 @@ import kotlinx.coroutines.launch
  * One order of the unavailable checklist item, as the Commando sees it: the requester's
  * [preference] and [referencePhoto]. [replacementSent] is true once a replacement exists for it
  * (only one is allowed); [proposedName] and [proposedPriceCents] are set when this sheet sent it.
+ * For a "Skip it" line, [skipped] is true once the Commando confirmed not buying it, with the
+ * [skipping] progress and the last [skipError].
  */
 data class ReplacementLine(
     val orderId: String,
@@ -35,6 +37,9 @@ data class ReplacementLine(
     val replacementSent: Boolean = false,
     val proposedName: String? = null,
     val proposedPriceCents: Int? = null,
+    val skipped: Boolean = false,
+    val skipping: Boolean = false,
+    val skipError: OrderError? = null,
 )
 
 /**
@@ -64,6 +69,10 @@ data class ReplacementSheetState(
     val form: ReplacementForm? = null,
 )
 
+/** True while a proposal or a skip of the sheet is being saved; the sheet then stays open. */
+val ReplacementSheetState.saving: Boolean
+  get() = form?.sending == true || lines.any { it.skipping }
+
 /**
  * True when the loaded sheet has a line for [orderId] whose requester chose "Ask me" and that has
  * no replacement yet, so a proposal can be written for it.
@@ -88,10 +97,11 @@ fun ReplacementForm.sendablePriceCents(paidUnitPriceCents: Int): Int? {
 }
 
 /**
- * Lets the trip owner mark a shopping checklist item as unavailable and propose a replacement to
- * each of its orders that asked to be asked first (#655). [repository] is resolved only when a
- * sheet opens; [encodePhoto] turns a picked photo into a stored JPEG and throws when it cannot.
- * Opening or closing a sheet drops the late results of the previous one.
+ * Lets the trip owner mark a shopping checklist item as unavailable, propose a replacement to each
+ * of its orders that asked to be asked first, and confirm not buying it for those that chose "Skip
+ * it", so they are not charged for it (#655). [repository] is resolved only when a sheet opens;
+ * [encodePhoto] turns a picked photo into a stored JPEG and throws when it cannot. Opening or
+ * closing a sheet drops the late results of the previous one.
  */
 class ReplacementProposalViewModel(
     private val repository: Lazy<SubstitutionRepository>,
@@ -137,11 +147,16 @@ class ReplacementProposalViewModel(
     state.value?.let { open(it.item) }
   }
 
-  /** Closes the sheet and drops its pending results. */
-  fun close() {
+  /**
+   * Closes the sheet and drops its pending results, and returns true. While it is [saving], the
+   * sheet stays open so the Commando sees the result, and this returns false.
+   */
+  fun close(): Boolean {
+    if (state.value?.saving == true) return false
     sheetRequest++
     photoRequest++
     state.value = null
+    return true
   }
 
   /**
@@ -236,6 +251,42 @@ class ReplacementProposalViewModel(
             }
         is RepositoryResult.Error -> updateForm { it.copy(sending = false, error = result.error) }
       }
+    }
+  }
+
+  /**
+   * Records that the "Skip it" line of [orderId] is not bought. Ignored for another line, or while
+   * it is being saved; a failure keeps the button so the Commando can retry.
+   */
+  fun confirmSkip(orderId: String) {
+    val sheet = state.value ?: return
+    val line =
+        sheet.lines
+            .firstOrNull { it.orderId == orderId }
+            ?.takeIf {
+              !sheet.loading &&
+                  it.preference == SubstitutionPreference.SKIP &&
+                  !it.skipped &&
+                  !it.skipping
+            } ?: return
+    val request = sheetRequest
+    updateLine(line.orderId) { it.copy(skipping = true, skipError = null) }
+    viewModelScope.launch {
+      val result = repository.value.skipItem(orderId, sheet.item.productId)
+      if (request != sheetRequest) return@launch
+      updateLine(orderId) {
+        it.copy(
+            skipping = false,
+            skipped = result is RepositoryResult.Success,
+            skipError = (result as? RepositoryResult.Error)?.error,
+        )
+      }
+    }
+  }
+
+  private fun updateLine(orderId: String, change: (ReplacementLine) -> ReplacementLine) {
+    state.update { sheet ->
+      sheet?.copy(lines = sheet.lines.map { if (it.orderId == orderId) change(it) else it })
     }
   }
 

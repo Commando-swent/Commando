@@ -1,6 +1,7 @@
 package com.commando.app.model
 
 // AI assistance: OpenAI Codex. #593 paid, multi-store and item-outcome regressions.
+// AI assistance: Claude Code; confirmed skips (#655).
 import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -24,6 +25,7 @@ class ShoppingChecklistTest {
       provider: String? = "stripe",
       final: Long? = null,
       replacements: Map<String, ReplacementProposal> = emptyMap(),
+      skipped: Set<String> = emptySet(),
   ) =
       PaidShoppingOrder(
           order,
@@ -38,6 +40,7 @@ class ShoppingChecklistTest {
               final,
           ),
           replacements,
+          skipped,
       )
 
   private fun build(
@@ -119,7 +122,7 @@ class ShoppingChecklistTest {
   }
 
   @Test
-  fun acceptedReplacementUsesItsNameAndPriceWhileSkippedItemsDisappear() {
+  fun acceptedReplacementUsesItsNameAndPriceWhileOtherProposalsStayNotBought() {
     val result =
         build(
             swapped("accepted", ReplacementResponse.ACCEPTED),
@@ -128,10 +131,94 @@ class ShoppingChecklistTest {
             swapped("pending", ReplacementResponse.PENDING),
         )
 
-    val item = result.items.single()
-    assertEquals("Oat drink", item.name)
-    assertEquals(120, item.unitPriceCents)
-    assertEquals(listOf("accepted"), item.lines.map { it.orderId })
+    val (milkRow, oat) = result.items
+    assertEquals("Oat drink", oat.name)
+    assertEquals(120, oat.unitPriceCents)
+    assertEquals(listOf("accepted"), oat.lines.map { it.orderId })
+    // The other lines stay on Milk's row (#655), with nothing left to buy there.
+    assertEquals("Milk", milkRow.name)
+    assertTrue(milkRow.lines.isEmpty())
+    assertEquals(0, milkRow.requiredQuantity)
+    assertFalse(milkRow.purchased)
+    assertEquals(
+        listOf(
+            "declined" to ReplacementStatus.DECLINED,
+            "expired" to ReplacementStatus.EXPIRED,
+            "pending" to ReplacementStatus.PENDING,
+        ),
+        milkRow.proposals.map { it.orderId to it.status },
+    )
+    assertEquals(listOf(2, 2, 2), milkRow.proposals.map { it.quantity })
+  }
+
+  @Test
+  fun aTickSavedBeforeTheProposalDoesNotBuyTheAcceptedReplacement() {
+    fun line(orderId: String, savedAt: Instant) =
+        lineIdentity(orderId, milk.productId) to
+            ShoppingChecklistLine(orderId, 2, purchased = true, version = 3, updatedAt = savedAt)
+    val result =
+        build(
+            swapped("before", ReplacementResponse.ACCEPTED),
+            swapped("after", ReplacementResponse.ACCEPTED),
+            swapped("unknown", ReplacementResponse.ACCEPTED),
+            progress =
+                mapOf(
+                    milk.productId to
+                        mapOf(
+                            line("before", now.minusSeconds(60)),
+                            line("after", now.plusSeconds(60)),
+                            lineIdentity("unknown", milk.productId) to
+                                ShoppingChecklistLine("unknown", 2, purchased = true, version = 1),
+                        )
+                ),
+        )
+
+    val oat = result.items.single()
+    // Milk ticked before the oat drink was proposed: the oat drink is still to buy, and its next
+    // tick names the stored version.
+    assertEquals(
+        listOf("after" to true, "before" to false, "unknown" to false),
+        oat.lines.map { it.orderId to it.purchased },
+    )
+    assertEquals(listOf(3L, 3L, 1L), oat.lines.map { it.version })
+    assertEquals(2L, oat.purchasedQuantity)
+    assertFalse(oat.purchased)
+  }
+
+  @Test
+  fun proposedLineSharesItsRowWithTheLinesStillToBuy() {
+    val row =
+        build(paid(order("plain", milk)), swapped("pending", ReplacementResponse.PENDING))
+            .items
+            .single()
+    assertEquals(listOf("plain"), row.lines.map { it.orderId })
+    assertEquals(2, row.requiredQuantity)
+    assertEquals(listOf("pending"), row.proposals.map { it.orderId })
+  }
+
+  @Test
+  fun confirmedSkipStaysOnItsRowAsNotBoughtAndWinsOverAProposal() {
+    val proposed = swapped("both", ReplacementResponse.PENDING)
+    val row =
+        build(
+                paid(order("plain", milk)),
+                paid(order("skipped", milk.copy(quantity = 3)), skipped = setOf(milk.productId)),
+                proposed.copy(skipped = setOf(milk.productId)),
+            )
+            .items
+            .single()
+    assertEquals(listOf("plain"), row.lines.map { it.orderId })
+    assertEquals(2L, row.requiredQuantity)
+    assertEquals(
+        listOf(ShoppingChecklistSkip("both", 2), ShoppingChecklistSkip("skipped", 3)),
+        row.skipped,
+    )
+    assertTrue(row.proposals.isEmpty())
+    // A row with only skipped lines has nothing to buy.
+    val onlySkipped =
+        build(paid(order("skipped", milk), skipped = setOf(milk.productId))).items.single()
+    assertTrue(onlySkipped.lines.isEmpty())
+    assertFalse(onlySkipped.purchased)
   }
 
   @Test

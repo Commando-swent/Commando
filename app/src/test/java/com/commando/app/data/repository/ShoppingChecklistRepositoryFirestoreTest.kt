@@ -1,6 +1,7 @@
 package com.commando.app.data.repository
 
-// AI assistance: Claude Code. #593 decoding, callable payload and failure mapping regressions.
+// AI assistance: Claude Code. #593 decoding, callable payload and failure mapping regressions;
+// confirmed skips (#655).
 import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.data.repository.orders.ShoppingChecklistRepositoryFirestore
@@ -9,6 +10,7 @@ import com.commando.app.model.OrderItem
 import com.commando.app.model.OrderStatus
 import com.commando.app.model.ShoppingChecklistItem
 import com.commando.app.model.ShoppingChecklistLine
+import com.commando.app.model.ShoppingChecklistSkip
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
@@ -81,6 +83,7 @@ class ShoppingChecklistRepositoryFirestoreTest {
       status: String = "CONFIRMED",
       settlement: Map<String, Any?>? = null,
       proposals: List<DocumentSnapshot> = emptyList(),
+      skipped: List<DocumentSnapshot> = emptyList(),
   ) {
     stubDocument(
         "payments",
@@ -102,6 +105,13 @@ class ShoppingChecklistRepositoryFirestoreTest {
           .collection("replacementProposals")
           .get(Source.SERVER)
     } returns Tasks.forResult(query(*proposals.toTypedArray()))
+    every {
+      firestore
+          .collection("orders")
+          .document(order.id)
+          .collection("skippedItems")
+          .get(Source.SERVER)
+    } returns Tasks.forResult(query(*skipped.toTypedArray()))
   }
 
   private fun groups() =
@@ -111,9 +121,20 @@ class ShoppingChecklistRepositoryFirestoreTest {
     every { groups().get(Source.SERVER) } returns Tasks.forResult(query(*groups))
   }
 
-  private fun line(orderId: String, productId: String, purchased: Boolean, version: Any?) =
+  private fun line(
+      orderId: String,
+      productId: String,
+      purchased: Boolean,
+      version: Any?,
+      updatedAt: Any? = null,
+  ) =
       "$orderId/$productId" to
-          mapOf("orderId" to orderId, "purchased" to purchased, "version" to version)
+          mapOf(
+              "orderId" to orderId,
+              "purchased" to purchased,
+              "version" to version,
+              "updatedAt" to updatedAt,
+          )
 
   private fun group(productId: String, lines: Any?) =
       snapshot(productId, mapOf("productId" to productId, "lines" to lines))
@@ -160,7 +181,7 @@ class ShoppingChecklistRepositoryFirestoreTest {
         group(
             "migros:milk",
             mapOf(
-                line("a", "migros:milk", true, 3L),
+                line("a", "migros:milk", true, 3L, Timestamp(now)),
                 "x" to emptyMap<String, Any>(),
                 "notAMap" to "value",
                 "z" to mapOf("orderId" to "z", "version" to 1L),
@@ -192,7 +213,7 @@ class ShoppingChecklistRepositoryFirestoreTest {
     assertEquals(listOf("Milk", "Rye bread"), checklist.items.map { it.name }.sorted())
     val milkRow = checklist.items.single { it.productId == "migros:milk" }
     assertEquals(
-        listOf(ShoppingChecklistLine("a", 2, true, 3), ShoppingChecklistLine("g", 2)),
+        listOf(ShoppingChecklistLine("a", 2, true, 3, now), ShoppingChecklistLine("g", 2)),
         milkRow.lines,
     )
     assertEquals(2L, milkRow.purchasedQuantity)
@@ -216,6 +237,20 @@ class ShoppingChecklistRepositoryFirestoreTest {
         paid,
         proposals = listOf(snapshot("malformed", mapOf("productId" to "migros:milk"))),
     )
+    assertEquals(invalid, repository().getChecklist(trip, listOf(paid)))
+  }
+
+  @Test
+  fun confirmedSkipIsReadAndAMalformedOneIsInvalidData() = runTest {
+    stubGroups()
+    val paid = order("a", milk)
+    stubPaidOrder(
+        paid,
+        skipped = listOf(snapshot("key", mapOf("productId" to "migros:milk", "skippedAt" to null))),
+    )
+    val row = (repository().getChecklist(trip, listOf(paid)) as RepositoryResult.Success).data.items
+    assertEquals(listOf(ShoppingChecklistSkip("a", 2)), row.single().skipped)
+    stubPaidOrder(paid, skipped = listOf(snapshot("malformed", mapOf("skippedAt" to null))))
     assertEquals(invalid, repository().getChecklist(trip, listOf(paid)))
   }
 

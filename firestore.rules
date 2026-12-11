@@ -981,6 +981,22 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // A "Skip it" item the Commando confirms not to buy (#655), so the settlement does not charge
+    // it. Only for an item whose requester chose "Skip it" (no saved preference means "Ask me"),
+    // once, while the order is ACCEPTED and not settled. Nobody changes or deletes it.
+    match /orders/{orderId}/skippedItems/{key} {
+      allow get, list: if substitutionParticipant(orderId);
+      allow create: if substitutionShopper(orderId)
+        && !existsAfter(/databases/$(database)/documents/orderSettlements/$(orderId))
+        && request.resource.data.keys().hasAll(["productId", "skippedAt"])
+        && request.resource.data.keys().hasOnly(["productId", "skippedAt"])
+        && isOrderedProduct(orderId, request.resource.data.productId)
+        && key == substitutionItemKey(request.resource.data.productId)
+        && request.resource.data.skippedAt == request.time
+        && get(/databases/$(database)/documents/orders/$(orderId)/substitutionPreferences/$(key)).data.preference == "SKIP";
+      allow update, delete: if false;
+    }
+
     // Every event and its order transition must commit together; neither side can be forged alone.
     function hasOrderEvent(orderId, type, recipient) {
       let eventId = orderId + "_" + type;

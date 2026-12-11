@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="replacement_unavailable_action">Unavailable?</string>
+    <string name="replacement_unavailable_description">Mark %1$s as unavailable</string>
+    <string name="replacement_sheet_title">%1$s is unavailable</string>
+    <string name="replacement_sheet_subtitle">Each requester chose what to do. Propose a replacement to those who want to be asked.</string>
+    <string name="replacement_loading">Loading the orders…</string>
+    <string name="replacement_error">The orders could not be loaded.</string>
+    <string name="replacement_order">Order %1$d · %2$d to buy</string>
+    <string name="replacement_choice">Choice: %1$s</string>
+    <string name="replacement_skip_hint">Do not buy a replacement.</string>
+    <string name="replacement_skip_confirm">Confirm it is not bought</string>
+    <string name="replacement_skipped">Skipped: not bought, and the requester is not charged for it.</string>
+    <string name="replacement_skip_failed">The skip could not be saved. Try again.</string>
+    <string name="replacement_reference_photo">Requester’s reference photo</string>
+    <string name="replacement_propose">Propose a replacement</string>
+    <string name="replacement_photo_label">Replacement photo · required</string>
+    <string name="replacement_name">Replacement name</string>
+    <string name="replacement_price">Unit price (CHF)</string>
+    <string name="replacement_price_limit">At most %1$s, the price paid</string>
+    <string name="replacement_send">Send proposal</string>
+    <string name="replacement_cancel">Cancel</string>
+    <string name="replacement_send_failed">The proposal could not be sent. Try again.</string>
+    <string name="replacement_proposed">Proposed: %1$s, %2$s</string>
+    <string name="replacement_sent_hint">Proposal sent. The answer or the expiry shows on your shopping list.</string>
+    <string name="replacement_already_sent">A replacement was already proposed for this order.</string>
+    <plurals name="replacement_status_pending">
+        <item quantity="one">%1$s at %2$s ×%3$d proposed: waiting for the answer, do not buy yet.</item>
+        <item quantity="other">%1$s at %2$s ×%3$d proposed: waiting for the answer, do not buy yet.</item>
+    </plurals>
+    <plurals name="replacement_status_declined">
+        <item quantity="one">%1$s at %2$s ×%3$d declined: do not buy.</item>
+        <item quantity="other">%1$s at %2$s ×%3$d declined: do not buy.</item>
+    </plurals>
+    <plurals name="replacement_status_expired">
+        <item quantity="one">%1$s at %2$s ×%3$d: no answer in time, do not buy.</item>
+        <item quantity="other">%1$s at %2$s ×%3$d: no answer in time, do not buy.</item>
+    </plurals>
+    <plurals name="replacement_status_skipped">
+        <item quantity="one">Skipped ×%1$d: do not buy. The requester is not charged for it.</item>
+        <item quantity="other">Skipped ×%1$d: do not buy. The requester is not charged for them.</item>
+    </plurals>
+</resources>

@@ -1,10 +1,12 @@
 package com.commando.app.emulator.firestore.security
 
-// AI assistance: Claude Code.
+// AI assistance: Claude Code; interrupted proposal and confirmed skips (#655).
 import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.data.repository.orders.SubstitutionRepositoryFirestore
 import com.commando.app.data.repository.orders.documentKey
+import com.commando.app.data.repository.parseEmulatorHostAndPort
+import com.commando.app.emulator.auth.FirebaseAuthEmulator
 import com.commando.app.model.MAX_PRODUCT_PHOTO_BYTES
 import com.commando.app.model.MAX_REPLACEMENT_NAME_LENGTH
 import com.commando.app.model.OrderStatus
@@ -20,10 +22,14 @@ import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -114,32 +120,42 @@ class SubstitutionSecurityRulesEmulatorTest {
     withClients("owner" to true, "requester" to true, "outsider" to true, "signedOut" to false) {
         (owner, requester, outsider, signedOut) ->
       val id = owner.app.name
-      createDocumentAsOwner(
-          "trips",
-          id,
-          mapOf("ownerId" to owner.auth.currentUser!!.uid, "status" to "PUBLISHED"),
-      )
-      createDocumentAsOwner(
-          "orders",
-          id,
-          mapOf(
-              "tripId" to id,
-              "requesterId" to requester.auth.currentUser!!.uid,
-              "status" to status.name,
-              "items" to
-                  listOf(milk, bread).map {
-                    mapOf(
-                        "productId" to it,
-                        "name" to it,
-                        "unitPriceCents" to 100,
-                        "quantity" to 1,
-                    )
-                  },
-              "totalCents" to 200,
-          ),
-      )
+      seedOrder(owner, requester, id, status)
       test(Setup(owner, requester, outsider, signedOut, id))
     }
+  }
+
+  /** Seeds trip and order [id] of [owner] for [requester], with milk and bread at [status]. */
+  private fun seedOrder(
+      owner: EmulatorClient,
+      requester: EmulatorClient,
+      id: String,
+      status: OrderStatus,
+  ) {
+    createDocumentAsOwner(
+        "trips",
+        id,
+        mapOf("ownerId" to owner.auth.currentUser!!.uid, "status" to "PUBLISHED"),
+    )
+    createDocumentAsOwner(
+        "orders",
+        id,
+        mapOf(
+            "tripId" to id,
+            "requesterId" to requester.auth.currentUser!!.uid,
+            "status" to status.name,
+            "items" to
+                listOf(milk, bread).map {
+                  mapOf(
+                      "productId" to it,
+                      "name" to it,
+                      "unitPriceCents" to 100,
+                      "quantity" to 1,
+                  )
+                },
+            "totalCents" to 200,
+        ),
+    )
   }
 
   /** Seeds milk's PENDING proposal as the emulator owner, [age] old, with [changes] applied. */
@@ -553,6 +569,134 @@ class SubstitutionSecurityRulesEmulatorTest {
       assertFalse(proposal.exists())
       // No saved preference counts as "Ask me".
       assertEquals(ok, repo(s.owner).proposeReplacement(s.orderId, bread, "Rye", 300, photo))
+    }
+  }
+
+  // ---- Confirmed skips (#655) ----
+
+  private fun Setup.skipRef(client: EmulatorClient, productId: String = milk) =
+      ref(client, "skippedItems", documentKey(productId))
+
+  private fun skipFields(productId: String = milk) =
+      mapOf("productId" to productId, "skippedAt" to FieldValue.serverTimestamp())
+
+  @Test
+  fun commandoConfirmsASkipItItemOnceAndBothParticipantsReadIt() = runTest {
+    withOrder(OrderStatus.ACCEPTED) { s ->
+      s.seedSkipPreference(milk)
+      assertEquals(ok, repo(s.owner).skipItem(s.orderId, milk))
+      // A repeat, e.g. after a lost reply, finds the skip and changes nothing.
+      assertEquals(ok, repo(s.owner).skipItem(s.orderId, milk))
+      for (reader in listOf(s.requester, s.owner)) {
+        val data = s.skipRef(reader).get(Source.SERVER).await().data.orEmpty()
+        assertEquals(setOf("productId", "skippedAt"), data.keys)
+        assertEquals(milk, data["productId"])
+        assertEquals(
+            1,
+            reader.firestore
+                .collection("orders/${s.orderId}/skippedItems")
+                .get(Source.SERVER)
+                .await()
+                .size(),
+        )
+      }
+      for (client in listOf(s.outsider, s.signedOut)) {
+        assertPermissionDenied("outsider get") { s.skipRef(client).get(Source.SERVER).await() }
+      }
+      assertPermissionDenied("update") {
+        s.skipRef(s.owner).update("skippedAt", FieldValue.serverTimestamp()).await()
+      }
+      assertPermissionDenied("delete") { s.skipRef(s.owner).delete().await() }
+    }
+  }
+
+  @Test
+  fun onlyTheCommandoSkipsOnlyASkipItItemOfAnAcceptedUnsettledOrder() = runTest {
+    val deniedSkip = denied(OrderError.PermissionDenied)
+    withOrder(OrderStatus.ACCEPTED) { s ->
+      s.seedSkipPreference(milk)
+      // No saved preference means "Ask me": that item gets a proposal, not a skip.
+      assertEquals(deniedSkip, repo(s.owner).skipItem(s.orderId, bread))
+      assertEquals(deniedSkip, repo(s.requester).skipItem(s.orderId, milk))
+      assertEquals(deniedSkip, repo(s.outsider).skipItem(s.orderId, milk))
+      assertEquals(
+          denied(OrderError.NotAuthenticated),
+          repo(s.signedOut).skipItem(s.orderId, milk),
+      )
+      createDocumentAsOwner("orderSettlements", s.orderId, mapOf("status" to "CONFIRMED"))
+      assertEquals(deniedSkip, repo(s.owner).skipItem(s.orderId, milk))
+      assertFalse(s.skipRef(s.requester).get(Source.SERVER).await().exists())
+    }
+    withOrder(OrderStatus.PENDING) { s ->
+      s.seedSkipPreference(milk)
+      assertEquals(deniedSkip, repo(s.owner).skipItem(s.orderId, milk))
+      updateDocumentAsOwner("orders/${s.orderId}", mapOf("status" to "READY_FOR_HANDOFF"))
+      assertEquals(deniedSkip, repo(s.owner).skipItem(s.orderId, milk))
+    }
+  }
+
+  @Test
+  fun directSkipWritesWithWrongShapeAreDenied() = runTest {
+    withOrder(OrderStatus.ACCEPTED) { s ->
+      s.seedSkipPreference(milk)
+      assertPermissionDenied("wrong key") {
+        s.ref(s.owner, "skippedItems", "wrong").set(skipFields()).await()
+      }
+      assertPermissionDenied("extra field") {
+        s.skipRef(s.owner).set(skipFields() + ("extra" to 1)).await()
+      }
+      assertPermissionDenied("client skippedAt") {
+        s.skipRef(s.owner).set(skipFields() + ("skippedAt" to Timestamp(0, 0))).await()
+      }
+      assertPermissionDenied("product not in the order") {
+        s.ref(s.owner, "skippedItems", documentKey("pear")).set(skipFields("pear")).await()
+      }
+      s.skipRef(s.owner).set(skipFields()).await()
+    }
+  }
+
+  @Test
+  fun skipNeedsAVerifiedCampusAccount() = runTest {
+    withOrder(OrderStatus.ACCEPTED) { s ->
+      s.seedSkipPreference(milk)
+      assertCampusWriteRequiresEligibility(s.owner) { actor ->
+        s.skipRef(actor).set(skipFields()).await()
+      }
+    }
+  }
+
+  @Test
+  fun interruptedProposalIsNeverSentOnReconnect() = FirebaseAuthEmulator.runTest {
+    withClients("requester" to true) { (requester) ->
+      val endpoint =
+          checkNotNull(System.getenv("FIRESTORE_EMULATOR_HOST")).parseEmulatorHostAndPort()
+      ReceiptConnectionProxy(endpoint).use { connection ->
+        withClients("owner" to true, firestoreEndpointOverride = connection.address) { (owner) ->
+          val id = owner.app.name
+          seedOrder(owner, requester, id, OrderStatus.ACCEPTED)
+          val proposal =
+              requester.firestore.document("orders/$id/replacementProposals/${documentKey(milk)}")
+          // Offline, the Commando starts sending, then leaves the form before it ends.
+          owner.firestore.disableNetwork().await()
+          connection.disconnect()
+          val send =
+              async(start = CoroutineStart.UNDISPATCHED) {
+                repo(owner).proposeReplacement(id, milk, "Oat milk", 250, photo)
+              }
+          try {
+            withTimeoutOrNull(1500) { send.join() }
+            send.cancelAndJoin()
+          } finally {
+            connection.reconnect()
+            owner.firestore.enableNetwork().await()
+          }
+          withTimeout(10000) { owner.firestore.waitForPendingWrites().await() }
+          // Nothing reached the requester, and the Commando can still propose.
+          assertFalse(proposal.get(Source.SERVER).await().exists())
+          assertEquals(ok, repo(owner).proposeReplacement(id, milk, "Soy milk", 240, photo))
+          assertEquals("Soy milk", proposal.get(Source.SERVER).await().getString("name"))
+        }
+      }
     }
   }
 

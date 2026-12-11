@@ -1694,3 +1694,181 @@ test("legacy attempt recovery can look up its intent without calling Stripe crea
   assert.equal(f.getIntent().status, "canceled");
   assert.equal(f.attempts.length, 1);
 });
+
+// AI assistance: OpenAI Codex. S10 checkout and refund regressions (#672/#673).
+test("a restarted checkout recovers a lost response using the frozen negotiated total", async () => {
+  const f = await pendingNegotiation();
+  await f.service.startOnboarding(f.owner, "commando@example.test");
+  await negotiateOrder(db, f.owner, f.proposal, "propose");
+  await negotiateOrder(db, f.requester.localId, { ...f.accept, expectedRevision: 1 }, "respond");
+  f.dropNextResponse();
+  await assert.rejects(f.start(), /Connection closed/);
+  const reserved = (await f.operation.get()).data();
+  const restarted = createPaymentService({ db, provider: f.provider, now: f.now });
+  const resume = () => restarted.startPayment(f.requester.localId, f.orderId, "CARD");
+  const [first, duplicate] = await Promise.all([resume(), resume()]);
+  assert.deepEqual(first, duplicate);
+  assert.equal(first.status, "PENDING");
+  assert.equal(first.clientSecret, f.getIntent().client_secret);
+  assert.ok(first.clientSecret);
+  assert.equal(f.intents.size, 1);
+  assert.equal(new Set(f.attempts).size, 1);
+  assert.equal(f.getIntent().amount, 1400);
+  assert.equal((await f.payment.get()).data().amountCents, 1400);
+  assert.equal((await f.operation.get()).data().operationId, reserved.operationId);
+  for (const uid of [f.owner, f.requester.localId]) {
+    assert.deepEqual(await restarted.getPaymentStatus(uid, f.orderId), { status: "PENDING" });
+  }
+});
+
+test("a delayed checkout reply cannot present an abandoned intent after its replacement", { timeout: 15000 }, async () => {
+  const f = await fixture();
+  await f.service.startOnboarding(f.owner, "commando@example.test");
+  let release;
+  let entered;
+  const waiting = new Promise((resolve) => { entered = resolve; });
+  const blocked = new Promise((resolve) => { release = resolve; });
+  const create = f.provider.createPayment.bind(f.provider);
+  let first = true;
+  f.provider.createPayment = async (...args) => {
+    const intent = await create(...args);
+    if (first) {
+      first = false;
+      entered();
+      await blocked;
+    }
+    return intent;
+  };
+  const delayed = f.start();
+  // Attach the rejection handler before releasing the held provider response.
+  const rejected = assert.rejects(delayed, { code: "internal" });
+  await waiting;
+  try {
+    const abandoned = (await f.operation.get()).data().operationId;
+    assert.deepEqual(await f.service.cancelPayment(f.requester.localId, f.orderId), { status: "FAILED" });
+    const resumed = await f.start();
+    assert.equal(resumed.status, "PENDING");
+    const replacement = (await f.operation.get()).data();
+    assert.notEqual(replacement.operationId, abandoned);
+    assert.equal(resumed.clientSecret, f.intents.get(replacement.operationId).client_secret);
+    assert.ok(resumed.clientSecret);
+    release();
+    await rejected;
+    assert.equal((await f.operation.get()).data().operationId, replacement.operationId);
+    assert.equal((await f.payment.get()).data().status, "PENDING");
+    assert.equal(f.intents.size, 2);
+    assert.equal(f.intents.get(abandoned).status, "canceled");
+    assert.equal(f.intents.get(replacement.operationId).status, "requires_payment_method");
+  } finally {
+    release();
+  }
+});
+
+test("both participants observe processing and the same trusted confirmation after restart", async () => {
+  const f = await fixture();
+  await f.service.startOnboarding(f.owner, "commando@example.test");
+  await f.start();
+  f.getIntent().status = "processing";
+  const restarted = createPaymentService({ db, provider: f.provider, now: f.now });
+  for (const uid of [f.owner, f.requester.localId]) {
+    assert.deepEqual(await restarted.getPaymentStatus(uid, f.orderId), { status: "PENDING" });
+  }
+  Object.assign(f.getIntent(), { status: "succeeded", amount_received: f.amount });
+  await Promise.all([restarted.reconcilePayment(f.getIntent(), true),
+    f.service.reconcilePayment(f.getIntent(), true)]);
+  const confirmed = await f.payment.get();
+  for (const uid of [f.owner, f.requester.localId]) {
+    assert.deepEqual(await restarted.getPaymentStatus(uid, f.orderId), { status: "CONFIRMED" });
+  }
+  assert.equal((await f.start()).clientSecret, null);
+  assert.deepEqual((await f.payment.get()).updateTime, confirmed.updateTime);
+  assert.equal(f.attempts.length, 1);
+  assert.equal(f.intents.size, 1);
+});
+
+test("multiple item outcomes preserve quantity and fee and refund the exact captured difference", async () => {
+  const f = await fixture();
+  const capturedCents = 1875;
+  await f.order.update({
+    items: [
+      { productId: "apple", name: "Apple", unitPriceCents: 500, quantity: 2 },
+      { productId: "banana", name: "Banana", unitPriceCents: 200, quantity: 3 },
+    ],
+    "agreedTerms.totalCents": capturedCents,
+  });
+  await f.service.startOnboarding(f.owner, "commando@example.test");
+  await f.start();
+  Object.assign(f.getIntent(), { status: "succeeded", amount_received: capturedCents });
+  await f.service.reconcilePayment(f.getIntent(), true);
+  const key = (productId) => createHash("sha256").update(productId).digest("hex");
+  await f.order.collection("replacementProposals").doc(key("apple")).set({
+    productId: "apple", name: "Cheaper apple", unitPriceCents: 350, response: "ACCEPTED",
+    proposedAt: Timestamp.now(), respondedAt: Timestamp.now(),
+  });
+  await f.order.collection("skippedItems").doc(key("banana")).set({
+    productId: "banana", skippedAt: Timestamp.now(),
+  });
+  const restarted = createPaymentService({ db, provider: f.provider, now: f.now });
+  const prepare = () => restarted.prepareHandoff(f.owner, f.orderId);
+  assert.deepEqual(await Promise.all([prepare(), prepare()]),
+    [{ status: "CONFIRMED" }, { status: "CONFIRMED" }]);
+  const settlement = (await db.doc("orderSettlements/" + f.orderId).get()).data();
+  assert.equal(settlement.capturedCents, capturedCents);
+  assert.equal(settlement.finalAmountCents, 975); // 2 × 350 + unchanged 275 fee.
+  assert.equal(settlement.refundedCents, 900);
+  assert.equal(f.refunds.size, 1);
+  assert.equal(new Set(f.refundAttempts).size, 1);
+  assert.equal([...f.refunds.values()][0].amount, 900);
+  await prepare();
+  assert.equal(f.refunds.size, 1);
+});
+
+test("an unresolved handoff refund excludes concurrent cancellation without extra provider effects", async () => {
+  const f = await capturedRefundFixture();
+  await f.order.collection("replacementProposals").doc(createHash("sha256").update("apple").digest("hex")).set({
+    productId: "apple", name: "Cheaper apple", unitPriceCents: 350, response: "ACCEPTED",
+    proposedAt: Timestamp.now(), respondedAt: Timestamp.now(),
+  });
+  f.provider.refundStatus = "pending";
+  await f.service.prepareHandoff(f.owner, f.orderId);
+  const operation = (await db.doc("stripeHandoffRefunds/" + f.orderId).get()).data();
+  const requests = await Promise.allSettled([
+    f.service.startRefund(f.owner, f.orderId),
+    f.service.prepareHandoff(f.owner, f.orderId),
+    f.service.getRefundStatus(f.requester.localId, f.orderId),
+  ]);
+  assert.equal(requests[0].status, "rejected");
+  assert.equal(requests[0].reason.code, "failed-precondition");
+  assert.deepEqual(requests[1], { status: "fulfilled", value: { status: "PENDING" } });
+  assert.deepEqual(requests[2], { status: "fulfilled", value: { status: null } });
+  assert.equal((await f.refund.get()).exists, false);
+  assert.equal((await f.refundOperation.get()).exists, false);
+  assert.equal(f.refunds.size, 1);
+  assert.equal(new Set(f.refundAttempts).size, 1);
+  assert.equal((await db.doc("stripeHandoffRefunds/" + f.orderId).get()).data().operationId, operation.operationId);
+});
+
+test("restarted cancellation refunds only the remaining capture after a cheaper replacement", async () => {
+  const f = await capturedRefundFixture();
+  await f.order.collection("replacementProposals").doc(createHash("sha256").update("apple").digest("hex")).set({
+    productId: "apple", name: "Cheaper apple", unitPriceCents: 350, response: "ACCEPTED",
+    proposedAt: Timestamp.now(), respondedAt: Timestamp.now(),
+  });
+  await f.service.prepareHandoff(f.owner, f.orderId);
+  f.dropRefundReply();
+  f.provider.hideRefunds = true;
+  assert.deepEqual(await f.service.startRefund(f.owner, f.orderId), { status: "UNCERTAIN" });
+  const cancellation = (await f.refundOperation.get()).data();
+  assert.equal((await f.refund.get()).data().amountCents, 975);
+  f.advance(24);
+  f.provider.hideRefunds = false;
+  const restarted = createPaymentService({ db, provider: f.provider, now: f.now });
+  await Promise.all([restarted.getRefundStatus(f.requester.localId, f.orderId),
+    restarted.startRefund(f.owner, f.orderId)]);
+  assert.equal((await f.refund.get()).data().status, "CONFIRMED");
+  assert.equal((await f.refundOperation.get()).data().operationId, cancellation.operationId);
+  assert.equal(f.refunds.size, 2);
+  assert.equal(new Set(f.refundAttempts).size, 2);
+  assert.equal([...f.refunds.values()].reduce((sum, refund) => sum + refund.amount, 0), f.amount);
+  assert.equal((await f.order.get()).data().status, "ACCEPTED");
+});

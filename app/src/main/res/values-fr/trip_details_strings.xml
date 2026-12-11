@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="trip_details_ordering_closed">Ce trajet n’accepte plus de nouvelles commandes.</string>
+    <string name="trip_details_ordering_full">Ce trajet a atteint sa capacité de commandes.</string>
+    <string name="trip_details_ordering_offline">Reconnectez-vous pour ajouter des articles à ce trajet.</string>
+</resources>

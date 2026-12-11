@@ -34,6 +34,7 @@ internal class FilteredTripFeed(
     private val publish: (TripFeed) -> Unit,
     private val loading: () -> Unit,
     private val error: (TripError) -> Unit,
+    private val excludedOwnerId: String? = null,
 ) {
   private var loadedTrips: List<Trip>? = null
   private var loadJob: Job? = null
@@ -55,8 +56,11 @@ internal class FilteredTripFeed(
       currentCoroutineContext().ensureActive()
       when (result) {
         is RepositoryResult.Success -> {
-          loadedTrips = result.data
-          show(result.data)
+          val eligible =
+              excludedOwnerId?.let { owner -> result.data.filterNot { it.ownerId == owner } }
+                  ?: result.data
+          loadedTrips = eligible
+          show(eligible)
         }
         is RepositoryResult.Error -> error(result.error)
       }

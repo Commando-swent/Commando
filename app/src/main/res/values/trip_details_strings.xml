@@ -51,4 +51,7 @@
         <item quantity="one">%s evaluated commitment</item>
         <item quantity="other">%s evaluated commitments</item>
     </plurals>
+    <string name="trip_details_ordering_closed">This trip is closed to new orders.</string>
+    <string name="trip_details_ordering_full">This trip has reached its order capacity.</string>
+    <string name="trip_details_ordering_offline">Reconnect to add items to this trip.</string>
 </resources>

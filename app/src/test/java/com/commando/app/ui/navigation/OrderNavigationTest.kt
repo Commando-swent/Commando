@@ -499,7 +499,7 @@ class OrderNavigationTest {
     click(AppTestTags.COMMANDO_MODE)
     click(HomeTestTags.MANAGE_TRIP)
     compose.onNodeWithText("Migros EPFL").assertIsDisplayed()
-    compose.onNodeWithText("Add items to this run").assertIsNotEnabled()
+    compose.onNodeWithText("Add items to this run").assertDoesNotExist()
     back()
     compose.onNodeWithTag(HomeTestTags.CURRENT_TRIP).assertIsDisplayed()
     compose.onNodeWithTag(AppTestTags.COMMANDO_MODE).assertIsSelected()

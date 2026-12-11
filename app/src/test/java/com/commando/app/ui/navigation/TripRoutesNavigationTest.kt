@@ -86,7 +86,8 @@ class TripRoutesNavigationTest {
       )
   // Same chain as the preset, but over 1 km from CE building, so only the point hides it.
   private val farCoop = coop.copy(id = "far-coop", handoffLocation = Location("Far", 46.53, 6.58))
-  private val carolsCoop = coop.copy(id = "carols-coop", ownerId = "carol")
+  private val requesterCoop = coop.copy(ownerId = "carol")
+  private val carolsCoop = requesterCoop.copy(id = "carols-coop")
 
   private val coopOrder =
       Order(
@@ -203,8 +204,8 @@ class TripRoutesNavigationTest {
   private fun confirmDialog() =
       compose.onNodeWithText(string(R.string.create_trip_dialog_ok)).performClick()
 
-  private fun openCoopAsRequester() {
-    scrollAndClick(AvailableTripsScreenTestTags.tripCard(coop.id))
+  private fun openCoopAsRequester(trip: Trip = requesterCoop) {
+    scrollAndClick(AvailableTripsScreenTestTags.tripCard(trip.id))
     addItems().assertIsEnabled()
     viewOrders().assertDoesNotExist()
     compose.onNodeWithTag(TripOwnerTestTags.TRANSITION).assertDoesNotExist()
@@ -226,7 +227,7 @@ class TripRoutesNavigationTest {
           DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
               .withLocale(Locale.US)
               .withZone(ZoneId.of("UTC"))
-      show(trips(migros, selected))
+      show(trips(migros.copy(ownerId = "carol"), selected.copy(ownerId = "carol")))
       click(AppTestTags.TRIPS_BUTTON)
 
       scrollAndClick(AvailableTripsScreenTestTags.tripCard(selected.id))
@@ -248,17 +249,16 @@ class TripRoutesNavigationTest {
 
   @Test
   fun modeDecidesTripDetailsActionsAndViewOrdersOpensTheSelectedTrip() {
-    show(trips(migros, coop))
+    show(trips(migros, coop, carolsCoop))
     click(AppTestTags.TRIPS_BUTTON)
-    openCoopAsRequester()
+    openCoopAsRequester(carolsCoop)
     click(AppTestTags.BACK_BUTTON)
 
     openCoopAsOwner()
     compose.onNodeWithTag(TripOwnerTestTags.TRANSITION).assertExists()
     // Only the delivered order's commission counts, not the pending or ready ones.
     earnings().assertTextEquals("CHF 1.50")
-    // The add action stays on screen but cannot be used outside Requester mode.
-    addItems().assertIsNotEnabled()
+    compose.onNodeWithText(string(R.string.trip_details_add_items)).assertDoesNotExist()
     viewOrders().performScrollTo().performClick()
     compose.onNodeWithTag(IncomingOrdersTestTags.ORDER_CARD_PREFIX + coopOrder.id).assertExists()
     compose
@@ -271,7 +271,7 @@ class TripRoutesNavigationTest {
     click(AppTestTags.HOME_BUTTON)
     click(AppTestTags.REQUESTER_MODE)
     click(AppTestTags.TRIPS_BUTTON)
-    openCoopAsRequester()
+    openCoopAsRequester(carolsCoop)
   }
 
   @Test
@@ -325,7 +325,7 @@ class TripRoutesNavigationTest {
   @Test
   fun cachedRequesterTripKeepsTheKnownPublicNameWithoutEnablingOrdering() {
     publicProfiles.name = "Alice Commando"
-    show(trips(migros, coop))
+    show(trips(migros, requesterCoop))
     click(AppTestTags.TRIPS_BUTTON)
     openCoopAsRequester()
     compose.onNodeWithText("Alice Commando").assertExists()
@@ -339,7 +339,10 @@ class TripRoutesNavigationTest {
 
   @Test
   fun cachedRequesterTripKeepsAnAlreadyLoadedRating() {
-    show(trips(coop), RepositoryResult.Success(RatingSummary(coop.ownerId, 2, 4.5)))
+    show(
+        trips(requesterCoop),
+        RepositoryResult.Success(RatingSummary(requesterCoop.ownerId, 2, 4.5)),
+    )
     click(AppTestTags.TRIPS_BUTTON)
     openCoopAsRequester()
     val count =
@@ -359,7 +362,7 @@ class TripRoutesNavigationTest {
   @Test
   fun cachedRequesterTripKeepsNameWithoutShowingFailedRatingRetry() {
     publicProfiles.name = "Alice Commando"
-    show(trips(coop), RepositoryResult.Error(RatingError.Unknown))
+    show(trips(requesterCoop), RepositoryResult.Error(RatingError.Unknown))
     click(AppTestTags.TRIPS_BUTTON)
     openCoopAsRequester()
     compose.onNodeWithTag(TripRatingTestTags.RETRY).assertExists()
@@ -372,7 +375,7 @@ class TripRoutesNavigationTest {
 
   @Test
   fun cachedTripStillBlocksOrderingWhenServerIsUnreachableAfterReconnect() {
-    val fake = trips(coop)
+    val fake = trips(requesterCoop)
     show(fake)
     click(AppTestTags.TRIPS_BUTTON)
     openCoopAsRequester()
@@ -406,10 +409,10 @@ class TripRoutesNavigationTest {
   fun earningsAreQueriedOnlyForTheOwnerInCommandoMode() {
     show(trips(migros, coop, carolsCoop))
     click(AppTestTags.TRIPS_BUTTON)
-    // Requester mode, on the user's own trip and on someone else's.
-    openCoopAsRequester()
-    click(AppTestTags.BACK_BUTTON)
-    scrollAndClick(AvailableTripsScreenTestTags.tripCard(carolsCoop.id))
+    // The signed-in user's own trip never appears in the orderable list.
+    scrollTo(AvailableTripsScreenTestTags.tripCard(carolsCoop.id))
+    compose.onNodeWithTag(AvailableTripsScreenTestTags.tripCard(coop.id)).assertDoesNotExist()
+    click(AvailableTripsScreenTestTags.tripCard(carolsCoop.id))
     addItems().assertIsEnabled()
     compose.onNodeWithTag(TripEarningsTestTags.CARD).assertDoesNotExist()
     compose.runOnIdle { assertEquals(emptyList<String>(), tripQueries) }
@@ -421,7 +424,7 @@ class TripRoutesNavigationTest {
 
   @Test
   fun appliedPresetAndDeliveryPointSurviveTripDetails() {
-    show(trips(migros, coop, farCoop))
+    show(trips(migros.copy(ownerId = "carol"), requesterCoop, farCoop.copy(ownerId = "carol")))
     click(HomeTestTags.TRIP_ACTION)
     scrollAndClick(AvailableTripsScreenTestTags.LOCATION_FIELD)
     click(CreateTripScreenTestTags.locationOption("CE building"))

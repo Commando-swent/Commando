@@ -1,0 +1,200 @@
+{
+  "startedAt": "2026-12-11T18:30:35.041Z",
+  "firebaseProject": "demo-commando",
+  "firebase": "local Auth, Firestore and production Functions",
+  "provider": "real Stripe test mode",
+  "revision": "76ad061ddae4d3c69afeff51112a6a76bea527e9",
+  "scenarios": [
+    {
+      "name": "negotiated checkout, interruption, cancellation and fresh attempt",
+      "orderId": "7c87cb9a-f2db-40a3-9527-36ed03a1642f",
+      "agreedRevision": 1,
+      "capturedCents": 1400,
+      "abandonedIntentId": "pi_3UlYaYRpiHxPUkbm14KsewD8",
+      "intentId": "pi_3UlYaaRpiHxPUkbm1rLDy1SJ",
+      "intentCount": 2,
+      "successfulIntentCount": 1,
+      "signedWebhookConfirmed": true,
+      "cancellationRefund": {
+        "operationId": "19e77cf3-63be-40dd-809a-0af78fe2cc8f",
+        "refundId": "re_3UlYaaRpiHxPUkbm1iMNTZ4B",
+        "amountCents": 1400,
+        "status": "CONFIRMED"
+      },
+      "status": "PASSED"
+    },
+    {
+      "name": "cheaper accepted replacement, partial refund and cancellation of remaining capture",
+      "orderId": "b02a2433-73fe-4aed-8c6b-a74a8f139040",
+      "intentId": "pi_3UlYaiRpiHxPUkbm16XtKMCR",
+      "capturedCents": 1275,
+      "finalAmountCents": 975,
+      "partialRefund": {
+        "operationId": "4d527698-1796-4238-b4d8-f53d0beea9a2",
+        "refundId": "re_3UlYaiRpiHxPUkbm1NSNLVKK",
+        "amountCents": 300,
+        "status": "CONFIRMED"
+      },
+      "cancellationRefund": {
+        "operationId": "80dcf697-85f0-418c-920c-2ee87555aa50",
+        "refundId": "re_3UlYaiRpiHxPUkbm16nMMO7v",
+        "amountCents": 975,
+        "status": "CONFIRMED"
+      },
+      "totalRefundedCents": 1275,
+      "refundCount": 2,
+      "signedWebhookConfirmed": true,
+      "status": "PASSED"
+    }
+  ],
+  "beneficiaryId": "acct_1UigfvRpiHx23WIN",
+  "completedAt": "2026-12-11T18:30:57.959Z",
+  "status": "PASSED",
+  "android": {
+    "status": "PASSED",
+    "applicationId": "com.commando.app.local",
+    "variant": "local",
+    "versionName": "1.0",
+    "versionCode": 1,
+    "apkSha256": "3d64db66a9855448e3d37d41014edeea82ebc151b201b61cff472d624e5e329e",
+    "device": "UX_P4_API34_A, Android 14 / API 34, emulator-5580",
+    "buildFingerprint": "google/sdk_gphone64_arm64/emu64a:14/UE1A.230829.050/12077443:userdebug/dev-keys",
+    "orderId": "73df67a3-6df2-4cf4-84d1-1e2aba1f0d4a",
+    "intentId": "pi_3UlYeORpiHxPUkbm1z0Zrm18",
+    "operationId": "a8024f72-d241-48f1-af48-39861d8e0f9a",
+    "intentCount": 1,
+    "capturedCents": 1275,
+    "orderStatus": "CANCELLED",
+    "paymentStatus": "CONFIRMED",
+    "finalAmountCents": 975,
+    "partialRefundCents": 300,
+    "cancellationRefundCents": 975,
+    "totalRefundedCents": 1275,
+    "refunds": [
+      {
+        "id": "re_3UlYeORpiHxPUkbm1vddf0qo",
+        "amountCents": 975,
+        "status": "succeeded"
+      },
+      {
+        "id": "re_3UlYeORpiHxPUkbm12XjYG9z",
+        "amountCents": 300,
+        "status": "succeeded"
+      }
+    ],
+    "sameIntentAfterSheetDismissalAndForceStop": true,
+    "realStripePaymentSheet": true,
+    "testCard": "Visa 4242",
+    "requesterAndOwnerStatesVerified": true,
+    "steps": [
+      "Requester signed in on local Android build",
+      "Opened real Stripe PaymentSheet",
+      "Dismissed sheet; force-stopped and relaunched app",
+      "Resumed exact same intent and operation",
+      "Entered Stripe test card in real PaymentSheet; webhook confirmed payment",
+      "Seeded accepted cheaper-replacement outcome locally, then called production prepareStripeHandoff",
+      "Requester and Commando screens both showed CHF 9.75 final and CHF 3.00 partial refund",
+      "Commando cancelled through app dialog; real remaining CHF 9.75 refund confirmed and order cancelled",
+      "Requester signed in again; same cancellation and both confirmed refunds visible"
+    ],
+    "observation": "First requester-to-owner switch showed a transient trip-read error; cold restart recovered. Reverse account switch succeeded. No payment-state divergence observed; root cause not established.",
+    "screenshots": [
+      "sandbox-android-checkout-before.png",
+      "sandbox-android-stripe-sheet.png",
+      "sandbox-android-resumed.png",
+      "sandbox-android-confirmed.png",
+      "sandbox-android-requester-settlement.png",
+      "sandbox-android-owner-settlement.png",
+      "sandbox-android-owner-cancelled-refund.png",
+      "sandbox-android-requester-cancelled-refund.png"
+    ],
+    "completedAt": "2026-12-11T18:44:57.483Z"
+  },
+  "webhookEvents": [
+    {
+      "id": "evt_3UlYeORpiHxPUkbm1tOJ1VX2",
+      "type": "refund.updated",
+      "objectId": "re_3UlYeORpiHxPUkbm1vddf0qo",
+      "forwardedHttpStatus": 204
+    },
+    {
+      "id": "evt_3UlYeORpiHxPUkbm1NULpFqz",
+      "type": "refund.created",
+      "objectId": "re_3UlYeORpiHxPUkbm1vddf0qo",
+      "forwardedHttpStatus": 204
+    },
+    {
+      "id": "evt_3UlYeORpiHxPUkbm1Nk63Pjg",
+      "type": "refund.updated",
+      "objectId": "re_3UlYeORpiHxPUkbm12XjYG9z",
+      "forwardedHttpStatus": 204
+    },
+    {
+      "id": "evt_3UlYeORpiHxPUkbm148FTeo3",
+      "type": "refund.created",
+      "objectId": "re_3UlYeORpiHxPUkbm12XjYG9z",
+      "forwardedHttpStatus": 204
+    },
+    {
+      "id": "evt_3UlYeORpiHxPUkbm14QbRrWm",
+      "type": "payment_intent.succeeded",
+      "objectId": "pi_3UlYeORpiHxPUkbm1z0Zrm18",
+      "forwardedHttpStatus": 204
+    },
+    {
+      "id": "evt_3UlYaiRpiHxPUkbm1TqjRw4l",
+      "type": "refund.updated",
+      "objectId": "re_3UlYaiRpiHxPUkbm16nMMO7v",
+      "forwardedHttpStatus": 204
+    },
+    {
+      "id": "evt_3UlYaiRpiHxPUkbm1rAESKO4",
+      "type": "refund.created",
+      "objectId": "re_3UlYaiRpiHxPUkbm16nMMO7v",
+      "forwardedHttpStatus": 204
+    },
+    {
+      "id": "evt_3UlYaiRpiHxPUkbm1LLUWc7N",
+      "type": "refund.updated",
+      "objectId": "re_3UlYaiRpiHxPUkbm1NSNLVKK",
+      "forwardedHttpStatus": 204
+    },
+    {
+      "id": "evt_3UlYaiRpiHxPUkbm1y109DSG",
+      "type": "refund.created",
+      "objectId": "re_3UlYaiRpiHxPUkbm1NSNLVKK",
+      "forwardedHttpStatus": 204
+    },
+    {
+      "id": "evt_3UlYaiRpiHxPUkbm172wiKeG",
+      "type": "payment_intent.succeeded",
+      "objectId": "pi_3UlYaiRpiHxPUkbm16XtKMCR",
+      "forwardedHttpStatus": 204
+    },
+    {
+      "id": "evt_3UlYaaRpiHxPUkbm1AJJf9jt",
+      "type": "refund.updated",
+      "objectId": "re_3UlYaaRpiHxPUkbm1iMNTZ4B",
+      "forwardedHttpStatus": 204
+    },
+    {
+      "id": "evt_3UlYaaRpiHxPUkbm1M1Rhdfz",
+      "type": "refund.created",
+      "objectId": "re_3UlYaaRpiHxPUkbm1iMNTZ4B",
+      "forwardedHttpStatus": 204
+    },
+    {
+      "id": "evt_3UlYaaRpiHxPUkbm13Q4A5N5",
+      "type": "payment_intent.succeeded",
+      "objectId": "pi_3UlYaaRpiHxPUkbm1rLDy1SJ",
+      "forwardedHttpStatus": 204
+    },
+    {
+      "id": "evt_3UlYaYRpiHxPUkbm1K5M6XKy",
+      "type": "payment_intent.canceled",
+      "objectId": "pi_3UlYaYRpiHxPUkbm14KsewD8",
+      "forwardedHttpStatus": 204
+    }
+  ],
+  "webhookVerifiedBy": "Stripe CLI forwarded genuine Stripe test events to the unchanged production signature-verifying HTTP handler."
+}

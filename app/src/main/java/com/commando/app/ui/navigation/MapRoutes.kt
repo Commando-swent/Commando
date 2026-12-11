@@ -20,8 +20,8 @@ import androidx.navigation.navArgument
 import com.commando.app.R
 import com.commando.app.data.location.AndroidDeviceLocationProvider
 import com.commando.app.data.location.DeviceLocationProvider
-import com.commando.app.data.repository.CommandoPositionRepository
-import com.commando.app.data.repository.TripRepository
+import com.commando.app.data.repository.location.CommandoPositionRepository
+import com.commando.app.data.repository.trips.TripRepository
 import com.commando.app.ui.map.DiscoverySharingState
 import com.commando.app.ui.map.LiveMapHost
 import com.commando.app.ui.map.LiveMapViewModel

@@ -1,6 +1,27 @@
 package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex; Claude Code for the session-bound departure timer (#463).
+import com.commando.app.data.repository.common.FirestoreDocument
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.location.CommandoPositionRepository
+import com.commando.app.data.repository.location.FakeCommandoPositionRepository
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderFirestoreDataSource
+import com.commando.app.data.repository.orders.OrderFirestoreDocument
+import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.orders.OrderRepositoryFirestore
+import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.orders.firestoreFields
+import com.commando.app.data.repository.payments.firestoreFields
+import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripFirestoreDataSource
+import com.commando.app.data.repository.trips.TripFirestoreDocument
+import com.commando.app.data.repository.trips.TripRepository
+import com.commando.app.data.repository.trips.TripRepositoryFirestore
+import com.commando.app.data.repository.trips.TripResult
+import com.commando.app.data.repository.trips.expireUpcomingTrips
 import com.commando.app.model.*
 import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository
@@ -43,7 +64,7 @@ class LiveRepositoryFeedTest {
     assertNull(seen.last())
     updates.value = listOf(FirestoreDocument("invalid", emptyMap()))
     runCurrent()
-    assertEquals(OrderResult.Error(OrderError.InvalidData), seen.last())
+    assertEquals(RepositoryResult.Error(OrderError.InvalidData), seen.last())
     val draft = OrderDraft("trip", listOf(OrderItem("milk", "Milk", 200, 1)))
     val document =
         FirestoreDocument(
@@ -52,14 +73,14 @@ class LiveRepositoryFeedTest {
         )
     updates.value = listOf(document.copy(data = document.data + ("requesterId" to "other")))
     runCurrent()
-    assertEquals(OrderResult.Error(OrderError.PermissionDenied), seen.last())
+    assertEquals(RepositoryResult.Error(OrderError.PermissionDenied), seen.last())
     updates.value = listOf(document)
     runCurrent()
-    assertEquals("owned", (seen.last() as OrderResult.Success).data.single().id)
+    assertEquals("owned", (seen.last() as RepositoryResult.Success).data.single().id)
     uid = "other"
     updates.value = emptyList()
     runCurrent()
-    assertEquals(OrderResult.Error(OrderError.NotAuthenticated), seen.last())
+    assertEquals(RepositoryResult.Error(OrderError.NotAuthenticated), seen.last())
   }
 
   @Test
@@ -76,14 +97,14 @@ class LiveRepositoryFeedTest {
     assertNull(seen.last())
     updates.value = listOf(FirestoreDocument("invalid", emptyMap()))
     runCurrent()
-    assertEquals(TripResult.Error(TripError.InvalidData), seen.last())
+    assertEquals(RepositoryResult.Error(TripError.InvalidData), seen.last())
     updates.value = emptyList()
     runCurrent()
-    assertEquals(TripResult.Success(emptyList<Trip>()), seen.last())
+    assertEquals(RepositoryResult.Success(emptyList<Trip>()), seen.last())
     auth.signOut()
     updates.value = listOf(FirestoreDocument("late", emptyMap()))
     runCurrent()
-    assertEquals(TripResult.Error(TripError.PermissionDenied), seen.last())
+    assertEquals(RepositoryResult.Error(TripError.PermissionDenied), seen.last())
   }
 
   @Test
@@ -105,11 +126,11 @@ class LiveRepositoryFeedTest {
       repository.observeUpcomingTrips().collect { seen += it }
     }
     runCurrent()
-    assertTrue(seen.last() is TripResult.Success)
+    assertTrue(seen.last() is RepositoryResult.Success)
     session = null
     advanceTimeBy(1000)
     runCurrent()
-    assertEquals(TripResult.Error(TripError.PermissionDenied), seen.last())
+    assertEquals(RepositoryResult.Error(TripError.PermissionDenied), seen.last())
   }
 
   @Test
@@ -131,10 +152,13 @@ class LiveRepositoryFeedTest {
       repository.observeUpcomingTrips().collect { seen += it }
     }
     runCurrent()
-    assertEquals(listOf("first", "second"), (seen.last() as TripResult.Success).data.map(Trip::id))
+    assertEquals(
+        listOf("first", "second"),
+        (seen.last() as RepositoryResult.Success).data.map(Trip::id),
+    )
     advanceTimeBy(1000)
     runCurrent()
-    assertEquals(listOf("second"), (seen.last() as TripResult.Success).data.map(Trip::id))
+    assertEquals(listOf("second"), (seen.last() as RepositoryResult.Success).data.map(Trip::id))
     snapshots.value = null
     runCurrent()
     val count = seen.size
@@ -145,10 +169,10 @@ class LiveRepositoryFeedTest {
     // A later confirmed snapshot must be filtered against the current clock as well.
     snapshots.value = listOf(tripDocument("second", 2000), tripDocument("third", 3000))
     runCurrent()
-    assertEquals(listOf("third"), (seen.last() as TripResult.Success).data.map(Trip::id))
+    assertEquals(listOf("third"), (seen.last() as RepositoryResult.Success).data.map(Trip::id))
     advanceTimeBy(1000)
     runCurrent()
-    assertEquals(TripResult.Success(emptyList<Trip>()), seen.last())
+    assertEquals(RepositoryResult.Success(emptyList<Trip>()), seen.last())
   }
 
   @Test
@@ -167,10 +191,10 @@ class LiveRepositoryFeedTest {
       repository.observeUpcomingTrips().collect { seen += it }
     }
     runCurrent()
-    assertEquals(1, (seen.last() as TripResult.Success).data.size)
+    assertEquals(1, (seen.last() as RepositoryResult.Success).data.size)
     advanceTimeBy(1000)
     runCurrent()
-    assertTrue((seen.last() as TripResult.Success).data.isEmpty())
+    assertTrue((seen.last() as RepositoryResult.Success).data.isEmpty())
   }
 
   private fun tripDocument(id: String, departureMillis: Long): TripFirestoreDocument {
@@ -200,7 +224,7 @@ class LiveRepositoryFeedTest {
     uid = "other"
     repository.forcedError = OrderError.Unknown
     runCurrent()
-    assertEquals(OrderResult.Error(OrderError.NotAuthenticated), seen.last())
+    assertEquals(RepositoryResult.Error(OrderError.NotAuthenticated), seen.last())
   }
 
   @Test
@@ -249,13 +273,13 @@ class LiveRepositoryFeedTest {
           override fun observeMine(uid: String) = super<OrderFirestoreDataSource>.observeMine(uid)
         }
     assertEquals(
-        listOf(TripResult.Error(TripError.Unknown)),
+        listOf(RepositoryResult.Error(TripError.Unknown)),
         TripRepositoryFirestore(tripSource, FakeAuthRepository(AuthUser("owner")), { now })
             .observeUpcomingTrips()
             .toList(),
     )
     assertEquals(
-        listOf(OrderResult.Error(OrderError.Unknown)),
+        listOf(RepositoryResult.Error(OrderError.Unknown)),
         OrderRepositoryFirestore(orderSource, { "owner" }).observeMyOrders().toList(),
     )
   }
@@ -266,11 +290,11 @@ class LiveRepositoryFeedTest {
         TripRepositoryFirestore(mockk<TripFirestoreDataSource>(), FakeAuthRepository(), { now })
     val orders = OrderRepositoryFirestore(mockk<OrderFirestoreDataSource>(), { null })
     assertEquals(
-        listOf(TripResult.Error(TripError.PermissionDenied)),
+        listOf(RepositoryResult.Error(TripError.PermissionDenied)),
         trips.observeUpcomingTrips().toList(),
     )
     assertEquals(
-        listOf(OrderResult.Error(OrderError.NotAuthenticated)),
+        listOf(RepositoryResult.Error(OrderError.NotAuthenticated)),
         orders.observeMyOrders().toList(),
     )
   }
@@ -283,12 +307,15 @@ class LiveRepositoryFeedTest {
       val trips =
           TripRepositoryFirestore(tripSource, FakeAuthRepository(AuthUser("viewer")), { now })
       val expectedTrip = if (error is IOException) TripError.NetworkError else TripError.Unknown
-      assertEquals(listOf(TripResult.Error(expectedTrip)), trips.observeUpcomingTrips().toList())
+      assertEquals(
+          listOf(RepositoryResult.Error(expectedTrip)),
+          trips.observeUpcomingTrips().toList(),
+      )
       val orderSource = mockk<OrderFirestoreDataSource>()
       every { orderSource.observeMine("viewer") } returns flow { throw error }
       val orders = OrderRepositoryFirestore(orderSource, { "viewer" })
       val expectedOrder = OrderError.Unknown
-      assertEquals(listOf(OrderResult.Error(expectedOrder)), orders.observeMyOrders().toList())
+      assertEquals(listOf(RepositoryResult.Error(expectedOrder)), orders.observeMyOrders().toList())
     }
   }
 
@@ -322,7 +349,8 @@ class LiveRepositoryFeedTest {
             "owner",
             now,
         )
-    val snapshots = MutableStateFlow<TripResult<List<Trip>>?>(TripResult.Success(listOf(trip)))
+    val snapshots =
+        MutableStateFlow<TripResult<List<Trip>>?>(RepositoryResult.Success(listOf(trip)))
     val seen = mutableListOf<TripResult<List<Trip>>?>()
     backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
       snapshots
@@ -331,7 +359,7 @@ class LiveRepositoryFeedTest {
     }
     runCurrent()
     snapshots.value =
-        TripResult.Success(
+        RepositoryResult.Success(
             listOf(
                 trip.copy(status = TripStatus.IN_PROGRESS),
                 trip.copy(id = "later", scheduledAt = now.plusMillis(2000)),
@@ -342,10 +370,10 @@ class LiveRepositoryFeedTest {
     advanceTimeBy(1000)
     runCurrent()
     assertEquals(count, seen.size)
-    assertEquals(listOf("later"), (seen.last() as TripResult.Success).data.map(Trip::id))
+    assertEquals(listOf("later"), (seen.last() as RepositoryResult.Success).data.map(Trip::id))
     advanceTimeBy(1000)
     runCurrent()
-    assertEquals(TripResult.Success(emptyList<Trip>()), seen.last())
+    assertEquals(RepositoryResult.Success(emptyList<Trip>()), seen.last())
   }
 
   @Test
@@ -380,13 +408,13 @@ class LiveRepositoryFeedTest {
                     now.plusSeconds(3600),
                     TripLocations.handoffPoints.first(),
                 )
-            ) as TripResult.Success)
+            ) as RepositoryResult.Success)
             .data
     runCurrent()
-    assertEquals(created.id, (updates.last() as TripResult.Success).data.single().id)
+    assertEquals(created.id, (updates.last() as RepositoryResult.Success).data.single().id)
     trips.transitionTrip(created.id, TripTransition.CLOSE)
     runCurrent()
-    assertTrue((updates.last() as TripResult.Success).data.isEmpty())
+    assertTrue((updates.last() as RepositoryResult.Success).data.isEmpty())
   }
 
   @Test
@@ -407,21 +435,24 @@ class LiveRepositoryFeedTest {
       orders.observeMyOrders().collect { updates += it }
     }
     val draft = OrderDraft(trip.id, listOf(OrderItem("milk", "Milk", 200, 1)))
-    val placed = (orders.createOrder(draft) as OrderResult.Success).data
+    val placed = (orders.createOrder(draft) as RepositoryResult.Success).data
     runCurrent()
-    assertEquals(placed.id, (updates.last() as OrderResult.Success).data.single().id)
+    assertEquals(placed.id, (updates.last() as RepositoryResult.Success).data.single().id)
     orders.editOrder(
         placed.id,
         draft.copy(items = listOf(draft.items.single().copy(quantity = 2))),
         0,
     )
     runCurrent()
-    assertEquals(2, (updates.last() as OrderResult.Success).data.single().items.single().quantity)
+    assertEquals(
+        2,
+        (updates.last() as RepositoryResult.Success).data.single().items.single().quantity,
+    )
     orders.cancelOrder(placed.id)
     runCurrent()
     assertEquals(
         OrderStatus.CANCELLED,
-        (updates.last() as OrderResult.Success).data.single().status,
+        (updates.last() as RepositoryResult.Success).data.single().status,
     )
   }
 }

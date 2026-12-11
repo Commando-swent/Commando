@@ -11,13 +11,18 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.commando.app.R
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
 import com.commando.app.data.repository.*
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepositoryFirestore
+import com.commando.app.data.repository.ratings.RatingRepositoryFirestore
+import com.commando.app.data.repository.ratings.context
 import com.commando.app.model.Order
 import com.commando.app.model.OrderDecision
 import com.commando.app.model.OrderStatus
 import com.commando.app.ui.orders.MyOrdersTestTags
 import com.commando.app.ui.orders.OrderDetailsTestTags
 import com.commando.app.ui.orders.orderStatusLabel
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.runBlocking
@@ -42,7 +47,7 @@ class OfflineOrderDetailsJourneyTest {
     withOfflineOrderAccounts { accounts ->
       val order = accounts.placeOrder()
       compose.setContent {
-        SampleAppTheme {
+        CommandoTheme {
           CommandoApp(
               accounts.auth,
               accounts.trips,
@@ -79,7 +84,7 @@ class OfflineOrderDetailsJourneyTest {
         assertNoPendingActions()
         val result =
             accounts.ownerOrders.decideOrder(order.id, OrderDecision.REJECT, order.revision)
-        assertEquals(OrderResult.Success(order.copy(status = OrderStatus.REJECTED)), result)
+        assertEquals(RepositoryResult.Success(order.copy(status = OrderStatus.REJECTED)), result)
         back()
         waitFor(card(order) and hasText(context.getString(orderStatusLabel(OrderStatus.PENDING))))
         click(card(order))
@@ -113,7 +118,7 @@ class OfflineOrderDetailsJourneyTest {
       waitForSavedCopy()
       reassignOrderOnEmulator(order.id, accounts.owner.auth.currentUser!!.uid)
       assertEquals(
-          OrderResult.Error(OrderError.PermissionDenied),
+          RepositoryResult.Error(OrderError.PermissionDenied),
           accounts.orders.getOrderById(order.id),
       )
       waitFor(status(OrderStatus.PENDING))

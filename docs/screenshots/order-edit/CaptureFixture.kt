@@ -1,11 +1,17 @@
 package com.commando.app
 
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderRepository
-import com.commando.app.data.repository.OrderResult
+import com.commando.app.data.repository.*
 
-import com.commando.app.data.repository.FakeTripRepository
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.trips.FakeTripRepository
+
+
+
+
 
 // AI assistance: OpenAI Codex (review screenshot capture).
 
@@ -15,11 +21,10 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.commando.app.data.repository.*
 import com.commando.app.model.*
 import com.commando.app.model.authentication.*
 import com.commando.app.ui.orders.*
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.io.File
 import java.time.Instant
 import org.junit.Rule
@@ -47,7 +52,7 @@ class EditOrderReviewCaptureTest {
   }
 
   @Test fun editButton() {
-    compose.setContent { SampleAppTheme {
+    compose.setContent { CommandoTheme {
       OrderDetailsScreen(OrderDetailsUiState.Content(order, trip, viewerId = "requester"), {}, {}, onEdit = {})
     } }
     compose.onNodeWithTag(OrderDetailsTestTags.EDIT).assertIsDisplayed()
@@ -58,7 +63,7 @@ class EditOrderReviewCaptureTest {
     val repo = FakeOrderRepository({ "requester" }, listOf(order), { now }, tripRepository = trips)
     val draft = OrderDraftState(trip.id, OrderDraft(trip.id, order.items, 150), order.revision)
     val model = ReviewOrderViewModel(repo, draft, order.id)
-    compose.setContent { SampleAppTheme { ReviewOrderRoute(model, trip, {}, {}, {}) } }
+    compose.setContent { CommandoTheme { ReviewOrderRoute(model, trip, {}, {}, {}) } }
     compose.onNodeWithTag("increase_milk").performScrollTo().performClick()
     compose.onNodeWithTag(ReviewOrderTags.SUBMIT).assertTextContains("Confirm changes")
     capture("edit-review")
@@ -68,10 +73,10 @@ class EditOrderReviewCaptureTest {
     val fake = FakeOrderRepository({ "requester" }, listOf(order), { now }, tripRepository = trips)
     val repo = object : OrderRepository by fake {
       override suspend fun editOrder(orderId: String, draft: OrderDraft, expectedRevision: Int): OrderResult<Order> =
-        OrderResult.Error(OrderError.AlreadyDecided(order.copy(revision = 4)))
+        RepositoryResult.Error(OrderError.AlreadyDecided(order.copy(revision = 4)))
     }
     val model = ReviewOrderViewModel(repo, OrderDraftState(trip.id, OrderDraft(trip.id, order.items, 150), order.revision), order.id)
-    compose.setContent { SampleAppTheme { ReviewOrderRoute(model, trip, {}, {}, {}) } }
+    compose.setContent { CommandoTheme { ReviewOrderRoute(model, trip, {}, {}, {}) } }
     compose.onNodeWithTag(ReviewOrderTags.SUBMIT).performClick()
     compose.onNodeWithTag(ReviewOrderTags.ERROR).assertIsDisplayed()
     capture("edit-conflict")
@@ -80,7 +85,7 @@ class EditOrderReviewCaptureTest {
   @Test fun unavailable() {
     val fake = FakeOrderRepository({ "requester" }, listOf(order.copy(status = OrderStatus.CANCELLED)), { now }, tripRepository = trips)
     val session = SessionOrderViewModel("requester", FakeAuthRepository(AuthUser("requester"))) { fake }
-    compose.setContent { SampleAppTheme { OrderFlowDraft(session, trips, trip.id, order.id, {}) {} } }
+    compose.setContent { CommandoTheme { OrderFlowDraft(session, trips, trip.id, order.id, {}) {} } }
     compose.onNodeWithText("This order can no longer be edited. Only pending orders on open trips can be changed.").assertIsDisplayed()
     capture("edit-unavailable")
   }

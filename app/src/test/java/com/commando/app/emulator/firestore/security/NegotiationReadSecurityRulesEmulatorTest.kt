@@ -2,6 +2,11 @@ package com.commando.app.emulator.firestore.security
 
 // AI assistance: OpenAI Codex. Real SDK transaction against production read rules.
 import com.commando.app.data.repository.*
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FirebaseNegotiationSource
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderNegotiationRepositoryFirestore
+import com.commando.app.data.repository.orders.firestoreItems
 import com.commando.app.model.OfferStatus
 import com.commando.app.ui.orders.NegotiationFixture
 import com.google.firebase.Timestamp
@@ -60,7 +65,7 @@ class NegotiationReadSecurityRulesEmulatorTest {
               ),
           )
       for (actor in listOf(owner, requester)) {
-        val first = repository(actor).get(id) as OrderResult.Success
+        val first = repository(actor).get(id) as RepositoryResult.Success
         assertEquals(OfferStatus.OPEN, first.data.status)
         assertEquals(first, repository(actor).get(id))
       }
@@ -81,11 +86,14 @@ class NegotiationReadSecurityRulesEmulatorTest {
                   ),
           ),
       )
-      val accepted = repository(requester).get(id) as OrderResult.Success
+      val accepted = repository(requester).get(id) as RepositoryResult.Success
       assertEquals(OfferStatus.AGREED, accepted.data.status)
       assertEquals(300, accepted.data.checkoutOrder?.commissionCents)
       assertEquals(accepted, repository(owner).get(id))
-      assertEquals(OrderResult.Error(OrderError.PermissionDenied), repository(clients[2]).get(id))
+      assertEquals(
+          RepositoryResult.Error(OrderError.PermissionDenied),
+          repository(clients[2]).get(id),
+      )
     }
   }
 }

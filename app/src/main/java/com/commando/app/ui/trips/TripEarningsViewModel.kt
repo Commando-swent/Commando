@@ -3,9 +3,9 @@ package com.commando.app.ui.trips
 // AI assistance: Claude Code.
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderRepository
-import com.commando.app.data.repository.OrderResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepository
 import com.commando.app.model.TripEarnings
 import com.commando.app.model.tripEarnings
 import kotlinx.coroutines.Job
@@ -66,8 +66,9 @@ class TripEarningsViewModel(
   private suspend fun fetch(): TripEarningsUiState =
       try {
         when (val result = orderRepository.getOrdersForTrip(tripId)) {
-          is OrderResult.Success -> TripEarningsUiState.Content(tripEarnings(tripId, result.data))
-          is OrderResult.Error -> TripEarningsUiState.Error(result.error)
+          is RepositoryResult.Success ->
+              TripEarningsUiState.Content(tripEarnings(tripId, result.data))
+          is RepositoryResult.Error -> TripEarningsUiState.Error(result.error)
         }
       } catch (_: Exception) {
         // Rethrows if this load was cancelled; any other failure becomes a retryable error.

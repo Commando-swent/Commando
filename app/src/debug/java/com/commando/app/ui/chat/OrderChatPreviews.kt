@@ -4,7 +4,7 @@ package com.commando.app.ui.chat
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import com.commando.app.model.*
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.time.Instant
 
 /** Reproducible preview data, also used by the renderer's JVM screenshot checks. */
@@ -62,5 +62,5 @@ private fun ChatClosedPreview() = ChatPreview(chatPreviewState(OrderStatus.DELIV
 
 @Composable
 private fun ChatPreview(state: OrderChatUiState) {
-  SampleAppTheme { OrderChatScreen(state, {}, {}, {}, {}) }
+  CommandoTheme { OrderChatScreen(state, {}, {}, {}, {}) }
 }

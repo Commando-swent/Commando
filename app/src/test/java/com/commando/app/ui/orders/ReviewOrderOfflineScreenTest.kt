@@ -14,14 +14,14 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.SavedStateHandle
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.model.Location
 import com.commando.app.model.OrderItem
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.time.Instant
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
@@ -61,7 +61,7 @@ class ReviewOrderOfflineScreenTest {
     }
     val vm =
         ReviewOrderViewModel(fake, shared, null, OrderIntents(SavedStateHandle(), "alice"), online)
-    compose.setContent { SampleAppTheme { ReviewOrderRoute(vm, trip, {}, {}, {}) } }
+    compose.setContent { CommandoTheme { ReviewOrderRoute(vm, trip, {}, {}, {}) } }
   }
 
   private fun help() = compose.onNodeWithTag(ReviewOrderTags.HELP)
@@ -106,7 +106,7 @@ class ReviewOrderOfflineScreenTest {
     compose.waitForIdle()
     submit().performClick()
     compose.onNodeWithText("Your order is sent").assertExists()
-    val orders = runBlocking { (fake.getMyOrders() as OrderResult.Success).data }
+    val orders = runBlocking { (fake.getMyOrders() as RepositoryResult.Success).data }
     assertEquals(listOf("order-1"), orders.map { it.id })
   }
 }

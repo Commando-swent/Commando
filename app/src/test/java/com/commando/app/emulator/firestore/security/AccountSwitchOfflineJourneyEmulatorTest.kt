@@ -5,6 +5,11 @@ import android.content.Context
 import com.commando.app.data.cache.FirestoreCachePurger
 import com.commando.app.data.cache.FirestoreWriteGate
 import com.commando.app.data.repository.*
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.location.CommandoPositionRepositoryFirestore
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.ShoppingChecklistRepositoryFirestore
+import com.commando.app.data.repository.trips.TripRepositoryFirestore
 import com.commando.app.emulator.auth.FirebaseAuthEmulator.runTest
 import com.commando.app.model.*
 import com.commando.app.model.authentication.AuthRepositoryFirebase
@@ -117,8 +122,8 @@ class AccountSwitchOfflineJourneyEmulatorTest {
         val migros = Location("Migros EPFL", 46.52, 6.57)
         val published =
             trips(alice).publishTrip(NewTrip(migros, Instant.now().plusSeconds(3600), migros))
-        val trip = (published as TripResult.Success).data
-        val mine = (trips(alice).getMyTrips() as TripResult.Success).data
+        val trip = (published as RepositoryResult.Success).data
+        val mine = (trips(alice).getMyTrips() as RepositoryResult.Success).data
         assertEquals(listOf(trip.id), mine.map { it.id })
         val alicePosition = CommandoPosition(46.5191, 6.5668, 10.0, Instant.now())
         positions(alice).publish(trip.id, alicePosition)
@@ -143,16 +148,16 @@ class AccountSwitchOfflineJourneyEmulatorTest {
         val bob = auth.signInNewUser()
         assertTrue(purger.track(bob))
         assertTrue(shared.document("trips/${trip.id}").get(Source.CACHE).await().exists())
-        assertTrue(trips(bob).getTripById(trip.id) is TripResult.Error)
-        assertTrue(trips(bob).getMyTrips() is TripResult.Error)
-        assertTrue(checklist(bob).getChecklist(trip.id, emptyList()) is OrderResult.Error)
+        assertTrue(trips(bob).getTripById(trip.id) is RepositoryResult.Error)
+        assertTrue(trips(bob).getMyTrips() is RepositoryResult.Error)
+        assertTrue(checklist(bob).getChecklist(trip.id, emptyList()) is RepositoryResult.Error)
 
         // 5. The phone reconnects: the server refuses Alice's private data to Bob.
         shared.enableNetwork().await()
-        val bobTrips = (trips(bob).getMyTrips() as TripResult.Success).data
+        val bobTrips = (trips(bob).getMyTrips() as RepositoryResult.Success).data
         assertTrue(bobTrips.none { it.id == trip.id || it.ownerId == alice })
         assertEquals(
-            OrderResult.Error(OrderError.PermissionDenied),
+            RepositoryResult.Error(OrderError.PermissionDenied),
             checklist(bob).getChecklist(trip.id, emptyList()),
         )
         val seen = mutableListOf<CommandoPosition?>()

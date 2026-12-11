@@ -2,12 +2,12 @@ package com.commando.app.ui.orders
 
 // AI assistance: Claude Code (offline session copy of incoming orders, #621).
 import com.commando.app.data.cache.SessionCache
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderRepository
-import com.commando.app.data.repository.OrderResult
 import com.commando.app.data.repository.PublicProfileTestRepository
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.Location
 import com.commando.app.model.Order
 import com.commando.app.model.OrderItem
@@ -185,7 +185,8 @@ class IncomingOrdersOfflineTest {
     // A late list from the previous session cannot be saved, so it is not shown either.
     val late =
         object : OrderRepository by orders {
-          override suspend fun getOrdersForTrip(tripId: String) = OrderResult.Success(listOf(older))
+          override suspend fun getOrdersForTrip(tripId: String) =
+              RepositoryResult.Success(listOf(older))
         }
     online.value = true
     val second = model(late)

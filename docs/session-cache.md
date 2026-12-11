@@ -32,12 +32,12 @@ private val orderKey = SessionCache.key<Order>("order/$orderId")
 
 fun load() = viewModelScope.launch {
   when (val result = repository.getOrderById(orderId)) { // Reads with Source.SERVER.
-    is OrderResult.Success -> {
+    is RepositoryResult.Success -> {
       // False once the session has ended: this response belongs to the previous account.
       if (!cache.put(orderKey, result.data)) return@launch
       _state.value = Content(result.data, stale = false)
     }
-    is OrderResult.Error -> {
+    is RepositoryResult.Error -> {
       // Only Unknown may fall back. Definitive errors (NotFound, PermissionDenied, ...) are shown
       // and invalidate the cached entry.
       if (result.error != OrderError.Unknown) cache.remove(orderKey)

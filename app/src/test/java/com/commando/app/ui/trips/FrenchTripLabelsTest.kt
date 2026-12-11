@@ -10,8 +10,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.SavedStateHandle
 import com.commando.app.R
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.TripError
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.trips.TripError
 import com.commando.app.model.TripLocations
 import com.commando.app.ui.catalogue.catalogueTrip
 import com.commando.app.ui.orders.OrderDraftState

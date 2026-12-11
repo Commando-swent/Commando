@@ -4,11 +4,10 @@ package com.commando.app.ui.orders
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.commando.app.data.cache.SessionCache
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderRepository
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.TripRepository
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.trips.TripRepository
 import com.commando.app.model.Order
 import com.commando.app.model.OrderStatus
 import com.commando.app.model.Trip
@@ -148,8 +147,8 @@ class MyOrdersViewModel(
   private suspend fun fetch(requester: String): MyOrdersUiState =
       try {
         when (val result = orderRepository.getMyOrders()) {
-          is OrderResult.Error -> MyOrdersUiState.Error(result.error)
-          is OrderResult.Success -> {
+          is RepositoryResult.Error -> MyOrdersUiState.Error(result.error)
+          is RepositoryResult.Success -> {
             // The repository scopes by session; this also guards against a session/route mismatch.
             val orders = result.data.filter { it.requesterId == requester }
             if (orders.isEmpty()) MyOrdersUiState.Empty
@@ -169,7 +168,7 @@ class MyOrdersViewModel(
   /** A missing or unreadable trip keeps the order visible without its trip summary. */
   private suspend fun findTrip(tripId: String): Trip? =
       try {
-        (tripRepository.getTripById(tripId) as? TripResult.Success)?.data
+        (tripRepository.getTripById(tripId) as? RepositoryResult.Success)?.data
       } catch (_: Exception) {
         currentCoroutineContext().ensureActive()
         null

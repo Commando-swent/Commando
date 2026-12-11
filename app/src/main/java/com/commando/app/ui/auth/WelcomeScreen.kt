@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.commando.app.R
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 
 /** Stable selectors for the welcome destination and its authentication entry points. */
 object WelcomeTestTags {
@@ -155,5 +155,5 @@ fun WelcomeScreen(onLogIn: () -> Unit, onCreateAccount: () -> Unit, modifier: Mo
 @Preview(name = "Auth · Welcome", widthDp = 412, heightDp = 915)
 @Composable
 private fun WelcomePreview() {
-  SampleAppTheme { WelcomeScreen({}, {}) }
+  CommandoTheme { WelcomeScreen({}, {}) }
 }

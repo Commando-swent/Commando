@@ -7,9 +7,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.ReceiptRepository
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.ReceiptRepository
 import com.commando.app.model.OrderStatus
 import com.commando.app.model.ProfilePhotoSource
 import com.commando.app.ui.session.SessionGuard
@@ -131,12 +131,12 @@ class ReceiptViewModel(
     run {
       val result = repository.load(orderId)
       currentCoroutineContext().ensureActive()
-      if (result is OrderResult.Error) {
+      if (result is RepositoryResult.Error) {
         if (activeContent() != null)
             mutable.value = state.value.copy(failure = ReceiptFailure.Load(result.error))
         return@run
       }
-      val image = (result as OrderResult.Success).data?.let { decode(it) }
+      val image = (result as RepositoryResult.Success).data?.let { decode(it) }
       currentCoroutineContext().ensureActive()
       if (activeContent() != null) mutable.value = state.value.copy(image = image)
     }
@@ -164,7 +164,7 @@ class ReceiptViewModel(
       if (!latest.canAttachReceipt() || latest.trip.id != tripId) return@run
       val result = repository.save(tripId, listOf(orderId), bytes)
       currentCoroutineContext().ensureActive()
-      if (result is OrderResult.Error) {
+      if (result is RepositoryResult.Error) {
         if (activeContent() != null)
             mutable.value = state.value.copy(failure = ReceiptFailure.Save(result.error))
         return@run

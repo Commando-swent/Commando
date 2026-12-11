@@ -57,7 +57,7 @@ class OrderProblemPanelTest {
 
   private fun capture(language: String) {
     compose.setContent {
-      com.commando.app.ui.theme.SampleAppTheme {
+      com.commando.app.ui.theme.CommandoTheme {
         OrderProblemPanel(
             ProblemState(
                 report = OrderProblem("order-123", ProblemType.NO_SHOW, "No-show", false),

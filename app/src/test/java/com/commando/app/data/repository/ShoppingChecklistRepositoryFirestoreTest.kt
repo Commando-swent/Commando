@@ -2,6 +2,9 @@ package com.commando.app.data.repository
 
 // AI assistance: Claude Code. #593 decoding, callable payload and failure mapping regressions;
 // confirmed skips (#655).
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.ShoppingChecklistRepositoryFirestore
 import com.commando.app.model.Order
 import com.commando.app.model.OrderItem
 import com.commando.app.model.OrderStatus
@@ -40,7 +43,7 @@ class ShoppingChecklistRepositoryFirestoreTest {
   private val firestore = mockk<FirebaseFirestore>()
   private val functions = mockk<FirebaseFunctions>()
   private val payload = slot<Any>()
-  private val invalid = OrderResult.Error(OrderError.InvalidData)
+  private val invalid = RepositoryResult.Error(OrderError.InvalidData)
 
   private fun repository() =
       ShoppingChecklistRepositoryFirestore(
@@ -206,7 +209,7 @@ class ShoppingChecklistRepositoryFirestoreTest {
                 ),
             )
 
-    val checklist = (result as OrderResult.Success).data
+    val checklist = (result as RepositoryResult.Success).data
     assertEquals(listOf("Milk", "Rye bread"), checklist.items.map { it.name }.sorted())
     val milkRow = checklist.items.single { it.productId == "migros:milk" }
     assertEquals(
@@ -245,7 +248,7 @@ class ShoppingChecklistRepositoryFirestoreTest {
         paid,
         skipped = listOf(snapshot("key", mapOf("productId" to "migros:milk", "skippedAt" to null))),
     )
-    val row = (repository().getChecklist(trip, listOf(paid)) as OrderResult.Success).data.items
+    val row = (repository().getChecklist(trip, listOf(paid)) as RepositoryResult.Success).data.items
     assertEquals(listOf(ShoppingChecklistSkip("a", 2)), row.single().skipped)
     stubPaidOrder(paid, skipped = listOf(snapshot("malformed", mapOf("skippedAt" to null))))
     assertEquals(invalid, repository().getChecklist(trip, listOf(paid)))
@@ -261,7 +264,7 @@ class ShoppingChecklistRepositoryFirestoreTest {
         )) {
       every { groups().get(Source.SERVER) } returns
           Tasks.forException(FirebaseFirestoreException("failed", code))
-      assertEquals(OrderResult.Error(error), repository().getChecklist(trip, emptyList()))
+      assertEquals(RepositoryResult.Error(error), repository().getChecklist(trip, emptyList()))
     }
   }
 
@@ -269,7 +272,7 @@ class ShoppingChecklistRepositoryFirestoreTest {
   fun signedOutOrInvalidTripNeverTouchesFirestore() = runTest {
     assertEquals(invalid, repository().getChecklist("a/b", emptyList()))
     user = null
-    val signedOut = OrderResult.Error(OrderError.NotAuthenticated)
+    val signedOut = RepositoryResult.Error(OrderError.NotAuthenticated)
     assertEquals(signedOut, repository().getChecklist(trip, emptyList()))
     assertEquals(signedOut, save())
     verify(exactly = 0) { firestore.collection(any()) }
@@ -307,7 +310,7 @@ class ShoppingChecklistRepositoryFirestoreTest {
   fun setPurchasedSendsTheExactIntentAndMapsVersionsByOrder() = runTest {
     respond(mapOf("resultVersions" to mapOf("a" to 2, "b" to 1L)))
 
-    assertEquals(OrderResult.Success(mapOf("a" to 2L, "b" to 1L)), save())
+    assertEquals(RepositoryResult.Success(mapOf("a" to 2L, "b" to 1L)), save())
     assertEquals(
         mapOf(
             "tripId" to trip,
@@ -353,11 +356,11 @@ class ShoppingChecklistRepositoryFirestoreTest {
             Code.DEADLINE_EXCEEDED to OrderError.NetworkError,
         )) {
       fail(code)
-      assertEquals(OrderResult.Error(error), save())
+      assertEquals(RepositoryResult.Error(error), save())
     }
     // A lost connection surfaces as INTERNAL wrapping the IOException.
     fail(Code.INTERNAL, IOException("offline"))
-    assertEquals(OrderResult.Error(OrderError.NetworkError), save())
+    assertEquals(RepositoryResult.Error(OrderError.NetworkError), save())
   }
 
   @Test
@@ -367,6 +370,6 @@ class ShoppingChecklistRepositoryFirestoreTest {
           user = "other"
           Tasks.forResult(mockk<HttpsCallableResult> { every { getData() } returns null })
         }
-    assertEquals(OrderResult.Error(OrderError.NotAuthenticated), save())
+    assertEquals(RepositoryResult.Error(OrderError.NotAuthenticated), save())
   }
 }

@@ -4,10 +4,11 @@ package com.commando.app.ui.orders
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderRepository
-import com.commando.app.data.repository.OrderResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.orders.OrderResult
 import com.commando.app.model.Order
 import com.commando.app.model.OrderDraft
 import com.commando.app.model.OrderItem
@@ -98,14 +99,14 @@ class ReviewOrderIntentTest {
   private fun committedThenLost(error: OrderError) =
       repository.next.addLast { write ->
         write()
-        OrderResult.Error(error)
+        RepositoryResult.Error(error)
       }
 
   private fun failedBeforeWrite(error: OrderError) =
-      repository.next.addLast { OrderResult.Error(error) }
+      repository.next.addLast { RepositoryResult.Error(error) }
 
   private fun myOrders() =
-      kotlinx.coroutines.runBlocking { (fake.getMyOrders() as OrderResult.Success).data }
+      kotlinx.coroutines.runBlocking { (fake.getMyOrders() as RepositoryResult.Success).data }
 
   @Test
   fun intentIsSavedBeforeTheFirstAttemptInTheFlatFormat() = runTest {
@@ -202,7 +203,7 @@ class ReviewOrderIntentTest {
               draft: OrderDraft,
               expectedRevision: Int,
           ): OrderResult<Order> =
-              OrderResult.Success(placed.copy(items = draft.items, revision = 1))
+              RepositoryResult.Success(placed.copy(items = draft.items, revision = 1))
         }
     val entry = original.toSavedState("alice", "intent-x")
     saved[key] = entry

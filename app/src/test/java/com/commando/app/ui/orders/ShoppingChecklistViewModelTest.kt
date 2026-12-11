@@ -3,14 +3,15 @@ package com.commando.app.ui.orders
 // AI assistance: OpenAI Codex. #593 paid checklist state and CAS save regressions.
 // AI assistance: Claude Code; proposed replacements kept on the list (#655).
 import com.commando.app.MainDispatcherRule
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.FakeShoppingChecklistRepository
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderRepository
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.ShoppingChecklistRepository
-import com.commando.app.data.repository.SubstitutionRepository
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.FakeShoppingChecklistRepository
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.orders.ShoppingChecklistRepository
+import com.commando.app.data.repository.orders.SubstitutionRepository
+import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.Location
 import com.commando.app.model.Order
 import com.commando.app.model.OrderItem
@@ -140,7 +141,7 @@ class ShoppingChecklistViewModelTest {
               item: ShoppingChecklistItem,
               purchased: Boolean,
               operationId: String,
-          ): OrderResult<Map<String, Long>> = OrderResult.Error(OrderError.Unknown)
+          ): OrderResult<Map<String, Long>> = RepositoryResult.Error(OrderError.Unknown)
         }
     val viewModel = viewModel(refusing)
     viewModel.refresh()
@@ -193,7 +194,7 @@ class ShoppingChecklistViewModelTest {
               item: ShoppingChecklistItem,
               purchased: Boolean,
               operationId: String,
-          ): OrderResult<Map<String, Long>> = OrderResult.Success(emptyMap())
+          ): OrderResult<Map<String, Long>> = RepositoryResult.Success(emptyMap())
         }
     val viewModel = ShoppingChecklistViewModel(twoItems, silent, trip.id)
     viewModel.refresh()
@@ -240,7 +241,7 @@ class ShoppingChecklistViewModelTest {
     val offline =
         object : OrderRepository by orders {
           override suspend fun getOrdersForTrip(tripId: String): OrderResult<List<Order>> =
-              OrderResult.Error(OrderError.NetworkError)
+              RepositoryResult.Error(OrderError.NetworkError)
         }
     val broken =
         object : ShoppingChecklistRepository by checklist {
@@ -274,7 +275,7 @@ class ShoppingChecklistViewModelTest {
               operationId: String,
           ): OrderResult<Map<String, Long>> {
             gate.await()
-            return OrderResult.Error(OrderError.PermissionDenied)
+            return RepositoryResult.Error(OrderError.PermissionDenied)
           }
         }
     val viewModel = viewModel(slow)
@@ -292,18 +293,18 @@ class ShoppingChecklistViewModelTest {
   @Test
   fun sentProposalStaysOnTheRefreshedListAndItsRowCannotBeTicked() = runTest {
     val substitutions = mockk<SubstitutionRepository>()
-    coEvery { substitutions.getPreferences(order.id) } returns OrderResult.Success(emptyMap())
+    coEvery { substitutions.getPreferences(order.id) } returns RepositoryResult.Success(emptyMap())
     coEvery { substitutions.loadReferencePhoto(order.id, milk.productId) } returns
-        OrderResult.Success(null)
+        RepositoryResult.Success(null)
     coEvery { substitutions.loadReplacementPhoto(order.id, milk.productId) } returns
-        OrderResult.Success(null)
+        RepositoryResult.Success(null)
     // The proposal becomes visible to the checklist, as the batch write does on the server.
     coEvery { substitutions.proposeReplacement(order.id, milk.productId, any(), any(), any()) }
         .answers {
           val proposal =
               ReplacementProposal(milk.productId, "Oat milk", 150, ReplacementResponse.PENDING, now)
           checklist.replacementsFor = { mapOf(milk.productId to proposal) }
-          OrderResult.Success(Unit)
+          RepositoryResult.Success(Unit)
         }
     val list = viewModel()
     list.refresh()

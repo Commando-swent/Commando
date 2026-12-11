@@ -17,7 +17,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.commando.app.model.Product
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -41,7 +41,7 @@ class CatalogueQuantityTest {
       CompositionLocalProvider(
           LocalDensity provides Density(LocalDensity.current.density, fontScale)
       ) {
-        SampleAppTheme { CatalogueProductRow(bread, quantity, {}, {}, {}) }
+        CommandoTheme { CatalogueProductRow(bread, quantity, {}, {}, {}) }
       }
     }
   }

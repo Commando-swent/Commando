@@ -11,18 +11,19 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.lifecycle.Lifecycle
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
 import com.commando.app.data.repository.*
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.NotificationRepository
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderRepository
-import com.commando.app.data.repository.OrderResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.notifications.NotificationRepository
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.*
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.auth.GoogleCredentialClient
 import com.commando.app.ui.auth.WelcomeTestTags
 import com.commando.app.ui.navigation.*
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.time.Instant
 import kotlinx.coroutines.*
 import org.junit.Assert.*
@@ -57,7 +58,7 @@ class NotificationNavigationTest {
 
   private fun openInbox() {
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         CommandoApp(
             auth,
             FakeTripRepository("alice"),
@@ -70,7 +71,7 @@ class NotificationNavigationTest {
               object : OrderRepository by FakeOrderRepository(uid, initialOrders = emptyList()) {
                 override suspend fun getOrderById(orderId: String): OrderResult<Order> {
                   requestedOrders += orderId
-                  return OrderResult.Error(OrderError.NotFound)
+                  return RepositoryResult.Error(OrderError.NotFound)
                 }
               }
             },
@@ -123,7 +124,7 @@ class NotificationNavigationTest {
       assertEquals(listOf(notice.event.orderId), requestedOrders)
       assertFalse(saved.isCompleted)
     }
-    compose.runOnIdle { saved.complete(OrderResult.Success(Unit)) }
+    compose.runOnIdle { saved.complete(RepositoryResult.Success(Unit)) }
   }
 
   @Test
@@ -169,7 +170,7 @@ class NotificationNavigationTest {
     back()
     node(NotificationTestTags.ORDER + notice.event.id).performScrollTo().assertIsNotEnabled()
     compose.runOnIdle { assertEquals(reads, repository.inboxReads) }
-    compose.runOnIdle { saved.complete(OrderResult.Success(Unit)) }
+    compose.runOnIdle { saved.complete(RepositoryResult.Success(Unit)) }
     node(NotificationTestTags.LIST).assertIsDisplayed()
     node(NotificationTestTags.READ + notice.event.id).assertDoesNotExist()
     compose.runOnIdle {
@@ -185,7 +186,7 @@ class NotificationNavigationTest {
     repository.mark = { saved.await() }
     openInbox()
     openNotice()
-    compose.runOnIdle { saved.complete(OrderResult.Success(Unit)) }
+    compose.runOnIdle { saved.complete(RepositoryResult.Success(Unit)) }
     compose.runOnIdle {
       assertTrue(repository.entries.single().isRead)
       assertEquals(listOf(notice.event.orderId), requestedOrders)
@@ -209,7 +210,7 @@ class NotificationNavigationTest {
       runBlocking { auth.signInWithEmail(nextUser.email!!, "unused") }
     }
     node(AppTestTags.PROFILE_BUTTON).assertIsDisplayed()
-    compose.runOnIdle { saved.complete(OrderResult.Success(Unit)) }
+    compose.runOnIdle { saved.complete(RepositoryResult.Success(Unit)) }
     compose.runOnIdle {
       assertEquals("bob", auth.currentUser?.uid)
       assertEquals(listOf(notice.event.orderId), requestedOrders)
@@ -219,13 +220,13 @@ class NotificationNavigationTest {
 
   @Test
   fun failedReadRemainsRetryableOnReturnWithoutNavigatingAgain() {
-    repository.mark = { OrderResult.Error(OrderError.Unknown) }
+    repository.mark = { RepositoryResult.Error(OrderError.Unknown) }
     openInbox()
     openNotice()
     compose.runOnIdle { assertEquals(listOf(notice.event.orderId), requestedOrders) }
     back()
     node(NotificationTestTags.READ + notice.event.id).performScrollTo().assertExists()
-    compose.runOnIdle { repository.mark = { OrderResult.Success(Unit) } }
+    compose.runOnIdle { repository.mark = { RepositoryResult.Success(Unit) } }
     node(NotificationTestTags.SAVE_RETRY).performScrollTo().performClick()
     node(NotificationTestTags.READ + notice.event.id).assertDoesNotExist()
     compose.runOnIdle {
@@ -246,7 +247,7 @@ class NotificationNavigationTest {
     compose.runOnIdle {
       assertFalse(saved.isCompleted)
       assertTrue(requestedOrders.isEmpty())
-      saved.complete(OrderResult.Success(Unit))
+      saved.complete(RepositoryResult.Success(Unit))
     }
     compose.runOnIdle {
       assertTrue(repository.entries.single().isRead)
@@ -283,11 +284,11 @@ class NotificationNavigationTest {
     val requestedOrders = mutableListOf<String>()
     val notifications =
         object : NotificationRepository {
-          override suspend fun getNotifications() = OrderResult.Success(listOf(notice))
+          override suspend fun getNotifications() = RepositoryResult.Success(listOf(notice))
 
-          override suspend fun markAsRead(notificationId: String) = OrderResult.Success(Unit)
+          override suspend fun markAsRead(notificationId: String) = RepositoryResult.Success(Unit)
 
-          override suspend fun getPreferences() = OrderResult.Success(settings)
+          override suspend fun getPreferences() = RepositoryResult.Success(settings)
 
           override suspend fun updatePreferences(
               newOrders: Boolean?,
@@ -298,7 +299,7 @@ class NotificationNavigationTest {
                     newOrders = newOrders ?: settings.newOrders,
                     orderDecisions = orderDecisions ?: settings.orderDecisions,
                 )
-            return OrderResult.Success(Unit)
+            return RepositoryResult.Success(Unit)
           }
         }
     val credentials =
@@ -309,7 +310,7 @@ class NotificationNavigationTest {
         }
     val restoration = StateRestorationTester(compose)
     restoration.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         CommandoApp(
             auth,
             trips,
@@ -318,7 +319,7 @@ class NotificationNavigationTest {
               object : OrderRepository by FakeOrderRepository(uid, initialOrders = emptyList()) {
                 override suspend fun getOrderById(orderId: String): OrderResult<Order> {
                   requestedOrders += orderId
-                  return OrderResult.Error(OrderError.NotFound)
+                  return RepositoryResult.Error(OrderError.NotFound)
                 }
               }
             },

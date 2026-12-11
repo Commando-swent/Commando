@@ -13,7 +13,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.commando.app.R
 import com.commando.app.model.CommandoPosition
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -35,7 +35,7 @@ class OrderTrackingStatusCardTest {
     var centers = 0
     var retries = 0
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         OrderTrackingStatusCard(
             orderTrackingPresentation(OrderTrackingState.Position(fix), now),
             { centers++ },
@@ -60,7 +60,7 @@ class OrderTrackingStatusCardTest {
     var state: OrderTrackingState by mutableStateOf(OrderTrackingState.Position(fix))
     var retries = 0
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         OrderTrackingStatusCard(
             orderTrackingPresentation(state, now),
             { error("Unexpected recenter") },
@@ -78,7 +78,7 @@ class OrderTrackingStatusCardTest {
   @Test
   fun loadingNeverExposesAnActionOrOldCoordinates() {
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         OrderTrackingStatusCard(orderTrackingPresentation(OrderTrackingState.Loading, now), {}, {})
       }
     }
@@ -93,7 +93,7 @@ class OrderTrackingStatusCardTest {
     compose.setContent {
       val density = LocalDensity.current
       CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 2f)) {
-        SampleAppTheme {
+        CommandoTheme {
           OrderTrackingStatusCard(
               orderTrackingPresentation(OrderTrackingState.Position(fix), now),
               { centers++ },

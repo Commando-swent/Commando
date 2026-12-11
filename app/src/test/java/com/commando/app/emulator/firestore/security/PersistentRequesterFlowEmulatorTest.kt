@@ -4,11 +4,10 @@ package com.commando.app.emulator.firestore.security
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import com.commando.app.data.repository.*
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderRepositoryFirestore
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.TripRepositoryFirestore
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepositoryFirestore
+import com.commando.app.data.repository.trips.TripRepositoryFirestore
 import com.commando.app.emulator.auth.FirebaseAuthEmulator.runTest
 import com.commando.app.model.*
 import com.commando.app.model.authentication.AuthRepositoryFirebase
@@ -45,7 +44,7 @@ class PersistentRequesterFlowEmulatorTest {
         val location = Location("Migros EPFL", 46.52, 6.57)
         val trip =
             (ownerTrips.publishTrip(NewTrip(location, Instant.now().plusSeconds(3600), location))
-                    as TripResult.Success)
+                    as RepositoryResult.Success)
                 .data
         val trips = TripRepositoryFirestore(auth, first.firestore)
         val session =
@@ -76,7 +75,7 @@ class PersistentRequesterFlowEmulatorTest {
         val saved = review.uiState.first { it.order != null }.order!!
         assertTrue(draft.draft.value.items.isEmpty())
         assertEquals(150, saved.commissionCents)
-        assertEquals(1, (session.repository.getMyOrders() as OrderResult.Success).data.size)
+        assertEquals(1, (session.repository.getMyOrders() as RepositoryResult.Success).data.size)
         val list = MyOrdersViewModel(session.repository, trips, uid)
         store.put("list", list)
         assertEquals(
@@ -86,7 +85,7 @@ class PersistentRequesterFlowEmulatorTest {
                 .single()
                 .order,
         )
-        val storedTrip = (trips.getTripById(trip.id) as TripResult.Success).data
+        val storedTrip = (trips.getTripById(trip.id) as RepositoryResult.Success).data
         val details = OrderDetailsViewModel(saved.id, session.repository, trips)
         store.put("details", details)
         assertEquals(
@@ -95,7 +94,7 @@ class PersistentRequesterFlowEmulatorTest {
         )
         store.clear()
         assertEquals(
-            OrderResult.Error(OrderError.NotAuthenticated),
+            RepositoryResult.Error(OrderError.NotAuthenticated),
             session.repository.getMyOrders(),
         )
         // A second FirebaseApp/client has no first-client cache or ViewModel/session state.
@@ -106,8 +105,8 @@ class PersistentRequesterFlowEmulatorTest {
               OrderRepositoryFirestore(it, fresh.firestore)
             }
         store.put("newSession", reloaded)
-        assertEquals(OrderResult.Success(listOf(saved)), reloaded.repository.getMyOrders())
-        assertEquals(OrderResult.Success(saved), reloaded.repository.getOrderById(saved.id))
+        assertEquals(RepositoryResult.Success(listOf(saved)), reloaded.repository.getMyOrders())
+        assertEquals(RepositoryResult.Success(saved), reloaded.repository.getOrderById(saved.id))
         fresh.auth.signOut()
         val otherUid = fresh.auth.signInAnonymously().await().user!!.uid
         val tokenReady = CompletableDeferred<Unit>()
@@ -121,7 +120,7 @@ class PersistentRequesterFlowEmulatorTest {
           fresh.auth.removeIdTokenListener(tokenListener)
         }
         assertEquals(
-            OrderResult.Error(OrderError.NotAuthenticated),
+            RepositoryResult.Error(OrderError.NotAuthenticated),
             reloaded.repository.getMyOrders(),
         )
         val other =
@@ -129,9 +128,9 @@ class PersistentRequesterFlowEmulatorTest {
               OrderRepositoryFirestore(it, fresh.firestore)
             }
         store.put("other", other)
-        assertEquals(OrderResult.Success(emptyList<Order>()), other.repository.getMyOrders())
+        assertEquals(RepositoryResult.Success(emptyList<Order>()), other.repository.getMyOrders())
         assertEquals(
-            OrderResult.Error(OrderError.PermissionDenied),
+            RepositoryResult.Error(OrderError.PermissionDenied),
             other.repository.getOrderById(saved.id),
         )
       }

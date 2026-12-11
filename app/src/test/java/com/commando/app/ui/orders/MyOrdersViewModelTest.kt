@@ -2,16 +2,16 @@ package com.commando.app.ui.orders
 
 // AI assistance: OpenAI Codex (requester cancellation).
 // AI assistance: Claude (Anthropic), including the #401 test double.
-
 import com.commando.app.data.cache.SessionCache
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderRepository
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.TripError
-import com.commando.app.data.repository.TripRepository
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripRepository
+import com.commando.app.data.repository.trips.TripResult
 import com.commando.app.model.Location
 import com.commando.app.model.Order
 import com.commando.app.model.OrderDecision
@@ -134,7 +134,7 @@ class MyOrdersViewModelTest {
     val vm = MyOrdersViewModel(delayed, trips, "alice", cache = cache)
     runCurrent()
     cache.close()
-    delayed.gates.single().complete(OrderResult.Success(listOf(aliceOld)))
+    delayed.gates.single().complete(RepositoryResult.Success(listOf(aliceOld)))
     advanceUntilIdle()
     assertEquals(MyOrdersUiState.Loading, vm.uiState.value)
     assertNull(cache.get(historyKey("alice")))
@@ -167,8 +167,8 @@ class MyOrdersViewModelTest {
     val repository =
         object : OrderRepository by orders {
           override suspend fun getMyOrders(): OrderResult<List<Order>> =
-              OrderResult.Success(
-                  listOf((orders.getOrderById(aliceNew.id) as OrderResult.Success).data, other)
+              RepositoryResult.Success(
+                  listOf((orders.getOrderById(aliceNew.id) as RepositoryResult.Success).data, other)
               )
         }
     val history = MyOrdersViewModel(repository, trips, "alice", cache = cache)
@@ -242,7 +242,7 @@ class MyOrdersViewModelTest {
     val vm = MyOrdersViewModel(delayed, trips, "alice", cache = cache, online = online)
     runCurrent()
 
-    delayed.gates.single().complete(OrderResult.Success(listOf(aliceOld)))
+    delayed.gates.single().complete(RepositoryResult.Success(listOf(aliceOld)))
     online.value = false
     advanceUntilIdle()
 
@@ -300,7 +300,7 @@ class MyOrdersViewModelTest {
     assertEquals(now, cache.get(historyKey("alice"))?.confirmedAt)
 
     val updated = aliceOld.copy(status = OrderStatus.CANCELLED)
-    delayed.gates.single().complete(OrderResult.Success(listOf(updated)))
+    delayed.gates.single().complete(RepositoryResult.Success(listOf(updated)))
     advanceUntilIdle()
     val updatedRows = listOf(MyOrderRow(updated, trip))
     assertEquals(MyOrdersUiState.Content(updatedRows), vm.uiState.value)
@@ -322,7 +322,7 @@ class MyOrdersViewModelTest {
     assertEquals(confirmedEmpty, vm.uiState.value)
     online.value = false
     runCurrent()
-    delayed.gates.single().complete(OrderResult.Success(listOf(aliceOld)))
+    delayed.gates.single().complete(RepositoryResult.Success(listOf(aliceOld)))
     advanceUntilIdle()
 
     assertEquals(1, delayed.staleReturns)
@@ -336,7 +336,7 @@ class MyOrdersViewModelTest {
     val vm = MyOrdersViewModel(orders, trips, "alice")
     advanceUntilIdle()
     val cancelled = aliceNew.copy(status = OrderStatus.CANCELLED)
-    assertEquals(OrderResult.Success(cancelled), orders.cancelOrder(aliceNew.id))
+    assertEquals(RepositoryResult.Success(cancelled), orders.cancelOrder(aliceNew.id))
     vm.retry()
     advanceUntilIdle()
     val rows = (vm.uiState.value as MyOrdersUiState.Content).rows
@@ -366,7 +366,7 @@ class MyOrdersViewModelTest {
     val mixed = GatedOrderRepository()
     val mixedViewModel = MyOrdersViewModel(mixed, trips, "alice")
     runCurrent()
-    mixed.gates.single().complete(OrderResult.Success(listOf(bobOrder, aliceOld)))
+    mixed.gates.single().complete(RepositoryResult.Success(listOf(bobOrder, aliceOld)))
     advanceUntilIdle()
     assertEquals(listOf("alice-old"), rowIds(mixedViewModel.uiState.value))
   }
@@ -404,7 +404,7 @@ class MyOrdersViewModelTest {
 
     viewModel.retry()
     runCurrent()
-    repository.gates[1].complete(OrderResult.Success(listOf(aliceOld)))
+    repository.gates[1].complete(RepositoryResult.Success(listOf(aliceOld)))
     advanceUntilIdle()
     assertEquals(listOf("alice-old"), rowIds(viewModel.uiState.value))
   }
@@ -427,7 +427,7 @@ class MyOrdersViewModelTest {
     val repository = GatedOrderRepository()
     val viewModel = MyOrdersViewModel(repository, trips, "alice")
     runCurrent()
-    repository.gates.single().complete(OrderResult.Success(listOf(aliceOld)))
+    repository.gates.single().complete(RepositoryResult.Success(listOf(aliceOld)))
     advanceUntilIdle()
 
     viewModel.setRequester("alice")
@@ -446,11 +446,11 @@ class MyOrdersViewModelTest {
     assertEquals(2, repository.gates.size)
 
     // Old call ignores cancellation and returns after the switch.
-    repository.gates[0].complete(OrderResult.Success(listOf(aliceOld)))
+    repository.gates[0].complete(RepositoryResult.Success(listOf(aliceOld)))
     advanceUntilIdle()
     assertEquals(MyOrdersUiState.Loading, viewModel.uiState.value)
 
-    repository.gates[1].complete(OrderResult.Success(listOf(bobOrder)))
+    repository.gates[1].complete(RepositoryResult.Success(listOf(bobOrder)))
     advanceUntilIdle()
     assertEquals(listOf("bob-1"), rowIds(viewModel.uiState.value))
   }
@@ -462,9 +462,9 @@ class MyOrdersViewModelTest {
     runCurrent()
     viewModel.retry()
     runCurrent()
-    repository.gates[1].complete(OrderResult.Success(listOf(aliceNew)))
+    repository.gates[1].complete(RepositoryResult.Success(listOf(aliceNew)))
     advanceUntilIdle()
-    repository.gates[0].complete(OrderResult.Error(OrderError.Unknown))
+    repository.gates[0].complete(RepositoryResult.Error(OrderError.Unknown))
     advanceUntilIdle()
     assertEquals(listOf("alice-new"), rowIds(viewModel.uiState.value))
   }
@@ -518,7 +518,7 @@ class MyOrdersViewModelTest {
 
     viewModel.retry()
     runCurrent()
-    repository.gates[1].complete(OrderResult.Success(listOf(aliceNew, aliceOld)))
+    repository.gates[1].complete(RepositoryResult.Success(listOf(aliceNew, aliceOld)))
     advanceUntilIdle()
     assertEquals(listOf("alice-new", "alice-old"), rowIds(viewModel.uiState.value))
   }
@@ -555,12 +555,12 @@ class MyOrdersViewModelTest {
     runCurrent()
     assertEquals(2, repository.gates.size)
 
-    repository.gates[1].complete(OrderResult.Success(listOf(bobOrder)))
+    repository.gates[1].complete(RepositoryResult.Success(listOf(bobOrder)))
     advanceUntilIdle()
     assertEquals(listOf("bob-1"), rowIds(viewModel.uiState.value))
 
     // Alice's cancelled call swallows cancellation and still returns her orders.
-    repository.gates[0].complete(OrderResult.Success(listOf(aliceOld)))
+    repository.gates[0].complete(RepositoryResult.Success(listOf(aliceOld)))
     advanceUntilIdle()
     assertEquals(1, repository.staleReturns)
     assertEquals(listOf("bob-1"), rowIds(viewModel.uiState.value))
@@ -574,12 +574,12 @@ class MyOrdersViewModelTest {
     viewModel.setRequester("bob")
     runCurrent()
 
-    repository.gates[0].complete(OrderResult.Success(listOf(aliceOld)))
+    repository.gates[0].complete(RepositoryResult.Success(listOf(aliceOld)))
     advanceUntilIdle()
     assertEquals(1, repository.staleReturns)
     assertEquals(MyOrdersUiState.Loading, viewModel.uiState.value)
 
-    repository.gates[1].complete(OrderResult.Success(listOf(bobOrder)))
+    repository.gates[1].complete(RepositoryResult.Success(listOf(bobOrder)))
     advanceUntilIdle()
     assertEquals(listOf("bob-1"), rowIds(viewModel.uiState.value))
   }

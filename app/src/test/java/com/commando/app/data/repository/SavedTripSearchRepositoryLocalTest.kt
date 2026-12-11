@@ -4,6 +4,14 @@ package com.commando.app.data.repository
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.test.core.app.ApplicationProvider
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.common.field
+import com.commando.app.data.repository.ratings.context
+import com.commando.app.data.repository.trips.SavedTripSearchRepositoryLocal
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripResult
+import com.commando.app.data.repository.trips.readSearches
+import com.commando.app.data.repository.trips.writeSearches
 import com.commando.app.model.DeparturePeriod
 import com.commando.app.model.SavedTripSearch
 import com.commando.app.model.StoreFilter
@@ -59,7 +67,7 @@ class SavedTripSearchRepositoryLocalTest {
           UnconfinedTestDispatcher(testScheduler),
       )
 
-  private fun <T> TripResult<T>.ok(): T = (this as TripResult.Success).data
+  private fun <T> TripResult<T>.ok(): T = (this as RepositoryResult.Success).data
 
   private fun entry(
       id: String = "x",
@@ -141,7 +149,10 @@ class SavedTripSearchRepositoryLocalTest {
   fun saveTrimsNameAndRejectsInvalidNames() = runTest {
     val repository = repo()
     for (name in listOf("", "   ", "\t\n", "a".repeat(41), " ${"b".repeat(41)} ")) {
-      assertEquals(TripResult.Error(TripError.InvalidData), repository.saveSearch(name, custom))
+      assertEquals(
+          RepositoryResult.Error(TripError.InvalidData),
+          repository.saveSearch(name, custom),
+      )
     }
     assertNull(prefs.getString("alice", null))
 
@@ -155,22 +166,31 @@ class SavedTripSearchRepositoryLocalTest {
   @Test
   fun renameChangesOnlyTheNameOrFailsWithoutWriting() = runTest {
     val repository = repo()
-    assertEquals(TripResult.Error(TripError.NotFound), repository.renameSearch("missing", "Name"))
+    assertEquals(
+        RepositoryResult.Error(TripError.NotFound),
+        repository.renameSearch("missing", "Name"),
+    )
     assertNull(prefs.getString("alice", null))
 
     val first = repository.saveSearch("First", custom).ok()
     clock = t0.plusSeconds(1)
     val second = repository.saveSearch("Second", TripSearchCriteria()).ok()
     val stored = prefs.getString("alice", null)
-    assertEquals(TripResult.Error(TripError.NotFound), repository.renameSearch("missing", "Name"))
-    assertEquals(TripResult.Error(TripError.InvalidData), repository.renameSearch(first.id, " "))
     assertEquals(
-        TripResult.Error(TripError.InvalidData),
+        RepositoryResult.Error(TripError.NotFound),
+        repository.renameSearch("missing", "Name"),
+    )
+    assertEquals(
+        RepositoryResult.Error(TripError.InvalidData),
+        repository.renameSearch(first.id, " "),
+    )
+    assertEquals(
+        RepositoryResult.Error(TripError.InvalidData),
         repository.renameSearch(first.id, "c".repeat(41)),
     )
     assertEquals(stored, prefs.getString("alice", null))
 
-    assertEquals(TripResult.Success(Unit), repository.renameSearch(first.id, "  Renamed  "))
+    assertEquals(RepositoryResult.Success(Unit), repository.renameSearch(first.id, "  Renamed  "))
     assertEquals(listOf(first.copy(name = "Renamed"), second), repo().getSavedSearches().ok())
   }
 
@@ -181,7 +201,7 @@ class SavedTripSearchRepositoryLocalTest {
     clock = t0.plusSeconds(1)
     val other = repository.saveSearch("Other", TripSearchCriteria()).ok()
     val stored = prefs.getString("alice", null)
-    val duplicate = TripResult.Error(TripError.DuplicateName)
+    val duplicate = RepositoryResult.Error(TripError.DuplicateName)
 
     assertEquals(duplicate, repository.saveSearch("  weekend  coop ", custom))
     assertEquals(duplicate, repository.saveSearch("WEEKEND \t COOP", TripSearchCriteria()))
@@ -189,7 +209,7 @@ class SavedTripSearchRepositoryLocalTest {
     assertEquals(stored, prefs.getString("alice", null))
 
     // A preset may keep its own name with another case; another user may reuse the name.
-    assertEquals(TripResult.Success(Unit), repository.renameSearch(coop.id, "WEEKEND COOP"))
+    assertEquals(RepositoryResult.Success(Unit), repository.renameSearch(coop.id, "WEEKEND COOP"))
     assertEquals("WEEKEND COOP", repo().getSavedSearches().ok().first().name)
     // The space between words counts: removing it gives another name.
     assertEquals("WeekendCoop", repository.saveSearch("WeekendCoop", custom).ok().name)
@@ -200,7 +220,7 @@ class SavedTripSearchRepositoryLocalTest {
   @Test
   fun deleteRemovesOnlyThatPresetAndIgnoresMissingIds() = runTest {
     val repository = repo()
-    assertEquals(TripResult.Success(Unit), repository.deleteSearch("missing"))
+    assertEquals(RepositoryResult.Success(Unit), repository.deleteSearch("missing"))
     assertNull(prefs.getString("alice", null))
 
     val first = repository.saveSearch("First", custom).ok()
@@ -209,9 +229,9 @@ class SavedTripSearchRepositoryLocalTest {
     clock = t0.plusSeconds(2)
     val third = repository.saveSearch("Third", custom).ok()
 
-    assertEquals(TripResult.Success(Unit), repository.deleteSearch(second.id))
-    assertEquals(TripResult.Success(Unit), repository.deleteSearch(second.id))
-    assertEquals(TripResult.Success(Unit), repository.deleteSearch("missing"))
+    assertEquals(RepositoryResult.Success(Unit), repository.deleteSearch(second.id))
+    assertEquals(RepositoryResult.Success(Unit), repository.deleteSearch(second.id))
+    assertEquals(RepositoryResult.Success(Unit), repository.deleteSearch("missing"))
     assertEquals(listOf(first, third), repository.getSavedSearches().ok())
     assertEquals(listOf(first, third), repo().getSavedSearches().ok())
   }
@@ -224,8 +244,11 @@ class SavedTripSearchRepositoryLocalTest {
     uid = "bob"
     assertEquals(emptyList<SavedTripSearch>(), repository.getSavedSearches().ok())
     val bobs = repository.saveSearch("Bob", TripSearchCriteria(StoreFilter.MIGROS)).ok()
-    assertEquals(TripResult.Error(TripError.NotFound), repository.renameSearch(alices.id, "Hack"))
-    assertEquals(TripResult.Success(Unit), repository.deleteSearch(alices.id))
+    assertEquals(
+        RepositoryResult.Error(TripError.NotFound),
+        repository.renameSearch(alices.id, "Hack"),
+    )
+    assertEquals(RepositoryResult.Success(Unit), repository.deleteSearch(alices.id))
     assertEquals(listOf(bobs), repository.getSavedSearches().ok())
 
     uid = "alice"
@@ -242,7 +265,7 @@ class SavedTripSearchRepositoryLocalTest {
 
     uid = null
     val repository = repo()
-    val denied = TripResult.Error(TripError.PermissionDenied)
+    val denied = RepositoryResult.Error(TripError.PermissionDenied)
     assertEquals(denied, repository.getSavedSearches())
     assertEquals(denied, repository.saveSearch("Name", custom))
     assertEquals(denied, repository.saveSearch(" ", custom))
@@ -260,7 +283,7 @@ class SavedTripSearchRepositoryLocalTest {
     for (raw in listOf("not json", "{\"id\":\"x\"}", "[{\"id\":")) {
       prefs.edit().putString("alice", raw).commit()
       val repository = repo()
-      val invalid = TripResult.Error(TripError.InvalidData)
+      val invalid = RepositoryResult.Error(TripError.InvalidData)
       assertEquals(invalid, repository.getSavedSearches())
       assertEquals(invalid, repository.saveSearch("Name", custom))
       assertEquals(invalid, repository.renameSearch("x", "Name"))
@@ -277,7 +300,7 @@ class SavedTripSearchRepositoryLocalTest {
   fun valueOfAnotherTypeIsInvalidDataAndNeverOverwritten() = runTest {
     prefs.edit().putInt("alice", 7).commit()
     val repository = repo()
-    val invalid = TripResult.Error(TripError.InvalidData)
+    val invalid = RepositoryResult.Error(TripError.InvalidData)
     assertEquals(invalid, repository.getSavedSearches())
     assertEquals(invalid, repository.saveSearch("Name", custom))
     assertEquals(invalid, repository.deleteSearch("x"))
@@ -296,7 +319,7 @@ class SavedTripSearchRepositoryLocalTest {
             UnconfinedTestDispatcher(testScheduler),
         )
     assertEquals(
-        TripResult.Error(TripError.PermissionDenied),
+        RepositoryResult.Error(TripError.PermissionDenied),
         switching.saveSearch("Alice's", custom),
     )
     assertTrue(prefs.all.isEmpty())

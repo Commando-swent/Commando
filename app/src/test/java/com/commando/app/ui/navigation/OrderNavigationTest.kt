@@ -18,18 +18,22 @@ import com.commando.app.data.connectivity.FakeConnectivityMonitor
 import com.commando.app.data.location.DeviceLocationProvider
 import com.commando.app.data.location.DeviceLocationResult
 import com.commando.app.data.repository.*
-import com.commando.app.data.repository.CommandoPositionRepository
-import com.commando.app.data.repository.FakeCommandoPositionRepository
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.FakeRatingRepository
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderRepository
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.RatingRepository
-import com.commando.app.data.repository.SubstitutionRepository
-import com.commando.app.data.repository.TripRepository
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.location.CommandoPositionRepository
+import com.commando.app.data.repository.location.FakeCommandoPositionRepository
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.orders.ReceiptRepository
+import com.commando.app.data.repository.orders.SubstitutionRepository
+import com.commando.app.data.repository.payments.FakePaymentRepository
+import com.commando.app.data.repository.payments.PaymentRepository
+import com.commando.app.data.repository.ratings.FakeRatingRepository
+import com.commando.app.data.repository.ratings.RatingRepository
+import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.data.repository.trips.TripRepository
+import com.commando.app.data.repository.trips.TripResult
 import com.commando.app.model.*
 import com.commando.app.model.ReplacementProposal
 import com.commando.app.model.ReplacementResponse
@@ -45,7 +49,7 @@ import com.commando.app.ui.orders.MyOrdersTestTags
 import com.commando.app.ui.orders.OrderDetailsTestTags
 import com.commando.app.ui.orders.RatingDialogTestTags
 import com.commando.app.ui.orders.ReplacementAnswerTestTags
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -127,7 +131,7 @@ class OrderNavigationTest {
       replacements: ((() -> String?) -> SubstitutionRepository)? = null,
   ) {
     content = {
-      SampleAppTheme {
+      CommandoTheme {
         CommandoApp(
             auth,
             tripRepository,
@@ -164,7 +168,7 @@ class OrderNavigationTest {
         object : ReceiptRepository {
           override suspend fun load(orderId: String): OrderResult<ByteArray?> {
             loaded = orderId
-            return OrderResult.Success(null)
+            return RepositoryResult.Success(null)
           }
 
           override suspend fun save(
@@ -275,7 +279,7 @@ class OrderNavigationTest {
     show(
         object : TripRepository by trips {
           override suspend fun getTripById(tripId: String) =
-              TripResult.Success(trip.copy(ownerId = "commando"))
+              RepositoryResult.Success(trip.copy(ownerId = "commando"))
         },
         positions,
     )
@@ -332,7 +336,7 @@ class OrderNavigationTest {
     click(AppTestTags.PROFILE_BUTTON)
     val saved =
         orders.createOrder(OrderDraft(trip.id, listOf(OrderItem("apple", "Apple", 100, 1))))
-            as OrderResult.Success
+            as RepositoryResult.Success
     back()
     compose.onNodeWithTag(MyOrdersTestTags.ORDER_CARD_PREFIX + saved.data.id).assertExists()
     compose.activityRule.scenario.recreate()
@@ -358,7 +362,7 @@ class OrderNavigationTest {
     }
     auth.signInWithEmail("", "")
     compose.onNodeWithTag(NavigationTestTags.HOME_SCREEN).assertIsDisplayed()
-    late.complete(OrderResult.Success(order))
+    late.complete(RepositoryResult.Success(order))
     click(AppTestTags.ORDERS_BUTTON)
     compose.onNodeWithTag(MyOrdersTestTags.EMPTY).assertIsDisplayed()
     card().assertDoesNotExist()
@@ -451,11 +455,11 @@ class OrderNavigationTest {
     val confirmedIds = mutableListOf<String>()
     decorate = { delegate ->
       object : OrderRepository by delegate {
-        override suspend fun getOrderById(orderId: String) = OrderResult.Success(ready)
+        override suspend fun getOrderById(orderId: String) = RepositoryResult.Success(ready)
 
         override suspend fun confirmReceipt(orderId: String): OrderResult<Order> {
           confirmedIds += orderId
-          return OrderResult.Success(ready.copy(status = OrderStatus.DELIVERED))
+          return RepositoryResult.Success(ready.copy(status = OrderStatus.DELIVERED))
         }
       }
     }
@@ -506,18 +510,18 @@ class OrderNavigationTest {
     val accepted = order.copy(status = OrderStatus.ACCEPTED)
     decorate = { delegate ->
       object : OrderRepository by delegate {
-        override suspend fun getOrderById(orderId: String) = OrderResult.Success(accepted)
+        override suspend fun getOrderById(orderId: String) = RepositoryResult.Success(accepted)
       }
     }
     val substitutions = mockk<SubstitutionRepository>()
     val proposal =
         ReplacementProposal("milk", "Oat milk", 210, ReplacementResponse.PENDING, Instant.now())
     coEvery { substitutions.getReplacements(order.id) } returns
-        OrderResult.Success(mapOf("milk" to proposal))
+        RepositoryResult.Success(mapOf("milk" to proposal))
     coEvery { substitutions.loadReplacementPhoto(order.id, "milk") } returns
-        OrderResult.Success(null)
+        RepositoryResult.Success(null)
     coEvery { substitutions.respondToReplacement(order.id, "milk", true) } returns
-        OrderResult.Success(ReplacementStatus.ACCEPTED)
+        RepositoryResult.Success(ReplacementStatus.ACCEPTED)
     var identity: (() -> String?)? = null
     show(
         tripRepository =

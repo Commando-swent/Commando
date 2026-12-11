@@ -7,7 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import com.commando.app.R
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -26,7 +26,7 @@ class ProfileLanguageScreenTest {
     val selected = mutableStateOf(AppLanguage.English)
     var backCalls = 0
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         ProfileLanguageScreen(selected.value, { selected.value = it }, { backCalls++ })
       }
     }

@@ -14,7 +14,7 @@ import com.commando.app.model.PaymentStatus
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
 import com.commando.app.model.totalCents
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.time.Instant
 
 @Preview(name = "Checkout · Choose method", widthDp = 412, heightDp = 917)
@@ -64,5 +64,5 @@ private fun CheckoutPreview(status: PaymentStatus?) {
   val payment = status?.let {
     Payment(order.id, order.id, order.requesterId, order.totalCents, PaymentMethod.TWINT, it)
   }
-  SampleAppTheme { CheckoutScreen(CheckoutUiState.Content(order, trip, payment), {}, {}, {}, {}) }
+  CommandoTheme { CheckoutScreen(CheckoutUiState.Content(order, trip, payment), {}, {}, {}, {}) }
 }

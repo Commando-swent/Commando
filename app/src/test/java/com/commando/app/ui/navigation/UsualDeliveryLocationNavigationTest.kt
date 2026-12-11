@@ -21,14 +21,15 @@ import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
 import com.commando.app.R
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.FakeRatingRepository
-import com.commando.app.data.repository.FakeTripRepository
 import com.commando.app.data.repository.PublicProfileTestRepository
-import com.commando.app.data.repository.SavedTripSearchRepositoryLocal
-import com.commando.app.data.repository.TripResult
-import com.commando.app.data.repository.UsualDeliveryLocationRepository
-import com.commando.app.data.repository.UsualDeliveryLocationRepositoryLocal
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.profile.UsualDeliveryLocationRepository
+import com.commando.app.data.repository.profile.UsualDeliveryLocationRepositoryLocal
+import com.commando.app.data.repository.ratings.FakeRatingRepository
+import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.data.repository.trips.SavedTripSearchRepositoryLocal
+import com.commando.app.data.repository.trips.TripResult
 import com.commando.app.model.Location
 import com.commando.app.model.TripLocations
 import com.commando.app.model.authentication.FakeAuthRepository
@@ -38,7 +39,7 @@ import com.commando.app.ui.home.HomeTestTags
 import com.commando.app.ui.profile.ProfileTestTags
 import com.commando.app.ui.profile.UsualDeliveryLocationTestTags
 import com.commando.app.ui.profile.UsualDeliveryLocationViewModel
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import com.commando.app.ui.trips.AvailableTripsScreenTestTags
 import com.commando.app.ui.trips.CreateTripScreenTestTags
 import com.commando.app.ui.trips.SavedTripSearchViewModel
@@ -102,7 +103,7 @@ class UsualDeliveryLocationNavigationTest {
     val trips =
         FakeTripRepository(alice.uid, now = { time.minusSeconds(60) }, initialTrips = listOf(trip))
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         CommandoApp(
             auth,
             trips,
@@ -232,10 +233,11 @@ class UsualDeliveryLocationNavigationTest {
     val usual =
         UsualDeliveryLocationViewModel(
             object : UsualDeliveryLocationRepository {
-              override suspend fun get(): TripResult<Location?> = TripResult.Success(loaded.await())
+              override suspend fun get(): TripResult<Location?> =
+                  RepositoryResult.Success(loaded.await())
 
               override suspend fun set(location: Location?): TripResult<Unit> =
-                  TripResult.Success(Unit)
+                  RepositoryResult.Success(Unit)
             }
         )
     val filter = TripLocationFilterViewModel(SavedStateHandle()).apply { select(rolex) }
@@ -244,7 +246,7 @@ class UsualDeliveryLocationNavigationTest {
     val searches = SavedTripSearchViewModel(SavedTripSearchRepositoryLocal(context, { alice.uid }))
     compose.setContent {
       val nav = rememberNavController()
-      SampleAppTheme {
+      CommandoTheme {
         NavHost(nav, startDestination = CommandoScreens.AvailableTrips.name) {
           tripRoutes(
               nav,

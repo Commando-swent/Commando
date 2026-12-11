@@ -17,7 +17,7 @@ import androidx.compose.ui.test.performClick
 import androidx.core.app.ActivityOptionsCompat
 import com.commando.app.model.ProfilePhotoSource
 import com.commando.app.model.SubstitutionPreference.ASK_ME
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -61,7 +61,7 @@ class ReferencePhotoSectionTest {
           override val activityResultRegistry: ActivityResultRegistry = FakeRegistry(answer)
         }
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) {
           ReferencePhotoSection(sheet, { sources += it }, {})
         }

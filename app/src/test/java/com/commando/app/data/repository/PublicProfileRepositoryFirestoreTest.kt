@@ -1,6 +1,8 @@
 package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex.
+import com.commando.app.data.repository.profile.PublicProfileRepositoryFirestore
+import com.commando.app.data.repository.profile.isValidPublicName
 import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.*

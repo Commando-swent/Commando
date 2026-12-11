@@ -244,7 +244,7 @@ is not guaranteed; the agreed #509 cutover below coordinates rules deployment an
 
 AI assistance: Claude Code.
 
-`cancelAcceptedOrder(id)` reuses the owner transition infrastructure (`OwnerOrderTransition.CANCEL_ACCEPTED`):
+`cancelAcceptedOrder(id)` uses the shared transition transaction with source `ACCEPTED`, target `CANCELLED` and persisted-owner authorization:
 only the associated trip owner, excluding self-orders, changes ACCEPTED to CANCELLED. Authorized repeats
 at CANCELLED return Success without writing; every other status returns AlreadyDecided(persistedOrder).
 The transition commits atomically with an `orderEvents/{id}_ORDER_CANCELLED` event addressed to the

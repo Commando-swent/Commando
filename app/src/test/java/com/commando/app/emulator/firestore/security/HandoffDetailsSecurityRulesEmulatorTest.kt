@@ -1,9 +1,9 @@
 package com.commando.app.emulator.firestore.security
 
 // AI assistance: Claude Code (#557).
-import com.commando.app.data.repository.HandoffDetailsRepositoryFirestore
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.HandoffDetailsRepositoryFirestore
+import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.model.MAX_HANDOFF_INSTRUCTIONS_LENGTH
 import com.commando.app.model.OrderStatus
 import com.google.firebase.Timestamp
@@ -23,8 +23,8 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class HandoffDetailsSecurityRulesEmulatorTest {
   private val note = "Room CE 1 515, call when downstairs"
-  private val ok = OrderResult.Success(Unit)
-  private val denied = OrderResult.Error(OrderError.PermissionDenied)
+  private val ok = RepositoryResult.Success(Unit)
+  private val denied = RepositoryResult.Error(OrderError.PermissionDenied)
 
   private class Setup(
       val owner: EmulatorClient,
@@ -81,16 +81,16 @@ class HandoffDetailsSecurityRulesEmulatorTest {
   fun activeOrderInstructionsAreWrittenByTheRequesterAndReadByBothParticipants() = runTest {
     for (status in listOf(OrderStatus.ACCEPTED, OrderStatus.READY_FOR_HANDOFF)) {
       withOrder(status) { s ->
-        assertEquals(OrderResult.Success(""), repo(s.requester).get(s.orderId))
+        assertEquals(RepositoryResult.Success(""), repo(s.requester).get(s.orderId))
         assertEquals(ok, repo(s.requester).save(s.orderId, "  $note "))
         for (reader in listOf(s.requester, s.owner)) {
-          assertEquals(OrderResult.Success(note), repo(reader).get(s.orderId))
+          assertEquals(RepositoryResult.Success(note), repo(reader).get(s.orderId))
         }
         val longest = "x".repeat(MAX_HANDOFF_INSTRUCTIONS_LENGTH)
         assertEquals(ok, repo(s.requester).save(s.orderId, longest))
-        assertEquals(OrderResult.Success(longest), repo(s.owner).get(s.orderId))
+        assertEquals(RepositoryResult.Success(longest), repo(s.owner).get(s.orderId))
         assertEquals(ok, repo(s.requester).save(s.orderId, ""))
-        assertEquals(OrderResult.Success(""), repo(s.owner).get(s.orderId))
+        assertEquals(RepositoryResult.Success(""), repo(s.owner).get(s.orderId))
       }
     }
   }
@@ -130,12 +130,15 @@ class HandoffDetailsSecurityRulesEmulatorTest {
         assertEquals(denied, repo(client).get(s.orderId))
         assertEquals(denied, repo(client).save(s.orderId, "mine"))
       }
-      assertEquals(OrderResult.Error(OrderError.NotAuthenticated), repo(s.signedOut).get(s.orderId))
+      assertEquals(
+          RepositoryResult.Error(OrderError.NotAuthenticated),
+          repo(s.signedOut).get(s.orderId),
+      )
       assertPermissionDenied("signed-out read") {
         s.details(s.signedOut).get(Source.SERVER).await()
       }
       assertPermissionDenied("signed-out write") { s.details(s.signedOut).set(fields()).await() }
-      assertEquals(OrderResult.Success(note), repo(s.owner).get(s.orderId))
+      assertEquals(RepositoryResult.Success(note), repo(s.owner).get(s.orderId))
     }
   }
 
@@ -144,7 +147,7 @@ class HandoffDetailsSecurityRulesEmulatorTest {
     withOrder(OrderStatus.ACCEPTED) { s ->
       assertEquals(denied, repo(s.owner).save(s.orderId, note))
       assertPermissionDenied("owner direct write") { s.details(s.owner).set(fields()).await() }
-      assertEquals(OrderResult.Success(""), repo(s.owner).get(s.orderId))
+      assertEquals(RepositoryResult.Success(""), repo(s.owner).get(s.orderId))
     }
   }
 
@@ -192,7 +195,7 @@ class HandoffDetailsSecurityRulesEmulatorTest {
           id,
           mapOf("tripId" to id, "requesterId" to uid, "status" to "ACCEPTED"),
       )
-      assertEquals(OrderResult.Success(""), repo(unverified).get(id))
+      assertEquals(RepositoryResult.Success(""), repo(unverified).get(id))
       assertEquals(denied, repo(unverified).save(id, note))
     }
   }
@@ -202,10 +205,10 @@ class HandoffDetailsSecurityRulesEmulatorTest {
     withOrder(OrderStatus.ACCEPTED) { s ->
       val tooLong = "x".repeat(MAX_HANDOFF_INSTRUCTIONS_LENGTH + 1)
       assertEquals(
-          OrderResult.Error(OrderError.InvalidData),
+          RepositoryResult.Error(OrderError.InvalidData),
           repo(s.requester).save(s.orderId, tooLong),
       )
-      assertEquals(OrderResult.Success(""), repo(s.owner).get(s.orderId))
+      assertEquals(RepositoryResult.Success(""), repo(s.owner).get(s.orderId))
     }
   }
 
@@ -230,7 +233,7 @@ class HandoffDetailsSecurityRulesEmulatorTest {
             "details",
             mapOf("instructions" to value),
         )
-        assertEquals(OrderResult.Success(""), repo(s.owner).get(s.orderId))
+        assertEquals(RepositoryResult.Success(""), repo(s.owner).get(s.orderId))
       }
     }
   }
@@ -245,7 +248,7 @@ class HandoffDetailsSecurityRulesEmulatorTest {
               { if (calls++ == 0) uid else "next" },
               s.requester.firestore,
           )
-      assertEquals(OrderResult.Error(OrderError.NotAuthenticated), switching.get(s.orderId))
+      assertEquals(RepositoryResult.Error(OrderError.NotAuthenticated), switching.get(s.orderId))
     }
   }
 }

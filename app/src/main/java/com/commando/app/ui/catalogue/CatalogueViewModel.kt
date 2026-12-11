@@ -4,20 +4,21 @@ package com.commando.app.ui.catalogue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.commando.app.data.cache.SessionCache
-import com.commando.app.data.repository.MAX_PRODUCT_QUERY_LIMIT
-import com.commando.app.data.repository.MAX_SEARCH_QUERY_LENGTH
-import com.commando.app.data.repository.ProductError
-import com.commando.app.data.repository.ProductRepository
-import com.commando.app.data.repository.ProductResult
-import com.commando.app.data.repository.TripError
-import com.commando.app.data.repository.TripRepository
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.catalogue.MAX_PRODUCT_QUERY_LIMIT
+import com.commando.app.data.repository.catalogue.MAX_SEARCH_QUERY_LENGTH
+import com.commando.app.data.repository.catalogue.ProductError
+import com.commando.app.data.repository.catalogue.ProductRepository
+import com.commando.app.data.repository.catalogue.ProductResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripRepository
 import com.commando.app.model.MAX_ORDER_PRODUCTS
 import com.commando.app.model.OrderDraft
 import com.commando.app.model.OrderItem
 import com.commando.app.model.Product
 import com.commando.app.model.ProductPage
 import com.commando.app.model.Trip
+import com.commando.app.ui.common.runUiOperation
 import com.commando.app.ui.orders.OrderDraftState
 import com.commando.app.ui.trips.tripDetailsKey
 import java.time.Instant
@@ -342,7 +343,7 @@ class CatalogueViewModel(
     setLoaded { it.copy(isLoadingMore = true, loadMoreError = null) }
     pageJob = viewModelScope.launch {
       val result =
-          try {
+          runUiOperation(onFailure = { _ -> RepositoryResult.Error(ProductError.Unknown) }) {
             productRepository.searchProducts(
                 storeId,
                 loaded.query,
@@ -350,10 +351,6 @@ class CatalogueViewModel(
                 MAX_PRODUCT_QUERY_LIMIT,
                 loaded.category,
             )
-          } catch (cancelled: CancellationException) {
-            throw cancelled
-          } catch (_: Exception) {
-            ProductResult.Error(ProductError.Unknown)
           }
       // A new search cancels this job; never append a page to another query's results.
       ensureActive()
@@ -367,14 +364,14 @@ class CatalogueViewModel(
       result: ProductResult<ProductPage>,
   ) {
     // No longer readable: neither these pages nor their session copy may stay (same as page 1).
-    if (result is ProductResult.Error && result.error == ProductError.PermissionDenied) {
+    if (result is RepositoryResult.Error && result.error == ProductError.PermissionDenied) {
       cache?.remove(pagesKey(storeId, loaded.query, loaded.category))
       mutableState.update { it.copy(content = CatalogueContent.ProductsFailed(result.error)) }
       return
     }
     setLoaded { current ->
       when (result) {
-        is ProductResult.Success -> {
+        is RepositoryResult.Success -> {
           val known = current.products.mapTo(HashSet()) { it.id }
           val page = result.data.products.filter { it.belongsTo(storeId) && it.id !in known }
           current.copy(
@@ -383,12 +380,13 @@ class CatalogueViewModel(
               isLoadingMore = false,
           )
         }
-        is ProductResult.Error -> current.copy(isLoadingMore = false, loadMoreError = result.error)
+        is RepositoryResult.Error ->
+            current.copy(isLoadingMore = false, loadMoreError = result.error)
       }
     }
     // Outside the state update, which may run more than once.
     val pages = mutableState.value.content as? CatalogueContent.Loaded
-    if (result is ProductResult.Success && pages != null) confirm(storeId, pages)
+    if (result is RepositoryResult.Success && pages != null) confirm(storeId, pages)
   }
 
   fun add(productId: String) {
@@ -431,12 +429,10 @@ class CatalogueViewModel(
         mutableState.update { it.copy(content = CatalogueContent.Loading) }
       }
       val content =
-          try {
+          runUiOperation(
+              onFailure = { _ -> CatalogueContent.ProductsFailed(ProductError.Unknown) }
+          ) {
             loadFirstPage(query, category)
-          } catch (cancelled: CancellationException) {
-            throw cancelled
-          } catch (_: Exception) {
-            CatalogueContent.ProductsFailed(ProductError.Unknown)
           }
       // The query changed while this request ran: its results are stale.
       ensureActive()
@@ -453,12 +449,12 @@ class CatalogueViewModel(
     val trip =
         mutableState.value.trip?.takeUnless { tripFromCache }
             ?: when (val result = tripRepository.getTripById(tripId)) {
-              is TripResult.Success ->
+              is RepositoryResult.Success ->
                   result.data.also {
                     cache?.put(tripDetailsKey(tripId), it)
                     onTripLoaded(it, fromCache = false)
                   }
-              is TripResult.Error -> {
+              is RepositoryResult.Error -> {
                 // Same rule as Trip Details: only a transient failure may show the session copy.
                 if (!result.error.isTransient()) {
                   cache?.remove(tripDetailsKey(tripId))
@@ -489,11 +485,11 @@ class CatalogueViewModel(
           throw cancelled
         } catch (_: Exception) {
           // A thrown read is an unknown failure too, so it may show the session copy.
-          ProductResult.Error(ProductError.Unknown)
+          RepositoryResult.Error(ProductError.Unknown)
         }
     return when (result) {
       // Never show, or let the requester select, a product from another chain.
-      is ProductResult.Success ->
+      is RepositoryResult.Success ->
           CatalogueContent.Loaded(
                   result.data.products.filter { it.belongsTo(storeId) }.distinctBy { it.id },
                   query,
@@ -501,7 +497,7 @@ class CatalogueViewModel(
                   category = category,
               )
               .also { confirm(storeId, it) }
-      is ProductResult.Error ->
+      is RepositoryResult.Error ->
           when (result.error) {
             // No longer readable: the session copy must not be shown either.
             ProductError.PermissionDenied -> {
@@ -544,12 +540,8 @@ class CatalogueViewModel(
     categoriesFailed = false
     categoriesJob = viewModelScope.launch {
       val categories =
-          try {
-            (productRepository.getCategories(storeId) as? ProductResult.Success)?.data
-          } catch (cancelled: CancellationException) {
-            throw cancelled
-          } catch (_: Exception) {
-            null
+          runUiOperation(onFailure = { _ -> null }) {
+            (productRepository.getCategories(storeId) as? RepositoryResult.Success)?.data
           }
       // A store switch cancels this read; its categories belong to the previous store.
       ensureActive()
@@ -563,24 +555,20 @@ class CatalogueViewModel(
     mutableState.update { it.copy(favourites = FavouritesContent.Loading) }
     favouritesJob = viewModelScope.launch {
       val result =
-          try {
+          runUiOperation(onFailure = { _ -> RepositoryResult.Error(ProductError.Unknown) }) {
             productRepository.getFavouriteProducts(storeId)
-          } catch (cancelled: CancellationException) {
-            throw cancelled
-          } catch (_: Exception) {
-            ProductResult.Error(ProductError.Unknown)
           }
       ensureActive()
       val content =
           when (result) {
-            is ProductResult.Success ->
+            is RepositoryResult.Success ->
                 FavouritesContent.Loaded(
                     result.data.products.filter { it.belongsTo(storeId) }.distinctBy { it.id },
                     result.data.unavailableProductIds
                         .filter { it.startsWith("$storeId:") }
                         .distinct(),
                 )
-            is ProductResult.Error ->
+            is RepositoryResult.Error ->
                 if (result.error == ProductError.InvalidStore) FavouritesContent.Unsupported
                 else FavouritesContent.Failed(result.error)
           }
@@ -608,19 +596,15 @@ class CatalogueViewModel(
     }
     viewModelScope.launch {
       val result =
-          try {
+          runUiOperation(onFailure = { _ -> RepositoryResult.Error(ProductError.Unknown) }) {
             productRepository.setFavourite(storeId, productId, favourite)
-          } catch (cancelled: CancellationException) {
-            throw cancelled
-          } catch (_: Exception) {
-            ProductResult.Error(ProductError.Unknown)
           }
       ensureActive()
       finishFavouriteChange(
           productId,
           favourite,
           entry,
-          result is ProductResult.Success,
+          result is RepositoryResult.Success,
           reportSuccess,
           storeId,
       )

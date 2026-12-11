@@ -1,8 +1,8 @@
 package com.commando.app.ui.orders
 
 // AI assistance: OpenAI Codex. Scripted boundary, not an emulator E2E test.
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.model.OfferStatus
 import com.commando.app.model.OrderDecision
 import com.commando.app.model.OrderNegotiation
@@ -39,7 +39,7 @@ internal class OrderNegotiationViewModelTest : NegotiationViewModelTestBase() {
   @Test
   fun ownerCanAcceptOriginalTermsWithoutCountering() = runTest {
     write = {
-      OrderResult.Success(
+      RepositoryResult.Success(
           initial.copy(
               status = OfferStatus.AGREED,
               order = initial.order.copy(status = OrderStatus.ACCEPTED),
@@ -67,7 +67,7 @@ internal class OrderNegotiationViewModelTest : NegotiationViewModelTestBase() {
   @Test
   fun requesterCanCounterAnOwnerOffer() = runTest {
     user = initial.order.requesterId
-    read = { OrderResult.Success(counter) }
+    read = { RepositoryResult.Success(counter) }
     val vm = loaded()
     vm.propose(terms.copy(feeCents = 400))
     advanceUntilIdle()
@@ -78,9 +78,9 @@ internal class OrderNegotiationViewModelTest : NegotiationViewModelTestBase() {
   @Test
   fun requesterCanDeclineAnOwnerOffer() = runTest {
     user = initial.order.requesterId
-    read = { OrderResult.Success(counter) }
+    read = { RepositoryResult.Success(counter) }
     write = {
-      OrderResult.Success(
+      RepositoryResult.Success(
           counter.copy(
               status = OfferStatus.DECLINED,
               order = initial.order.copy(status = OrderStatus.REJECTED),
@@ -114,7 +114,7 @@ internal class OrderNegotiationViewModelTest : NegotiationViewModelTestBase() {
   @Test
   fun expiredOfferCannotBeAccepted() = runTest {
     read = {
-      OrderResult.Success(
+      RepositoryResult.Success(
           initial.copy(offer = initial.offer.copy(terms = terms.copy(at = NegotiationFixture.now)))
       )
     }
@@ -136,8 +136,8 @@ internal class OrderNegotiationViewModelTest : NegotiationViewModelTestBase() {
   @Test
   fun staleResponseReloadsLatestTermsInsteadOfOverwritingThem() = runTest {
     val vm = loaded()
-    read = { OrderResult.Success(counter) }
-    write = { OrderResult.Error(OrderError.AlreadyDecided(counter.order)) }
+    read = { RepositoryResult.Success(counter) }
+    write = { RepositoryResult.Error(OrderError.AlreadyDecided(counter.order)) }
     vm.respond(OrderDecision.ACCEPT)
     advanceUntilIdle()
     assertEquals(counter, content(vm).snapshot)
@@ -147,7 +147,7 @@ internal class OrderNegotiationViewModelTest : NegotiationViewModelTestBase() {
 
   @Test
   fun uncertainRetryKeepsTheSameIdRevisionAndPayload() = runTest {
-    write = { OrderResult.Error(OrderError.NetworkError) }
+    write = { RepositoryResult.Error(OrderError.NetworkError) }
     val vm = loaded()
     vm.propose(terms)
     advanceUntilIdle()
@@ -155,7 +155,7 @@ internal class OrderNegotiationViewModelTest : NegotiationViewModelTestBase() {
     vm.propose(terms.copy(feeCents = 1))
     advanceUntilIdle()
     assertEquals(1, writes.size)
-    write = { OrderResult.Success(counter) }
+    write = { RepositoryResult.Success(counter) }
     vm.retry()
     advanceUntilIdle()
     assertEquals(writes.first(), writes.last())
@@ -180,14 +180,14 @@ internal class OrderNegotiationViewModelTest : NegotiationViewModelTestBase() {
 
   @Test
   fun mismatchedOrderIsNotPublished() = runTest {
-    read = { OrderResult.Success(initial.copy(order = initial.order.copy(id = "other"))) }
+    read = { RepositoryResult.Success(initial.copy(order = initial.order.copy(id = "other"))) }
     val vm = loaded()
     assertEquals(OrderNegotiationState.Unavailable, vm.uiState.value)
   }
 
   @Test
   fun malformedWriteAcknowledgementStaysUncertain() = runTest {
-    write = { OrderResult.Success(counter.copy(offer = counter.offer.copy(revision = -1))) }
+    write = { RepositoryResult.Success(counter.copy(offer = counter.offer.copy(revision = -1))) }
     val vm = loaded()
     vm.propose(terms)
     advanceUntilIdle()
@@ -198,7 +198,7 @@ internal class OrderNegotiationViewModelTest : NegotiationViewModelTestBase() {
   @Test
   fun permissionRevocationHidesPreviouslyVisibleTerms() = runTest {
     val vm = loaded()
-    read = { OrderResult.Error(OrderError.PermissionDenied) }
+    read = { RepositoryResult.Error(OrderError.PermissionDenied) }
     vm.refresh()
     advanceUntilIdle()
     assertEquals(OrderNegotiationState.Unavailable, vm.uiState.value)
@@ -207,7 +207,7 @@ internal class OrderNegotiationViewModelTest : NegotiationViewModelTestBase() {
   @Test
   fun readFailurePreservesKnownTermsWithARetryNotice() = runTest {
     val vm = loaded()
-    read = { OrderResult.Error(OrderError.NetworkError) }
+    read = { RepositoryResult.Error(OrderError.NetworkError) }
     vm.refresh()
     advanceUntilIdle()
     assertEquals(initial, content(vm).snapshot)
@@ -217,10 +217,10 @@ internal class OrderNegotiationViewModelTest : NegotiationViewModelTestBase() {
 
   @Test
   fun initialReadFailureCanBeRetried() = runTest {
-    read = { OrderResult.Error(OrderError.Unknown) }
+    read = { RepositoryResult.Error(OrderError.Unknown) }
     val vm = loaded()
     assertEquals(OrderNegotiationState.Unavailable, vm.uiState.value)
-    read = { OrderResult.Success(initial) }
+    read = { RepositoryResult.Success(initial) }
     vm.retry()
     advanceUntilIdle()
     assertEquals(initial, content(vm).snapshot)
@@ -228,13 +228,13 @@ internal class OrderNegotiationViewModelTest : NegotiationViewModelTestBase() {
 
   @Test
   fun definiteInvalidDataAllowsANewCorrectedAction() = runTest {
-    write = { OrderResult.Error(OrderError.InvalidData) }
+    write = { RepositoryResult.Error(OrderError.InvalidData) }
     val vm = loaded()
     vm.propose(terms)
     advanceUntilIdle()
     assertEquals(NegotiationNotice.FAILED, content(vm).notice)
     assertNull(saved.get<Any>(PendingNegotiation.KEY))
-    write = { OrderResult.Success(counter) }
+    write = { RepositoryResult.Success(counter) }
     vm.propose(terms)
     advanceUntilIdle()
     assertNotEquals(writes.first().id, writes.last().id)
@@ -242,7 +242,7 @@ internal class OrderNegotiationViewModelTest : NegotiationViewModelTestBase() {
 
   @Test
   fun fullTripAcceptanceIsDefiniteAndClearsThePendingOperation() = runTest {
-    write = { OrderResult.Error(OrderError.TripFull) }
+    write = { RepositoryResult.Error(OrderError.TripFull) }
     val vm = loaded()
     vm.respond(OrderDecision.ACCEPT)
     advanceUntilIdle()
@@ -253,7 +253,7 @@ internal class OrderNegotiationViewModelTest : NegotiationViewModelTestBase() {
 
   @Test
   fun unauthenticatedWriteEndsTheSession() = runTest {
-    write = { OrderResult.Error(OrderError.NotAuthenticated) }
+    write = { RepositoryResult.Error(OrderError.NotAuthenticated) }
     val vm = loaded()
     vm.propose(terms)
     advanceUntilIdle()
@@ -266,7 +266,7 @@ internal class OrderNegotiationViewModelTest : NegotiationViewModelTestBase() {
 
   @Test
   fun forbiddenWriteDropsThePrivateSnapshot() = runTest {
-    write = { OrderResult.Error(OrderError.PermissionDenied) }
+    write = { RepositoryResult.Error(OrderError.PermissionDenied) }
     val vm = loaded()
     vm.propose(terms)
     advanceUntilIdle()
@@ -296,8 +296,8 @@ internal class OrderNegotiationViewModelTest : NegotiationViewModelTestBase() {
   @Test
   fun failedStaleReloadDoesNotClaimToShowTheLatestOffer() = runTest {
     val vm = loaded()
-    write = { OrderResult.Error(OrderError.AlreadyDecided(counter.order)) }
-    read = { OrderResult.Error(OrderError.NetworkError) }
+    write = { RepositoryResult.Error(OrderError.AlreadyDecided(counter.order)) }
+    read = { RepositoryResult.Error(OrderError.NetworkError) }
     vm.respond(OrderDecision.ACCEPT)
     advanceUntilIdle()
     assertEquals(initial, content(vm).snapshot)
@@ -306,7 +306,7 @@ internal class OrderNegotiationViewModelTest : NegotiationViewModelTestBase() {
 
   @Test
   fun unauthenticatedReadCannotBeRetriedIntoTheOldSession() = runTest {
-    read = { OrderResult.Error(OrderError.NotAuthenticated) }
+    read = { RepositoryResult.Error(OrderError.NotAuthenticated) }
     val vm = loaded()
     vm.retry()
     advanceUntilIdle()
@@ -316,11 +316,11 @@ internal class OrderNegotiationViewModelTest : NegotiationViewModelTestBase() {
 
   @Test
   fun deletedOrderClearsAnUncertainWriteInsteadOfReplayingIt() = runTest {
-    write = { OrderResult.Error(OrderError.Unknown) }
+    write = { RepositoryResult.Error(OrderError.Unknown) }
     val vm = loaded()
     vm.propose(terms)
     advanceUntilIdle()
-    write = { OrderResult.Error(OrderError.NotFound) }
+    write = { RepositoryResult.Error(OrderError.NotFound) }
     vm.retry()
     advanceUntilIdle()
     assertNull(saved.get<Any>(PendingNegotiation.KEY))
@@ -329,7 +329,7 @@ internal class OrderNegotiationViewModelTest : NegotiationViewModelTestBase() {
 
   @Test
   fun ownTripRejectionIsDefiniteAndDoesNotLeaveAnUncertainWrite() = runTest {
-    write = { OrderResult.Error(OrderError.OwnTrip) }
+    write = { RepositoryResult.Error(OrderError.OwnTrip) }
     val vm = loaded()
     vm.propose(terms)
     advanceUntilIdle()
@@ -393,7 +393,7 @@ internal class OrderNegotiationViewModelTest : NegotiationViewModelTestBase() {
 
   @Test
   fun offlineRetryPreservesAnUncertainOperation() = runTest {
-    write = { OrderResult.Error(OrderError.NetworkError) }
+    write = { RepositoryResult.Error(OrderError.NetworkError) }
     val vm = loaded()
     vm.propose(terms)
     advanceUntilIdle()
@@ -412,7 +412,7 @@ internal class OrderNegotiationViewModelTest : NegotiationViewModelTestBase() {
   fun inFlightReadRejectsRefreshRetryAndDecisions() = runTest {
     read = {
       delay(100)
-      OrderResult.Success(initial)
+      RepositoryResult.Success(initial)
     }
     val vm = model()
     vm.refresh()
@@ -425,7 +425,7 @@ internal class OrderNegotiationViewModelTest : NegotiationViewModelTestBase() {
 
   @Test
   fun unavailableSnapshotCannotBeUsedForADecision() = runTest {
-    read = { OrderResult.Error(OrderError.NotFound) }
+    read = { RepositoryResult.Error(OrderError.NotFound) }
     val vm = loaded()
     vm.respond(OrderDecision.ACCEPT)
     advanceUntilIdle()
@@ -436,7 +436,7 @@ internal class OrderNegotiationViewModelTest : NegotiationViewModelTestBase() {
   fun accountSwitchDuringReadDropsTheResult() = runTest {
     read = {
       user = "another-account"
-      OrderResult.Success(initial)
+      RepositoryResult.Success(initial)
     }
     val vm = loaded()
     assertEquals(OrderNegotiationState.SessionEnded, vm.uiState.value)
@@ -449,7 +449,7 @@ internal class OrderNegotiationViewModelTest : NegotiationViewModelTestBase() {
     val vm = loaded()
     write = {
       user = "another-account"
-      OrderResult.Success(counter)
+      RepositoryResult.Success(counter)
     }
     vm.propose(terms)
     advanceUntilIdle()
@@ -469,7 +469,7 @@ internal class OrderNegotiationViewModelTest : NegotiationViewModelTestBase() {
   fun restoredOperationWaitsForExplicitRetryAfterReadFailure() = runTest {
     val pending = PendingNegotiation("restored-operation", 0, terms)
     pending.save(saved, requireNotNull(user), initial.order.id)
-    read = { OrderResult.Error(OrderError.NetworkError) }
+    read = { RepositoryResult.Error(OrderError.NetworkError) }
     val vm = loaded()
     assertTrue(writes.isEmpty())
     vm.retry()
@@ -508,7 +508,7 @@ internal class OrderNegotiationViewModelTest : NegotiationViewModelTestBase() {
       invalidSnapshot(initial.copy(offer = initial.offer.copy(terms = terms.copy(location = " "))))
 
   private fun invalidSnapshot(snapshot: OrderNegotiation) = runTest {
-    read = { OrderResult.Success(snapshot) }
+    read = { RepositoryResult.Success(snapshot) }
     assertEquals(OrderNegotiationState.Unavailable, loaded().uiState.value)
     assertTrue(confirmed.isEmpty())
   }

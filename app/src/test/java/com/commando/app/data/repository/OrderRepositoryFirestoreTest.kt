@@ -3,6 +3,13 @@ package com.commando.app.data.repository
 // AI assistance: OpenAI Codex; trip-owner query tests (#147), Commando cancellation (#401): Claude
 // Code.
 // AI assistance: Claude Code (independent tests, #620).
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderFirestoreDataSource
+import com.commando.app.data.repository.orders.OrderFirestoreDocument
+import com.commando.app.data.repository.orders.OrderRepositoryFirestore
+import com.commando.app.data.repository.orders.targetStatus
+import com.commando.app.data.repository.orders.toOrder
 import com.commando.app.model.*
 import com.commando.app.model.OrderDecision.ACCEPT
 import com.commando.app.model.OrderDecision.REJECT
@@ -33,7 +40,7 @@ class OrderRepositoryFirestoreTest {
   private val source = MemorySource()
   private val repository = OrderRepositoryFirestore(source, { uid }, { time }, { "b" })
 
-  private fun error(error: OrderError) = OrderResult.Error(error)
+  private fun error(error: OrderError) = RepositoryResult.Error(error)
 
   @Test
   fun expiryDefaultTransportSendsOnlyOrderId() = runTest {
@@ -45,7 +52,7 @@ class OrderRepositoryFirestoreTest {
       every { functions.getHttpsCallable("expireUnpaidOrder") } returns callable
       every { callable.call(mapOf("orderId" to "b")) } returns Tasks.forResult(mockk())
       repository.createOrder(draft)
-      assertTrue(repository.expireUnpaidOrder("b") is OrderResult.Success)
+      assertTrue(repository.expireUnpaidOrder("b") is RepositoryResult.Success)
       verify(exactly = 1) { callable.call(mapOf("orderId" to "b")) }
     } finally {
       unmockkObject(FirebaseFunctions.Companion)
@@ -54,7 +61,7 @@ class OrderRepositoryFirestoreTest {
 
   @Test
   fun expiryReadsTheServerSnapshotAfterCallableSuccess() = runTest {
-    val saved = (repository.createOrder(draft) as OrderResult.Success).data
+    val saved = (repository.createOrder(draft) as RepositoryResult.Success).data
     uid = "owner"
     val repo =
         OrderRepositoryFirestore(
@@ -75,7 +82,7 @@ class OrderRepositoryFirestoreTest {
                   )
             },
         )
-    val closed = (repo.expireUnpaidOrder(saved.id) as OrderResult.Success).data
+    val closed = (repo.expireUnpaidOrder(saved.id) as RepositoryResult.Success).data
     assertEquals(OrderStatus.CANCELLED, closed.status)
     assertTrue(closed.expiredUnpaid)
   }
@@ -111,14 +118,14 @@ class OrderRepositoryFirestoreTest {
 
   @Test
   fun mappingOrderingAndMalformedSnapshots() = runTest {
-    val saved = (repository.createOrder(draft) as OrderResult.Success).data
+    val saved = (repository.createOrder(draft) as RepositoryResult.Success).data
     assertEquals(draft.items, saved.items)
     assertEquals("alice", saved.requesterId)
     val original = source.documents.getValue("b")
     source.documents["a"] = original.copy(id = "a")
     assertEquals(
         listOf("a", "b"),
-        (repository.getMyOrders() as OrderResult.Success).data.map { it.id },
+        (repository.getMyOrders() as RepositoryResult.Success).data.map { it.id },
     )
     val malformed =
         listOf(
@@ -144,7 +151,7 @@ class OrderRepositoryFirestoreTest {
 
   @Test
   fun requesterHistoryRejectsMalformedRowsInsteadOfReturningPartialSuccess() = runTest {
-    assertTrue(repository.createOrder(draft) is OrderResult.Success)
+    assertTrue(repository.createOrder(draft) is RepositoryResult.Success)
     val original = source.documents.getValue("b")
     source.documents["bad"] = original.copy(id = "bad", data = original.data - "items")
 
@@ -188,7 +195,7 @@ class OrderRepositoryFirestoreTest {
     assertEquals(0, source.writes)
     assertTrue(source.documents.isEmpty())
     uid = "alice"
-    assertTrue(repository.createOrder(draft) is OrderResult.Success)
+    assertTrue(repository.createOrder(draft) is RepositoryResult.Success)
     assertEquals(1, source.writes)
   }
 
@@ -196,7 +203,7 @@ class OrderRepositoryFirestoreTest {
   fun sessionsAccessAndMissingDocuments() = runTest {
     repository.createOrder(draft)
     uid = "owner"
-    assertTrue(repository.getOrderById("b") is OrderResult.Success)
+    assertTrue(repository.getOrderById("b") is RepositoryResult.Success)
     uid = "other"
     assertEquals(error(OrderError.PermissionDenied), repository.getOrderById("b"))
     assertEquals(error(OrderError.NotFound), repository.getOrderById("missing"))
@@ -250,7 +257,7 @@ class OrderRepositoryFirestoreTest {
     source.trip = null
     source.confirmationFails = false
     val recovered = repository.createOrder(draft.copy(items = draft.items.toList()), "b")
-    assertEquals(OrderResult.Success(source.documents.getValue("b").toOrder()!!), recovered)
+    assertEquals(RepositoryResult.Success(source.documents.getValue("b").toOrder()!!), recovered)
     assertEquals(1, source.writes)
   }
 
@@ -263,10 +270,10 @@ class OrderRepositoryFirestoreTest {
         original.copy(data = original.data + ("revision" to 1L) + ("commissionCents" to 300L))
     assertEquals(
         300,
-        (repository.createOrder(draft, "intent") as OrderResult.Success).data.commissionCents,
+        (repository.createOrder(draft, "intent") as RepositoryResult.Success).data.commissionCents,
     )
     source.documents["intent"] = original.copy(data = original.data + ("status" to "CANCELLED"))
-    assertTrue(repository.createOrder(draft, "intent") is OrderResult.Success)
+    assertTrue(repository.createOrder(draft, "intent") is RepositoryResult.Success)
     // Still pending and unrevised: other data is another intent's, never this one's.
     source.documents["intent"] = original.copy(data = original.data + ("commissionCents" to 300L))
     assertEquals(error(OrderError.InvalidData), repository.createOrder(draft, "intent"))
@@ -283,7 +290,7 @@ class OrderRepositoryFirestoreTest {
     assertEquals(error(OrderError.Unknown), repo.createOrder(draft, "intent"))
     source.beforeRead = {}
     source.confirmationFails = false
-    assertEquals("intent", (repo.createOrder(draft, "intent") as OrderResult.Success).data.id)
+    assertEquals("intent", (repo.createOrder(draft, "intent") as RepositoryResult.Success).data.id)
     assertEquals(1, source.writes)
     // The same ID never stands for other data or another account's order, and is never rewritten.
     val stored = source.documents.getValue("intent")
@@ -301,8 +308,8 @@ class OrderRepositoryFirestoreTest {
     assertEquals(stored, source.documents.getValue("intent"))
     uid = "alice"
     // Without an intent, each call is a new order.
-    assertEquals("order-0", (repo.createOrder(draft) as OrderResult.Success).data.id)
-    assertEquals("order-1", (repo.createOrder(draft) as OrderResult.Success).data.id)
+    assertEquals("order-0", (repo.createOrder(draft) as RepositoryResult.Success).data.id)
+    assertEquals("order-1", (repo.createOrder(draft) as RepositoryResult.Success).data.id)
     assertEquals(3, source.writes)
   }
 
@@ -319,7 +326,7 @@ class OrderRepositoryFirestoreTest {
     uid = "owner"
     assertEquals(
         listOf("c", "a", "b"),
-        (repository.getOrdersForTrip("trip") as OrderResult.Success).data.map { it.id },
+        (repository.getOrdersForTrip("trip") as RepositoryResult.Success).data.map { it.id },
     )
     // The requester ("alice") and an unrelated user are denied without issuing the list query.
     for (user in listOf("alice", "other")) {
@@ -358,7 +365,7 @@ class OrderRepositoryFirestoreTest {
 
   @Test
   fun decisionsMapEveryTransitionWithoutRewritingFinalOrders() = runTest {
-    val saved = (repository.createOrder(draft) as OrderResult.Success).data
+    val saved = (repository.createOrder(draft) as RepositoryResult.Success).data
     val original = source.documents.getValue("b")
     uid = "owner"
     for (status in OrderStatus.entries) for (decision in OrderDecision.entries) {
@@ -367,7 +374,7 @@ class OrderRepositoryFirestoreTest {
       val target = if (decision == ACCEPT) OrderStatus.ACCEPTED else OrderStatus.REJECTED
       val expected = saved.copy(status = if (status == OrderStatus.PENDING) target else status)
       assertEquals(
-          if (expected.status == target) OrderResult.Success(expected)
+          if (expected.status == target) RepositoryResult.Success(expected)
           else error(OrderError.AlreadyDecided(expected)),
           decide(decision),
       )
@@ -409,10 +416,10 @@ class OrderRepositoryFirestoreTest {
 
   @Test
   fun requesterCancellationIsIdempotentAndPreservesFinalOrders() = runTest {
-    val saved = (repository.createOrder(draft) as OrderResult.Success).data
+    val saved = (repository.createOrder(draft) as RepositoryResult.Success).data
     val cancelled = saved.copy(status = OrderStatus.CANCELLED)
-    assertEquals(OrderResult.Success(cancelled), repository.cancelOrder(saved.id))
-    assertEquals(OrderResult.Success(cancelled), repository.cancelOrder(saved.id))
+    assertEquals(RepositoryResult.Success(cancelled), repository.cancelOrder(saved.id))
+    assertEquals(RepositoryResult.Success(cancelled), repository.cancelOrder(saved.id))
     assertEquals(cancelled, source.documents.getValue(saved.id).toOrder())
     assertEquals(2, source.writes)
 
@@ -445,13 +452,13 @@ class OrderRepositoryFirestoreTest {
   @Test
   @OptIn(ExperimentalCoroutinesApi::class)
   fun cancellationRecoversUncertainCommitAndDiscardsAnEndedSession() = runTest {
-    val saved = (repository.createOrder(draft) as OrderResult.Success).data
+    val saved = (repository.createOrder(draft) as RepositoryResult.Success).data
     source.confirmationFails = true
     assertEquals(error(OrderError.Unknown), repository.cancelOrder(saved.id))
     source.confirmationFails = false
     val writes = source.writes
     assertEquals(
-        OrderResult.Success(saved.copy(status = OrderStatus.CANCELLED)),
+        RepositoryResult.Success(saved.copy(status = OrderStatus.CANCELLED)),
         OrderRepositoryFirestore(source, { uid }).cancelOrder(saved.id),
     )
     assertEquals(writes, source.writes)
@@ -482,7 +489,7 @@ class OrderRepositoryFirestoreTest {
 
   @Test
   fun suspendedDecisionsHandleSessionLossCancellationAndUncertainCommits() = runTest {
-    val saved = (repository.createOrder(draft) as OrderResult.Success).data
+    val saved = (repository.createOrder(draft) as RepositoryResult.Success).data
     uid = "owner"
     val entered = CompletableDeferred<Unit>()
     val release = CompletableDeferred<Unit>()
@@ -507,7 +514,7 @@ class OrderRepositoryFirestoreTest {
     assertTrue(cancelled.isCancelled)
     source.beforeRead = {}
     val accepted = saved.copy(status = OrderStatus.ACCEPTED)
-    assertEquals(OrderResult.Success(accepted), decide())
+    assertEquals(RepositoryResult.Success(accepted), decide())
     assertEquals(error(OrderError.AlreadyDecided(accepted)), decide(REJECT))
     assertEquals(2, source.writes)
     source.documents["b"] =
@@ -518,7 +525,7 @@ class OrderRepositoryFirestoreTest {
     assertEquals(error(OrderError.Unknown), decide(REJECT))
     source.confirmationFails = false
     val rejected = saved.copy(status = OrderStatus.REJECTED)
-    assertEquals(OrderResult.Success(rejected), decide(REJECT))
+    assertEquals(RepositoryResult.Success(rejected), decide(REJECT))
     assertEquals(error(OrderError.AlreadyDecided(rejected)), decide())
     assertEquals(3, source.writes)
   }
@@ -529,7 +536,7 @@ class OrderRepositoryFirestoreTest {
   @Test
   @OptIn(ExperimentalCoroutinesApi::class)
   fun readinessUsesPersistedSnapshotsAndAuthorizesBeforeReadOnlyOutcomes() = runTest {
-    val saved = (repository.createOrder(draft) as OrderResult.Success).data
+    val saved = (repository.createOrder(draft) as RepositoryResult.Success).data
     val original = source.documents.getValue("b")
     for (status in OrderStatus.entries) {
       val stored = saved.copy(status = status)
@@ -545,12 +552,12 @@ class OrderRepositoryFirestoreTest {
       val expected = saved.copy(status = OrderStatus.READY_FOR_HANDOFF)
       val result =
           if (status in listOf(OrderStatus.ACCEPTED, OrderStatus.READY_FOR_HANDOFF))
-              OrderResult.Success(expected)
+              RepositoryResult.Success(expected)
           else error(OrderError.AlreadyDecided(stored))
       repeat(2) { assertEquals(result, repository.markReadyForHandoff("b")) }
       assertEquals(before + if (status == OrderStatus.ACCEPTED) 1 else 0, source.writes)
       assertEquals(
-          if (result is OrderResult.Success) expected else stored,
+          if (result is RepositoryResult.Success) expected else stored,
           source.documents.getValue("b").toOrder(),
       )
     }
@@ -565,7 +572,7 @@ class OrderRepositoryFirestoreTest {
     source.beforeRead = {}
     uid = "owner"
     val ready = saved.copy(status = OrderStatus.READY_FOR_HANDOFF)
-    assertEquals(OrderResult.Success(ready), repository.getOrderById("b"))
+    assertEquals(RepositoryResult.Success(ready), repository.getOrderById("b"))
     source.documents["uncertain"] =
         original.copy(id = "uncertain", data = original.data + ("status" to "ACCEPTED"))
     source.confirmationFails = true
@@ -574,7 +581,7 @@ class OrderRepositoryFirestoreTest {
     val before = source.writes
     val fresh = OrderRepositoryFirestore(source, { uid })
     assertEquals(
-        OrderResult.Success(ready.copy(id = "uncertain")),
+        RepositoryResult.Success(ready.copy(id = "uncertain")),
         fresh.markReadyForHandoff("uncertain"),
     )
     assertEquals(before, source.writes)
@@ -596,7 +603,7 @@ class OrderRepositoryFirestoreTest {
       val before = source.writes
       val expected =
           if (status in listOf(OrderStatus.ACCEPTED, OrderStatus.CANCELLED))
-              OrderResult.Success(stored.copy(status = OrderStatus.CANCELLED))
+              RepositoryResult.Success(stored.copy(status = OrderStatus.CANCELLED))
           else error(OrderError.AlreadyDecided(stored))
       repeat(2) { assertEquals(expected, repository.cancelAcceptedOrder("b")) }
       assertEquals(before + if (status == OrderStatus.ACCEPTED) 1 else 0, source.writes)
@@ -628,7 +635,7 @@ class OrderRepositoryFirestoreTest {
   @Test
   @OptIn(ExperimentalCoroutinesApi::class)
   fun receiptUsesAuthorizedPersistedResultsAndRecoversUncertainCommits() = runTest {
-    val saved = (repository.createOrder(draft) as OrderResult.Success).data
+    val saved = (repository.createOrder(draft) as RepositoryResult.Success).data
     val original = source.documents.getValue("b")
     for ((status, succeeds) in
         listOf(
@@ -649,7 +656,7 @@ class OrderRepositoryFirestoreTest {
       }
       uid = "alice"
       val expected =
-          if (succeeds) OrderResult.Success(saved.copy(status = OrderStatus.DELIVERED))
+          if (succeeds) RepositoryResult.Success(saved.copy(status = OrderStatus.DELIVERED))
           else error(OrderError.AlreadyDecided(saved.copy(status = status)))
       repeat(2) { assertEquals(expected, repository.confirmReceipt("b")) }
       assertEquals(before + if (status == OrderStatus.READY_FOR_HANDOFF) 1 else 0, source.writes)
@@ -665,7 +672,7 @@ class OrderRepositoryFirestoreTest {
     source.confirmationFails = false
     val before = source.writes
     assertEquals(
-        OrderResult.Success(saved.copy(status = OrderStatus.DELIVERED)),
+        RepositoryResult.Success(saved.copy(status = OrderStatus.DELIVERED)),
         OrderRepositoryFirestore(source, { uid }).confirmReceipt("b"),
     )
     assertEquals(before, source.writes)
@@ -680,12 +687,12 @@ class OrderRepositoryFirestoreTest {
 
   @Test
   fun editDecodesThePersistedResultAndRejectsStaleOrMalformedResults() = runTest {
-    val saved = (repository.createOrder(draft) as OrderResult.Success).data
+    val saved = (repository.createOrder(draft) as RepositoryResult.Success).data
     val original = source.documents.getValue(saved.id)
     val edited = draft.copy(commissionCents = 250)
     source.decisionResult = original.copy(data = original.data + ("commissionCents" to 250L))
     assertEquals(
-        OrderResult.Success(saved.copy(commissionCents = 250)),
+        RepositoryResult.Success(saved.copy(commissionCents = 250)),
         repository.editOrder(saved.id, edited, saved.revision),
     )
     source.decisionResult = original
@@ -712,7 +719,7 @@ class OrderRepositoryFirestoreTest {
 
   @Test
   fun editRejectsMismatchedIdentityTripAndItemResults() = runTest {
-    val saved = (repository.createOrder(draft) as OrderResult.Success).data
+    val saved = (repository.createOrder(draft) as RepositoryResult.Success).data
     val original = source.documents.getValue(saved.id)
     for (response in
         listOf(
@@ -747,7 +754,7 @@ class OrderRepositoryFirestoreTest {
 
   @Test
   fun staleDecisionReturnsTheLatestPendingOrderAndInvalidRevisionsAreRejected() = runTest {
-    val saved = (repository.createOrder(draft) as OrderResult.Success).data
+    val saved = (repository.createOrder(draft) as RepositoryResult.Success).data
     val document = source.documents.getValue(saved.id)
     source.decisionResult = document.copy(data = document.data + ("revision" to 1L))
     assertEquals(
@@ -770,7 +777,7 @@ class OrderRepositoryFirestoreTest {
 
   @Test
   fun editDiscardsACommittedResultWhenTheSessionChanges() = runTest {
-    val saved = (repository.createOrder(draft) as OrderResult.Success).data
+    val saved = (repository.createOrder(draft) as RepositoryResult.Success).data
     source.decisionResult = source.documents.getValue(saved.id)
     source.beforeRead = { uid = "other" }
     assertEquals(
@@ -781,7 +788,7 @@ class OrderRepositoryFirestoreTest {
 
   @Test
   fun sessionChangeWhileReadingAnExistingIntentIsNotASuccess() = runTest {
-    assertTrue(repository.createOrder(draft, "intent") is OrderResult.Success)
+    assertTrue(repository.createOrder(draft, "intent") is RepositoryResult.Success)
     source.beforeRead = { uid = "bob" }
     assertEquals(error(OrderError.NotAuthenticated), repository.createOrder(draft, "intent"))
     assertEquals(1, source.writes)
@@ -802,7 +809,7 @@ class OrderRepositoryFirestoreTest {
   fun unreadableExistingIntentIsReportedWithoutWriting() = runTest {
     source.documents["intent"] = OrderFirestoreDocument("intent", mapOf("status" to "PENDING"))
     val result = repository.createOrder(draft, "intent")
-    assertTrue(result is OrderResult.Error)
+    assertTrue(result is RepositoryResult.Error)
     assertEquals(0, source.writes)
   }
 

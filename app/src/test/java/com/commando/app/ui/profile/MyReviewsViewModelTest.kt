@@ -4,6 +4,15 @@ package com.commando.app.ui.profile
 import androidx.lifecycle.viewModelScope
 import com.commando.app.MainDispatcherRule
 import com.commando.app.data.repository.*
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.ratings.FakeRatingRepository
+import com.commando.app.data.repository.ratings.RatingError
+import com.commando.app.data.repository.ratings.RatingRepository
+import com.commando.app.data.repository.ratings.rating
+import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.data.repository.trips.TripError
 import com.commando.app.model.NewRating
 import com.commando.app.model.OrderStatus
 import com.commando.app.model.RatingSummary
@@ -52,11 +61,11 @@ class MyReviewsViewModelTest {
     runCurrent()
   }
 
-  private fun result() = (model.uiState.value as RatingResult.Success).data
+  private fun result() = (model.uiState.value as RepositoryResult.Success).data
 
   private suspend fun rate(id: String, score: Int, requester: String = order.requesterId) {
     uid.value = requester
-    check(ratings.submitRating(NewRating(id, score)) is RatingResult.Success)
+    check(ratings.submitRating(NewRating(id, score)) is RepositoryResult.Success)
     uid.value = trip.ownerId
   }
 
@@ -85,18 +94,18 @@ class MyReviewsViewModelTest {
     assertTrue(result().reviews.all { it.requesterName == null })
     uid.value = foreignTrip.ownerId
     runCurrent()
-    assertEquals(RatingResult.Error(RatingError.NotAuthenticated), model.uiState.value)
+    assertEquals(RepositoryResult.Error(RatingError.NotAuthenticated), model.uiState.value)
   }
 
   @Test
   fun failedSummaryCanRetryToConfirmedZeroWithoutScanningHistory() = runTest {
-    val empty = RatingResult.Success(RatingSummary(trip.ownerId, 0, null))
-    val foreign = RatingResult.Success(RatingSummary(foreignTrip.ownerId, 0, null))
+    val empty = RepositoryResult.Success(RatingSummary(trip.ownerId, 0, null))
+    val foreign = RepositoryResult.Success(RatingSummary(foreignTrip.ownerId, 0, null))
     coEvery { ratings.getRatingSummary(trip.ownerId) } returnsMany
-        listOf(RatingResult.Error(RatingError.Unknown), foreign, empty)
+        listOf(RepositoryResult.Error(RatingError.Unknown), foreign, empty)
     start()
     repeat(2) {
-      assertEquals(RatingResult.Error(RatingError.Unknown), model.uiState.value)
+      assertEquals(RepositoryResult.Error(RatingError.Unknown), model.uiState.value)
       model.refresh()
       runCurrent()
     }
@@ -109,23 +118,23 @@ class MyReviewsViewModelTest {
   @Test
   fun retriesCoreReadFailureWithOnlyOneLoadInFlight() = runTest {
     rate(order.id, 5)
-    val saved = (ratings.getRatingForOrder(order.id) as RatingResult.Success).data!!
+    val saved = (ratings.getRatingForOrder(order.id) as RepositoryResult.Success).data!!
     val reply = CompletableDeferred<Unit>()
     var reads = 0
     val source =
         object : RatingRepository by ratings {
           override suspend fun getRatingForOrder(orderId: String) =
               when (++reads) {
-                1 -> RatingResult.Error(RatingError.Unknown)
+                1 -> RepositoryResult.Error(RatingError.Unknown)
                 2 -> throw CancellationException("Rating read interrupted")
-                3 -> RatingResult.Success(saved.copy(orderId = orderId, commandoId = "other"))
+                3 -> RepositoryResult.Success(saved.copy(orderId = orderId, commandoId = "other"))
                 else -> ratings.getRatingForOrder(orderId).also { reply.await() }
               }
         }
     trips.forcedError = TripError.NetworkError
     start(source)
     repeat(5) {
-      assertEquals(RatingResult.Error(RatingError.Unknown), model.uiState.value)
+      assertEquals(RepositoryResult.Error(RatingError.Unknown), model.uiState.value)
       coVerify(exactly = it) { orders.getOrdersForTrip(any()) }
       trips.forcedError = null
       orders.forcedError = if (it == 0) OrderError.NetworkError else null
@@ -148,11 +157,11 @@ class MyReviewsViewModelTest {
     assertEquals(listOf(order.requesterId), profiles.reads)
     uid.value = null
     runCurrent()
-    assertEquals(RatingResult.Error(RatingError.NotAuthenticated), model.uiState.value)
+    assertEquals(RepositoryResult.Error(RatingError.NotAuthenticated), model.uiState.value)
     uid.value = trip.ownerId
     model.refresh()
     reply.complete("Previous session")
     runCurrent()
-    assertEquals(RatingResult.Error(RatingError.NotAuthenticated), model.uiState.value)
+    assertEquals(RepositoryResult.Error(RatingError.NotAuthenticated), model.uiState.value)
   }
 }

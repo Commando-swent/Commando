@@ -5,12 +5,13 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.lifecycle.SavedStateHandle
 import com.commando.app.data.repository.*
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderRepository
-import com.commando.app.data.repository.OrderResult
+import com.commando.app.data.repository.common.field
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.orders.OrderResult
 import com.commando.app.model.*
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.*
@@ -39,7 +40,7 @@ class ReviewOrderTest {
     shared.updateCommission(150)
     vm = ReviewOrderViewModel(repository, shared, intents = OrderIntents(SavedStateHandle(), null))
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         ReviewOrderRoute(
             vm,
             displayedTrip,
@@ -109,7 +110,7 @@ class ReviewOrderTest {
     shared.updateCommission(150)
     vm = ReviewOrderViewModel(fake, shared, intents = OrderIntents(SavedStateHandle(), null))
     val multi = trip.copy(storeIds = listOf("migros", "coop"))
-    compose.setContent { SampleAppTheme { ReviewOrderRoute(vm, multi, {}, {}, events::add) } }
+    compose.setContent { CommandoTheme { ReviewOrderRoute(vm, multi, {}, {}, events::add) } }
     compose.onNodeWithText("Migros, Coop").assertExists()
     compose.onNodeWithText("Migros").assertExists()
     compose.onNodeWithText("Coop").assertExists()

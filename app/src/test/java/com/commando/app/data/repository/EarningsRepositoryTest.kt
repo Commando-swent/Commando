@@ -1,6 +1,10 @@
 package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex (#571).
+
+import com.commando.app.data.repository.payments.EarningsStatus
+import com.commando.app.data.repository.payments.FirebaseEarningsRepository
+import com.commando.app.data.repository.payments.OrderEarnings
 import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.Timestamp

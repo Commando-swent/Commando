@@ -3,9 +3,10 @@ package com.commando.app.ui.orders
 // AI assistance: Claude Code (#557).
 import com.commando.app.MainDispatcherRule
 import com.commando.app.data.cache.SessionCache
-import com.commando.app.data.repository.HandoffDetailsRepository
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.HandoffDetailsRepository
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderResult
 import com.commando.app.model.MAX_HANDOFF_INSTRUCTIONS_LENGTH
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -31,8 +32,8 @@ class HandoffDetailsViewModelTest {
   private val key = SessionCache.key<String>("${HANDOFF_DETAILS_CACHE_PREFIX}order")
   private var reads = 0
   private val saved = mutableListOf<String>()
-  private var read: suspend () -> OrderResult<String> = { OrderResult.Success("By the café") }
-  private var write: suspend () -> OrderResult<Unit> = { OrderResult.Success(Unit) }
+  private var read: suspend () -> OrderResult<String> = { RepositoryResult.Success("By the café") }
+  private var write: suspend () -> OrderResult<Unit> = { RepositoryResult.Success(Unit) }
   private val repository =
       object : HandoffDetailsRepository {
         override suspend fun get(orderId: String): OrderResult<String> {
@@ -52,7 +53,7 @@ class HandoffDetailsViewModelTest {
   /** A model that has read [text] from the server and is editing it. */
   private suspend fun kotlinx.coroutines.test.TestScope.editing(text: String = "By the café") =
       model().also {
-        read = { OrderResult.Success(text) }
+        read = { RepositoryResult.Success(text) }
         it.start()
         advanceUntilIdle()
         it.edit()
@@ -82,14 +83,14 @@ class HandoffDetailsViewModelTest {
     val vm = model()
     vm.start()
     advanceUntilIdle()
-    read = { OrderResult.Error(OrderError.Unknown) }
+    read = { RepositoryResult.Error(OrderError.Unknown) }
     online.value = false
     advanceUntilIdle()
     assertEquals("By the café", vm.state.value.instructions)
     assertNotNull(vm.state.value.cachedAt)
     vm.edit()
     assertNull(vm.state.value.draft)
-    read = { OrderResult.Success("North entrance") }
+    read = { RepositoryResult.Success("North entrance") }
     online.value = true
     advanceUntilIdle()
     assertEquals("North entrance", vm.state.value.instructions)
@@ -99,7 +100,7 @@ class HandoffDetailsViewModelTest {
   @Test
   fun deniedReadDropsTheCachedCopy() = runTest {
     cache.put(key, "By the café")
-    read = { OrderResult.Error(OrderError.PermissionDenied) }
+    read = { RepositoryResult.Error(OrderError.PermissionDenied) }
     val vm = model()
     vm.start()
     advanceUntilIdle()
@@ -110,12 +111,12 @@ class HandoffDetailsViewModelTest {
 
   @Test
   fun failureWithoutCopyCanBeRetried() = runTest {
-    read = { OrderResult.Error(OrderError.Unknown) }
+    read = { RepositoryResult.Error(OrderError.Unknown) }
     val vm = model()
     vm.start()
     advanceUntilIdle()
     assertTrue(vm.state.value.failed)
-    read = { OrderResult.Success("") }
+    read = { RepositoryResult.Success("") }
     vm.retry()
     advanceUntilIdle()
     assertEquals("", vm.state.value.instructions)
@@ -127,7 +128,7 @@ class HandoffDetailsViewModelTest {
     val vm = editing()
     assertEquals("By the café", vm.state.value.draft)
     vm.updateDraft("  North entrance  ")
-    read = { OrderResult.Success("North entrance") }
+    read = { RepositoryResult.Success("North entrance") }
     vm.save()
     vm.save()
     advanceUntilIdle()
@@ -149,9 +150,9 @@ class HandoffDetailsViewModelTest {
   fun failedSaveKeepsTheDraftUntilCancelled() = runTest {
     val vm = editing()
     vm.updateDraft("North entrance")
-    write = { OrderResult.Error(OrderError.Unknown) }
+    write = { RepositoryResult.Error(OrderError.Unknown) }
     // The failed save may still have committed: it reads again and keeps the draft.
-    read = { OrderResult.Success("North entrance") }
+    read = { RepositoryResult.Success("North entrance") }
     vm.save()
     advanceUntilIdle()
     assertTrue(vm.state.value.saveFailed)
@@ -181,7 +182,7 @@ class HandoffDetailsViewModelTest {
     advanceUntilIdle()
     user = "other"
     sessions.emit("other")
-    pending.complete(OrderResult.Success("By the café"))
+    pending.complete(RepositoryResult.Success("By the café"))
     advanceUntilIdle()
     assertEquals(HandoffDetailsState(), vm.state.value)
     assertTrue(cache.isEmpty())
@@ -196,7 +197,7 @@ class HandoffDetailsViewModelTest {
     advanceUntilIdle()
     user = "other"
     sessions.emit("other")
-    pending.complete(OrderResult.Success(Unit))
+    pending.complete(RepositoryResult.Success(Unit))
     advanceUntilIdle()
     assertEquals(HandoffDetailsState(), vm.state.value)
     vm.edit()
@@ -207,7 +208,7 @@ class HandoffDetailsViewModelTest {
   @Test
   fun cachedCopyShownOnlineAfterAFailedReadIsNotEditable() = runTest {
     cache.put(key, "By the café")
-    read = { OrderResult.Error(OrderError.Unknown) }
+    read = { RepositoryResult.Error(OrderError.Unknown) }
     val vm = model()
     vm.start()
     advanceUntilIdle()
@@ -243,7 +244,7 @@ class HandoffDetailsViewModelTest {
   @Test
   fun deniedReadWhileEditingDropsTheDraft() = runTest {
     val vm = editing()
-    read = { OrderResult.Error(OrderError.PermissionDenied) }
+    read = { RepositoryResult.Error(OrderError.PermissionDenied) }
     vm.retry()
     advanceUntilIdle()
     assertNull(vm.state.value.draft)
@@ -260,7 +261,7 @@ class HandoffDetailsViewModelTest {
     sessions.emit("other")
     user = "requester"
     sessions.emit("requester")
-    pending.complete(OrderResult.Success("By the café"))
+    pending.complete(RepositoryResult.Success("By the café"))
     advanceUntilIdle()
     assertEquals(HandoffDetailsState(), vm.state.value)
   }
@@ -296,11 +297,11 @@ class HandoffDetailsViewModelTest {
     vm.save()
     advanceUntilIdle()
     assertEquals(listOf("North entrance"), saved)
-    read = { OrderResult.Error(OrderError.Unknown) }
+    read = { RepositoryResult.Error(OrderError.Unknown) }
     vm.retry()
     advanceUntilIdle()
     assertTrue(vm.state.value.failed)
-    read = { OrderResult.Error(OrderError.PermissionDenied) }
+    read = { RepositoryResult.Error(OrderError.PermissionDenied) }
     vm.retry()
     advanceUntilIdle()
     assertNull(vm.state.value.instructions)
@@ -324,7 +325,7 @@ class HandoffDetailsViewModelTest {
     vm.cancelEdit()
     assertTrue(vm.state.value.saving)
     assertEquals("By the café", vm.state.value.draft)
-    pending.complete(OrderResult.Success(Unit))
+    pending.complete(RepositoryResult.Success(Unit))
     advanceUntilIdle()
     assertFalse(vm.state.value.saving)
   }

@@ -4,17 +4,18 @@ package com.commando.app.ui.orders
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderNegotiationRepository
-import com.commando.app.data.repository.OrderResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderNegotiationRepository
+import com.commando.app.data.repository.orders.OrderResult
 import com.commando.app.model.OrderDecision
 import com.commando.app.model.OrderNegotiation
 import com.commando.app.model.OrderTerms
 import com.commando.app.model.isValidChatText
+import com.commando.app.ui.common.runUiOperation
 import com.commando.app.ui.session.SessionGuard
 import java.time.Clock
 import java.util.UUID
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -161,18 +162,18 @@ class OrderNegotiationViewModel(
           terms != null -> repository.propose(orderId, operation.id, operation.revision, terms)
           decision != null ->
               repository.respond(orderId, operation.id, operation.revision, decision)
-          else -> OrderResult.Error(OrderError.InvalidData)
+          else -> RepositoryResult.Error(OrderError.InvalidData)
         }
       }
       if (!active()) return@launch
       when (result) {
-        is OrderResult.Success -> {
+        is RepositoryResult.Success -> {
           if (valid(result.data)) {
             clearPending()
             publish(result.data, NegotiationNotice.SAVED)
           } else failed(NegotiationNotice.UNCERTAIN)
         }
-        is OrderResult.Error -> handleWriteError(result.error)
+        is RepositoryResult.Error -> handleWriteError(result.error)
       }
     }
   }
@@ -207,10 +208,10 @@ class OrderNegotiationViewModel(
     val result = request { repository[orderId] }
     if (!active()) return
     when (result) {
-      is OrderResult.Success -> {
+      is RepositoryResult.Success -> {
         if (valid(result.data)) publish(result.data, notice) else unavailable()
       }
-      is OrderResult.Error ->
+      is RepositoryResult.Error ->
           when (result.error) {
             OrderError.NotAuthenticated -> endSession()
             OrderError.PermissionDenied,
@@ -223,12 +224,9 @@ class OrderNegotiationViewModel(
   private suspend fun request(
       action: suspend () -> OrderResult<OrderNegotiation>
   ): OrderResult<OrderNegotiation> =
-      try {
-        withTimeoutOrNull(REQUEST_TIMEOUT_MS) { action() } ?: OrderResult.Error(OrderError.Unknown)
-      } catch (cancelled: CancellationException) {
-        throw cancelled
-      } catch (_: Exception) {
-        OrderResult.Error(OrderError.Unknown)
+      runUiOperation(onFailure = { _ -> RepositoryResult.Error(OrderError.Unknown) }) {
+        withTimeoutOrNull(REQUEST_TIMEOUT_MS) { action() }
+            ?: RepositoryResult.Error(OrderError.Unknown)
       }
 
   private fun valid(snapshot: OrderNegotiation): Boolean =

@@ -6,9 +6,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.commando.app.data.location.*
 import com.commando.app.data.repository.*
-import com.commando.app.data.repository.CommandoPositionRepository
-import com.commando.app.data.repository.TripRepository
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.location.CommandoPositionRepository
+import com.commando.app.data.repository.location.PositionUnavailableException
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripRepository
 import com.commando.app.model.*
 import com.commando.app.ui.session.SessionGuard
 import java.time.Clock
@@ -155,13 +157,13 @@ class PositionSharingViewModel(
       while (currentCoroutineContext().isActive) {
         val result = trips.getMyTrips()
         // A network loss skips this cycle and keeps the current state; the next cycle retries.
-        if (result == TripResult.Error(TripError.NetworkError)) {
+        if (result == RepositoryResult.Error(TripError.NetworkError)) {
           pinnedTripId = pinnedTripId ?: lastTripId
           delay(PUBLICATION_INTERVAL_MILLIS)
           continue
         }
         val owned =
-            (result as? TripResult.Success)?.data
+            (result as? RepositoryResult.Success)?.data
                 ?: throw SharingFailure(SharingFailureReason.PUBLISH)
         val trip =
             tripToShare(owned, pinnedTripId) ?: throw SharingFailure(SharingFailureReason.NO_TRIP)

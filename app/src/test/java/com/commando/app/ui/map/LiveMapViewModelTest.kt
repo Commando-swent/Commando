@@ -4,16 +4,17 @@ package com.commando.app.ui.map
 import androidx.lifecycle.ViewModelStore
 import com.commando.app.MainDispatcherRule
 import com.commando.app.data.repository.*
-import com.commando.app.data.repository.CommandoPositionRepository
-import com.commando.app.data.repository.FakeCommandoPositionRepository
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderRepository
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.TripError
-import com.commando.app.data.repository.TripRepository
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.location.CommandoPositionRepository
+import com.commando.app.data.repository.location.FakeCommandoPositionRepository
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripRepository
+import com.commando.app.data.repository.trips.TripResult
 import com.commando.app.model.*
 import com.commando.app.ui.trips.discoveryTrip
 import java.time.*
@@ -40,8 +41,10 @@ class LiveMapViewModelTest {
           now,
       )
   private val b = a.copy(id = "b", ownerId = "bob", status = TripStatus.COMPLETED)
-  private val feed = MutableStateFlow<TripResult<List<Trip>>?>(TripResult.Success(listOf(a, b)))
-  private val orders = MutableStateFlow<OrderResult<List<Order>>?>(OrderResult.Success(emptyList()))
+  private val feed =
+      MutableStateFlow<TripResult<List<Trip>>?>(RepositoryResult.Success(listOf(a, b)))
+  private val orders =
+      MutableStateFlow<OrderResult<List<Order>>?>(RepositoryResult.Success(emptyList()))
   private val point = MutableStateFlow<Location?>(null)
   private val criteria = MutableStateFlow(TripSearchCriteria())
   private val fixes =
@@ -54,9 +57,9 @@ class LiveMapViewModelTest {
         override fun observeUpcomingTrips() = feed
 
         override suspend fun getTripById(tripId: String) =
-            if (failLookup) TripResult.Error(TripError.NotFound)
+            if (failLookup) RepositoryResult.Error(TripError.NotFound)
             else
-                TripResult.Success(
+                RepositoryResult.Success(
                     when (tripId) {
                       "a" -> a
                       "c" -> a.copy(id = "c")
@@ -132,19 +135,19 @@ class LiveMapViewModelTest {
     runCurrent()
     assertEquals(LiveMapState.Loading, vm.uiState.value)
     assertTrue(observed.isEmpty())
-    orders.value = OrderResult.Error(OrderError.Unknown)
+    orders.value = RepositoryResult.Error(OrderError.Unknown)
     runCurrent()
     assertEquals(LiveMapState.Unavailable, vm.uiState.value)
-    orders.value = OrderResult.Success(emptyList())
+    orders.value = RepositoryResult.Success(emptyList())
     runCurrent()
     assertEquals(listOf("alice"), content(vm).commandos.map { it.ownerId })
     feed.value = null
     runCurrent()
     assertEquals(LiveMapState.Loading, vm.uiState.value)
-    feed.value = TripResult.Error(TripError.NetworkError)
+    feed.value = RepositoryResult.Error(TripError.NetworkError)
     runCurrent()
     assertEquals(LiveMapState.Unavailable, vm.uiState.value)
-    feed.value = TripResult.Success(emptyList())
+    feed.value = RepositoryResult.Success(emptyList())
     runCurrent()
     assertTrue(content(vm).commandos.isEmpty())
   }
@@ -152,8 +155,8 @@ class LiveMapViewModelTest {
   @Test
   fun activeStatusesGroupEveryLinkAndClosedTripsWhileTerminalOrdersRestoreDiscovery() = modelTest {
     val vm = model()
-    orders.value = OrderResult.Success(listOf(order("one"), order("two"), order("three", "b")))
-    feed.value = TripResult.Error(TripError.NetworkError)
+    orders.value = RepositoryResult.Success(listOf(order("one"), order("two"), order("three", "b")))
+    feed.value = RepositoryResult.Error(TripError.NetworkError)
     runCurrent()
     assertEquals(LiveMapMode.TRACKING, content(vm).mode)
     assertEquals(2, content(vm).commandos.size)
@@ -163,8 +166,8 @@ class LiveMapViewModelTest {
     assertEquals(2, content(vm).commandos.size)
     assertTrue(content(vm).commandos.all { it.position == null })
     for (status in OrderStatus.entries) {
-      orders.value = OrderResult.Success(listOf(order("one", status = status)))
-      feed.value = TripResult.Success(listOf(a))
+      orders.value = RepositoryResult.Success(listOf(order("one", status = status)))
+      feed.value = RepositoryResult.Success(listOf(a))
       runCurrent()
       assertEquals(
           status.name,
@@ -198,7 +201,7 @@ class LiveMapViewModelTest {
     assertTrue(content(vm).commandos.isEmpty())
     fixes.value = CommandoPosition(46.521, 6.566, 20.0, now)
     runCurrent()
-    feed.value = TripResult.Success(listOf(a.copy(ownerId = "viewer")))
+    feed.value = RepositoryResult.Success(listOf(a.copy(ownerId = "viewer")))
     runCurrent()
     assertTrue(content(vm).commandos.isEmpty())
   }
@@ -213,7 +216,7 @@ class LiveMapViewModelTest {
 
           override fun instant() = now.plusMillis(testScheduler.currentTime)
         }
-    orders.value = OrderResult.Success(listOf(order("one")))
+    orders.value = RepositoryResult.Success(listOf(order("one")))
     val vm = model(clock)
     runCurrent()
     assertNotNull(content(vm).commandos.single().position)
@@ -234,7 +237,7 @@ class LiveMapViewModelTest {
 
   @Test
   fun failedWitnessFallsBackAndRetryReplacesSubscriptions() = modelTest {
-    orders.value = OrderResult.Success(listOf(order("wrong"), order("z", "c")))
+    orders.value = RepositoryResult.Success(listOf(order("wrong"), order("z", "c")))
     val vm = model()
     runCurrent()
     assertNotNull(content(vm).commandos.single().position)
@@ -270,7 +273,7 @@ class LiveMapViewModelTest {
             )
           }
         }
-    orders.value = OrderResult.Success(listOf(order("one"), order("two", "c")))
+    orders.value = RepositoryResult.Success(listOf(order("one"), order("two", "c")))
     val vm = model(positionRepo = switchingPositions)
     runCurrent()
     assertEquals(listOf("one", "two"), attempts)
@@ -291,7 +294,7 @@ class LiveMapViewModelTest {
 
   @Test
   fun exhaustedWitnessesRecoverAutomaticallyAndStopCancelsBackoff() = modelTest {
-    orders.value = OrderResult.Success(listOf(order("one")))
+    orders.value = RepositoryResult.Success(listOf(order("one")))
     failPosition = true
     val vm = model()
     runCurrent()
@@ -356,12 +359,12 @@ class LiveMapViewModelTest {
           override suspend fun getTripById(tripId: String) =
               withContext(NonCancellable) { reply.await() }
         }
-    orders.value = OrderResult.Success(listOf(order("one")))
+    orders.value = RepositoryResult.Success(listOf(order("one")))
     val vm = model(tripRepo = delayed)
     runCurrent()
     identity.value = "other"
     runCurrent()
-    reply.complete(TripResult.Success(a))
+    reply.complete(RepositoryResult.Success(a))
     runCurrent()
     assertEquals(LiveMapState.Loading, vm.uiState.value)
     assertEquals(0, fixes.subscriptionCount.value)
@@ -370,11 +373,11 @@ class LiveMapViewModelTest {
 
   @Test
   fun foreignOrdersOrMissingAssociatedTripsFailClosed() = modelTest {
-    orders.value = OrderResult.Success(listOf(order("one").copy(requesterId = "other")))
+    orders.value = RepositoryResult.Success(listOf(order("one").copy(requesterId = "other")))
     val vm = model()
     runCurrent()
     assertEquals(LiveMapState.Unavailable, vm.uiState.value)
-    orders.value = OrderResult.Success(listOf(order("one")))
+    orders.value = RepositoryResult.Success(listOf(order("one")))
     failLookup = true
     vm.start()
     runCurrent()

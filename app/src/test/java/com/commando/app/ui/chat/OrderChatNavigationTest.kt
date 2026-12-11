@@ -9,18 +9,19 @@ import androidx.credentials.Credential
 import com.commando.app.R
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
 import com.commando.app.data.repository.*
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.FakeRatingRepository
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.OrderChatRepository
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.context
+import com.commando.app.data.repository.chat.OrderChatRepository
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.ratings.FakeRatingRepository
+import com.commando.app.data.repository.ratings.context
+import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.*
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.auth.GoogleCredentialClient
 import com.commando.app.ui.navigation.*
 import com.commando.app.ui.orders.*
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import com.commando.app.ui.trips.MyTripsTestTags
 import kotlinx.coroutines.flow.*
 import org.junit.Assert.*
@@ -54,7 +55,7 @@ class OrderChatNavigationTest {
   private fun show(viewer: String) {
     auth = FakeAuthRepository(FakeAuthRepository.campusUser(viewer))
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         CommandoApp(
             auth,
             trips,
@@ -85,7 +86,7 @@ class OrderChatNavigationTest {
                       opened += orderId
                       subscriptions++
                       try {
-                        emitAll(MutableStateFlow(OrderResult.Success(fixture.chat!!)))
+                        emitAll(MutableStateFlow(RepositoryResult.Success(fixture.chat!!)))
                       } finally {
                         subscriptions--
                       }
@@ -95,7 +96,7 @@ class OrderChatNavigationTest {
                     orderId: String,
                     messageId: String,
                     minutes: Int,
-                ): OrderResult<Unit> = OrderResult.Success(Unit)
+                ): OrderResult<Unit> = RepositoryResult.Success(Unit)
 
                 override suspend fun sendMessage(
                     orderId: String,
@@ -103,7 +104,7 @@ class OrderChatNavigationTest {
                     text: String,
                 ): OrderResult<Unit> {
                   assertEquals(viewer, uid())
-                  return OrderResult.Success(Unit)
+                  return RepositoryResult.Success(Unit)
                 }
               }
             },

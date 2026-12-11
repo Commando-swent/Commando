@@ -1,6 +1,7 @@
 package com.commando.app.model
 
 // AI assistance: Claude Code.
+
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId

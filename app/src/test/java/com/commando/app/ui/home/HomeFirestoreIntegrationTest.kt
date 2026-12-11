@@ -6,15 +6,15 @@ import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import com.commando.app.data.repository.TripFirestoreDataSource
-import com.commando.app.data.repository.TripFirestoreDocument
-import com.commando.app.data.repository.TripRepositoryFirestore
-import com.commando.app.data.repository.TripTransitionWrite
+import com.commando.app.data.repository.trips.TripFirestoreDataSource
+import com.commando.app.data.repository.trips.TripFirestoreDocument
+import com.commando.app.data.repository.trips.TripRepositoryFirestore
+import com.commando.app.data.repository.trips.TripTransitionWrite
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.auth.GoogleCredentialClient
 import com.commando.app.ui.navigation.AppTestTags
 import com.commando.app.ui.navigation.CommandoApp
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.CollectionReference
@@ -74,7 +74,7 @@ class HomeFirestoreIntegrationTest {
 
   private fun show() {
     val trips = TripRepositoryFirestore(source, auth, { now })
-    compose.setContent { SampleAppTheme { CommandoApp(auth, trips, googleCredentials) } }
+    compose.setContent { CommandoTheme { CommandoApp(auth, trips, googleCredentials) } }
     compose.onNodeWithTag(AppTestTags.COMMANDO_MODE).performClick()
   }
 
@@ -102,7 +102,7 @@ class HomeFirestoreIntegrationTest {
       every { FirebaseFirestore.getInstance() } returns firestore
       // Leave tripRepository unset to exercise the production wiring, not an injected adapter.
       compose.setContent {
-        SampleAppTheme { CommandoApp(repository = auth, googleCredentials = googleCredentials) }
+        CommandoTheme { CommandoApp(repository = auth, googleCredentials = googleCredentials) }
       }
       compose.onNodeWithTag(AppTestTags.COMMANDO_MODE).performClick()
       compose.onNodeWithText("alice shop").assertIsDisplayed()

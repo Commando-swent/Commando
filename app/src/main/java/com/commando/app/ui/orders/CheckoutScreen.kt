@@ -43,7 +43,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.commando.app.R
-import com.commando.app.data.repository.PaymentError
+import com.commando.app.data.repository.payments.PaymentError
 import com.commando.app.model.OrderTerms
 import com.commando.app.model.PaymentMethod
 import com.commando.app.model.PaymentStatus

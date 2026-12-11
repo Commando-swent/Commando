@@ -5,14 +5,14 @@ import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import com.commando.app.data.repository.FakeTripRepository
+import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.Location
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.auth.GoogleCredentialClient
 import com.commando.app.ui.home.HomeTestTags
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import com.commando.app.ui.trips.CreateTripScreenTestTags
 import java.time.Instant
 import org.junit.Rule
@@ -35,7 +35,7 @@ class HomeTripCreationNavigationTest {
 
   private fun show(trips: List<Trip> = emptyList()) {
     val repository = FakeTripRepository("alice", initialTrips = trips)
-    compose.setContent { SampleAppTheme { CommandoApp(auth, repository, google) } }
+    compose.setContent { CommandoTheme { CommandoApp(auth, repository, google) } }
     compose.onNodeWithTag(AppTestTags.COMMANDO_MODE).performClick()
   }
 

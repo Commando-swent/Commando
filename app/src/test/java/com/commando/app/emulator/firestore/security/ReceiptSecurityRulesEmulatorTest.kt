@@ -1,8 +1,8 @@
 package com.commando.app.emulator.firestore.security
 
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.ReceiptRepositoryFirestore
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.ReceiptRepositoryFirestore
 import com.commando.app.data.repository.parseEmulatorHostAndPort
 import com.commando.app.emulator.auth.FirebaseAuthEmulator
 import com.commando.app.model.MAX_PRODUCT_PHOTO_BYTES
@@ -24,8 +24,8 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class ReceiptSecurityRulesEmulatorTest {
   private val photo = byteArrayOf(1, 2, 3)
-  private val ok = OrderResult.Success(Unit)
-  private val denied = OrderResult.Error(OrderError.PermissionDenied)
+  private val ok = RepositoryResult.Success(Unit)
+  private val denied = RepositoryResult.Error(OrderError.PermissionDenied)
   private val seededTrips = mutableSetOf<String>()
 
   private fun repo(client: EmulatorClient) =
@@ -71,7 +71,10 @@ class ReceiptSecurityRulesEmulatorTest {
               ids.forEach { seed(owner, requester, it, trip) }
               assertEquals(ok, repo(owner).save(trip, ids, photo))
               ids.forEach {
-                assertArrayEquals(photo, (repo(requester).load(it) as OrderResult.Success).data)
+                assertArrayEquals(
+                    photo,
+                    (repo(requester).load(it) as RepositoryResult.Success).data,
+                )
               }
               owner.firestore.disableNetwork().await()
               connection.disconnect()
@@ -89,13 +92,16 @@ class ReceiptSecurityRulesEmulatorTest {
               }
               withTimeout(10000) { owner.firestore.waitForPendingWrites().await() }
               ids.forEach {
-                assertArrayEquals(photo, (repo(requester).load(it) as OrderResult.Success).data)
+                assertArrayEquals(
+                    photo,
+                    (repo(requester).load(it) as RepositoryResult.Success).data,
+                )
               }
               assertEquals(ok, repo(owner).save(trip, ids, replacement))
               ids.forEach {
                 assertArrayEquals(
                     replacement,
-                    (repo(requester).load(it) as OrderResult.Success).data,
+                    (repo(requester).load(it) as RepositoryResult.Success).data,
                 )
               }
             }
@@ -107,11 +113,11 @@ class ReceiptSecurityRulesEmulatorTest {
   fun maximumSizeTransactionFitsTheProductionRulesAccessBudget() = FirebaseAuthEmulator.runTest {
     withClients("owner" to true, "requester" to true) { (owner, requester) ->
       val trip = owner.app.name
-      val ids = List(com.commando.app.data.repository.MAX_RECEIPT_ORDERS) { "$trip-$it" }
+      val ids = List(com.commando.app.data.repository.orders.MAX_RECEIPT_ORDERS) { "$trip-$it" }
       ids.forEach { seed(owner, requester, it, trip) }
       assertEquals(ok, repo(owner).save(trip, ids, photo))
       ids.forEach {
-        assertArrayEquals(photo, (repo(requester).load(it) as OrderResult.Success).data)
+        assertArrayEquals(photo, (repo(requester).load(it) as RepositoryResult.Success).data)
       }
     }
   }
@@ -134,12 +140,15 @@ class ReceiptSecurityRulesEmulatorTest {
           assertEquals(ok, repo(owner).save(trip, listOf(first, second), photo))
           for ((client, id) in
               listOf(owner to first, owner to second, alice to first, bob to second)) {
-            assertArrayEquals(photo, (repo(client).load(id) as OrderResult.Success).data)
+            assertArrayEquals(photo, (repo(client).load(id) as RepositoryResult.Success).data)
           }
           assertEquals(denied, repo(alice).load(second))
           assertEquals(denied, repo(bob).load(first))
           assertEquals(denied, repo(outsider).load(first))
-          assertEquals(OrderResult.Error(OrderError.NotAuthenticated), repo(signedOut).load(first))
+          assertEquals(
+              RepositoryResult.Error(OrderError.NotAuthenticated),
+              repo(signedOut).load(first),
+          )
           assertEquals(ok, repo(owner).save(trip, listOf(first, second), photo))
           assertPermissionDenied("receipt enumeration") {
             owner.firestore.collection("orders/$first/receipts").get(Source.SERVER).await()
@@ -156,7 +165,7 @@ class ReceiptSecurityRulesEmulatorTest {
       seed(owner, requester, first, trip)
       seed(owner, requester, second, "$trip-other")
       assertEquals(denied, repo(owner).save(trip, listOf(first, second), photo))
-      assertEquals(OrderResult.Success<ByteArray?>(null), repo(owner).load(first))
+      assertEquals(RepositoryResult.Success<ByteArray?>(null), repo(owner).load(first))
     }
   }
 
@@ -183,7 +192,7 @@ class ReceiptSecurityRulesEmulatorTest {
       seed(owner, requester, id, id)
       for (size in listOf(0, MAX_PRODUCT_PHOTO_BYTES + 1)) {
         assertEquals(
-            OrderResult.Error(OrderError.InvalidData),
+            RepositoryResult.Error(OrderError.InvalidData),
             repo(owner).save(id, listOf(id), ByteArray(size)),
         )
         assertPermissionDenied {
@@ -202,7 +211,7 @@ class ReceiptSecurityRulesEmulatorTest {
       assertEquals(ok, repo(owner).save(id, listOf(id), ByteArray(MAX_PRODUCT_PHOTO_BYTES)))
       assertEquals(
           MAX_PRODUCT_PHOTO_BYTES,
-          (repo(requester).load(id) as OrderResult.Success).data!!.size,
+          (repo(requester).load(id) as RepositoryResult.Success).data!!.size,
       )
     }
   }
@@ -219,7 +228,7 @@ class ReceiptSecurityRulesEmulatorTest {
         updateDocumentAsOwner("orders/$id", mapOf("status" to status))
         assertEquals(denied, repo(owner).save(id, listOf(id), photo))
       }
-      assertArrayEquals(photo, (repo(requester).load(id) as OrderResult.Success).data)
+      assertArrayEquals(photo, (repo(requester).load(id) as RepositoryResult.Success).data)
     }
   }
 }

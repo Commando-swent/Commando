@@ -10,7 +10,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.commando.app.R
 import com.commando.app.model.authentication.AuthException
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -32,7 +32,7 @@ class AuthComponentsTest {
   ) {
     compose.setContent {
       var value by remember { mutableStateOf("") }
-      SampleAppTheme {
+      CommandoTheme {
         AuthField(
             value,
             {
@@ -111,7 +111,7 @@ class AuthComponentsTest {
   fun emailIsVisibleAndNextMovesFocusWithoutSubmitting() {
     var submissions = 0
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         Column {
           AuthField(
               "adam@epfl.ch",

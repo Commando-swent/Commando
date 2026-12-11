@@ -8,9 +8,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.espresso.Espresso
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.SubstitutionRepository
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.SubstitutionRepository
 import com.commando.app.model.ShoppingChecklistItem
 import com.commando.app.model.ShoppingChecklistLine
 import com.commando.app.model.SubstitutionPreference.ASK_ME
@@ -161,9 +161,9 @@ class ReplacementSheetTest {
   @Test
   fun viewModelSheetProposesAndReportsItsClosing() {
     val repository = mockk<SubstitutionRepository>()
-    coEvery { repository.getPreferences(any()) } returns OrderResult.Success(emptyMap())
-    coEvery { repository.loadReferencePhoto(any(), any()) } returns OrderResult.Success(null)
-    coEvery { repository.loadReplacementPhoto(any(), any()) } returns OrderResult.Success(null)
+    coEvery { repository.getPreferences(any()) } returns RepositoryResult.Success(emptyMap())
+    coEvery { repository.loadReferencePhoto(any(), any()) } returns RepositoryResult.Success(null)
+    coEvery { repository.loadReplacementPhoto(any(), any()) } returns RepositoryResult.Success(null)
     val vm = ReplacementProposalViewModel(lazyOf(repository)) { byteArrayOf(1) }
     vm.open(milk)
     compose.setContent { MaterialTheme { ReplacementSheet(vm) { calls += "closed" } } }

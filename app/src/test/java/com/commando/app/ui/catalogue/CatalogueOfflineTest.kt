@@ -3,11 +3,11 @@ package com.commando.app.ui.catalogue
 // AI assistance: Claude Code (independent tests, #620).
 import androidx.lifecycle.ViewModelStore
 import com.commando.app.data.cache.SessionCache
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.ProductError
-import com.commando.app.data.repository.ProductResult
-import com.commando.app.data.repository.TripError
-import com.commando.app.data.repository.TripRepository
+import com.commando.app.data.repository.catalogue.ProductError
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripRepository
 import com.commando.app.ui.orders.OrderDraftState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -37,7 +37,7 @@ class CatalogueOfflineTest {
   private val trips =
       FakeTripRepository("owner", initialTrips = listOf(migrosTrip, otherMigrosTrip))
   private val many = migrosProducts(1..120)
-  private val products = StubProductRepository(ProductResult.Success(many))
+  private val products = StubProductRepository(RepositoryResult.Success(many))
   private var user: String? = "alice"
   private val cache = SessionCache { user }
   private val online = MutableStateFlow(true)
@@ -68,7 +68,7 @@ class CatalogueOfflineTest {
   private fun loaded(vm: CatalogueViewModel) = content(vm) as CatalogueContent.Loaded
 
   private fun failNetwork() {
-    products.result = ProductResult.Error(ProductError.NetworkError)
+    products.result = RepositoryResult.Error(ProductError.NetworkError)
   }
 
   @Test
@@ -81,7 +81,7 @@ class CatalogueOfflineTest {
     advanceUntilIdle()
     assertEquals(many, loaded(vm).products)
     for (error in listOf(ProductError.NetworkError, ProductError.Unknown)) {
-      products.result = ProductResult.Error(error)
+      products.result = RepositoryResult.Error(error)
       online.value = error != ProductError.NetworkError
       val copy = loaded(viewModel().also { advanceUntilIdle() })
       assertEquals(many, copy.products)
@@ -106,7 +106,7 @@ class CatalogueOfflineTest {
   @Test
   fun copiesNeverMixBetweenTripsCategoriesOrQueries() = runTest {
     val categorised = many.take(3).map { it.copy(category = "Dairy") } + many.drop(3)
-    products.result = ProductResult.Success(categorised)
+    products.result = RepositoryResult.Success(categorised)
     viewModel().also { advanceUntilIdle() }
     failNetwork()
     // Same chain, another trip: its own copy only.
@@ -125,7 +125,7 @@ class CatalogueOfflineTest {
     advanceUntilIdle()
     assertEquals(CatalogueContent.ProductsFailed(ProductError.NetworkError), content(vm))
     // Confirm the category copy, then check it is not served for the unfiltered query.
-    products.result = ProductResult.Success(categorised)
+    products.result = RepositoryResult.Success(categorised)
     val dairy = viewModel()
     advanceUntilIdle()
     dairy.selectCategory("Dairy")
@@ -167,7 +167,7 @@ class CatalogueOfflineTest {
     val vm = viewModel()
     advanceUntilIdle()
     val requests = products.requests.size
-    products.result = ProductResult.Success(many)
+    products.result = RepositoryResult.Success(many)
     vm.loadMore()
     advanceUntilIdle()
     assertEquals(requests, products.requests.size)
@@ -177,7 +177,7 @@ class CatalogueOfflineTest {
   @Test
   fun permissionDeniedDropsTheCopy() = runTest {
     viewModel().also { advanceUntilIdle() }
-    products.result = ProductResult.Error(ProductError.PermissionDenied)
+    products.result = RepositoryResult.Error(ProductError.PermissionDenied)
     assertEquals(
         CatalogueContent.ProductsFailed(ProductError.PermissionDenied),
         content(viewModel().also { advanceUntilIdle() }),
@@ -254,7 +254,7 @@ class CatalogueOfflineTest {
     online.value = true
     advanceUntilIdle() // Reconnecting re-reads (still failing): the copy stays.
     val fresh = migrosProducts(1..3)
-    products.result = ProductResult.Success(fresh)
+    products.result = RepositoryResult.Success(fresh)
     vm.retry()
     advanceUntilIdle()
     assertEquals(fresh, loaded(vm).products)
@@ -274,7 +274,7 @@ class CatalogueOfflineTest {
     advanceUntilIdle()
     assertNotNull(loaded(vm).confirmedAt)
     val fresh = migrosProducts(1..3)
-    products.result = ProductResult.Success(fresh)
+    products.result = RepositoryResult.Success(fresh)
     val requests = products.requests.size
     online.value = true
     advanceUntilIdle()
@@ -296,7 +296,7 @@ class CatalogueOfflineTest {
     assertNotNull(loaded(vm).confirmedAt)
     assertEquals(many.take(100), loaded(vm).products)
     val fresh = migrosProducts(1..3)
-    products.result = ProductResult.Success(fresh)
+    products.result = RepositoryResult.Success(fresh)
     val requests = products.requests.size
     online.value = true
     advanceUntilIdle()
@@ -415,7 +415,7 @@ class CatalogueOfflineTest {
     vm.retry()
     advanceUntilIdle()
     assertEquals(requests + 1, products.requests.size)
-    products.result = ProductResult.Success(many)
+    products.result = RepositoryResult.Success(many)
     online.value = true
     val fresh = viewModel()
     advanceUntilIdle()

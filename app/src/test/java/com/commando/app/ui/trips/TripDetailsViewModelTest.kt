@@ -4,11 +4,12 @@ package com.commando.app.ui.trips
 // AI assistance: OpenAI Codex for public-name refresh and offline transition regression coverage.
 import com.commando.app.MainDispatcherRule
 import com.commando.app.data.cache.SessionCache
-import com.commando.app.data.repository.FakeTripRepository
 import com.commando.app.data.repository.PublicProfileTestRepository
-import com.commando.app.data.repository.TripError
-import com.commando.app.data.repository.TripRepository
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripRepository
+import com.commando.app.data.repository.trips.TripResult
 import com.commando.app.model.Location
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
@@ -90,7 +91,7 @@ class TripDetailsViewModelTest {
     val key = SessionCache.key<Trip>("trip-details/${trip.id}")
     val transitionGate = CompletableDeferred<Unit>()
     repository.transitionGate = transitionGate
-    repository.transitionResult = TripResult.Error(TripError.NetworkError)
+    repository.transitionResult = RepositoryResult.Error(TripError.NetworkError)
     val vm = TripDetailsViewModel(repository, trip.id, cache = cache, online = online)
     advanceUntilIdle()
     assertEquals(trip, cache.get(key)?.value)
@@ -119,7 +120,7 @@ class TripDetailsViewModelTest {
         TripDetailsViewModel(repository, trip.id, cache = SessionCache { "owner" }, online = online)
     runCurrent()
     repository.transitionGate = CompletableDeferred()
-    repository.transitionResult = TripResult.Error(TripError.NetworkError)
+    repository.transitionResult = RepositoryResult.Error(TripError.NetworkError)
     vm.requestTransition(TripTransition.CLOSE)
     vm.confirmTransition()
     runCurrent()
@@ -133,7 +134,7 @@ class TripDetailsViewModelTest {
     assertEquals(listOf(trip.id, trip.id), repository.requestedIds)
     vm.requestTransition(TripTransition.CLOSE)
     assertEquals(TripDetailsUiState.Loading, vm.uiState.value)
-    repository.result = TripResult.Success(trip.copy(status = TripStatus.IN_PROGRESS))
+    repository.result = RepositoryResult.Success(trip.copy(status = TripStatus.IN_PROGRESS))
     repository.gate!!.complete(Unit)
     runCurrent()
     assertEquals(TripStatus.IN_PROGRESS, content(vm).trip.status)
@@ -230,7 +231,7 @@ class TripDetailsViewModelTest {
   @Test
   fun suppliedIdIsForwardedUnchanged() = runTest {
     val suppliedId = " trip/opaque ID "
-    repository.result = TripResult.Success(trip)
+    repository.result = RepositoryResult.Success(trip)
     val viewModel = TripDetailsViewModel(repository, suppliedId)
     advanceUntilIdle()
     assertEquals(listOf(suppliedId), repository.requestedIds)
@@ -273,7 +274,7 @@ class TripDetailsViewModelTest {
               scheduledAt = now.minusSeconds(3600),
               status = status,
           )
-      repository.result = TripResult.Success(returned)
+      repository.result = RepositoryResult.Success(returned)
       val viewModel = TripDetailsViewModel(repository, trip.id)
       advanceUntilIdle()
       val state = viewModel.uiState.value as TripDetailsUiState.Content
@@ -330,7 +331,7 @@ class TripDetailsViewModelTest {
     assertEquals(TripDetailsUiState.Content(trip), viewModel.uiState.value)
 
     val refreshedTrip = trip.copy(status = TripStatus.COMPLETED, updatedAt = now.plusSeconds(60))
-    repository.result = TripResult.Success(refreshedTrip)
+    repository.result = RepositoryResult.Success(refreshedTrip)
     repository.gate = CompletableDeferred()
     viewModel.retry()
     repeat(3) { viewModel.retry() }
@@ -407,7 +408,7 @@ class TripDetailsViewModelTest {
   fun connectedTransitionFailureEvictsSavedTripAndKeepsLiveErrorUntilNextRequest() = runTest {
     val cache = SessionCache { "owner" }
     val key = SessionCache.key<Trip>("trip-details/${trip.id}")
-    repository.transitionResult = TripResult.Error(TripError.OrdersStillOpen)
+    repository.transitionResult = RepositoryResult.Error(TripError.OrdersStillOpen)
     val viewModel =
         TripDetailsViewModel(repository, trip.id, cache = cache, online = MutableStateFlow(true))
     advanceUntilIdle()
@@ -595,7 +596,7 @@ class TripDetailsViewModelTest {
     val response = profiles.deferRead()
     model.refreshPublicName(trip.ownerId)
     runCurrent()
-    repository.result = TripResult.Success(trip.copy(ownerId = "next"))
+    repository.result = RepositoryResult.Success(trip.copy(ownerId = "next"))
     profiles.read = { "Next" }
     model.retry()
     runCurrent()
@@ -641,7 +642,7 @@ class TripDetailsViewModelTest {
 
   @Test
   fun publicLookupRequiresLoadedTripContent() = runTest {
-    repository.result = TripResult.Error(TripError.NotFound)
+    repository.result = RepositoryResult.Error(TripError.NotFound)
     val model = publicTrip()
     model.refreshPublicName(trip.ownerId)
     model.refreshPublicName(null)

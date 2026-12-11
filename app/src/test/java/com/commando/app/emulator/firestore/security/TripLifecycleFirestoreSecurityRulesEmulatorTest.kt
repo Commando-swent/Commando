@@ -2,13 +2,19 @@ package com.commando.app.emulator.firestore.security
 
 // AI assistance: Claude Code (trip cancellation: #449).
 import com.commando.app.data.repository.*
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderRepositoryFirestore
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.TripError.*
-import com.commando.app.data.repository.TripRepositoryFirestore
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FirebaseOrderFirestoreDataSource
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderFirestoreDocument
+import com.commando.app.data.repository.orders.OrderRepositoryFirestore
+import com.commando.app.data.repository.payments.FirebasePaymentDataSource
+import com.commando.app.data.repository.payments.PaymentRepositoryFirestore
+import com.commando.app.data.repository.payments.TransactionalPaymentRepository
 import com.commando.app.data.repository.successData
+import com.commando.app.data.repository.trips.FirebaseTripFirestoreDataSource
+import com.commando.app.data.repository.trips.TripError.*
+import com.commando.app.data.repository.trips.TripFirestoreDataSource
+import com.commando.app.data.repository.trips.TripRepositoryFirestore
 import com.commando.app.model.*
 import com.commando.app.model.OrderDecision.ACCEPT
 import com.commando.app.model.OrderDecision.REJECT
@@ -130,39 +136,45 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
       for (transition in TripTransition.entries) {
         // The rules cannot read a missing document's owner; the repository must still say NotFound.
         val unknown = ownerTrips.transitionTrip("missing-trip", transition)
-        assertEquals("$transition on unknown trip", TripResult.Error(NotFound), unknown)
+        assertEquals("$transition on unknown trip", RepositoryResult.Error(NotFound), unknown)
       }
       assertTrue(
           "accept",
-          orders(owner).decideOrder(a.id, ACCEPT, a.revision) is OrderResult.Success,
+          orders(owner).decideOrder(a.id, ACCEPT, a.revision) is RepositoryResult.Success,
       )
       val closed = ownerTrips.transitionTrip(trip, CLOSE).successData()
 
       assertEquals(TripStatus.IN_PROGRESS, closed.status)
-      assertEquals(TripResult.Success(closed), ownerTrips.transitionTrip(trip, CLOSE))
+      assertEquals(RepositoryResult.Success(closed), ownerTrips.transitionTrip(trip, CLOSE))
       assertEquals(
-          TripResult.Error(PermissionDenied),
+          RepositoryResult.Error(PermissionDenied),
           trips(requester).transitionTrip(trip, CLOSE),
       )
       assertEquals(
-          OrderResult.Error(OrderError.InvalidData),
+          RepositoryResult.Error(OrderError.InvalidData),
           orders(requester).createOrder(OrderDraft(trip, listOf(ITEM))),
       )
       assertTrue(trips(requester).getUpcomingTrips().successData().none { it.id == trip })
-      assertEquals(TripResult.Error(OrdersStillOpen), ownerTrips.transitionTrip(trip, COMPLETE))
+      assertEquals(
+          RepositoryResult.Error(OrdersStillOpen),
+          ownerTrips.transitionTrip(trip, COMPLETE),
+      )
 
       // Accepted orders of a closed trip can still be settled; pending orders can be rejected.
       seedStripeHandoffPayment(requester, a.id)
-      assertTrue("ready", orders(owner).markReadyForHandoff(a.id) is OrderResult.Success)
-      assertTrue("receipt", orders(requester).confirmReceipt(a.id) is OrderResult.Success)
+      assertTrue("ready", orders(owner).markReadyForHandoff(a.id) is RepositoryResult.Success)
+      assertTrue("receipt", orders(requester).confirmReceipt(a.id) is RepositoryResult.Success)
       assertTrue(
           "reject",
-          orders(owner).decideOrder(b.id, REJECT, b.revision) is OrderResult.Success,
+          orders(owner).decideOrder(b.id, REJECT, b.revision) is RepositoryResult.Success,
       )
 
       val completed = ownerTrips.transitionTrip(trip, COMPLETE).successData()
       assertEquals(TripStatus.COMPLETED, completed.status)
-      assertEquals(TripResult.Error(InvalidTransition), ownerTrips.transitionTrip(trip, CLOSE))
+      assertEquals(
+          RepositoryResult.Error(InvalidTransition),
+          ownerTrips.transitionTrip(trip, CLOSE),
+      )
     }
   }
 
@@ -172,17 +184,23 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
       val ownerTrips = trips(owner)
       val trip = publishWithOrder(owner, requester)
       val (order) = ordersOf(owner, trip)
-      assertEquals(TripResult.Error(OrdersStillOpen), ownerTrips.transitionTrip(trip, CANCEL))
+      assertEquals(RepositoryResult.Error(OrdersStillOpen), ownerTrips.transitionTrip(trip, CANCEL))
       assertEquals(TripStatus.PUBLISHED, ownerTrips.getTripById(trip).successData().status)
-      assertTrue("cancel order", orders(requester).cancelOrder(order.id) is OrderResult.Success)
+      assertTrue(
+          "cancel order",
+          orders(requester).cancelOrder(order.id) is RepositoryResult.Success,
+      )
 
       val cancelled = ownerTrips.transitionTrip(trip, CANCEL).successData()
 
       assertEquals(TripStatus.CANCELLED, cancelled.status)
-      assertEquals(TripResult.Success(cancelled), ownerTrips.transitionTrip(trip, CANCEL))
-      assertEquals(TripResult.Error(InvalidTransition), ownerTrips.transitionTrip(trip, CLOSE))
+      assertEquals(RepositoryResult.Success(cancelled), ownerTrips.transitionTrip(trip, CANCEL))
       assertEquals(
-          OrderResult.Error(OrderError.InvalidData),
+          RepositoryResult.Error(InvalidTransition),
+          ownerTrips.transitionTrip(trip, CLOSE),
+      )
+      assertEquals(
+          RepositoryResult.Error(OrderError.InvalidData),
           orders(requester).createOrder(OrderDraft(trip, listOf(ITEM))),
       )
       assertTrue(trips(requester).getUpcomingTrips().successData().none { it.id == trip })
@@ -225,7 +243,7 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
               .await()
         }
       }
-      assertTrue(orders(requester).confirmReceipt(order.id) is OrderResult.Success)
+      assertTrue(orders(requester).confirmReceipt(order.id) is RepositoryResult.Success)
       assertEquals(0L, openOrderCount(owner, trip))
       tripRef(owner, trip).update(move("CANCELLED")).await()
       assertEquals("CANCELLED", statusOf(owner, trip))
@@ -272,17 +290,20 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
 
       // Without a counter the app and the rules assume open orders, even on a trip without any.
       for (legacy in listOf(trip, empty)) {
-        assertEquals(TripResult.Error(OrdersStillOpen), trips(owner).transitionTrip(legacy, CANCEL))
+        assertEquals(
+            RepositoryResult.Error(OrdersStillOpen),
+            trips(owner).transitionTrip(legacy, CANCEL),
+        )
       }
       assertPermissionDenied("cancel") { tripRef(owner, trip).update(move("CANCELLED")).await() }
       // Until counted, no order can be settled or created there, so the count cannot drift.
-      val denied = OrderResult.Error(OrderError.PermissionDenied)
+      val denied = RepositoryResult.Error(OrderError.PermissionDenied)
       assertEquals(denied, orders(requester).cancelOrder(order.id))
       val placed = orders(requester).createOrder(OrderDraft(empty, listOf(ITEM)))
-      assertTrue(placed !is OrderResult.Success)
+      assertTrue(placed !is RepositoryResult.Success)
 
       updateDocumentAsOwner("trips/$trip", mapOf("openOrderCount" to 1L)) // tools/trip-counters
-      assertTrue(orders(requester).cancelOrder(order.id) is OrderResult.Success)
+      assertTrue(orders(requester).cancelOrder(order.id) is RepositoryResult.Success)
       val cancelled = trips(owner).transitionTrip(trip, CANCEL).successData()
       assertEquals(TripStatus.CANCELLED, cancelled.status)
     }
@@ -299,13 +320,13 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
             override suspend fun getOrderStatuses(tripId: String): List<String?> =
                 firestore.getOrderStatuses(tripId).also {
                   val placed = orders(requester).createOrder(OrderDraft(trip, listOf(ITEM)))
-                  assertTrue(placed is OrderResult.Success)
+                  assertTrue(placed is RepositoryResult.Success)
                 }
           }
       val ownerTrips =
           TripRepositoryFirestore(racing, AuthRepositoryFirebase(owner.auth), Instant::now)
 
-      assertEquals(TripResult.Error(OrdersStillOpen), ownerTrips.transitionTrip(trip, CANCEL))
+      assertEquals(RepositoryResult.Error(OrdersStillOpen), ownerTrips.transitionTrip(trip, CANCEL))
       assertEquals("PUBLISHED", statusOf(owner, trip))
       assertEquals(1, ordersOf(owner, trip).size)
       // A status that no longer matches is neither written nor reported as open orders.
@@ -332,7 +353,7 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
       val trip = publish(owner, "PUBLISHED")
       val order = acceptedPaidOrder(owner, requester, trip)
       val refund = payments(owner).refundForCancellation(order.id)
-      assertTrue(refund is PaymentResult.Success)
+      assertTrue(refund is RepositoryResult.Success)
       updateDocumentAsOwner(
           "orderEvents/${order.id}_ORDER_ACCEPTED",
           mapOf("occurredAt" to Timestamp(0, 0)),
@@ -368,7 +389,7 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
       val source = FirebaseOrderFirestoreDataSource(transport) { owner.auth.currentUser?.uid }
       val recovering = OrderRepositoryFirestore(source, { owner.auth.currentUser?.uid })
       val cancelled = recovering.cancelAcceptedOrder(order.id)
-      assertEquals(OrderResult.Success(order.copy(status = OrderStatus.CANCELLED)), cancelled)
+      assertEquals(RepositoryResult.Success(order.copy(status = OrderStatus.CANCELLED)), cancelled)
       assertTrue(replyLost)
       val event =
           requester.firestore.collection("orderEvents").document("${order.id}_ORDER_CANCELLED")
@@ -399,9 +420,9 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
       val ownerPayments = payments(owner)
       val settled = acceptedPaidOrder(owner, first, trip)
       val outstanding = acceptedPaidOrder(owner, second, trip)
-      val refund = ownerPayments.refundForCancellation(settled.id) as PaymentResult.Success
+      val refund = ownerPayments.refundForCancellation(settled.id) as RepositoryResult.Success
       val recorded = ownerOrders.cancelAcceptedOrder(settled.id)
-      assertTrue(recorded is OrderResult.Success)
+      assertTrue(recorded is RepositoryResult.Success)
       val event =
           first.firestore.collection("orderEvents").document("${settled.id}_ORDER_CANCELLED")
       val eventTime = event.get(Source.SERVER).await().getTimestamp("occurredAt")
@@ -413,17 +434,20 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
               { owner.auth.currentUser?.uid },
               simulateRefund = { status },
           )
-      val reserved = unresolved.refundForCancellation(outstanding.id) as PaymentResult.Success
+      val reserved = unresolved.refundForCancellation(outstanding.id) as RepositoryResult.Success
       assertEquals(status, reserved.data.status)
       assertEquals(
-          OrderResult.Error(OrderError.PermissionDenied),
+          RepositoryResult.Error(OrderError.PermissionDenied),
           ownerOrders.cancelAcceptedOrder(outstanding.id),
       )
       assertEquals(
           OrderStatus.ACCEPTED,
-          (orders(owner).getOrderById(outstanding.id) as OrderResult.Success).data.status,
+          (orders(owner).getOrderById(outstanding.id) as RepositoryResult.Success).data.status,
       )
-      assertEquals(TripResult.Error(OrdersStillOpen), trips(owner).transitionTrip(trip, CANCEL))
+      assertEquals(
+          RepositoryResult.Error(OrdersStillOpen),
+          trips(owner).transitionTrip(trip, CANCEL),
+      )
       assertEquals("PUBLISHED", statusOf(owner, trip))
       assertEquals(1L, openOrderCount(owner, trip))
       val pendingEvents =
@@ -440,10 +464,10 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
 
       // Seed only the trusted result; provider callbacks and sandbox execution belong to #505.
       updateDocumentAsOwner("refunds/${outstanding.id}", mapOf("status" to "CONFIRMED"))
-      val reconciled = payments(owner).getRefund(outstanding.id) as PaymentResult.Success
+      val reconciled = payments(owner).getRefund(outstanding.id) as RepositoryResult.Success
       assertEquals(reserved.data.copy(status = RefundStatus.CONFIRMED), reconciled.data)
       assertEquals(reconciled, payments(owner).refundForCancellation(outstanding.id))
-      assertTrue(orders(owner).cancelAcceptedOrder(outstanding.id) is OrderResult.Success)
+      assertTrue(orders(owner).cancelAcceptedOrder(outstanding.id) is RepositoryResult.Success)
       assertEquals(refund, payments(owner).refundForCancellation(settled.id))
       assertEquals(recorded, orders(owner).cancelAcceptedOrder(settled.id))
       assertEquals(eventTime, event.get(Source.SERVER).await().getTimestamp("occurredAt"))
@@ -461,12 +485,15 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
       trip: String,
   ): Order {
     val order =
-        (orders(requester).createOrder(OrderDraft(trip, listOf(ITEM), 150)) as OrderResult.Success)
+        (orders(requester).createOrder(OrderDraft(trip, listOf(ITEM), 150))
+                as RepositoryResult.Success)
             .data
     val accepted =
-        (orders(owner).decideOrder(order.id, ACCEPT, order.revision) as OrderResult.Success).data
+        (orders(owner).decideOrder(order.id, ACCEPT, order.revision) as RepositoryResult.Success)
+            .data
     assertTrue(
-        payments(requester).processPayment(order.id, PaymentMethod.TWINT) is PaymentResult.Success
+        payments(requester).processPayment(order.id, PaymentMethod.TWINT)
+            is RepositoryResult.Success
     )
     return accepted
   }
@@ -497,7 +524,7 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
       tripRef(client, id).get(Source.SERVER).await().getLong("openOrderCount")
 
   private suspend fun ordersOf(owner: EmulatorClient, trip: String) =
-      (orders(owner).getOrdersForTrip(trip) as OrderResult.Success).data
+      (orders(owner).getOrdersForTrip(trip) as RepositoryResult.Success).data
 
   private fun trips(client: EmulatorClient) =
       TripRepositoryFirestore(AuthRepositoryFirebase(client.auth), client.firestore)

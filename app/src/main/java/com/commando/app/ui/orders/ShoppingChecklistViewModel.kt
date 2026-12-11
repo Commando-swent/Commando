@@ -4,10 +4,10 @@ package com.commando.app.ui.orders
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.commando.app.data.cache.SessionCache
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderRepository
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.ShoppingChecklistRepository
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.orders.ShoppingChecklistRepository
 import com.commando.app.model.ReplacementStatus
 import com.commando.app.model.ShoppingChecklist
 import com.commando.app.model.ShoppingChecklistItem
@@ -243,7 +243,7 @@ class ShoppingChecklistViewModel(
     val operationId = UUID.randomUUID().toString()
     val save = viewModelScope.launch {
       val result = checklistRepository.setPurchased(tripId, item, purchased, operationId)
-      if (result == OrderResult.Error(OrderError.NetworkError)) {
+      if (result == RepositoryResult.Error(OrderError.NetworkError)) {
         // Kept with its ID: a save that landed is skipped by the next load as already on the
         // server; one that commits only after that load read the list replays its receipt.
         keepPending(item, purchased, operationId)
@@ -252,17 +252,17 @@ class ShoppingChecklistViewModel(
       // While a refresh is loading, it waits for this save, reads its result and shows its error.
       val content = mutableState.value as? ShoppingChecklistUiState.Content
       if (content == null) {
-        if (result is OrderResult.Error) unreportedSaveError = result.error
+        if (result is RepositoryResult.Error) unreportedSaveError = result.error
         return@launch
       }
       when (result) {
-        is OrderResult.Error -> {
+        is RepositoryResult.Error -> {
           // A refused save (e.g. stale versions, a line no longer eligible) would fail the same
           // way on retry, so the list is read again and shown with this error.
           unreportedSaveError = result.error
           refresh()
         }
-        is OrderResult.Success ->
+        is RepositoryResult.Success ->
             mutableState.value = applySaved(content, item.withPurchased(purchased, result.data))
       }
     }
@@ -341,13 +341,13 @@ class ShoppingChecklistViewModel(
             checklistRepository.setPurchased(tripId, current, tick.purchased, tick.operationId)
           }
       when {
-        result is OrderResult.Success -> items = items.map {
+        result is RepositoryResult.Success -> items = items.map {
               if (it.key == key) it.withPurchased(tick.purchased, result.data) else it
             }
         // Back to pending, unless a newer change was made meanwhile.
-        result == OrderResult.Error(OrderError.NetworkError) && key !in pending() ->
+        result == RepositoryResult.Error(OrderError.NetworkError) && key !in pending() ->
             setPending(pending() + (key to tick))
-        result is OrderResult.Error -> error = result.error
+        result is RepositoryResult.Error -> error = result.error
       }
     }
     currentCoroutineContext().ensureActive()
@@ -402,13 +402,13 @@ class ShoppingChecklistViewModel(
       try {
         val orders =
             when (val result = orderRepository.getOrdersForTrip(tripId)) {
-              is OrderResult.Error -> return ShoppingChecklistUiState.Error(result.error)
-              is OrderResult.Success -> result.data
+              is RepositoryResult.Error -> return ShoppingChecklistUiState.Error(result.error)
+              is RepositoryResult.Success -> result.data
             }
         val checklist =
             when (val result = checklistRepository.getChecklist(tripId, orders)) {
-              is OrderResult.Error -> return ShoppingChecklistUiState.Error(result.error)
-              is OrderResult.Success -> result.data
+              is RepositoryResult.Error -> return ShoppingChecklistUiState.Error(result.error)
+              is RepositoryResult.Success -> result.data
             }
         if (checklist.items.isEmpty()) ShoppingChecklistUiState.Empty
         else ShoppingChecklistUiState.Content(checklist.items, checklist.totalAmountCents)

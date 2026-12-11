@@ -3,7 +3,7 @@ package com.commando.app.ui.map
 // AI assistance: OpenAI Codex.
 import androidx.compose.runtime.*
 import androidx.compose.ui.tooling.preview.*
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 
 class MockMapPreviewStates : PreviewParameterProvider<MockMapUiState> {
   override val values =
@@ -27,5 +27,5 @@ internal fun MockMapPreview(@PreviewParameter(MockMapPreviewStates::class) state
           state.selectedTripId?.let(::selectTrip)
         }
       }
-  SampleAppTheme { MockMapScreen(model, {}) }
+  CommandoTheme { MockMapScreen(model, {}) }
 }

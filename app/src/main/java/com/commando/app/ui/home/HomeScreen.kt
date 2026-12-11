@@ -22,7 +22,7 @@ import com.commando.app.ui.navigation.AppScaffold
 import com.commando.app.ui.navigation.CommandoScreens
 import com.commando.app.ui.navigation.NavigationTestTags
 import com.commando.app.ui.orders.MyOrdersUiState
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 
 /** Trip actions become enabled when their destinations are connected by the navigation root. */
 @Composable
@@ -153,7 +153,7 @@ private fun CommandoHomePreview() {
 
 @Composable
 private fun HomePreview(mode: AppMode) {
-  SampleAppTheme {
+  CommandoTheme {
     AppScaffold(
         CommandoScreens.Home,
         mode,

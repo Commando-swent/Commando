@@ -5,15 +5,13 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.commando.app.data.cache.SessionCache
-import com.commando.app.data.repository.*
-import com.commando.app.data.repository.OrderChatRepository
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderRepository
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.TripError
-import com.commando.app.data.repository.TripRepository
-import com.commando.app.data.repository.TripResult
-import com.commando.app.data.repository.context
+import com.commando.app.data.repository.chat.OrderChatRepository
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripRepository
 import com.commando.app.model.*
 import com.commando.app.ui.session.SessionGuard
 import java.time.Clock
@@ -156,8 +154,8 @@ class OrderChatViewModel(
         currentCoroutineContext().ensureActive()
         if (invalidSession()) return@collect
         if (
-            result is OrderResult.Error ||
-                (result is OrderResult.Success && result.data.serverConfirmed)
+            result is RepositoryResult.Error ||
+                (result is RepositoryResult.Success && result.data.serverConfirmed)
         )
             initialTimeout.cancel()
         receive(result)
@@ -173,8 +171,8 @@ class OrderChatViewModel(
 
   private fun receive(result: OrderResult<OrderChat>) {
     when (result) {
-      is OrderResult.Error -> fail(result.error)
-      is OrderResult.Success -> {
+      is RepositoryResult.Error -> fail(result.error)
+      is RepositoryResult.Success -> {
         if (!result.data.serverConfirmed) {
           restoreHistory()
           return
@@ -277,7 +275,7 @@ class OrderChatViewModel(
             }
           } catch (_: Exception) {
             currentCoroutineContext().ensureActive()
-            OrderResult.Error(OrderError.Unknown)
+            RepositoryResult.Error(OrderError.Unknown)
           }
       currentCoroutineContext().ensureActive()
       finishSend(id, result)
@@ -286,9 +284,9 @@ class OrderChatViewModel(
 
   private fun finishSend(id: String, result: OrderResult<Unit>) {
     if (!active || invalidSession() || saved.get<String>(OUTBOUND) != id) return
-    if (result is OrderResult.Success || confirmed(id)) completeSend()
+    if (result is RepositoryResult.Success || confirmed(id)) completeSend()
     else {
-      val error = (result as OrderResult.Error).error
+      val error = (result as RepositoryResult.Error).error
       if (error == OrderError.NotAuthenticated) endSession()
       else {
         val failedDelay = saved.get<Int>(DELAY)
@@ -346,7 +344,7 @@ class OrderChatViewModel(
 
   /** Reads only this account's server-confirmed snapshot, never Firestore's shared disk cache. */
   private fun restoreHistory(): Boolean {
-    val confirmed = cache.get(cacheKey) ?: return false
+    val confirmed = cache[cacheKey] ?: return false
     mutableState.update {
       it.copy(
           context = confirmed.value.context,
@@ -383,13 +381,13 @@ class OrderChatViewModel(
   private suspend fun loadContext(): ChatContext {
     val order =
         when (val result = orders.getOrderById(orderId)) {
-          is OrderResult.Success -> result.data
-          is OrderResult.Error -> throw ChatLoadFailure(result.error)
+          is RepositoryResult.Success -> result.data
+          is RepositoryResult.Error -> throw ChatLoadFailure(result.error)
         }
     val trip =
         when (val result = trips.getTripById(order.tripId)) {
-          is TripResult.Success -> result.data
-          is TripResult.Error ->
+          is RepositoryResult.Success -> result.data
+          is RepositoryResult.Error ->
               throw ChatLoadFailure(
                   when (result.error) {
                     TripError.PermissionDenied -> OrderError.PermissionDenied

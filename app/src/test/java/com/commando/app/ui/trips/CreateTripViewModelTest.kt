@@ -3,10 +3,11 @@ package com.commando.app.ui.trips
 // AI assistance: Claude Code wrote the intent ID and lock tests (#394) and the timeout, offline
 // and saved intent tests (#429).
 import androidx.lifecycle.SavedStateHandle
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.TripError
-import com.commando.app.data.repository.TripRepository
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripRepository
+import com.commando.app.data.repository.trips.TripResult
 import com.commando.app.model.Location
 import com.commando.app.model.NewTrip
 import com.commando.app.model.Trip
@@ -174,7 +175,7 @@ class CreateTripViewModelTest {
     assertEquals(STORE, trip.store)
     assertEquals(HANDOFF, trip.handoffLocation)
     assertEquals(NEW_TRIP.scheduledAt, trip.scheduledAt)
-    assertEquals(listOf(trip), (fake.getMyTrips() as TripResult.Success).data)
+    assertEquals(listOf(trip), (fake.getMyTrips() as RepositoryResult.Success).data)
   }
 
   @Test
@@ -190,7 +191,7 @@ class CreateTripViewModelTest {
 
     val trip = requireNotNull(viewModel.uiState.value.publishedTrip)
     assertEquals(coop, trip.store)
-    assertEquals(coop, (fake.getTripById(trip.id) as TripResult.Success).data.store)
+    assertEquals(coop, (fake.getTripById(trip.id) as RepositoryResult.Success).data.store)
     assertEquals("coop", storeIdFor(trip.store.name))
   }
 
@@ -201,7 +202,8 @@ class CreateTripViewModelTest {
         ALL_ERRORS.map { it to null } +
             listOf(TripError.Unknown to IllegalStateException("down"), TripError.Unknown to timeout)
     failures.forEach { (error, exception) ->
-      repository = RecordingRepository(result = TripResult.Error(error), exception = exception)
+      repository =
+          RecordingRepository(result = RepositoryResult.Error(error), exception = exception)
       val viewModel = createViewModel()
       viewModel.fillValidForm()
 
@@ -218,7 +220,7 @@ class CreateTripViewModelTest {
 
   @Test
   fun retryAfterFailure_publishesAndAnEditClearsTheError() = runTest {
-    repository = RecordingRepository(result = TripResult.Error(TripError.InvalidData))
+    repository = RecordingRepository(result = RepositoryResult.Error(TripError.InvalidData))
     val viewModel = createViewModel()
     viewModel.fillValidForm()
     viewModel.publish()
@@ -226,7 +228,7 @@ class CreateTripViewModelTest {
 
     viewModel.setHandoffLocation(OTHER_HANDOFF)
     assertNull(viewModel.uiState.value.publishError)
-    repository.result = TripResult.Success(PUBLISHED_TRIP)
+    repository.result = RepositoryResult.Success(PUBLISHED_TRIP)
     viewModel.publish()
     advanceUntilIdle()
 
@@ -238,7 +240,8 @@ class CreateTripViewModelTest {
   @Test
   fun whilePublishing_secondPublishAndEditsAreIgnored() = runTest {
     val gate = CompletableDeferred<Unit>()
-    repository = RecordingRepository(result = TripResult.Error(TripError.NetworkError), gate = gate)
+    repository =
+        RecordingRepository(result = RepositoryResult.Error(TripError.NetworkError), gate = gate)
     val viewModel = createViewModel()
     viewModel.fillValidForm()
 
@@ -268,7 +271,8 @@ class CreateTripViewModelTest {
             TripError.Unknown to IllegalStateException("down"),
         )
     failures.forEach { (error, exception) ->
-      repository = RecordingRepository(result = TripResult.Error(error), exception = exception)
+      repository =
+          RecordingRepository(result = RepositoryResult.Error(error), exception = exception)
       val clock = MutableClock(NOW)
       val viewModel = createViewModel(clock)
       viewModel.fillValidForm()
@@ -289,7 +293,7 @@ class CreateTripViewModelTest {
       assertTrue(past.canPublish && past.dateError == null && past.timeError == null)
 
       repository.exception = null
-      repository.result = TripResult.Success(PUBLISHED_TRIP)
+      repository.result = RepositoryResult.Success(PUBLISHED_TRIP)
       viewModel.publish()
       advanceUntilIdle()
 
@@ -303,18 +307,18 @@ class CreateTripViewModelTest {
 
   @Test
   fun definitiveFailureAfterUncertainOne_unlocksTheFormAndStartsANewIntent() = runTest {
-    repository = RecordingRepository(result = TripResult.Error(TripError.NetworkError))
+    repository = RecordingRepository(result = RepositoryResult.Error(TripError.NetworkError))
     val viewModel = createViewModel()
     viewModel.fillValidForm()
     viewModel.publish()
     advanceUntilIdle()
-    repository.result = TripResult.Error(TripError.InvalidData)
+    repository.result = RepositoryResult.Error(TripError.InvalidData)
     viewModel.publish()
     advanceUntilIdle()
 
     assertFalse(viewModel.uiState.value.hasUncertainPublication)
     viewModel.setHandoffLocation(OTHER_HANDOFF)
-    repository.result = TripResult.Success(PUBLISHED_TRIP)
+    repository.result = RepositoryResult.Success(PUBLISHED_TRIP)
     viewModel.publish()
     advanceUntilIdle()
 
@@ -326,13 +330,13 @@ class CreateTripViewModelTest {
   @Test
   fun retryAfterDefinitiveFailure_usesANewTripId() = runTest {
     listOf(TripError.InvalidData, TripError.PermissionDenied).forEach { error ->
-      repository = RecordingRepository(result = TripResult.Error(error))
+      repository = RecordingRepository(result = RepositoryResult.Error(error))
       val viewModel = createViewModel()
       viewModel.fillValidForm()
       viewModel.publish()
       advanceUntilIdle()
 
-      repository.result = TripResult.Success(PUBLISHED_TRIP)
+      repository.result = RepositoryResult.Success(PUBLISHED_TRIP)
       viewModel.publish()
       advanceUntilIdle()
 
@@ -420,7 +424,7 @@ class CreateTripViewModelTest {
 
   @Test
   fun offline_keepsAnUncertainIntentPendingForTheNextRetry() = runTest {
-    repository = RecordingRepository(result = TripResult.Error(TripError.NetworkError))
+    repository = RecordingRepository(result = RepositoryResult.Error(TripError.NetworkError))
     val viewModel = createViewModel()
     viewModel.fillValidForm()
     viewModel.publish()
@@ -434,7 +438,7 @@ class CreateTripViewModelTest {
     assertEquals(1, repository.tripIds.size)
 
     online.value = true
-    repository.result = TripResult.Success(PUBLISHED_TRIP)
+    repository.result = RepositoryResult.Success(PUBLISHED_TRIP)
     viewModel.publish()
     advanceUntilIdle()
     assertEquals(1, repository.tripIds.distinct().size)
@@ -443,7 +447,7 @@ class CreateTripViewModelTest {
 
   @Test
   fun recreation_restoresTheUncertainIntentForTheSameAccountOnly() = runTest {
-    repository = RecordingRepository(result = TripResult.Error(TripError.NetworkError))
+    repository = RecordingRepository(result = RepositoryResult.Error(TripError.NetworkError))
     val savedState = SavedStateHandle()
     createViewModel(savedState = savedState).apply { fillValidForm() }.publish()
     advanceUntilIdle()
@@ -457,7 +461,7 @@ class CreateTripViewModelTest {
     val restored = createViewModel(savedState = savedState)
     assertEquals(VALID_STATE.copy(hasUncertainPublication = true), restored.uiState.value)
     restored.setStore(OTHER_STORE)
-    repository.result = TripResult.Success(PUBLISHED_TRIP)
+    repository.result = RepositoryResult.Success(PUBLISHED_TRIP)
     restored.publish()
     advanceUntilIdle()
     assertEquals(listOf(NEW_TRIP, NEW_TRIP), repository.published)
@@ -466,14 +470,14 @@ class CreateTripViewModelTest {
 
   @Test
   fun restoredIntentRefusedAfterDeparture_unlocksWithTheFieldErrorsShown() = runTest {
-    repository = RecordingRepository(result = TripResult.Error(TripError.NetworkError))
+    repository = RecordingRepository(result = RepositoryResult.Error(TripError.NetworkError))
     val savedState = SavedStateHandle()
     createViewModel(savedState = savedState).apply { fillValidForm() }.publish()
     advanceUntilIdle()
 
     val past = Clock.fixed(NEW_TRIP.scheduledAt.plusSeconds(60), ZONE)
     val restored = createViewModel(clock = past, savedState = savedState)
-    repository.result = TripResult.Error(TripError.InvalidData)
+    repository.result = RepositoryResult.Error(TripError.InvalidData)
     restored.publish()
     advanceUntilIdle()
 
@@ -566,19 +570,20 @@ class CreateTripViewModelTest {
 
   @Test
   fun savedIntent_isClearedOnceTheIntentSettles() = runTest {
-    listOf(TripResult.Success(PUBLISHED_TRIP), TripResult.Error(TripError.InvalidData)).forEach {
-      repository = RecordingRepository(result = TripResult.Error(TripError.Unknown))
-      val savedState = SavedStateHandle()
-      val viewModel = createViewModel(savedState = savedState).apply { fillValidForm() }
-      viewModel.publish()
-      advanceUntilIdle()
-      assertNotNull(savedState.get<List<String>>(PENDING_KEY))
+    listOf(RepositoryResult.Success(PUBLISHED_TRIP), RepositoryResult.Error(TripError.InvalidData))
+        .forEach {
+          repository = RecordingRepository(result = RepositoryResult.Error(TripError.Unknown))
+          val savedState = SavedStateHandle()
+          val viewModel = createViewModel(savedState = savedState).apply { fillValidForm() }
+          viewModel.publish()
+          advanceUntilIdle()
+          assertNotNull(savedState.get<List<String>>(PENDING_KEY))
 
-      repository.result = it
-      viewModel.publish()
-      advanceUntilIdle()
-      assertNull("$it", savedState.get<List<String>>(PENDING_KEY))
-    }
+          repository.result = it
+          viewModel.publish()
+          advanceUntilIdle()
+          assertNull("$it", savedState.get<List<String>>(PENDING_KEY))
+        }
   }
 
   private fun existingTrip(
@@ -596,7 +601,7 @@ class CreateTripViewModelTest {
       )
 
   private fun TestScope.publishWith(vararg trips: Trip): CreateTripViewModel {
-    repository.myTrips = { TripResult.Success(trips.toList()) }
+    repository.myTrips = { RepositoryResult.Success(trips.toList()) }
     return createViewModel().apply {
       fillValidForm()
       publish()
@@ -673,7 +678,7 @@ class CreateTripViewModelTest {
 
   @Test
   fun anEditAfterPublishAnyway_asksAgain() = runTest {
-    repository.result = TripResult.Error(TripError.InvalidData)
+    repository.result = RepositoryResult.Error(TripError.InvalidData)
     val viewModel = publishWith(existingTrip("2026-10-06T17:00:00Z", "2026-10-06T18:00:00Z"))
     viewModel.publishAnyway()
     advanceUntilIdle()
@@ -690,7 +695,7 @@ class CreateTripViewModelTest {
   fun unreadableOrCancelledTripList_doesNotBlockPublishing() = runTest {
     for (read in
         listOf<suspend () -> TripResult<List<Trip>>>(
-            { TripResult.Error(TripError.NetworkError) },
+            { RepositoryResult.Error(TripError.NetworkError) },
             { throw CancellationException("read cancelled") },
         )) {
       repository = RecordingRepository().apply { myTrips = read }
@@ -732,7 +737,7 @@ class CreateTripViewModelTest {
 
   /** Records published trips; returns [result], or throws [exception], after [gate] opens. */
   private class RecordingRepository(
-      var result: TripResult<Trip> = TripResult.Success(PUBLISHED_TRIP),
+      var result: TripResult<Trip> = RepositoryResult.Success(PUBLISHED_TRIP),
       var exception: Throwable? = null,
       private val gate: CompletableDeferred<Unit>? = null,
   ) : TripRepository {

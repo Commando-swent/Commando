@@ -10,8 +10,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.commando.app.R
-import com.commando.app.data.repository.PayoutSetupStatus
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.data.repository.payments.PayoutSetupStatus
+import com.commando.app.ui.theme.CommandoTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -109,7 +109,7 @@ class PayoutOnboardingScreenTest {
       onRefresh: () -> Unit = {},
   ) {
     compose.setContent {
-      SampleAppTheme { PayoutOnboardingScreen(state, onBack, onContinue, onRefresh) }
+      CommandoTheme { PayoutOnboardingScreen(state, onBack, onContinue, onRefresh) }
     }
   }
 }

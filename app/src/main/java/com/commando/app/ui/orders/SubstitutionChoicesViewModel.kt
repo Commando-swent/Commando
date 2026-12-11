@@ -3,14 +3,16 @@ package com.commando.app.ui.orders
 // AI assistance: Claude Code.
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.SubstitutionRepository
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.orders.SubstitutionRepository
 import com.commando.app.model.Order
 import com.commando.app.model.OrderDraft
 import com.commando.app.model.ProfilePhotoSource
 import com.commando.app.model.SubstitutionPreference
 import com.commando.app.model.preferenceFor
+import com.commando.app.ui.common.runUiOperation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -262,8 +264,8 @@ class SubstitutionChoicesViewModel(
     val results = coroutineScope {
       pending.toList().map { id -> async { id to writeChoice(orderId, id) } }.awaitAll()
     }
-    results.forEach { (id, result) -> if (result is OrderResult.Success) pending.remove(id) }
-    val errors = results.mapNotNull { (it.second as? OrderResult.Error)?.error }
+    results.forEach { (id, result) -> if (result is RepositoryResult.Success) pending.remove(id) }
+    val errors = results.mapNotNull { (it.second as? RepositoryResult.Error)?.error }
     val status =
         when {
           OrderError.PermissionDenied in errors -> SubstitutionSaveStatus.LOCKED
@@ -275,13 +277,9 @@ class SubstitutionChoicesViewModel(
 
   /** An item is either "Skip it" or "Ask me" with a photo: writes the one it needs. */
   private suspend fun writeChoice(orderId: String, productId: String): OrderResult<Unit> =
-      try {
+      runUiOperation(onFailure = { _ -> RepositoryResult.Error(OrderError.Unknown) }) {
         val photo = state.value.photos[productId]
         if (photo != null) repository.value.saveReferencePhoto(orderId, productId, photo.bytes)
         else repository.value.setPreference(orderId, productId, SubstitutionPreference.SKIP)
-      } catch (cancelled: CancellationException) {
-        throw cancelled
-      } catch (_: Exception) {
-        OrderResult.Error(OrderError.Unknown)
       }
 }

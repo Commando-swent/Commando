@@ -15,11 +15,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import com.commando.app.data.cache.SessionCache
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.ProductError
-import com.commando.app.data.repository.ProductResult
+import com.commando.app.data.repository.catalogue.ProductError
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.ui.orders.OrderDraftState
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -34,14 +34,14 @@ class CatalogueOfflineScreenTest {
   @get:Rule val compose = createComposeRule()
   private val trip = catalogueTrip("trip-1", "Migros EPFL")
   private val trips = FakeTripRepository("owner", initialTrips = listOf(trip))
-  private val products = StubProductRepository(ProductResult.Success(migrosProducts(0..120)))
+  private val products = StubProductRepository(RepositoryResult.Success(migrosProducts(0..120)))
   private val cache = SessionCache { "alice" }
   private val online = MutableStateFlow(true)
 
   private fun show() {
     val vm =
         CatalogueViewModel(trip.id, trips, products, OrderDraftState(trip.id), 0, cache, online)
-    compose.setContent { SampleAppTheme { CatalogueRoute(vm, onBack = {}, onContinue = {}) } }
+    compose.setContent { CommandoTheme { CatalogueRoute(vm, onBack = {}, onContinue = {}) } }
   }
 
   private val list
@@ -75,7 +75,7 @@ class CatalogueOfflineScreenTest {
     val first =
         CatalogueViewModel(trip.id, trips, products, OrderDraftState(trip.id), 0, cache, online)
     compose.waitUntil(5_000) { first.uiState.value.content is CatalogueContent.Loaded }
-    products.result = ProductResult.Error(ProductError.NetworkError)
+    products.result = RepositoryResult.Error(ProductError.NetworkError)
     val before = products.requests.size
     show()
     compose.waitForIdle()
@@ -87,7 +87,7 @@ class CatalogueOfflineScreenTest {
     compose.waitForIdle()
     assertEquals(before + 1, products.requests.size) // Only the failed first page.
     // Online, the copy can be read again; once confirmed, the note goes away.
-    products.result = ProductResult.Success(migrosProducts(0..120))
+    products.result = RepositoryResult.Success(migrosProducts(0..120))
     list.performScrollToNode(hasTestTag(CatalogueTestTags.OFFLINE_RETRY))
     compose.onNodeWithTag(CatalogueTestTags.OFFLINE_RETRY).performClick()
     compose.waitForIdle()
@@ -97,11 +97,11 @@ class CatalogueOfflineScreenTest {
   /** A saved empty result keeps its time and Retry, unlike a catalogue never loaded. */
   @Test
   fun aSavedEmptyResultShowsItsConfirmedTimeAndRetry() {
-    products.result = ProductResult.Success(emptyList())
+    products.result = RepositoryResult.Success(emptyList())
     val first =
         CatalogueViewModel(trip.id, trips, products, OrderDraftState(trip.id), 0, cache, online)
     compose.waitUntil(5_000) { first.uiState.value.content is CatalogueContent.Loaded }
-    products.result = ProductResult.Error(ProductError.NetworkError)
+    products.result = RepositoryResult.Error(ProductError.NetworkError)
     show()
     compose.waitForIdle()
     compose
@@ -113,7 +113,7 @@ class CatalogueOfflineScreenTest {
   /** Offline with no page loaded, search is disabled and the note still says why (#620). */
   @Test
   fun offlineWithoutPagesStillExplainsTheDisabledSearch() {
-    products.result = ProductResult.Error(ProductError.NetworkError)
+    products.result = RepositoryResult.Error(ProductError.NetworkError)
     online.value = false
     show()
     compose.waitForIdle()

@@ -11,8 +11,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.commando.app.data.repository.HandoffDetailsRepository
-import com.commando.app.data.repository.OrderResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.HandoffDetailsRepository
+import com.commando.app.data.repository.orders.OrderResult
 import com.commando.app.model.OrderStatus
 import com.commando.app.ui.orders.HandoffDetailsViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,10 +37,11 @@ class HandoffEntryTest {
       }
   private val repository =
       object : HandoffDetailsRepository {
-        override suspend fun get(orderId: String): OrderResult<String> = OrderResult.Success(text)
+        override suspend fun get(orderId: String): OrderResult<String> =
+            RepositoryResult.Success(text)
 
         override suspend fun save(orderId: String, instructions: String): OrderResult<Unit> =
-            OrderResult.Success(Unit)
+            RepositoryResult.Success(Unit)
       }
 
   @Test

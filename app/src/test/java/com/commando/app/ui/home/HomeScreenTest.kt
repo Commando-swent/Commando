@@ -16,7 +16,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.commando.app.R
-import com.commando.app.data.repository.OrderError
+import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.model.Order
 import com.commando.app.model.OrderStatus
 import com.commando.app.ui.navigation.AppMode
@@ -24,7 +24,7 @@ import com.commando.app.ui.navigation.AppScaffold
 import com.commando.app.ui.navigation.CommandoScreens
 import com.commando.app.ui.orders.MyOrderRow
 import com.commando.app.ui.orders.MyOrdersUiState
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.io.File
 import java.time.Instant
 import org.junit.Assert.assertEquals
@@ -45,7 +45,7 @@ class HomeScreenTest {
   fun requesterActionCallsFindTrip() {
     var calls = 0
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         AppScaffold(
             CommandoScreens.Home,
             AppMode.Requester,
@@ -66,7 +66,7 @@ class HomeScreenTest {
   fun commandoActionCallsPublishTrip() {
     var calls = 0
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         AppScaffold(
             CommandoScreens.Home,
             AppMode.Commando,
@@ -89,7 +89,7 @@ class HomeScreenTest {
 
   @Test
   fun unavailableTripDestinationIsDisabled() {
-    compose.setContent { SampleAppTheme { HomeScreen(AppMode.Requester) } }
+    compose.setContent { CommandoTheme { HomeScreen(AppMode.Requester) } }
     compose.onNodeWithTag(HomeTestTags.TRIP_ACTION).assertIsNotEnabled()
   }
 
@@ -107,7 +107,7 @@ class HomeScreenTest {
     var opened = ""
     var openedAll = 0
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         AppScaffold(
             CommandoScreens.Home,
             AppMode.Requester,
@@ -184,7 +184,7 @@ class HomeScreenTest {
   private fun showRequesterFallback(state: MyOrdersUiState, retry: () -> Unit = {}) {
     var searches = 0
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         AppScaffold(
             CommandoScreens.Home,
             AppMode.Requester,

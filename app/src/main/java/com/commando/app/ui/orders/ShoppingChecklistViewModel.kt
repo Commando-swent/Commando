@@ -11,6 +11,8 @@ import com.commando.app.data.repository.ShoppingChecklistRepository
 import com.commando.app.model.ReplacementStatus
 import com.commando.app.model.ShoppingChecklist
 import com.commando.app.model.ShoppingChecklistItem
+import com.commando.app.model.ShoppingChecklistProposal
+import com.commando.app.model.answerDeadline
 import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.CoroutineStart
@@ -70,7 +72,8 @@ sealed class ShoppingChecklistUiState {
  *
  * While the screen shows it, between [followProposals] and [stopFollowingProposals], the list is
  * reloaded every [proposalRefreshMillis] as long as a proposal waits for the requester (#655), so
- * an answer or an expiry shows there.
+ * an answer or an expiry shows there. An expiry is only final once a read started at or after the
+ * deadline, by [now], confirms it: an answer may land between an earlier read and the deadline.
  */
 class ShoppingChecklistViewModel(
     private val orderRepository: OrderRepository,
@@ -79,6 +82,7 @@ class ShoppingChecklistViewModel(
     private val cache: SessionCache? = null,
     private val online: StateFlow<Boolean>? = null,
     private val proposalRefreshMillis: Long = PROPOSAL_REFRESH_MILLIS,
+    private val now: () -> Instant = Instant::now,
 ) : ViewModel() {
   private val mutableState =
       MutableStateFlow<ShoppingChecklistUiState>(ShoppingChecklistUiState.Loading)
@@ -93,6 +97,8 @@ class ShoppingChecklistViewModel(
   private var savesStarted = 0
   /** A save that failed while a reload was in progress, shown once the list is back. */
   private var unreportedSaveError: OrderError? = null
+  /** When the read of the shown server list started, to know if it saw an expiry as final. */
+  private var shownReadStartedAt: Instant? = null
   private val copyKey = checklistCopyKey(tripId)
   private val pendingKey = checklistPendingKey(tripId)
 
@@ -133,9 +139,8 @@ class ShoppingChecklistViewModel(
   /** Whether a quiet reload may run now: a proposal waits and nothing else touches the list. */
   private fun shouldFollow(): Boolean {
     val content = mutableState.value as? ShoppingChecklistUiState.Content ?: return false
-    return content.items.any { item ->
-      item.proposals.any { it.status == ReplacementStatus.PENDING }
-    } &&
+    val readAt = shownReadStartedAt
+    return content.items.any { item -> item.proposals.any { it.mayStillChange(readAt) } } &&
         content.confirmedAt == null &&
         online?.value != false &&
         savingItems.isEmpty() &&
@@ -159,14 +164,25 @@ class ShoppingChecklistViewModel(
       // load may still be sending a pending change.
       previous?.join()
       saves.joinAll()
+      val readStartedAt = now()
       val state = fetch()
       if (load != latestLoad) return@launch
       // A tick saved after this read would be shown undone; the next quiet reload catches up. A
       // failed quiet read keeps the list shown; an empty one means the last order left.
       if (quiet && (savesStarted != savesBefore || state.isFailedRead())) return@launch
+      if (state is ShoppingChecklistUiState.Content) shownReadStartedAt = readStartedAt
       publish(withPendingSent(state))
     }
   }
+
+  /**
+   * Whether a reload may still change this proposal: it waits for an answer, or it shows as expired
+   * but the list was read before its deadline, so an answer given in time may not be shown yet.
+   */
+  private fun ShoppingChecklistProposal.mayStillChange(readAt: Instant?) =
+      status == ReplacementStatus.PENDING ||
+          (status == ReplacementStatus.EXPIRED &&
+              (readAt == null || readAt.isBefore(proposal.answerDeadline)))
 
   private fun ShoppingChecklistUiState.isFailedRead() =
       this !is ShoppingChecklistUiState.Content && this !is ShoppingChecklistUiState.Empty

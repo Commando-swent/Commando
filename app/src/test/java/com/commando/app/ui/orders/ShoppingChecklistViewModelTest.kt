@@ -23,6 +23,7 @@ import com.commando.app.model.ShoppingChecklist
 import com.commando.app.model.ShoppingChecklistItem
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
+import com.commando.app.model.answerDeadline
 import com.commando.app.model.totalCents
 import io.mockk.coEvery
 import io.mockk.mockk
@@ -424,6 +425,72 @@ class ShoppingChecklistViewModelTest {
     assertTrue(list.content().items.single { it.productId == bread.productId }.purchased)
     // The follower lives in the ViewModel scope: stop it so the test can end.
     list.stopFollowingProposals()
+  }
+
+  @Test
+  fun anAnswerGivenJustBeforeTheDeadlineIsReadAfterTheExpiryIsShown() = runTest {
+    val deadline = proposal(ReplacementResponse.PENDING).answerDeadline
+    var clock = deadline.minusSeconds(1)
+    // Read before the deadline, built after it: the row shows the proposal as expired.
+    checklist.now = deadline
+    checklist.replacementsFor = { mapOf(milk.productId to proposal(ReplacementResponse.PENDING)) }
+    val list =
+        ShoppingChecklistViewModel(
+            orders,
+            counting,
+            trip.id,
+            proposalRefreshMillis = REFRESH,
+            now = { clock },
+        )
+    list.refresh()
+    advanceUntilIdle()
+    list.followProposals()
+    try {
+      assertEquals(
+          listOf(ReplacementStatus.EXPIRED),
+          list.content().items.single().proposals.map { it.status },
+      )
+      // The requester accepted in time: a read after the deadline shows the replacement.
+      checklist.replacementsFor = {
+        mapOf(milk.productId to proposal(ReplacementResponse.ACCEPTED))
+      }
+      clock = deadline.plusSeconds(1)
+      advanceTimeBy(REFRESH + 1)
+      runCurrent()
+      assertEquals("Oat milk", list.content().items.single().name)
+      assertEquals(2, reads)
+      // Nothing waits anymore: no further reload.
+      advanceTimeBy(3 * REFRESH)
+      runCurrent()
+      assertEquals(2, reads)
+    } finally {
+      list.stopFollowingProposals()
+    }
+  }
+
+  @Test
+  fun anExpiryReadAfterTheDeadlineIsFinal() = runTest {
+    val deadline = proposal(ReplacementResponse.PENDING).answerDeadline
+    checklist.now = deadline
+    checklist.replacementsFor = { mapOf(milk.productId to proposal(ReplacementResponse.PENDING)) }
+    val list =
+        ShoppingChecklistViewModel(
+            orders,
+            counting,
+            trip.id,
+            proposalRefreshMillis = REFRESH,
+            now = { deadline },
+        )
+    list.refresh()
+    advanceUntilIdle()
+    list.followProposals()
+    try {
+      advanceTimeBy(3 * REFRESH)
+      runCurrent()
+      assertEquals(1, reads)
+    } finally {
+      list.stopFollowingProposals()
+    }
   }
 
   @Test

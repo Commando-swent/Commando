@@ -425,7 +425,7 @@ private fun NavGraphBuilder.checkoutRoute(
     negotiationModel?.let { RefreshOnResume(it, it::refresh) }
     if (model.usesProvider) {
       RefreshOnResume(model, model::refresh)
-      StripeCheckoutPresentationEffect(model)
+      LocalCheckoutProviderPresenter.current(model)
     }
     // A double tap must not pop Order Details as well.
     val leave = dropUnlessResumed {

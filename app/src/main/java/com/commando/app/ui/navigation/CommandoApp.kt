@@ -386,8 +386,13 @@ private fun AuthenticatedApp(
             launchSingleTop = true
           }
         }
-        if (currentScreen == CommandoScreens.TripMap && mode == AppMode.Commando) {
-          navController.navigate(CommandoScreens.MyTrips.name) {
+        if (
+            mode != appUiState.mode &&
+                (currentScreen == CommandoScreens.AvailableTrips ||
+                    currentScreen == CommandoScreens.MyTrips ||
+                    currentScreen == CommandoScreens.TripMap)
+        ) {
+          navController.navigate(mode.tripsScreen().name) {
             popUpTo(CommandoScreens.Home.name)
             launchSingleTop = true
           }
@@ -402,12 +407,7 @@ private fun AuthenticatedApp(
       },
       onBack = { navController.popBackStack() },
       snackbarHost = { ProfilePhotoSnackbarHost(photoSnackbarHost) },
-      onTrips = {
-        navController.openScreen(
-            if (appUiState.mode == AppMode.Commando) CommandoScreens.MyTrips
-            else CommandoScreens.AvailableTrips
-        )
-      },
+      onTrips = { navController.openScreen(appUiState.mode.tripsScreen()) },
       onOrders =
           if (appUiState.mode == AppMode.Requester) {
             { navController.openScreen(CommandoScreens.MyOrders) }
@@ -695,3 +695,6 @@ private fun AdmissionGate(
     }
   }
 }
+
+private fun AppMode.tripsScreen(): CommandoScreens =
+    if (this == AppMode.Commando) CommandoScreens.MyTrips else CommandoScreens.AvailableTrips

@@ -14,14 +14,15 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.commando.app.R
@@ -81,17 +82,7 @@ private fun AppTopBars(
     onBack: (() -> Unit)?,
 ) {
   if (currentScreen.showModeSelector) {
-    AppTopBar(
-        mode,
-        onSwitchMode,
-        // Each trips list belongs to one mode, so the other mode cannot be selected there.
-        lockedMode =
-            when (currentScreen) {
-              CommandoScreens.AvailableTrips -> AppMode.Requester
-              CommandoScreens.MyTrips -> AppMode.Commando
-              else -> null
-            },
-    )
+    AppTopBar(mode, onSwitchMode)
   } else if (currentScreen in BACK_BAR_SCREENS && onBack != null) {
     AppBackBar(onBack)
   }
@@ -122,73 +113,81 @@ private fun AppBackBar(onBack: () -> Unit) {
   }
 }
 
+/** Give role and destination labels more width when Android requests a large font. */
 @Composable
-private fun AppTopBar(
-    mode: AppMode,
-    onSwitchMode: (AppMode) -> Unit,
-    lockedMode: AppMode?,
-) {
-  Row(
-      Modifier.testTag(AppTestTags.TOP_BAR)
-          .fillMaxWidth()
-          .statusBarsPadding()
-          .height(64.dp)
-          .padding(start = 16.dp, end = 8.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-  ) {
-    AppImage(R.drawable.nav_logo, Modifier.size(30.dp))
+private fun BoxWithConstraintsScope.stackNavigation(): Boolean {
+  val fontScale = LocalDensity.current.fontScale
+  return fontScale >= 1.3f && maxWidth / fontScale < 240.dp
+}
+
+@Composable
+private fun AppTopBar(mode: AppMode, onSwitchMode: (AppMode) -> Unit) {
+  BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val stacked = stackNavigation()
     Row(
-        Modifier.weight(1f)
-            .padding(horizontal = 8.dp)
-            .height(42.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
-            .selectableGroup(),
+        Modifier.testTag(AppTestTags.TOP_BAR)
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .heightIn(min = 64.dp)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      AppMode.entries.forEach { option ->
-        val selected = mode == option
-        val enabled = lockedMode == null || option == lockedMode
-        Row(
-            Modifier.weight(1f)
-                .alpha(if (enabled) 1f else 0.38f)
-                .fillMaxHeight()
-                .background(
-                    if (selected) MaterialTheme.colorScheme.secondaryContainer
-                    else MaterialTheme.colorScheme.background
-                )
-                .testTag(
-                    if (option == AppMode.Requester) AppTestTags.REQUESTER_MODE
-                    else AppTestTags.COMMANDO_MODE
-                )
-                .selectable(
-                    selected,
-                    enabled = enabled,
-                    role = Role.RadioButton,
-                    onClick = { onSwitchMode(option) },
+      if (!stacked) AppImage(R.drawable.nav_logo, Modifier.size(30.dp))
+      FlowRow(
+          modifier =
+              Modifier.weight(1f)
+                  .clip(RoundedCornerShape(20.dp))
+                  .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
+                  .selectableGroup(),
+          maxItemsInEachRow = if (stacked) 1 else 2,
+      ) {
+        AppMode.entries.forEach { option ->
+          val selected = mode == option
+          Row(
+              Modifier.weight(1f)
+                  .heightIn(min = 48.dp)
+                  .background(
+                      if (selected) MaterialTheme.colorScheme.secondaryContainer
+                      else MaterialTheme.colorScheme.background,
+                  )
+                  .testTag(
+                      if (option == AppMode.Requester) AppTestTags.REQUESTER_MODE
+                      else AppTestTags.COMMANDO_MODE,
+                  )
+                  .selectable(selected, role = Role.RadioButton, onClick = { onSwitchMode(option) })
+                  .padding(horizontal = 8.dp, vertical = 6.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+          ) {
+            if (selected) AppImage(R.drawable.nav_selected, Modifier.size(16.dp))
+            Text(
+                stringResource(
+                    if (option == AppMode.Requester) R.string.home_requester
+                    else R.string.home_commando,
                 ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
-        ) {
-          if (selected) AppImage(R.drawable.nav_selected, Modifier.size(16.dp))
-          Text(
-              stringResource(
-                  if (option == AppMode.Requester) R.string.home_requester
-                  else R.string.home_commando
-              ),
-              fontSize = 13.sp,
-              lineHeight = 20.sp,
-              style = MaterialTheme.typography.labelMedium,
-              color =
-                  if (selected) MaterialTheme.colorScheme.onSecondaryContainer
-                  else MaterialTheme.colorScheme.onSurface,
-          )
+                fontSize = 13.sp,
+                lineHeight = 20.sp,
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.labelMedium,
+                color =
+                    if (selected) MaterialTheme.colorScheme.onSecondaryContainer
+                    else MaterialTheme.colorScheme.onSurface,
+            )
+          }
         }
-        if (option == AppMode.Requester) VerticalDivider(color = MaterialTheme.colorScheme.outline)
       }
     }
   }
 }
+
+private data class AppTab(
+    val icon: Int,
+    val label: Int,
+    val tag: String,
+    val selected: Boolean,
+    val action: () -> Unit,
+)
 
 @Composable
 private fun AppBottomBar(
@@ -198,42 +197,71 @@ private fun AppBottomBar(
     onTrips: () -> Unit,
     onOrders: (() -> Unit)?,
 ) {
-  NavigationBar(
-      modifier = Modifier.testTag(AppTestTags.BOTTOM_BAR),
-      containerColor = MaterialTheme.colorScheme.surfaceContainer,
-  ) {
-    AppNavigationItem(
-        R.drawable.nav_home,
-        R.string.nav_home,
-        modifier = Modifier.testTag(AppTestTags.HOME_BUTTON),
-        selected = currentScreen == CommandoScreens.Home,
-        onClick = onHome,
+  val tabs = buildList {
+    add(
+        AppTab(
+            R.drawable.nav_home,
+            R.string.nav_home,
+            AppTestTags.HOME_BUTTON,
+            currentScreen == CommandoScreens.Home,
+            onHome,
+        )
     )
-    AppNavigationItem(
-        R.drawable.nav_trips,
-        R.string.home_trips,
-        modifier = Modifier.testTag(AppTestTags.TRIPS_BUTTON),
-        selected =
+    add(
+        AppTab(
+            R.drawable.nav_trips,
+            R.string.home_trips,
+            AppTestTags.TRIPS_BUTTON,
             currentScreen == CommandoScreens.AvailableTrips ||
                 currentScreen == CommandoScreens.TripMap ||
                 currentScreen == CommandoScreens.MyTrips,
-        onClick = onTrips,
+            onTrips,
+        )
     )
-    AppNavigationItem(
-        R.drawable.nav_orders,
-        R.string.nav_orders,
-        modifier = Modifier.testTag(AppTestTags.ORDERS_BUTTON),
-        selected = currentScreen == CommandoScreens.MyOrders,
-        enabled = onOrders != null,
-        onClick = { onOrders?.invoke() },
+    if (onOrders != null) {
+      add(
+          AppTab(
+              R.drawable.nav_orders,
+              R.string.nav_orders,
+              AppTestTags.ORDERS_BUTTON,
+              currentScreen == CommandoScreens.MyOrders,
+              onOrders,
+          )
+      )
+    }
+    add(
+        AppTab(
+            R.drawable.nav_profile,
+            R.string.nav_profile,
+            AppTestTags.PROFILE_BUTTON,
+            currentScreen == CommandoScreens.Profile,
+            onProfile,
+        )
     )
-    AppNavigationItem(
-        R.drawable.nav_profile,
-        R.string.nav_profile,
-        modifier = Modifier.testTag(AppTestTags.PROFILE_BUTTON),
-        selected = currentScreen == CommandoScreens.Profile,
-        onClick = onProfile,
-    )
+  }
+  BoxWithConstraints(Modifier.fillMaxWidth().testTag(AppTestTags.BOTTOM_BAR)) {
+    val tabsPerRow = if (tabs.size == 4 && stackNavigation()) 2 else tabs.size
+    val rows = tabs.chunked(tabsPerRow)
+    Column {
+      rows.forEachIndexed { index, row ->
+        NavigationBar(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            windowInsets =
+                if (index == rows.lastIndex) NavigationBarDefaults.windowInsets
+                else NavigationBarDefaults.windowInsets.only(WindowInsetsSides.Horizontal),
+        ) {
+          row.forEach { tab ->
+            AppNavigationItem(
+                tab.icon,
+                tab.label,
+                Modifier.testTag(tab.tag),
+                tab.selected,
+                tab.action,
+            )
+          }
+        }
+      }
+    }
   }
 }
 
@@ -248,13 +276,11 @@ private fun RowScope.AppNavigationItem(
     label: Int,
     modifier: Modifier = Modifier,
     selected: Boolean = false,
-    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
   NavigationBarItem(
       selected = selected,
       onClick = onClick,
-      enabled = enabled,
       modifier = modifier,
       colors =
           NavigationBarItemDefaults.colors(
@@ -263,8 +289,6 @@ private fun RowScope.AppNavigationItem(
               indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
               unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
               unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-              disabledIconColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
-              disabledTextColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
           ),
       icon = {
         Box(Modifier.width(32.dp).height(24.dp), contentAlignment = Alignment.Center) {

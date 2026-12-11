@@ -913,6 +913,18 @@ class SubstitutionSecurityRulesEmulatorTest {
   }
 
   @Test
+  fun proposalForAMissingOrderIsNotFoundAndPublishesNothing() = runTest {
+    withOrder(OrderStatus.ACCEPTED) { s ->
+      // Anyone may read a missing order, so the send reaches the requester lookup and stops there.
+      assertEquals(
+          denied(OrderError.NotFound),
+          repo(s.owner).proposeReplacement("missing-${s.orderId}", milk, "Oat milk", 250, photo),
+      )
+      assertEquals(RepositoryResult.Success(emptyList<Any>()), s.requesterInbox())
+    }
+  }
+
+  @Test
   fun eventCannotBeAddedLaterChangedOrDeleted() = runTest {
     withOrder(OrderStatus.ACCEPTED) { s ->
       // A proposal stored before the event existed (admin seed) cannot get a late event.

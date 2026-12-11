@@ -58,11 +58,8 @@ internal object NotificationFirestoreData {
       return null
     }
     if (type == NotificationEventType.REPLACEMENT_PROPOSED) {
-      val prefix = "${order}_${name}_"
-      val itemKey =
-          id.takeIf { it.startsWith(prefix) }
-              ?.substring(prefix.length)
-              ?.takeIf { it.matches(ITEM_KEY) } ?: malformed()
+      val itemKey = id.removePrefix("${order}_${name}_")
+      if (itemKey == id || !itemKey.matches(ITEM_KEY)) malformed()
       return OrderNotificationEvent(order, recipient, type, time.toInstant(), itemKey = itemKey)
     }
     val additionalRecipient =

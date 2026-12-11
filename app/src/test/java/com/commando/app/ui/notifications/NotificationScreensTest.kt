@@ -1,6 +1,7 @@
 package com.commando.app.ui.notifications
 
-// AI assistance: OpenAI Codex; cancellation row test (#401): Claude Code.
+// AI assistance: OpenAI Codex; cancellation row test (#401) and replacement row test (#656):
+// Claude Code.
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
@@ -49,7 +50,7 @@ class NotificationScreensTest {
 
   private val scrollEntries =
       NotificationEventType.entries.map { type ->
-        notice.copy(event = notice.event.copy(orderId = type.name, type = type))
+        notice.copy(event = notice.event.ofType(type).copy(orderId = type.name))
       }
 
   @Test
@@ -159,6 +160,31 @@ class NotificationScreensTest {
         .assertIsDisplayed()
     node(NotificationTestTags.ORDER + ready.event.id).performClick()
     compose.runOnIdle { assertEquals(ready.event.id, opened) }
+  }
+
+  @Test
+  fun replacementProposalShowsItsLabelAndOpensTheOrderByItsItemId() {
+    val proposed =
+        notice.copy(event = notice.event.ofType(NotificationEventType.REPLACEMENT_PROPOSED))
+    var opened = ""
+    compose.setContent {
+      SampleAppTheme {
+        NotificationInboxScreen(
+            NotificationPageState.Content(listOf(notice, proposed)),
+            {},
+            {},
+            {},
+            {},
+            {},
+            { opened = it },
+        )
+      }
+    }
+    message(R.string.notifications_replacement).assertIsDisplayed()
+    message(R.string.notifications_replacement_body).assertIsDisplayed()
+    node(NotificationTestTags.ORDER + proposed.event.id).performClick()
+    compose.runOnIdle { assertEquals(proposed.event.id, opened) }
+    assertNotEquals(notice.event.id, proposed.event.id)
   }
 
   @Test
@@ -359,3 +385,14 @@ internal fun Inbox(
     SampleAppTheme { NotificationInboxScreen(state, {}, {}, onRefresh, {}, onRetry, {}) }
   }
 }
+
+/** Item key of the replacement fixtures: a lowercase hex SHA-256, as stored. */
+internal val REPLACEMENT_ITEM_KEY = "0".repeat(64)
+
+/** This event as [type], with the item key that only a REPLACEMENT_PROPOSED event carries. */
+internal fun OrderNotificationEvent.ofType(type: NotificationEventType) =
+    copy(
+        type = type,
+        itemKey =
+            REPLACEMENT_ITEM_KEY.takeIf { type == NotificationEventType.REPLACEMENT_PROPOSED },
+    )

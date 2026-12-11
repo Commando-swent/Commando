@@ -1,6 +1,7 @@
 package com.commando.app.data.repository
 
-// AI assistance: OpenAI Codex (review regression tests); unknown-type fixture (#401): Claude Code.
+// AI assistance: OpenAI Codex (review regression tests); unknown-type fixture (#401) and
+// replacement proposal event (#656): Claude Code.
 import com.commando.app.data.repository.NotificationFirestoreData as Schema
 import com.commando.app.model.*
 import com.commando.app.model.NotificationEventType.ORDER_PLACED
@@ -166,6 +167,54 @@ class NotificationRepositoryFirestoreTest {
           Schema.decodeEvent("noncanonical", Schema.eventData(event))
         }
     assertEquals(FirebaseFirestoreException.Code.DATA_LOSS, error.code)
+  }
+
+  @Test
+  fun replacementEventKeepsItsItemKeyIdAndReadState() = runTest {
+    val key = documentKey("bread/rye")
+    val expected = event.copy(type = NotificationEventType.REPLACEMENT_PROPOSED, itemKey = key)
+    val id = "order_REPLACEMENT_PROPOSED_$key"
+    assertEquals(id, expected.id)
+    val data = Schema.eventData(expected)
+    every { events.documents } returns listOf(snapshot(data, id))
+    every { inbox.documents } returns
+        listOf(snapshot(data + mapOf(Schema.IS_READ to true, Schema.VISIBLE to true), id))
+    assertEquals(
+        OrderResult.Success(listOf(OrderNotification(expected, true))),
+        repository.getNotifications(),
+    )
+  }
+
+  @Test
+  fun replacementEventWithoutAValidItemKeyIsMalformed() {
+    val data = Schema.eventData(event) + (Schema.TYPE to "REPLACEMENT_PROPOSED")
+    val key = documentKey("milk")
+    for (id in
+        listOf(
+            "order_REPLACEMENT_PROPOSED",
+            "order_REPLACEMENT_PROPOSED_milk",
+            "order_REPLACEMENT_PROPOSED_${key.uppercase()}",
+            "other_REPLACEMENT_PROPOSED_$key",
+            key,
+        )) {
+      val error =
+          assertThrows(FirebaseFirestoreException::class.java) { Schema.decodeEvent(id, data) }
+      assertEquals(id, FirebaseFirestoreException.Code.DATA_LOSS, error.code)
+    }
+  }
+
+  @Test
+  fun onlyReplacementEventsCarryAnItemKey() {
+    val replacement = NotificationEventType.REPLACEMENT_PROPOSED
+    assertThrows(IllegalArgumentException::class.java) { event.copy(itemKey = "key") }
+    assertThrows(IllegalArgumentException::class.java) { event.copy(type = replacement) }
+    assertThrows(IllegalArgumentException::class.java) { replacement.eventId("order") }
+    assertThrows(IllegalArgumentException::class.java) { replacement.itemEventId("order", " ") }
+    assertThrows(IllegalArgumentException::class.java) { ORDER_PLACED.itemEventId("order", "key") }
+    assertTrue(NotificationPreferences(orderDecisions = true).allows(replacement))
+    assertFalse(
+        NotificationPreferences(newOrders = true, orderDecisions = false).allows(replacement)
+    )
   }
 
   @Test

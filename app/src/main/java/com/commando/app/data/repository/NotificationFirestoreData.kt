@@ -1,8 +1,9 @@
 package com.commando.app.data.repository
 
-// AI assistance: OpenAI Codex.
+// AI assistance: OpenAI Codex; replacement proposal event (#656): Claude Code.
 import com.commando.app.model.*
 import com.google.firebase.Timestamp
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 
@@ -32,6 +33,18 @@ internal object NotificationFirestoreData {
           OCCURRED_AT to Timestamp(event.occurredAt.epochSecond, event.occurredAt.nano),
       )
 
+  /**
+   * Fields of a new event of [type] for [recipientId], stamped with the server time that the rules
+   * compare with the write's own time.
+   */
+  fun publishedEventData(orderId: String, recipientId: String, type: NotificationEventType) =
+      mapOf(
+          ORDER_ID to orderId,
+          RECIPIENT_ID to recipientId,
+          TYPE to type.name,
+          OCCURRED_AT to FieldValue.serverTimestamp(),
+      )
+
   /** Extra fields are ignored; null means a valid but unsupported type, malformed fields throw. */
   fun decodeEvent(id: String, data: Map<String, Any?>): OrderNotificationEvent? {
     val order = (data[ORDER_ID] as? String)?.takeIf { it.isDocumentId() } ?: malformed()
@@ -43,11 +56,22 @@ internal object NotificationFirestoreData {
       if (id != "${order}_$name") malformed()
       return null
     }
+    if (type == NotificationEventType.REPLACEMENT_PROPOSED) {
+      val prefix = "${order}_${name}_"
+      val itemKey =
+          id.takeIf { it.startsWith(prefix) }
+              ?.substring(prefix.length)
+              ?.takeIf { it.matches(ITEM_KEY) } ?: malformed()
+      return OrderNotificationEvent(order, recipient, type, time.toInstant(), itemKey = itemKey)
+    }
     val additionalRecipient =
         type == NotificationEventType.ORDER_CANCELLED && id == type.eventId(order, recipient)
     if (id != type.eventId(order) && !additionalRecipient) malformed()
     return OrderNotificationEvent(order, recipient, type, time.toInstant(), additionalRecipient)
   }
+
+  /** An item's document key: the lowercase hex SHA-256 of its product ID, as in the rules. */
+  private val ITEM_KEY = Regex("[0-9a-f]{64}")
 
   private fun malformed(): Nothing =
       throw FirebaseFirestoreException(

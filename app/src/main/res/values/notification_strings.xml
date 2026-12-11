@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- AI assistance: OpenAI Codex; order cancellation strings (#401): Claude Code. -->
+<!-- AI assistance: OpenAI Codex; order cancellation (#401) and replacement proposal (#656) strings: Claude Code. -->
 <resources>
     <string name="notification_final_amount">Final amount available</string>
     <string name="notification_final_amount_body">Your final amount has been calculated. Open the order to see the details.</string>
@@ -27,6 +27,8 @@
     <string name="notifications_rejected_body">The commando rejected your order.</string>
     <string name="notifications_cancelled">Order cancelled</string>
     <string name="notifications_cancelled_body">This order has been cancelled.</string>
+    <string name="notifications_replacement">Replacement proposed</string>
+    <string name="notifications_replacement_body">The Commando proposed a replacement for an item. Open the order to answer before it expires.</string>
     <string name="notifications_ready">Order ready for handoff</string>
     <string name="notifications_ready_body">Your order was marked ready for handoff.</string>
     <string name="notifications_read">Read</string>

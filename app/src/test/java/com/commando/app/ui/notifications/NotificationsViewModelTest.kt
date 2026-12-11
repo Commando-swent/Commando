@@ -1,6 +1,6 @@
 package com.commando.app.ui.notifications
 
-// AI assistance: OpenAI Codex.
+// AI assistance: OpenAI Codex; replacement proposal opening (#656): Claude Code.
 import androidx.lifecycle.viewModelScope
 import com.commando.app.MainDispatcherRule
 import com.commando.app.data.repository.*
@@ -120,6 +120,22 @@ class NotificationsViewModelTest {
     saved.complete(OrderResult.Success(Unit))
     runCurrent()
     assertEquals(listOf(notice.event.orderId), opened)
+  }
+
+  @Test
+  fun replacementProposalOpensItsOrderAndIsReadByItsItemId() = runTest {
+    val event =
+        notice.event.copy(
+            type = NotificationEventType.REPLACEMENT_PROPOSED,
+            itemKey = "a".repeat(64),
+        )
+    repository.entries = listOf(notice, OrderNotification(event))
+    val vm = loadedInbox()
+    val opened = mutableListOf<String>()
+    vm.openNotification(event.id, opened::add)
+    runCurrent()
+    assertEquals(listOf(notice.event.orderId), opened)
+    assertEquals(listOf(event.id), repository.markedIds)
   }
 
   @Test

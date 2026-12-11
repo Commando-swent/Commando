@@ -1,6 +1,6 @@
 package com.commando.app.ui.notifications
 
-// AI assistance: OpenAI Codex; cancellation row (#401): Claude Code.
+// AI assistance: OpenAI Codex; cancellation row (#401) and replacement row (#656): Claude Code.
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Surface
@@ -11,9 +11,11 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import com.commando.app.R
 import com.commando.app.data.repository.OrderError
 import com.commando.app.model.*
+import com.commando.app.model.NotificationEventType.REPLACEMENT_PROPOSED
 import com.commando.app.ui.theme.SampleAppTheme
 import java.io.File
 import java.time.Instant
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,6 +37,7 @@ class NotificationFrenchScreenTest {
                 "alice",
                 type,
                 Instant.parse("2026-11-01T09:42:00Z").minusSeconds(index * 3600L),
+                itemKey = REPLACEMENT_ITEM_KEY.takeIf { type == REPLACEMENT_PROPOSED },
             ),
             isRead = index == 2,
         )
@@ -208,6 +211,19 @@ class NotificationFrenchScreenTest {
         NotificationEventType.ORDER_PROBLEM,
         R.string.problem_title,
         R.string.problem_notification,
+    )
+  }
+
+  @Test
+  fun replacementNotificationShowsItsExplanationInFrench() {
+    showEvent(
+        REPLACEMENT_PROPOSED,
+        R.string.notifications_replacement,
+        R.string.notifications_replacement_body,
+    )
+    assertEquals(
+        "Remplacement proposé",
+        compose.activity.getString(R.string.notifications_replacement),
     )
   }
 

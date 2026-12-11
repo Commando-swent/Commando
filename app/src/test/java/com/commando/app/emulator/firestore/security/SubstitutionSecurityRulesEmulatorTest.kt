@@ -1,6 +1,8 @@
 package com.commando.app.emulator.firestore.security
 
-// AI assistance: Claude Code; interrupted proposal and confirmed skips (#655).
+// AI assistance: Claude Code; interrupted proposal and confirmed skips (#655), proposal events
+// (#656).
+import com.commando.app.data.repository.NotificationRepositoryFirestore
 import com.commando.app.data.repository.OrderError
 import com.commando.app.data.repository.OrderResult
 import com.commando.app.data.repository.SubstitutionRepositoryFirestore
@@ -9,6 +11,7 @@ import com.commando.app.data.repository.parseEmulatorHostAndPort
 import com.commando.app.emulator.auth.FirebaseAuthEmulator
 import com.commando.app.model.MAX_PRODUCT_PHOTO_BYTES
 import com.commando.app.model.MAX_REPLACEMENT_NAME_LENGTH
+import com.commando.app.model.NotificationEventType
 import com.commando.app.model.OrderStatus
 import com.commando.app.model.REPLACEMENT_ANSWER_WINDOW_MINUTES
 import com.commando.app.model.ReplacementStatus
@@ -100,16 +103,41 @@ class SubstitutionSecurityRulesEmulatorTest {
           "proposedAt" to FieldValue.serverTimestamp(),
       ) + changes
 
-  /** [client]'s direct batch of milk's replacement photo and [proposal] at [key]. */
+  /**
+   * [client]'s direct batch of milk's replacement photo and [proposal] at [key], with milk's
+   * requester event unless [withEvent] is false.
+   */
   private fun Setup.proposalBatch(
       client: EmulatorClient,
       proposal: Map<String, Any?> = proposalFields(),
       key: String = documentKey(milk),
+      withEvent: Boolean = true,
   ) =
       client.firestore
           .batch()
           .set(ref(client, "productPhotos", "REPLACEMENT_${documentKey(milk)}"), photoFields())
           .set(ref(client, "replacementProposals", key), proposal)
+          .apply { if (withEvent) set(eventRef(client), eventFields()) }
+
+  /** The requester's notification inbox, read through the production repository. */
+  private suspend fun Setup.requesterInbox() =
+      NotificationRepositoryFirestore({ requester.auth.currentUser?.uid }, requester.firestore)
+          .getNotifications()
+
+  /** [client]'s reference to the REPLACEMENT_PROPOSED event of the item at [key]. */
+  private fun Setup.eventRef(client: EmulatorClient, key: String = documentKey(milk)) =
+      client.firestore
+          .collection("orderEvents")
+          .document(NotificationEventType.REPLACEMENT_PROPOSED.itemEventId(orderId, key))
+
+  /** Valid fields of a REPLACEMENT_PROPOSED event for the requester, with [changes] applied. */
+  private fun Setup.eventFields(vararg changes: Pair<String, Any?>) =
+      mapOf(
+          "orderId" to orderId,
+          "recipientId" to requester.auth.currentUser!!.uid,
+          "type" to "REPLACEMENT_PROPOSED",
+          "occurredAt" to FieldValue.serverTimestamp(),
+      ) + changes
 
   private fun denied(error: OrderError) = OrderResult.Error(error)
 
@@ -809,6 +837,97 @@ class SubstitutionSecurityRulesEmulatorTest {
       assertCampusWriteRequiresEligibility(s.owner) { actor ->
         s.proposalBatch(actor).commit().await()
       }
+    }
+  }
+
+  // ---- Proposal events (#656) ----
+
+  @Test
+  fun proposalPublishesOneEventThatOnlyTheRequesterReads() = runTest {
+    withOrder(OrderStatus.ACCEPTED) { s ->
+      assertEquals(ok, repo(s.owner).proposeReplacement(s.orderId, milk, "Oat milk", 250, photo))
+      val requesterId = s.requester.auth.currentUser!!.uid
+      val stored = s.eventRef(s.requester).get(Source.SERVER).await()
+      assertEquals(setOf("orderId", "recipientId", "type", "occurredAt"), stored.data?.keys)
+      assertEquals(s.orderId, stored.getString("orderId"))
+      assertEquals(requesterId, stored.getString("recipientId"))
+      assertEquals("REPLACEMENT_PROPOSED", stored.getString("type"))
+      val proposedAt = s.storedProposal().getTimestamp("proposedAt")
+      assertEquals(proposedAt, stored.getTimestamp("occurredAt"))
+      for (client in listOf(s.owner, s.outsider, s.signedOut)) {
+        assertPermissionDenied("event read") { s.eventRef(client).get(Source.SERVER).await() }
+      }
+      val event = (s.requesterInbox() as OrderResult.Success).data.single().event
+      assertEquals(NotificationEventType.REPLACEMENT_PROPOSED, event.type)
+      assertEquals(s.orderId, event.orderId)
+      assertEquals(documentKey(milk), event.itemKey)
+      assertEquals(stored.id, event.id)
+    }
+  }
+
+  @Test
+  fun proposalAndItsEventAreDeniedWithoutEachOther() = runTest {
+    withOrder(OrderStatus.ACCEPTED) { s ->
+      assertPermissionDenied("proposal without event") {
+        s.proposalBatch(s.owner, withEvent = false).commit().await()
+      }
+      assertPermissionDenied("event alone") { s.eventRef(s.owner).set(s.eventFields()).await() }
+      assertPermissionDenied("event with photo only") {
+        s.owner.firestore
+            .batch()
+            .set(s.ref(s.owner, "productPhotos", "REPLACEMENT_${documentKey(milk)}"), photoFields())
+            .set(s.eventRef(s.owner), s.eventFields())
+            .commit()
+            .await()
+      }
+      val cases =
+          listOf(
+              "event to the Commando" to
+                  s.eventFields("recipientId" to s.owner.auth.currentUser!!.uid),
+              "event of another order" to s.eventFields("orderId" to "other"),
+              "client occurredAt" to s.eventFields("occurredAt" to Timestamp(0, 0)),
+              "extra event field" to s.eventFields("extra" to 1),
+          )
+      for ((description, fields) in cases) {
+        assertPermissionDenied(description) {
+          s.proposalBatch(s.owner, withEvent = false)
+              .set(s.eventRef(s.owner), fields)
+              .commit()
+              .await()
+        }
+      }
+      assertPermissionDenied("event of another item") {
+        s.proposalBatch(s.owner, withEvent = false)
+            .set(s.eventRef(s.owner, documentKey(bread)), s.eventFields())
+            .commit()
+            .await()
+      }
+      assertFalse(s.storedProposal().exists())
+      // A missing event is unreadable by rule, so its absence shows as an empty inbox.
+      assertEquals(OrderResult.Success(emptyList<Any>()), s.requesterInbox())
+    }
+  }
+
+  @Test
+  fun eventCannotBeAddedLaterChangedOrDeleted() = runTest {
+    withOrder(OrderStatus.ACCEPTED) { s ->
+      // A proposal stored before the event existed (admin seed) cannot get a late event.
+      s.seedProposal()
+      assertPermissionDenied("late event") { s.eventRef(s.owner).set(s.eventFields()).await() }
+    }
+    withOrder(OrderStatus.ACCEPTED) { s ->
+      assertEquals(ok, repo(s.owner).proposeReplacement(s.orderId, milk, "Oat milk", 250, photo))
+      for (client in listOf(s.owner, s.requester)) {
+        assertPermissionDenied("event update") {
+          s.eventRef(client).update("recipientId", client.auth.currentUser!!.uid).await()
+        }
+        assertPermissionDenied("event rewrite") { s.eventRef(client).set(s.eventFields()).await() }
+        assertPermissionDenied("event delete") { s.eventRef(client).delete().await() }
+      }
+      assertEquals(
+          s.requester.auth.currentUser!!.uid,
+          s.eventRef(s.requester).get(Source.SERVER).await().getString("recipientId"),
+      )
     }
   }
 

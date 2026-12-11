@@ -1,7 +1,9 @@
 package com.commando.app.data.repository
 
-// AI assistance: Claude Code; online-only proposals and confirmed skips (#655).
+// AI assistance: Claude Code; online-only proposals and confirmed skips (#655), proposal event
+// (#656).
 import com.commando.app.data.cache.FirestoreWriteGate
+import com.commando.app.model.NotificationEventType
 import com.commando.app.model.ReplacementProposal
 import com.commando.app.model.ReplacementResponse
 import com.commando.app.model.ReplacementStatus
@@ -120,16 +122,24 @@ class SubstitutionRepositoryFirestore(
           caller.ensureActive()
           check(currentUserId() == uid) { "The proposal session ended" }
         }
+        val type = NotificationEventType.REPLACEMENT_PROPOSED
+        val event =
+            firestore
+                .collection(NotificationFirestoreData.EVENTS)
+                .document(type.itemEventId(orderId, documentKey(productId)))
         // A transaction, not a batch: it needs the server and is never queued offline, so a
         // cancelled or failed send cannot reach the requester later (as for receipts, #617). The
-        // rules accept the replacement photo and its proposal only together.
+        // rules accept the replacement photo, its proposal and the requester's event (#656) only
+        // together.
         writes
             .enqueue {
               guard()
               firestore.runTransaction { transaction ->
                 guard()
                 // Read before staging: a transaction with a read needs the server.
-                transaction.get(order(orderId))
+                val requesterId =
+                    transaction.get(order(orderId)).getString(REQUESTER_ID)
+                        ?: throw FirebaseFirestoreException("No order", Code.NOT_FOUND)
                 writes.enqueue {
                   guard()
                   transaction
@@ -138,6 +148,10 @@ class SubstitutionRepositoryFirestore(
                           photoData(productId, photo),
                       )
                       .set(itemDocument(orderId, PROPOSALS, documentKey(productId)), proposal)
+                      .set(
+                          event,
+                          NotificationFirestoreData.publishedEventData(orderId, requesterId, type),
+                      )
                   guard()
                 }
                 Unit

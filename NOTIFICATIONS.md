@@ -123,3 +123,24 @@ Materialization awaits transactional preference filtering/commit. Reads are not 
 Cards show dated history; Order Details supplies current status.
 
 AI assistance: OpenAI Codex.
+
+## Replacement proposals — #656
+
+AI assistance: Claude Code.
+
+`REPLACEMENT_PROPOSED` tells the requester that the Commando proposed a replacement for one item
+(#490), since the proposal expires after `REPLACEMENT_ANSWER_WINDOW_MINUTES`. It uses the
+order-decisions preference and opens Order Details, like the other requester events.
+
+- One event per proposed item: `orderEvents/{orderId}_REPLACEMENT_PROPOSED_{key}`, where `key` is
+  the item's document key (lowercase hex SHA-256 of its product ID, as for
+  `replacementProposals/{key}`), because a product ID may contain `/`. The event fields are the
+  usual four; `OrderNotificationEvent.itemKey` carries the key, and the inbox entry uses the same ID.
+- `proposeReplacement` writes the event in the transaction that creates the proposal and its photo.
+  The rules deny the proposal without its event and the event without a proposal created in the same
+  write, so a later, repeated or stand-alone event is refused. Only the trip owner of an `ACCEPTED`
+  order publishes it, only to the order's requester, with `occurredAt` equal to the write time.
+  Only the requester reads it; nobody updates or deletes it.
+- Older builds decode an unknown type only from a `{orderId}_{type}` ID, so they report this
+  suffixed ID as malformed and fail their inbox refresh while such an event exists. Testers must
+  update their APK with the rules deployment.

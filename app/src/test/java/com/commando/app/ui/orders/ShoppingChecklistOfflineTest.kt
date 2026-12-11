@@ -1,6 +1,7 @@
 package com.commando.app.ui.orders
 
-// AI assistance: Claude Code (#621); per-line progress and operation IDs (#593).
+// AI assistance: Claude Code (#621); per-line progress and operation IDs (#593); proposals on a
+// row (#655).
 import com.commando.app.MainDispatcherRule
 import com.commando.app.data.cache.SessionCache
 import com.commando.app.data.repository.FakeOrderRepository
@@ -138,6 +139,24 @@ class ShoppingChecklistOfflineTest {
   }
 
   @Test
+  fun anOfflineUntickAfterAnOnlineTickIsSentOnReconnect() = runTest {
+    server.now = now
+    val viewModel = model()
+    viewModel.setPurchased(viewModel.row(milk), true)
+    advanceUntilIdle()
+    // The save's time stays on the server: the shown copy keeps the time of the last read.
+    goOffline()
+    viewModel.setPurchased(viewModel.row(milk), false)
+
+    online.value = true
+    advanceUntilIdle()
+    assertEquals(listOf(milk.productId to true, milk.productId to false), sent)
+    assertEquals(emptySet<String>(), viewModel.content().overridden)
+    assertFalse(viewModel.row(milk).purchased)
+    assertFalse(serverPurchased(milk))
+  }
+
+  @Test
   fun leavingTheScreenKeepsThePendingTickAndTogglingBackDropsIt() = runTest {
     model()
     goOffline()
@@ -171,6 +190,43 @@ class ShoppingChecklistOfflineTest {
     assertTrue(viewModel.row(bread).purchased)
     assertEquals(4L, viewModel.row(milk).requiredQuantity)
     assertEquals(0L, viewModel.row(milk).purchasedQuantity)
+  }
+
+  @Test
+  fun aProposalChangingOnAnotherLineOfTheRowKeepsTheOfflineTick() = runTest {
+    // Milk's row holds order a's line and order p's PENDING proposal.
+    orders.decideOrder("p", OrderDecision.ACCEPT, expectedRevision = 0)
+    server.now = now
+    server.replacementsFor = { order ->
+      if (order.id == "p")
+          mapOf(
+              milk.productId to
+                  ReplacementProposal(
+                      milk.productId,
+                      "Oat milk",
+                      150,
+                      ReplacementResponse.PENDING,
+                      now,
+                  )
+          )
+      else emptyMap()
+    }
+    val viewModel = model()
+    val milkRow = viewModel.row(milk)
+    assertEquals(listOf("a"), milkRow.lines.map { it.orderId })
+    goOffline()
+    viewModel.setPurchased(milkRow, true)
+    // p's proposal expires while offline; a's line, quantity and version are unchanged.
+    server.now = now.plusSeconds(REPLACEMENT_ANSWER_WINDOW_MINUTES * 60 + 1)
+    online.value = true
+    advanceUntilIdle()
+    assertEquals(listOf(milk.productId to true), sent)
+    assertEquals(emptySet<String>(), viewModel.content().overridden)
+    assertTrue(viewModel.row(milk).purchased)
+    assertEquals(
+        listOf(ReplacementStatus.EXPIRED),
+        viewModel.row(milk).proposals.map { it.status },
+    )
   }
 
   @Test

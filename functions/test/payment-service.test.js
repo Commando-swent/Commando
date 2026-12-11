@@ -1,4 +1,5 @@
 // AI assistance: OpenAI Codex. Exercise the real Firestore transaction boundary with a fake Stripe.
+// AI assistance: Claude Code; skipped items (#655).
 const assert = require("node:assert/strict");
 const { randomUUID, createHash } = require("node:crypto");
 const { after, before, test } = require("node:test");
@@ -1044,6 +1045,30 @@ for (const response of ["DECLINED", "PENDING"]) test(`all items skipped by ${res
   assert.equal(summary.refundedCents, 1000);
   for (const type of ["ORDER_FINAL_AMOUNT", "ORDER_PARTIAL_REFUND"]) {
     assert.equal((await db.doc(`orderEvents/${f.orderId}_${type}`).get()).data().recipientId, f.requester.localId);
+  }
+});
+
+// #655: a "Skip it" item the Commando confirmed not buying is not charged at handoff.
+test("a confirmed skipped item publishes the fee alone and refunds the item", async () => {
+  const f = await capturedRefundFixture();
+  const key = createHash("sha256").update("apple").digest("hex");
+  await f.order.collection("skippedItems").doc(key).set({ productId: "apple", skippedAt: Timestamp.now() });
+  assert.deepEqual(await f.service.prepareHandoff(f.owner, f.orderId), { status: "CONFIRMED" });
+  const summary = (await db.doc("orderSettlements/" + f.orderId).get()).data();
+  assert.equal(summary.finalAmountCents, 275);
+  assert.equal(summary.refundedCents, 1000);
+});
+
+test("a skipped item that does not match its product or has a proposal blocks handoff", async () => {
+  const key = createHash("sha256").update("apple").digest("hex");
+  for (const proposal of [null, { productId: "apple", unitPriceCents: 350, response: "ACCEPTED",
+    proposedAt: Timestamp.fromMillis(1) }]) {
+    const f = await capturedRefundFixture();
+    await f.order.collection("skippedItems").doc(key).set({
+      productId: proposal ? "apple" : "pear", skippedAt: Timestamp.now() });
+    if (proposal) await f.order.collection("replacementProposals").doc(key).set(proposal);
+    await assert.rejects(f.service.prepareHandoff(f.owner, f.orderId), { code: "failed-precondition" });
+    assert.equal((await db.doc("orderSettlements/" + f.orderId).get()).exists, false);
   }
 });
 

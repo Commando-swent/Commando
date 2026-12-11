@@ -1,6 +1,6 @@
 package com.commando.app.data.repository
 
-// AI assistance: Claude Code.
+// AI assistance: Claude Code; online-only proposals and confirmed skips (#655).
 import com.commando.app.data.cache.FirestoreWriteGate
 import com.commando.app.model.ReplacementProposal
 import com.commando.app.model.ReplacementResponse
@@ -106,7 +106,7 @@ class SubstitutionRepositoryFirestore(
           orderId,
           productId,
           photo.isValidProductPhoto() && isValidReplacement(name.trim(), unitPriceCents),
-      ) {
+      ) { uid ->
         val proposal =
             mapOf(
                 PRODUCT_ID to productId,
@@ -115,17 +115,65 @@ class SubstitutionRepositoryFirestore(
                 RESPONSE to ReplacementResponse.PENDING.name,
                 PROPOSED_AT to FieldValue.serverTimestamp(),
             )
-        // One batch: the rules accept the replacement photo and its proposal only together.
+        val caller = currentCoroutineContext()
+        fun guard() {
+          caller.ensureActive()
+          check(currentUserId() == uid) { "The proposal session ended" }
+        }
+        // A transaction, not a batch: it needs the server and is never queued offline, so a
+        // cancelled or failed send cannot reach the requester later (as for receipts, #617). The
+        // rules accept the replacement photo and its proposal only together.
         writes
             .enqueue {
-              firestore
-                  .batch()
-                  .set(
-                      photoDocument(orderId, REPLACEMENT_PHOTO_PREFIX, productId),
-                      photoData(productId, photo),
-                  )
-                  .set(itemDocument(orderId, PROPOSALS, documentKey(productId)), proposal)
-                  .commit()
+              guard()
+              firestore.runTransaction { transaction ->
+                guard()
+                // Read before staging: a transaction with a read needs the server.
+                transaction.get(order(orderId))
+                writes.enqueue {
+                  guard()
+                  transaction
+                      .set(
+                          photoDocument(orderId, REPLACEMENT_PHOTO_PREFIX, productId),
+                          photoData(productId, photo),
+                      )
+                      .set(itemDocument(orderId, PROPOSALS, documentKey(productId)), proposal)
+                  guard()
+                }
+                Unit
+              }
+            }
+            .await()
+        Unit
+      }
+
+  override suspend fun skipItem(orderId: String, productId: String) =
+      session(orderId, productId) { uid ->
+        val caller = currentCoroutineContext()
+        fun guard() {
+          caller.ensureActive()
+          check(currentUserId() == uid) { "The skip session ended" }
+        }
+        val skip = itemDocument(orderId, SKIPPED_ITEMS, documentKey(productId))
+        // Online only, as for proposals; a skip that already landed is not written again.
+        writes
+            .enqueue {
+              guard()
+              firestore.runTransaction { transaction ->
+                guard()
+                val stored = transaction.get(skip)
+                writes.enqueue {
+                  guard()
+                  if (!stored.exists()) {
+                    transaction.set(
+                        skip,
+                        mapOf(PRODUCT_ID to productId, SKIPPED_AT to FieldValue.serverTimestamp()),
+                    )
+                  }
+                  guard()
+                }
+                Unit
+              }
             }
             .await()
         Unit
@@ -240,6 +288,8 @@ private const val PHOTOS = "productPhotos"
 private const val REFERENCE_PHOTO_PREFIX = "REFERENCE_"
 private const val REPLACEMENT_PHOTO_PREFIX = "REPLACEMENT_"
 private const val PROPOSALS = "replacementProposals"
+private const val SKIPPED_ITEMS = "skippedItems"
+private const val SKIPPED_AT = "skippedAt"
 private const val PRODUCT_ID = "productId"
 private const val PREFERENCE = "preference"
 private const val PHOTO = "photo"

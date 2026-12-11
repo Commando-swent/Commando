@@ -1,6 +1,7 @@
 package com.commando.app.ui.navigation
 
-// AI assistance: Claude Code moved the order destinations out of CommandoApp (#378).
+// AI assistance: Claude Code moved the order destinations out of CommandoApp (#378) and added
+// the replacement sheet to the shopping checklist (#655).
 import android.os.Bundle
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
@@ -11,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
@@ -23,14 +25,16 @@ import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
-import com.commando.app.data.repository.DeliveryProgressRepository
-import com.commando.app.data.repository.HandoffDetailsRepository
-import com.commando.app.data.repository.OrderProblemRepository
-import com.commando.app.data.repository.PaymentRepository
-import com.commando.app.data.repository.RatingRepository
-import com.commando.app.data.repository.ReceiptPhotoEncoder
-import com.commando.app.data.repository.ReceiptRepository
-import com.commando.app.data.repository.SubstitutionRepository
+import com.commando.app.data.repository.common.PhotoEncoder
+import com.commando.app.data.repository.orders.DeliveryProgressRepository
+import com.commando.app.data.repository.orders.HandoffDetailsRepository
+import com.commando.app.data.repository.orders.OrderProblemRepository
+import com.commando.app.data.repository.orders.ReceiptPhotoEncoder
+import com.commando.app.data.repository.orders.ReceiptRepository
+import com.commando.app.data.repository.orders.SubstitutionRepository
+import com.commando.app.data.repository.orders.SubstitutionRepositoryFirestore
+import com.commando.app.data.repository.payments.PaymentRepository
+import com.commando.app.data.repository.ratings.RatingRepository
 import com.commando.app.model.OrderStatus
 import com.commando.app.ui.orders.CheckoutScreen
 import com.commando.app.ui.orders.CheckoutViewModel
@@ -56,6 +60,8 @@ import com.commando.app.ui.orders.ReceiptEntry
 import com.commando.app.ui.orders.ReceiptViewModel
 import com.commando.app.ui.orders.ReplacementAnswerPanel
 import com.commando.app.ui.orders.ReplacementAnswerViewModel
+import com.commando.app.ui.orders.ReplacementProposalViewModel
+import com.commando.app.ui.orders.ReplacementSheet
 import com.commando.app.ui.orders.ShoppingChecklistScreen
 import com.commando.app.ui.orders.ShoppingChecklistViewModel
 import com.commando.app.ui.orders.withNegotiation
@@ -90,6 +96,7 @@ internal fun NavGraphBuilder.ordersRoutes(
     navController: NavHostController,
     session: SessionDependencies,
     userId: String,
+    myOrders: MyOrdersViewModel,
     callbacks: OrdersRouteCallbacks,
     online: StateFlow<Boolean>,
     negotiation: OrderNegotiationIntegration? = null,
@@ -104,21 +111,10 @@ internal fun NavGraphBuilder.ordersRoutes(
       callbacks
   val orders = session.orders
   val tripRepository = session.trips
-  composable(route = CommandoScreens.MyOrders.name) { entry ->
-    val model: MyOrdersViewModel =
-        viewModel(viewModelStoreOwner = entry) {
-          MyOrdersViewModel(
-              orders.repository,
-              tripRepository,
-              userId,
-              loadImmediately = false,
-              cache = session.cache,
-              online = online,
-          )
-        }
-    RefreshOnResume(model, model::retry)
+  composable(route = CommandoScreens.MyOrders.name) {
+    RefreshMyOrdersWhileVisible(myOrders)
     MyOrdersScreen(
-        viewModel = model,
+        viewModel = myOrders,
         requesterId = userId,
         onOrderClick = navController::openOrderDetails,
         onBrowseTrips = onBrowseTrips,
@@ -388,8 +384,24 @@ internal fun NavGraphBuilder.ordersRoutes(
               online = online,
           )
         }
+    val resolver = LocalContext.current.applicationContext.contentResolver
+    val replacements: ReplacementProposalViewModel =
+        viewModel(viewModelStoreOwner = entry) {
+          ReplacementProposalViewModel(
+              // Lazy: no Firebase instance until an item is marked unavailable.
+              lazy { SubstitutionRepositoryFirestore(orders::currentUserId) },
+              PhotoEncoder(resolver)::encode,
+          )
+        }
     RefreshOnResume(checklist, checklist::refresh)
-    ShoppingChecklistScreen(viewModel = checklist)
+    // While shown, the list follows the requesters' answers to its pending proposals.
+    LifecycleResumeEffect(checklist) {
+      checklist.followProposals()
+      onPauseOrDispose { checklist.stopFollowingProposals() }
+    }
+    ShoppingChecklistScreen(viewModel = checklist, onItemUnavailable = replacements::open)
+    // A sent proposal shows on its row with its status, so the list reloads on close.
+    ReplacementSheet(replacements, onClosed = checklist::refresh)
   }
 }
 
@@ -435,7 +447,7 @@ private fun NavGraphBuilder.checkoutRoute(
     negotiationModel?.let { RefreshOnResume(it, it::refresh) }
     if (model.usesProvider) {
       RefreshOnResume(model, model::refresh)
-      StripeCheckoutPresentationEffect(model)
+      LocalCheckoutProviderPresenter.current(model)
     }
     // A double tap must not pop Order Details as well.
     val leave = dropUnlessResumed {
@@ -465,7 +477,7 @@ private fun NavGraphBuilder.checkoutRoute(
 }
 
 /** My Orders and Incoming Orders open the same details page without stacking copies of it. */
-private fun NavHostController.openOrderDetails(orderId: String) {
+internal fun NavHostController.openOrderDetails(orderId: String) {
   navigate(CommandoScreens.orderDetailsRoute(orderId)) { launchSingleTop = true }
 }
 
@@ -559,4 +571,16 @@ private fun NegotiationEntry(
               { _, _ -> model.checkout() }
           else null,
   )
+}
+
+/**
+ * Refreshes the shared order list on return and after connectivity changes on the visible route.
+ */
+@Composable
+internal fun RefreshMyOrdersWhileVisible(model: MyOrdersViewModel) {
+  val owner = LocalLifecycleOwner.current
+  RefreshOnResume(model, model::retry)
+  LaunchedEffect(owner, model) {
+    owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { model.observeConnectivity() }
+  }
 }

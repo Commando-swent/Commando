@@ -1,7 +1,14 @@
 package com.commando.app.data.repository
 
-// AI assistance: OpenAI Codex (review regression tests); unknown-type fixture (#401): Claude Code.
-import com.commando.app.data.repository.NotificationFirestoreData as Schema
+// AI assistance: OpenAI Codex (review regression tests); unknown-type fixture (#401) and
+// replacement proposal event (#656): Claude Code.
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.common.field
+import com.commando.app.data.repository.notifications.NotificationFirestoreData as Schema
+import com.commando.app.data.repository.notifications.NotificationRepositoryFirestore
+import com.commando.app.data.repository.notifications.notificationUser
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.documentKey
 import com.commando.app.model.*
 import com.commando.app.model.NotificationEventType.ORDER_PLACED
 import com.google.android.gms.tasks.TaskCompletionSource
@@ -67,7 +74,7 @@ class NotificationRepositoryFirestoreTest {
   private fun rejectQuery(query: QuerySnapshot, cached: Boolean = false, pending: Boolean = false) =
       runTest {
         every { query.metadata } returns metadata(cached, pending)
-        assertEquals(OrderResult.Error(OrderError.Unknown), repository.getNotifications())
+        assertEquals(RepositoryResult.Error(OrderError.Unknown), repository.getNotifications())
         verify(exactly = 0) { query.documents }
         verify(exactly = 0) { firestore.runTransaction(any<Transaction.Function<Any?>>()) }
       }
@@ -75,14 +82,17 @@ class NotificationRepositoryFirestoreTest {
   @Test
   fun confirmedEmptyQueriesSucceed() = runTest {
     every { events.documents } returns emptyList()
-    assertEquals(OrderResult.Success(emptyList<OrderNotification>()), repository.getNotifications())
+    assertEquals(
+        RepositoryResult.Success(emptyList<OrderNotification>()),
+        repository.getNotifications(),
+    )
     verify(exactly = 0) { firestore.runTransaction(any<Transaction.Function<Any?>>()) }
   }
 
   @Test
   fun confirmedQueryRecoversAfterPendingOverlayRejection() = runTest {
     every { inbox.metadata } returns metadata(pending = true)
-    assertEquals(OrderResult.Error(OrderError.Unknown), repository.getNotifications())
+    assertEquals(RepositoryResult.Error(OrderError.Unknown), repository.getNotifications())
     every { inbox.metadata } returns metadata()
     every { inbox.documents } returns
         listOf(
@@ -91,7 +101,7 @@ class NotificationRepositoryFirestoreTest {
             )
         )
     assertEquals(
-        OrderResult.Success(listOf(OrderNotification(event, true))),
+        RepositoryResult.Success(listOf(OrderNotification(event, true))),
         repository.getNotifications(),
     )
     verify(exactly = 0) { firestore.runTransaction(any<Transaction.Function<Any?>>()) }
@@ -106,7 +116,7 @@ class NotificationRepositoryFirestoreTest {
     val pending = async(start = CoroutineStart.UNDISPATCHED) { repository.getNotifications() }
     uid = "next-account"
     response.setResult(inbox)
-    assertEquals(OrderResult.Error(OrderError.NotAuthenticated), pending.await())
+    assertEquals(RepositoryResult.Error(OrderError.NotAuthenticated), pending.await())
     verify(exactly = 0) { inbox.documents }
     verify(exactly = 0) { firestore.runTransaction(any<Transaction.Function<Any?>>()) }
   }
@@ -169,6 +179,54 @@ class NotificationRepositoryFirestoreTest {
   }
 
   @Test
+  fun replacementEventKeepsItsItemKeyIdAndReadState() = runTest {
+    val key = documentKey("bread/rye")
+    val expected = event.copy(type = NotificationEventType.REPLACEMENT_PROPOSED, itemKey = key)
+    val id = "order_REPLACEMENT_PROPOSED_$key"
+    assertEquals(id, expected.id)
+    val data = Schema.eventData(expected)
+    every { events.documents } returns listOf(snapshot(data, id))
+    every { inbox.documents } returns
+        listOf(snapshot(data + mapOf(Schema.IS_READ to true, Schema.VISIBLE to true), id))
+    assertEquals(
+        RepositoryResult.Success(listOf(OrderNotification(expected, true))),
+        repository.getNotifications(),
+    )
+  }
+
+  @Test
+  fun replacementEventWithoutAValidItemKeyIsMalformed() {
+    val data = Schema.eventData(event) + (Schema.TYPE to "REPLACEMENT_PROPOSED")
+    val key = documentKey("milk")
+    for (id in
+        listOf(
+            "order_REPLACEMENT_PROPOSED",
+            "order_REPLACEMENT_PROPOSED_milk",
+            "order_REPLACEMENT_PROPOSED_${key.uppercase()}",
+            "other_REPLACEMENT_PROPOSED_$key",
+            key,
+        )) {
+      val error =
+          assertThrows(FirebaseFirestoreException::class.java) { Schema.decodeEvent(id, data) }
+      assertEquals(id, FirebaseFirestoreException.Code.DATA_LOSS, error.code)
+    }
+  }
+
+  @Test
+  fun onlyReplacementEventsCarryAnItemKey() {
+    val replacement = NotificationEventType.REPLACEMENT_PROPOSED
+    assertThrows(IllegalArgumentException::class.java) { event.copy(itemKey = "key") }
+    assertThrows(IllegalArgumentException::class.java) { event.copy(type = replacement) }
+    assertThrows(IllegalArgumentException::class.java) { replacement.eventId("order") }
+    assertThrows(IllegalArgumentException::class.java) { replacement.itemEventId("order", " ") }
+    assertThrows(IllegalArgumentException::class.java) { ORDER_PLACED.itemEventId("order", "key") }
+    assertTrue(NotificationPreferences(orderDecisions = true).allows(replacement))
+    assertFalse(
+        NotificationPreferences(newOrders = true, orderDecisions = false).allows(replacement)
+    )
+  }
+
+  @Test
   fun legacyCancellationKeepsItsIdAndReadState() =
       persistedEvent(NotificationEventType.ORDER_CANCELLED)
 
@@ -190,7 +248,7 @@ class NotificationRepositoryFirestoreTest {
         listOf(snapshot(data + mapOf(Schema.IS_READ to true, Schema.VISIBLE to true), id))
     repeat(2) {
       assertEquals(
-          OrderResult.Success(listOf(OrderNotification(expected, true))),
+          RepositoryResult.Success(listOf(OrderNotification(expected, true))),
           repository.getNotifications(),
       )
     }
@@ -209,7 +267,7 @@ class NotificationRepositoryFirestoreTest {
         )) {
       every { events.documents } returns
           listOf(snapshot(Schema.eventData(event.copy(type = type)), id))
-      assertEquals(OrderResult.Error(OrderError.InvalidData), repository.getNotifications())
+      assertEquals(RepositoryResult.Error(OrderError.InvalidData), repository.getNotifications())
     }
     verify(exactly = 0) { firestore.runTransaction(any<Transaction.Function<Any?>>()) }
   }
@@ -220,7 +278,7 @@ class NotificationRepositoryFirestoreTest {
         Tasks.forException(
             FirebaseFirestoreException("offline", FirebaseFirestoreException.Code.UNAVAILABLE)
         )
-    assertEquals(OrderResult.Error(OrderError.Unknown), repository.getPreferences())
+    assertEquals(RepositoryResult.Error(OrderError.Unknown), repository.getPreferences())
   }
 
   @Test
@@ -230,17 +288,17 @@ class NotificationRepositoryFirestoreTest {
     val pending = async(start = CoroutineStart.UNDISPATCHED) { repository.getPreferences() }
     uid = "next-account"
     response.setResult(snapshot(defaultPreferences))
-    assertEquals(OrderResult.Error(OrderError.NotAuthenticated), pending.await())
+    assertEquals(RepositoryResult.Error(OrderError.NotAuthenticated), pending.await())
   }
 
   @Test
   fun malformedSettingsReturnInvalidData() = runTest {
     every { settings.get(Source.SERVER) } returns Tasks.forResult(snapshot(emptyMap()))
-    assertEquals(OrderResult.Error(OrderError.InvalidData), repository.getPreferences())
+    assertEquals(RepositoryResult.Error(OrderError.InvalidData), repository.getPreferences())
     for (field in listOf(Schema.NEW_ORDERS, Schema.ORDER_DECISIONS)) {
       every { settings.get(Source.SERVER) } returns
           Tasks.forResult(snapshot(defaultPreferences + (field to "true")))
-      assertEquals(OrderResult.Error(OrderError.InvalidData), repository.getPreferences())
+      assertEquals(RepositoryResult.Error(OrderError.InvalidData), repository.getPreferences())
     }
   }
 
@@ -262,7 +320,7 @@ class NotificationRepositoryFirestoreTest {
             ),
         )) {
       every { events.documents } returns listOf(document)
-      assertEquals(OrderResult.Error(OrderError.InvalidData), repository.getNotifications())
+      assertEquals(RepositoryResult.Error(OrderError.InvalidData), repository.getNotifications())
     }
     verify(exactly = 0) { firestore.runTransaction(any<Transaction.Function<Any?>>()) }
   }
@@ -279,10 +337,10 @@ class NotificationRepositoryFirestoreTest {
             data + (Schema.OCCURRED_AT to com.google.firebase.Timestamp(1, 0)),
         )) {
       every { inbox.documents } returns listOf(snapshot(invalid))
-      assertEquals(OrderResult.Error(OrderError.InvalidData), repository.getNotifications())
+      assertEquals(RepositoryResult.Error(OrderError.InvalidData), repository.getNotifications())
     }
     every { inbox.documents } returns listOf(snapshot(data + (Schema.RECIPIENT_ID to "another")))
-    assertEquals(OrderResult.Error(OrderError.PermissionDenied), repository.getNotifications())
+    assertEquals(RepositoryResult.Error(OrderError.PermissionDenied), repository.getNotifications())
   }
 
   @Test
@@ -294,13 +352,13 @@ class NotificationRepositoryFirestoreTest {
     every { inbox.documents } returns
         listOf(snapshot(data + mapOf(Schema.IS_READ to false, Schema.VISIBLE to true)))
     assertEquals(
-        OrderResult.Success(listOf(OrderNotification(event))),
+        RepositoryResult.Success(listOf(OrderNotification(event))),
         repository.getNotifications(),
     )
     verify(exactly = 0) { firestore.runTransaction(any<Transaction.Function<Any?>>()) }
     every { events.documents } returns
         listOf(snapshot(future + (Schema.RECIPIENT_ID to "another"), "order_ORDER_FUTURE_TYPE"))
-    assertEquals(OrderResult.Error(OrderError.PermissionDenied), repository.getNotifications())
+    assertEquals(RepositoryResult.Error(OrderError.PermissionDenied), repository.getNotifications())
   }
 
   private fun snapshot(data: Map<String, Any?>?, id: String = event.id): DocumentSnapshot =

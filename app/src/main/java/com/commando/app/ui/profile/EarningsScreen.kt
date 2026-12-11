@@ -20,8 +20,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.commando.app.R
-import com.commando.app.data.repository.EarningsStatus
-import com.commando.app.data.repository.OrderEarnings
+import com.commando.app.data.repository.payments.EarningsStatus
+import com.commando.app.data.repository.payments.OrderEarnings
 import com.commando.app.ui.orders.money
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter

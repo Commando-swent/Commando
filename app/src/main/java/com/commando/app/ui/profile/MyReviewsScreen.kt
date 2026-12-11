@@ -17,8 +17,9 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.commando.app.R
-import com.commando.app.data.repository.RatingError
-import com.commando.app.data.repository.RatingResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.ratings.RatingError
+import com.commando.app.data.repository.ratings.RatingResult
 import com.commando.app.ui.orders.RATING_SCORE_RANGE
 import com.commando.app.ui.theme.RatingAmber
 import java.time.ZoneId
@@ -41,13 +42,13 @@ internal fun MyReviewsScreen(
       Text(stringResource(R.string.profile_reviews_received), heading)
       when (state) {
         null -> StatusCard(R.string.profile_reviews_loading, R.string.profile_reviews_loading_help)
-        is RatingResult.Error ->
+        is RepositoryResult.Error ->
             StatusCard(
                 R.string.profile_reviews_error,
                 R.string.profile_reviews_error_help,
                 onRetry.takeUnless { state.error == RatingError.NotAuthenticated },
             )
-        is RatingResult.Success ->
+        is RepositoryResult.Success ->
             if (state.data.reviews.isEmpty()) {
               StatusCard(R.string.profile_reviews_empty, R.string.profile_reviews_empty_help)
             } else {

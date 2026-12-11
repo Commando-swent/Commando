@@ -18,9 +18,10 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.commando.app.R
-import com.commando.app.data.repository.RatingError
-import com.commando.app.data.repository.RatingResult
-import com.commando.app.data.repository.TripError
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.ratings.RatingError
+import com.commando.app.data.repository.ratings.RatingResult
+import com.commando.app.data.repository.trips.TripError
 import com.commando.app.model.Location
 import com.commando.app.model.RatingSummary
 import com.commando.app.model.ReliabilitySummary
@@ -114,7 +115,7 @@ class TripDetailsScreenTest {
 
   @Test
   fun establishedReliabilityHasEnglishMergedSemantics() {
-    reliability(RatingResult.Success(ReliabilitySummary("owner", 4, 1)))
+    reliability(RepositoryResult.Success(ReliabilitySummary("owner", 4, 1)))
     compose
         .onNodeWithText("Reliability")
         .assertTextEquals("Reliability", "80%", "5 evaluated commitments")
@@ -131,7 +132,7 @@ class TripDetailsScreenTest {
   @Test
   @Config(qualifiers = "fr-rFR")
   fun establishedReliabilityHasFrenchMergedSemantics() {
-    reliability(RatingResult.Success(ReliabilitySummary("owner", 4, 1)))
+    reliability(RepositoryResult.Success(ReliabilitySummary("owner", 4, 1)))
     compose
         .onNodeWithText("Fiabilité")
         .assertTextEquals("Fiabilité", "80\u00a0%", "5 engagements évalués")
@@ -139,7 +140,7 @@ class TripDetailsScreenTest {
 
   @Test
   fun insufficientReliabilityShowsSingularCountWithoutPercentage() {
-    reliability(RatingResult.Success(ReliabilitySummary("owner", 1, 0)))
+    reliability(RepositoryResult.Success(ReliabilitySummary("owner", 1, 0)))
     compose
         .onNodeWithText("Reliability")
         .assertTextEquals("Reliability", "Not enough history", "1 evaluated commitment")
@@ -147,7 +148,7 @@ class TripDetailsScreenTest {
 
   @Test
   fun zeroHistoryShowsCountWithoutInventingNewAccountStatus() {
-    reliability(RatingResult.Success(ReliabilitySummary("owner", 0, 0)))
+    reliability(RepositoryResult.Success(ReliabilitySummary("owner", 0, 0)))
     compose
         .onNodeWithText("Reliability")
         .assertTextEquals("Reliability", "No history yet", "0 evaluated commitments")
@@ -156,7 +157,7 @@ class TripDetailsScreenTest {
   @Test
   @Config(qualifiers = "fr-rFR")
   fun zeroHistoryHasFrenchMergedSemantics() {
-    reliability(RatingResult.Success(ReliabilitySummary("owner", 0, 0)))
+    reliability(RepositoryResult.Success(ReliabilitySummary("owner", 0, 0)))
     compose
         .onNodeWithText("Fiabilité")
         .assertTextEquals("Fiabilité", "Pas encore d’historique", "0 engagement évalué")
@@ -164,7 +165,7 @@ class TripDetailsScreenTest {
 
   @Test
   fun unauthenticatedReliabilityHidesRetry() {
-    reliability(RatingResult.Error(RatingError.NotAuthenticated))
+    reliability(RepositoryResult.Error(RatingError.NotAuthenticated))
     compose.onNodeWithTag(TripReliabilityTestTags.RETRY).assertDoesNotExist()
   }
 
@@ -180,7 +181,7 @@ class TripDetailsScreenTest {
   @Test
   fun unavailableReliabilityOffersRetryWithoutInventingACount() {
     var retries = 0
-    reliability(RatingResult.Error(RatingError.Unknown), onRetry = { retries++ })
+    reliability(RepositoryResult.Error(RatingError.Unknown), onRetry = { retries++ })
     compose
         .onNodeWithText("Reliability")
         .assertTextEquals("Reliability", "Reliability unavailable. Try again.")

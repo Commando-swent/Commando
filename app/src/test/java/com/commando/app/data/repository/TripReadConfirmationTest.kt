@@ -1,6 +1,8 @@
 package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex (#391 / #392); Claude Code for the list reads (#463).
+import com.commando.app.data.repository.common.FirestoreDocument
+import com.commando.app.data.repository.trips.FirebaseTripFirestoreDataSource
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference

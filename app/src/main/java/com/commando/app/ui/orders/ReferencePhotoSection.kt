@@ -187,7 +187,7 @@ internal fun ReferencePhotoSection(
  * [onUnavailable] receives that argument when no app can serve the request.
  */
 @Composable
-private fun rememberPhotoPicker(
+internal fun rememberPhotoPicker(
     onSource: (ProfilePhotoSource) -> Unit,
     onUnavailable: (camera: Boolean) -> Unit,
 ): (Boolean) -> Unit {

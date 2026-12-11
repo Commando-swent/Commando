@@ -3,9 +3,9 @@ package com.commando.app.ui.profile
 // AI assistance: OpenAI Codex (#571).
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.commando.app.data.repository.EarningsRepository
-import com.commando.app.data.repository.EarningsStatus
-import com.commando.app.data.repository.OrderEarnings
+import com.commando.app.data.repository.payments.EarningsRepository
+import com.commando.app.data.repository.payments.EarningsStatus
+import com.commando.app.data.repository.payments.OrderEarnings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow

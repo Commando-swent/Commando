@@ -96,6 +96,13 @@ canceled attempt cannot change its replacement.
 See [the payment backend setup](functions/README.md) for the callable contract,
 local test commands and live activation requirements.
 
+The Android payment journey replaces only Stripe's servers, with
+`functions/src/emulator-stripe-provider.js`. The Functions select it only in the
+emulator of a `demo-*` project that sets `COMMANDO_EMULATOR_STRIPE=true` in
+`functions/.env.local`, a file that is never deployed. Its intents live in the
+admin-only `emulatorStripePaymentIntents` collection. See the README's Stripe
+payment Android check.
+
 ## Trusted Stripe refunds (#505)
 
 AI assistance: OpenAI Codex for the refund implementation and tests.
@@ -204,7 +211,9 @@ It stores the order and requester IDs, agreed revision, captured cents, final
 amount, confirmed refunded cents and settlement status. The backend reads
 the replacement proposals for every frozen item. A pending answer blocks
 preparation, an accepted replacement uses its bounded price, and declined or
-expired proposals count as skipped. Settling closes the proposal set.
+expired proposals count as skipped. A "Skip it" item the Commando confirmed not
+buying (`orders/{orderId}/skippedItems`) is not charged either. Settling closes
+the proposal and skip sets.
 A positive difference reserves one private `stripeHandoffRefunds/{orderId}`
 attempt. Firebase rules require a Stripe-confirmed payment and a confirmed
 settlement with captured − refunded = final. A cancellation after a confirmed

@@ -948,7 +948,8 @@ service cloud.firestore {
       allow list, delete: if false;
     }
 
-    // One proposal per item, created with its REPLACEMENT_ photo in one batch. 100 mirrors
+    // One proposal per item, created with its REPLACEMENT_ photo and its requester event (#656)
+    // in one batch. 100 mirrors
     // MAX_REPLACEMENT_NAME_LENGTH in UTF-16 code units (astral characters count twice, as in
     // Kotlin). Only the requester answers it, once, before the deadline by server time while
     // the order is ACCEPTED; EXPIRED is never stored. Nobody deletes a proposal.
@@ -970,7 +971,8 @@ service cloud.firestore {
         && request.resource.data.response == "PENDING"
         && request.resource.data.proposedAt == request.time
         && acceptsReplacement(orderId, key)
-        && existsAfter(/databases/$(database)/documents/orders/$(orderId)/productPhotos/$("REPLACEMENT_" + key));
+        && existsAfter(/databases/$(database)/documents/orders/$(orderId)/productPhotos/$("REPLACEMENT_" + key))
+        && hasReplacementEvent(orderId, key);
       allow update: if substitutionRequester(orderId, "ACCEPTED")
         && !existsAfter(/databases/$(database)/documents/orderSettlements/$(orderId))
         && resource.data.response == "PENDING"
@@ -979,6 +981,22 @@ service cloud.firestore {
         && request.resource.data.response in ["ACCEPTED", "DECLINED"]
         && request.resource.data.respondedAt == request.time;
       allow delete: if false;
+    }
+
+    // A "Skip it" item the Commando confirms not to buy (#655), so the settlement does not charge
+    // it. Only for an item whose requester chose "Skip it" (no saved preference means "Ask me"),
+    // once, while the order is ACCEPTED and not settled. Nobody changes or deletes it.
+    match /orders/{orderId}/skippedItems/{key} {
+      allow get, list: if substitutionParticipant(orderId);
+      allow create: if substitutionShopper(orderId)
+        && !existsAfter(/databases/$(database)/documents/orderSettlements/$(orderId))
+        && request.resource.data.keys().hasAll(["productId", "skippedAt"])
+        && request.resource.data.keys().hasOnly(["productId", "skippedAt"])
+        && isOrderedProduct(orderId, request.resource.data.productId)
+        && key == substitutionItemKey(request.resource.data.productId)
+        && request.resource.data.skippedAt == request.time
+        && get(/databases/$(database)/documents/orders/$(orderId)/substitutionPreferences/$(key)).data.preference == "SKIP";
+      allow update, delete: if false;
     }
 
     // Every event and its order transition must commit together; neither side can be forged alone.
@@ -997,6 +1015,32 @@ service cloud.firestore {
         && hasOrderEvent(orderId, "ORDER_CANCELLED", order.requesterId)
         && event.data.orderId == orderId && event.data.type == "ORDER_CANCELLED"
         && event.data.recipientId == owner && event.data.occurredAt == request.time;
+    }
+
+    // The requester's REPLACEMENT_PROPOSED event of item [key], written with its proposal (#656).
+    function hasReplacementEvent(orderId, key) {
+      let event = getAfter(/databases/$(database)/documents/orderEvents/$(orderId + "_REPLACEMENT_PROPOSED_" + key));
+      return event != null && event.data.orderId == orderId
+        && event.data.type == "REPLACEMENT_PROPOSED"
+        && event.data.recipientId == substitutionOrder(orderId).requesterId
+        && event.data.occurredAt == request.time;
+    }
+
+    // One event per proposed item, {orderId}_REPLACEMENT_PROPOSED_{key}, only in the batch that
+    // creates the item's proposal, so it is never written alone, late or twice.
+    function validReplacementEvent(eventId, data) {
+      let marker = "_REPLACEMENT_PROPOSED_";
+      let parts = eventId.split(marker);
+      let key = parts[parts.size() - 1];
+      let proposal = /databases/$(database)/documents/orders/$(data.orderId)/replacementProposals/$(key);
+      return data.keys().hasAll(["orderId", "recipientId", "type", "occurredAt"])
+        && data.keys().hasOnly(["orderId", "recipientId", "type", "occurredAt"])
+        && data.orderId is string && data.orderId.matches('[^/]+')
+        && key.matches('[0-9a-f]{64}') && eventId == data.orderId + marker + key
+        && data.occurredAt == request.time
+        && substitutionShopper(data.orderId)
+        && data.recipientId == substitutionOrder(data.orderId).requesterId
+        && existsAfter(proposal) && !exists(proposal);
     }
 
     function validOrderEvent(eventId, data) {
@@ -1044,7 +1088,10 @@ service cloud.firestore {
 
     match /orderEvents/{eventId} {
       allow read: if isAuthenticated() && resource.data.recipientId == request.auth.uid;
-      allow create: if isCampusVerified() && validOrderEvent(eventId, request.resource.data);
+      allow create: if isCampusVerified()
+        && (request.resource.data.type == "REPLACEMENT_PROPOSED"
+          ? validReplacementEvent(eventId, request.resource.data)
+          : validOrderEvent(eventId, request.resource.data));
       allow update, delete: if false;
     }
 

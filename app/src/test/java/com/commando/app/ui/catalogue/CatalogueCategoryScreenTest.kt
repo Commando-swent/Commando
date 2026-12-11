@@ -17,12 +17,12 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.ProductResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.Product
 import com.commando.app.model.Trip
 import com.commando.app.ui.orders.OrderDraftState
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -43,8 +43,8 @@ class CatalogueCategoryScreenTest {
   private val apple = Product("migros:2", "migros", "Apples", 300, category = fruit)
   private val card = Product("migros:3", "migros", "Birthday card", 490, category = OTHER_CATEGORY)
   private val products =
-      StubProductRepository(ProductResult.Success(listOf(milk, apple, card))).apply {
-        categories = ProductResult.Success(listOf(OTHER_CATEGORY, dairy, "Rayon inconnu", fruit))
+      StubProductRepository(RepositoryResult.Success(listOf(milk, apple, card))).apply {
+        categories = RepositoryResult.Success(listOf(OTHER_CATEGORY, dairy, "Rayon inconnu", fruit))
       }
   private lateinit var viewModel: CatalogueViewModel
 
@@ -57,9 +57,7 @@ class CatalogueCategoryScreenTest {
             OrderDraftState(trip.id),
             searchDebounceMillis = 0,
         )
-    compose.setContent {
-      SampleAppTheme { CatalogueRoute(viewModel, onBack = {}, onContinue = {}) }
-    }
+    compose.setContent { CommandoTheme { CatalogueRoute(viewModel, onBack = {}, onContinue = {}) } }
     compose.waitForIdle()
   }
 
@@ -89,7 +87,8 @@ class CatalogueCategoryScreenTest {
 
   @Test
   fun unknownDepartmentsFollowKnownOnesInLocalizedAlphabeticalOrder() {
-    products.categories = ProductResult.Success(listOf("Zebra", fruit, "Aardvark", OTHER_CATEGORY))
+    products.categories =
+        RepositoryResult.Success(listOf("Zebra", fruit, "Aardvark", OTHER_CATEGORY))
     show()
     fun left(category: String) =
         compose
@@ -105,7 +104,7 @@ class CatalogueCategoryScreenTest {
   @Test
   fun categoryAndSearchHeadingsIndicateThatMoreMatchingProductsExist() {
     products.result =
-        ProductResult.Success(
+        RepositoryResult.Success(
             List(61) { Product("migros:$it", "migros", "Fruit $it", 100, category = fruit) }
         )
     show()
@@ -149,7 +148,7 @@ class CatalogueCategoryScreenTest {
 
   @Test
   fun theChipRowScrollsToTheSelectedCategory() {
-    products.categories = ProductResult.Success(ALL_DEPARTMENTS + OTHER_CATEGORY)
+    products.categories = RepositoryResult.Success(ALL_DEPARTMENTS + OTHER_CATEGORY)
     show()
     compose.onNodeWithTag(CatalogueTestTags.category(OTHER_CATEGORY)).assertIsNotDisplayed()
 
@@ -218,11 +217,11 @@ class CatalogueCategoryFrenchScreenTest {
     val dairy = "Produits laitiers, œufs & plats préparés frais"
     val products =
         StubProductRepository(
-                ProductResult.Success(
+                RepositoryResult.Success(
                     listOf(Product("coop:1", "coop", "Lait", 180, category = dairy))
                 )
             )
-            .apply { categories = ProductResult.Success(listOf(dairy, OTHER_CATEGORY)) }
+            .apply { categories = RepositoryResult.Success(listOf(dairy, OTHER_CATEGORY)) }
     val trip = catalogueTrip("trip-coop", "Coop Lausanne")
     val viewModel =
         CatalogueViewModel(
@@ -232,9 +231,7 @@ class CatalogueCategoryFrenchScreenTest {
             OrderDraftState(trip.id),
             searchDebounceMillis = 0,
         )
-    compose.setContent {
-      SampleAppTheme { CatalogueRoute(viewModel, onBack = {}, onContinue = {}) }
-    }
+    compose.setContent { CommandoTheme { CatalogueRoute(viewModel, onBack = {}, onContinue = {}) } }
 
     compose.onNodeWithTag(CatalogueTestTags.CATEGORY_ALL).assertTextContains("Tout")
     compose.onNodeWithTag(CatalogueTestTags.category(dairy)).assertTextContains("Laitages & œufs")

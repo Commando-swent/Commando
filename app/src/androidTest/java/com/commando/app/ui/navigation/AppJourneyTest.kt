@@ -10,13 +10,13 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
 import com.commando.app.data.repository.*
-import com.commando.app.data.repository.CommandoPositionRepository
-import com.commando.app.data.repository.FakeCommandoPositionRepository
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.FakeRatingRepository
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.ProductRepository
-import com.commando.app.data.repository.ProductResult
+import com.commando.app.data.repository.catalogue.ProductRepository
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.location.CommandoPositionRepository
+import com.commando.app.data.repository.location.FakeCommandoPositionRepository
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.ratings.FakeRatingRepository
+import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.*
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.auth.AuthTestTags
@@ -29,7 +29,7 @@ import com.commando.app.ui.orders.MyOrdersTestTags
 import com.commando.app.ui.orders.ReviewOrderTags
 import com.commando.app.ui.profile.ProfileEditTestTags
 import com.commando.app.ui.profile.ProfileTestTags
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import com.commando.app.ui.trips.AvailableTripsScreenTestTags
 import com.commando.app.ui.trips.CreateTripScreenTestTags
 import com.commando.app.ui.trips.MyTripsTestTags
@@ -70,7 +70,7 @@ class AppJourneyTest {
     val products =
         object : ProductRepository {
           override suspend fun getProducts(storeId: String, limit: Int) =
-              ProductResult.Success(listOf(oat).filter { it.storeId == storeId }.take(limit))
+              RepositoryResult.Success(listOf(oat).filter { it.storeId == storeId }.take(limit))
 
           override suspend fun searchProducts(
               storeId: String,
@@ -78,19 +78,22 @@ class AppJourneyTest {
               cursor: String?,
               limit: Int,
               category: String?,
-          ) = ProductResult.Success(ProductPage(listOf(oat).filter { it.storeId == storeId }, null))
+          ) =
+              RepositoryResult.Success(
+                  ProductPage(listOf(oat).filter { it.storeId == storeId }, null)
+              )
 
           override suspend fun getFavouriteProducts(storeId: String) =
-              ProductResult.Success(FavouriteProducts(emptyList(), emptyList()))
+              RepositoryResult.Success(FavouriteProducts(emptyList(), emptyList()))
 
           override suspend fun getCategories(storeId: String) =
-              ProductResult.Success(emptyList<String>())
+              RepositoryResult.Success(emptyList<String>())
 
           override suspend fun setFavourite(
               storeId: String,
               productId: String,
               favourite: Boolean,
-          ) = ProductResult.Success(Unit)
+          ) = RepositoryResult.Success(Unit)
         }
     val google =
         object : GoogleCredentialClient {
@@ -99,7 +102,7 @@ class AppJourneyTest {
           override suspend fun clearSession() {}
         }
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         CommandoApp(
             auth,
             trips,

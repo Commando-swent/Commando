@@ -14,13 +14,12 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.commando.app.R
-import com.commando.app.data.repository.PayoutSetupStatus
+import com.commando.app.data.repository.payments.PayoutSetupStatus
 
 /** Shows provider-confirmed payout progress and delegates browser/navigation actions. */
 @Composable
@@ -50,22 +49,16 @@ internal fun PayoutOnboardingScreen(
     if (action != null) {
       Button(
           onClick = {
-            when {
-              state.unavailable || state.status == PayoutSetupStatus.VerificationPending ->
-                  onRefresh()
-              state.status == PayoutSetupStatus.Ready -> onBack()
-              else -> onContinue()
+            if (state.unavailable || state.status == PayoutSetupStatus.VerificationPending) {
+              onRefresh()
+            } else {
+              onContinue()
             }
           },
           enabled = !state.busy,
           modifier = Modifier.fillMaxWidth().padding(top = 28.dp).heightIn(min = 52.dp),
       ) {
         Text(stringResource(action))
-      }
-    }
-    if (state.status != PayoutSetupStatus.Ready || state.unavailable) {
-      TextButton(onClick = onBack, modifier = Modifier.padding(top = 4.dp)) {
-        Text(stringResource(R.string.payouts_back_to_profile))
       }
     }
   }
@@ -105,7 +98,7 @@ private data class PayoutStatusContent(
     @param:StringRes val label: Int,
     @param:StringRes val title: Int,
     @param:StringRes val description: Int,
-    @param:StringRes val action: Int,
+    @param:StringRes val action: Int?,
 ) {
   companion object {
     fun forStatus(status: PayoutSetupStatus): PayoutStatusContent =
@@ -136,7 +129,7 @@ private data class PayoutStatusContent(
                   R.string.payouts_ready,
                   R.string.payouts_active,
                   R.string.payouts_ready_body,
-                  R.string.payouts_back_to_profile,
+                  null,
               )
         }
   }

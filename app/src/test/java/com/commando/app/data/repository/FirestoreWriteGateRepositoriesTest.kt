@@ -2,6 +2,15 @@ package com.commando.app.data.repository
 
 // AI assistance: Claude Code (#542).
 import com.commando.app.data.cache.FirestoreWriteGate
+import com.commando.app.data.repository.catalogue.FirebaseProductFirestoreDataSource
+import com.commando.app.data.repository.catalogue.ProductError
+import com.commando.app.data.repository.catalogue.ProductRepositoryFirestore
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.location.CommandoPositionRepositoryFirestore
+import com.commando.app.data.repository.orders.FirebaseOrderFirestoreDataSource
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.toOrderError
+import com.commando.app.data.repository.profile.PublicProfileRepositoryFirestore
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.CollectionReference
@@ -88,7 +97,7 @@ class FirestoreWriteGateRepositoriesTest {
         ProductRepositoryFirestore(FirebaseProductFirestoreDataSource(firestore, frozen)) { "a" }
     for (favourite in listOf(true, false)) {
       assertEquals(
-          ProductResult.Error(ProductError.PermissionDenied),
+          RepositoryResult.Error(ProductError.PermissionDenied),
           products.setFavourite("migros", "migros:1", favourite),
       )
     }
@@ -100,8 +109,8 @@ class FirestoreWriteGateRepositoriesTest {
   fun openFavouriteWrites() = runTest {
     val products =
         ProductRepositoryFirestore(FirebaseProductFirestoreDataSource(firestore, open)) { "a" }
-    assertEquals(ProductResult.Success(Unit), products.setFavourite("migros", "migros:1", true))
-    assertEquals(ProductResult.Success(Unit), products.setFavourite("migros", "migros:1", false))
+    assertEquals(RepositoryResult.Success(Unit), products.setFavourite("migros", "migros:1", true))
+    assertEquals(RepositoryResult.Success(Unit), products.setFavourite("migros", "migros:1", false))
     verify(exactly = 1) { document.set(any()) }
     verify(exactly = 1) { document.delete() }
   }

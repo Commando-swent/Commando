@@ -1,12 +1,13 @@
 package com.commando.app.ui.orders
 
 import com.commando.app.MainDispatcherRule
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.PaymentError
-import com.commando.app.data.repository.PaymentRepository
-import com.commando.app.data.repository.PaymentResult
-import com.commando.app.data.repository.ProviderCheckout
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.payments.PaymentError
+import com.commando.app.data.repository.payments.PaymentRepository
+import com.commando.app.data.repository.payments.PaymentResult
+import com.commando.app.data.repository.payments.ProviderCheckout
+import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.FinalSettlement
 import com.commando.app.model.PaymentStatus
 import com.commando.app.model.Refund
@@ -40,7 +41,7 @@ class SettlementRefreshTest {
   private val trip = OrderPaymentFixture.trip
   private var user: String? = order.requesterId
   private var reads = 0
-  private var recovery: suspend () -> PaymentResult<Refund?> = { PaymentResult.Success(null) }
+  private var recovery: suspend () -> PaymentResult<Refund?> = { RepositoryResult.Success(null) }
   private var paid =
       OrderPaymentFixture.payment(PaymentStatus.CONFIRMED)
           .copy(provider = "stripe", settlement = FinalSettlement(700, 0, RefundStatus.UNCERTAIN))
@@ -51,7 +52,7 @@ class SettlementRefreshTest {
 
   init {
     every { (repo as ProviderCheckout).changes(any()) } returns emptyFlow()
-    coEvery { repo.getPayment(any()) } answers { PaymentResult.Success(paid).also { reads++ } }
+    coEvery { repo.getPayment(any()) } answers { RepositoryResult.Success(paid).also { reads++ } }
     coEvery { repo.getRefund(any()) } coAnswers { recovery() }
   }
 
@@ -105,13 +106,13 @@ class SettlementRefreshTest {
     advanceUntilIdle()
     assertEquals(RefundUiState.Loading, (model.uiState.value as OrderDetailsUiState.Content).refund)
     val before = reads
-    recovery = { PaymentResult.Error(PaymentError.UNKNOWN) }
+    recovery = { RepositoryResult.Error(PaymentError.UNKNOWN) }
     model.refreshOrderAndPayment()
     advanceUntilIdle()
     assertEquals(before, reads)
     assertTrue(cancelled.isCompleted)
     assertEquals(RefundUiState.Hidden, (model.uiState.value as OrderDetailsUiState.Content).refund)
-    assertEquals(PaymentResult.Success(paid), paymentState(model))
+    assertEquals(RepositoryResult.Success(paid), paymentState(model))
     assertEquals(
         PaymentError.UNKNOWN,
         (model.uiState.value as OrderDetailsUiState.Content).paymentRefreshError,
@@ -119,12 +120,12 @@ class SettlementRefreshTest {
     assertFalse((model.uiState.value as OrderDetailsUiState.Content).canMarkReadyForHandoff)
     recovery = {
       paid = paid.copy(settlement = FinalSettlement(700, 140, RefundStatus.CONFIRMED))
-      PaymentResult.Success(null)
+      RepositoryResult.Success(null)
     }
     model.refreshOrderAndPayment()
     advanceUntilIdle()
     assertEquals(before + 1, reads)
-    assertEquals(PaymentResult.Success(paid), paymentState(model))
+    assertEquals(RepositoryResult.Success(paid), paymentState(model))
     assertNull((model.uiState.value as OrderDetailsUiState.Content).paymentRefreshError)
     assertTrue((model.uiState.value as OrderDetailsUiState.Content).deadlinePassed)
     assertTrue((model.uiState.value as OrderDetailsUiState.Content).canMarkReadyForHandoff)
@@ -137,7 +138,7 @@ class SettlementRefreshTest {
     var recoveries = 0
     recovery = {
       recoveries++
-      PaymentResult.Success(null)
+      RepositoryResult.Success(null)
     }
     paid = paid.copy(settlement = FinalSettlement(700, 140, RefundStatus.CONFIRMED))
     repeat(2) {
@@ -145,13 +146,13 @@ class SettlementRefreshTest {
       advanceUntilIdle()
     }
     assertEquals(1, recoveries)
-    assertEquals(PaymentResult.Success(paid), paymentState(vm))
+    assertEquals(RepositoryResult.Success(paid), paymentState(vm))
   }
 
   @Test
   fun definitiveRecoveryFailureDoesNotReadOrConfirmThePayment() = runTest {
-    val vm = refresh { PaymentResult.Error(PaymentError.PERMISSION_DENIED) }
-    assertEquals(PaymentResult.Success(paid), paymentState(vm))
+    val vm = refresh { RepositoryResult.Error(PaymentError.PERMISSION_DENIED) }
+    assertEquals(RepositoryResult.Success(paid), paymentState(vm))
     assertEquals(
         PaymentError.PERMISSION_DENIED,
         (vm.uiState.value as OrderDetailsUiState.Content).paymentRefreshError,
@@ -161,7 +162,7 @@ class SettlementRefreshTest {
   @Test
   fun transportFailureIsUnavailableInsteadOfAConfirmedRefund() = runTest {
     val vm = refresh { throw IOException("Disconnected") }
-    assertEquals(PaymentResult.Success(paid), paymentState(vm))
+    assertEquals(RepositoryResult.Success(paid), paymentState(vm))
     assertEquals(
         PaymentError.UNKNOWN,
         (vm.uiState.value as OrderDetailsUiState.Content).paymentRefreshError,
@@ -175,13 +176,13 @@ class SettlementRefreshTest {
     recovery = {
       recoveries++
       paid = paid.copy(settlement = FinalSettlement(700, 140, RefundStatus.CONFIRMED))
-      PaymentResult.Success(null)
+      RepositoryResult.Success(null)
     }
     vm.refreshProviderPayment()
     advanceUntilIdle()
     assertEquals(1, recoveries)
     assertEquals(2, reads)
-    assertEquals(PaymentResult.Success(paid), paymentState(vm))
+    assertEquals(RepositoryResult.Success(paid), paymentState(vm))
     assertNull((vm.uiState.value as OrderDetailsUiState.Content).paymentRefreshError)
   }
 
@@ -189,15 +190,15 @@ class SettlementRefreshTest {
   fun failedPaymentReadAfterRecoveryRetainsTheSettlementForTheNextRetry() = runTest {
     val vm = loaded()
     clearMocks(repo, answers = false)
-    coEvery { repo.getPayment(any()) } returns PaymentResult.Error(PaymentError.UNKNOWN)
+    coEvery { repo.getPayment(any()) } returns RepositoryResult.Error(PaymentError.UNKNOWN)
     vm.refreshProviderPayment()
     advanceUntilIdle()
-    assertEquals(PaymentResult.Success(paid), paymentState(vm))
+    assertEquals(RepositoryResult.Success(paid), paymentState(vm))
     assertEquals(
         PaymentError.UNKNOWN,
         (vm.uiState.value as OrderDetailsUiState.Content).paymentRefreshError,
     )
-    coEvery { repo.getPayment(any()) } answers { PaymentResult.Success(paid) }
+    coEvery { repo.getPayment(any()) } answers { RepositoryResult.Success(paid) }
     coVerify(exactly = 1) { repo.getRefund(order.id) }
     vm.refreshProviderPayment()
     advanceUntilIdle()
@@ -207,7 +208,7 @@ class SettlementRefreshTest {
 
   private fun TestScope.assertOwnerActionsBlocked(model: OrderDetailsViewModel) {
     val retained = model.uiState.value as OrderDetailsUiState.Content
-    assertEquals(PaymentResult.Success(paid), retained.payment)
+    assertEquals(RepositoryResult.Success(paid), retained.payment)
     assertFalse(retained.canMarkReadyForHandoff)
     assertFalse(retained.canCancelAccepted)
     val before = reads
@@ -226,12 +227,12 @@ class SettlementRefreshTest {
     assertTrue((vm.uiState.value as OrderDetailsUiState.Content).canMarkReadyForHandoff)
     assertTrue((vm.uiState.value as OrderDetailsUiState.Content).canCancelAccepted)
     for (error in listOf(PaymentError.PERMISSION_DENIED, PaymentError.INVALID_DATA)) {
-      recovery = { PaymentResult.Error(error) }
+      recovery = { RepositoryResult.Error(error) }
       vm.refreshProviderPayment()
       advanceUntilIdle()
       assertOwnerActionsBlocked(vm)
     }
-    recovery = { PaymentResult.Success(null) }
+    recovery = { RepositoryResult.Success(null) }
     vm.refreshProviderPayment()
     advanceUntilIdle()
     val verified = vm.uiState.value as OrderDetailsUiState.Content
@@ -245,7 +246,7 @@ class SettlementRefreshTest {
     user = trip.ownerId
     val vm = loaded()
     for (error in listOf(PaymentError.PERMISSION_DENIED, PaymentError.INVALID_DATA)) {
-      coEvery { repo.getPayment(any()) } returns PaymentResult.Error(error)
+      coEvery { repo.getPayment(any()) } returns RepositoryResult.Error(error)
       vm.refreshProviderPayment()
       advanceUntilIdle()
       assertOwnerActionsBlocked(vm)
@@ -256,7 +257,7 @@ class SettlementRefreshTest {
   fun accountChangeDuringRecoveryCannotReadTheOldPayment() = runTest {
     val vm = refresh {
       user = "other"
-      PaymentResult.Success(null)
+      RepositoryResult.Success(null)
     }
     assertEquals(OrderDetailsUiState.SessionEnded, vm.uiState.value)
   }
@@ -264,6 +265,6 @@ class SettlementRefreshTest {
   @Test
   fun cancelledRecoveryDoesNotPublishAnErrorOrReadAgain() = runTest {
     val vm = refresh { throw CancellationException() }
-    assertEquals(PaymentResult.Success(paid), paymentState(vm))
+    assertEquals(RepositoryResult.Success(paid), paymentState(vm))
   }
 }

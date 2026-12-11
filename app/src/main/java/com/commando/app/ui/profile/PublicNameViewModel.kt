@@ -3,8 +3,8 @@ package com.commando.app.ui.profile
 // AI assistance: OpenAI Codex.
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.commando.app.data.repository.PublicProfileRepository
-import com.commando.app.data.repository.isValidPublicName
+import com.commando.app.data.repository.profile.PublicProfileRepository
+import com.commando.app.data.repository.profile.isValidPublicName
 import com.commando.app.ui.session.SessionGuard
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart

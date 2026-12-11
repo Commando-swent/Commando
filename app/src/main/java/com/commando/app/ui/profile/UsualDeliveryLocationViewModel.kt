@@ -3,8 +3,8 @@ package com.commando.app.ui.profile
 // AI assistance: Claude Code (#546); OpenAI Codex (review fixes).
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.commando.app.data.repository.TripResult
-import com.commando.app.data.repository.UsualDeliveryLocationRepository
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.profile.UsualDeliveryLocationRepository
 import com.commando.app.model.Location
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,7 +32,7 @@ class UsualDeliveryLocationViewModel(private val repository: UsualDeliveryLocati
     viewModelScope.launch {
       val result = repository.get()
       // A late load establishes the rollback value, but cannot replace a successful save.
-      if (result is TripResult.Success && savedRevision == 0L) {
+      if (result is RepositoryResult.Success && savedRevision == 0L) {
         savedLocation = result.data
         if (revision == 0L || mutableState.value.saveFailed)
             mutableState.value = mutableState.value.copy(location = savedLocation)
@@ -50,11 +50,11 @@ class UsualDeliveryLocationViewModel(private val repository: UsualDeliveryLocati
     mutableState.value = UsualDeliveryLocationUiState(location)
     saving = viewModelScope.launch {
       val result = repository.set(location)
-      if (result is TripResult.Success && request > savedRevision) {
+      if (result is RepositoryResult.Success && request > savedRevision) {
         savedRevision = request
         savedLocation = location
       }
-      if (request == revision && result !is TripResult.Success)
+      if (request == revision && result !is RepositoryResult.Success)
           mutableState.value = UsualDeliveryLocationUiState(savedLocation, saveFailed = true)
     }
   }

@@ -136,6 +136,7 @@ internal fun MapDiscoveryHeader(
     modifier: Modifier = Modifier,
     tracking: Boolean = false,
     @StringRes titleRes: Int? = null,
+    showRefresh: Boolean = true,
 ) {
   MapFloatingSurface(
       modifier.testTag(TripMapTestTags.HEADER),
@@ -188,21 +189,20 @@ internal fun MapDiscoveryHeader(
                     else androidx.compose.ui.graphics.Color.Unspecified,
             )
           }
-          Box(
-              Modifier.size(40.dp, 34.dp)
-                  .clickable(enabled = refreshEnabled, role = Role.Button, onClick = onRefresh)
-                  .testTag(TripMapTestTags.REFRESH)
-                  .background(
-                      MaterialTheme.colorScheme.secondaryContainer,
-                      RoundedCornerShape(17.dp),
+          if (showRefresh) {
+            IconButton(
+                onClick = onRefresh,
+                enabled = refreshEnabled,
+                modifier = Modifier.size(40.dp, 34.dp).testTag(TripMapTestTags.REFRESH),
+            ) {
+              Icon(
+                  painterResource(R.drawable.ic_map_refresh),
+                  stringResource(
+                      if (tracking) R.string.order_tracking_refresh else R.string.trip_map_refresh,
                   ),
-              contentAlignment = Alignment.Center,
-          ) {
-            Image(
-                painterResource(R.drawable.map_view),
-                stringResource(R.string.trip_map_refresh_map),
-                Modifier.size(20.dp),
-            )
+                  Modifier.size(20.dp),
+              )
+            }
           }
         }
       }

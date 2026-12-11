@@ -9,4 +9,5 @@
     <string name="home_publish_another_trip">Publish another trip</string>
     <string name="home_trip_loading">Loading your current trip…</string>
     <string name="home_trip_error">Unable to load your current trip. Please try again.</string>
+    <string name="home_current_order">Current order</string>
 </resources>

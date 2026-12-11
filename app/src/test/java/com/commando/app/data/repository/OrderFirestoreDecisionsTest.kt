@@ -1,6 +1,21 @@
 package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex (#325).
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.common.field
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderFirestoreDocument
+import com.commando.app.data.repository.orders.canTransition
+import com.commando.app.data.repository.orders.editResult
+import com.commando.app.data.repository.orders.firestoreFields
+import com.commando.app.data.repository.orders.hasEditConflict
+import com.commando.app.data.repository.orders.isEditableOrderTrip
+import com.commando.app.data.repository.orders.nextEditRevision
+import com.commando.app.data.repository.orders.revisionOrNull
+import com.commando.app.data.repository.orders.staleRevision
+import com.commando.app.data.repository.orders.toOrderError
+import com.commando.app.data.repository.orders.transitionResult
+import com.commando.app.data.repository.payments.firestoreFields
 import com.commando.app.model.*
 import com.google.firebase.Timestamp
 import java.time.Instant
@@ -22,11 +37,14 @@ class OrderFirestoreDecisionsTest {
           now,
       )
   private val actions =
-      OwnerOrderTransition.entries.map { it.source to it.target } +
-          listOf(
-              OrderStatus.PENDING to OrderStatus.CANCELLED,
-              OrderStatus.READY_FOR_HANDOFF to OrderStatus.DELIVERED,
-          )
+      listOf(
+          OrderStatus.PENDING to OrderStatus.ACCEPTED,
+          OrderStatus.PENDING to OrderStatus.REJECTED,
+          OrderStatus.ACCEPTED to OrderStatus.READY_FOR_HANDOFF,
+          OrderStatus.ACCEPTED to OrderStatus.CANCELLED,
+          OrderStatus.PENDING to OrderStatus.CANCELLED,
+          OrderStatus.READY_FOR_HANDOFF to OrderStatus.DELIVERED,
+      )
 
   @Test
   fun allStatusesAndActionsPreserveWriteEligibilityIdempotenceAndPersistedConflicts() {
@@ -37,9 +55,9 @@ class OrderFirestoreDecisionsTest {
         val unchanged = status == from && (expected == null || expected == stored.revision)
         val result =
             when {
-              unchanged -> OrderResult.Error(OrderError.InvalidData)
-              status == target -> OrderResult.Success(stored)
-              else -> OrderResult.Error(OrderError.AlreadyDecided(stored))
+              unchanged -> RepositoryResult.Error(OrderError.InvalidData)
+              status == target -> RepositoryResult.Success(stored)
+              else -> RepositoryResult.Error(OrderError.AlreadyDecided(stored))
             }
         assertEquals(
             "$status -> $target @ $expected",
@@ -77,8 +95,8 @@ class OrderFirestoreDecisionsTest {
     for (status in OrderStatus.entries) for (revision in listOf(0, 1)) {
       val stored = order.copy(status = status, revision = revision)
       assertEquals(
-          if (status == OrderStatus.PENDING) OrderResult.Success(stored)
-          else OrderResult.Error(OrderError.AlreadyDecided(stored)),
+          if (status == OrderStatus.PENDING) RepositoryResult.Success(stored)
+          else RepositoryResult.Error(OrderError.AlreadyDecided(stored)),
           stored.editResult(draft, 0),
       )
       for (changed in
@@ -89,7 +107,7 @@ class OrderFirestoreDecisionsTest {
         val error =
             if (status != OrderStatus.PENDING || revision != 0) OrderError.AlreadyDecided(stored)
             else OrderError.InvalidData
-        assertEquals(OrderResult.Error(error), stored.editResult(changed, 0))
+        assertEquals(RepositoryResult.Error(error), stored.editResult(changed, 0))
       }
     }
   }
@@ -98,10 +116,10 @@ class OrderFirestoreDecisionsTest {
   fun identicalEditsAreReadOnlyAndChangedEditsAdvanceWithoutOverflow() {
     for (revision in listOf(0, 1, Int.MAX_VALUE)) {
       val stored = order.copy(revision = revision)
-      assertEquals(OrderResult.Success<Int?>(null), stored.nextEditRevision(draft))
+      assertEquals(RepositoryResult.Success<Int?>(null), stored.nextEditRevision(draft))
       val result =
-          if (revision == Int.MAX_VALUE) OrderResult.Error(OrderError.InvalidData)
-          else OrderResult.Success(revision + 1)
+          if (revision == Int.MAX_VALUE) RepositoryResult.Error(OrderError.InvalidData)
+          else RepositoryResult.Success(revision + 1)
       assertEquals(result, stored.nextEditRevision(draft.copy(commissionCents = 250)))
       assertEquals(
           result,

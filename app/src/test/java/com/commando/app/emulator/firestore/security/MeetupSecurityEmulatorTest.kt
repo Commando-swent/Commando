@@ -2,6 +2,11 @@ package com.commando.app.emulator.firestore.security
 
 // AI assistance: OpenAI Codex.
 import com.commando.app.data.repository.*
+import com.commando.app.data.repository.chat.OrderChatRepositoryFirestore
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepositoryFirestore
+import com.commando.app.data.repository.trips.TripRepositoryFirestore
 import com.commando.app.model.*
 import com.commando.app.model.MeetupResponse.ACCEPTED
 import com.commando.app.model.authentication.AuthRepositoryFirebase
@@ -31,20 +36,20 @@ class MeetupSecurityEmulatorTest {
       val trips = TripRepositoryFirestore(AuthRepositoryFirebase(owner.auth), owner.firestore)
       val location = Location("Migros EPFL", 46.52, 6.57)
       val tripInput = NewTrip(location, Instant.now().plusSeconds(3600), location)
-      val trip = (trips.publishTrip(tripInput) as TripResult.Success).data
+      val trip = (trips.publishTrip(tripInput) as RepositoryResult.Success).data
       val orders =
           OrderRepositoryFirestore({ requester.auth.currentUser?.uid }, requester.firestore)
       val draft = OrderDraft(trip.id, listOf(OrderItem("milk", "Milk", 220, 1)), 100)
-      val order = (orders.createOrder(draft) as OrderResult.Success).data
+      val order = (orders.createOrder(draft) as RepositoryResult.Success).data
       val ownerOrders = OrderRepositoryFirestore({ owner.auth.currentUser?.uid }, owner.firestore)
       ownerOrders.decideOrder(order.id, OrderDecision.ACCEPT, order.revision)
       fun chat(client: EmulatorClient) =
           OrderChatRepositoryFirestore({ client.auth.currentUser?.uid }, client.firestore)
       val at = Instant.ofEpochSecond(Instant.now().epochSecond + 7200, 123456789)
       val proposal = MeetupProposal("Library entrance", at)
-      val ok = OrderResult.Success(Unit)
+      val ok = RepositoryResult.Success(Unit)
       assertEquals(
-          OrderResult.Error(OrderError.NotAuthenticated),
+          RepositoryResult.Error(OrderError.NotAuthenticated),
           chat(signedOut).respondToMeetup(order.id, "meetup", ACCEPTED),
       )
       for ((id, message, response) in
@@ -54,18 +59,24 @@ class MeetupSecurityEmulatorTest {
               Triple(order.id, "meetup", MeetupResponse.PENDING),
           )) {
         assertEquals(
-            OrderResult.Error(OrderError.InvalidData),
+            RepositoryResult.Error(OrderError.InvalidData),
             chat(requester).respondToMeetup(id, message, response),
         )
       }
       assertEquals(
-          OrderResult.Error(OrderError.InvalidData),
+          RepositoryResult.Error(OrderError.InvalidData),
           chat(owner).proposeMeetup(order.id, "expired", proposal.copy(at = Instant.EPOCH)),
       )
       assertEquals(ok, chat(owner).proposeMeetup(order.id, "meetup", proposal))
-      assertTrue(chat(requester).proposeMeetup(order.id, "forged", proposal) is OrderResult.Error)
-      assertTrue(chat(owner).respondToMeetup(order.id, "meetup", ACCEPTED) is OrderResult.Error)
-      assertTrue(chat(outsider).respondToMeetup(order.id, "meetup", ACCEPTED) is OrderResult.Error)
+      assertTrue(
+          chat(requester).proposeMeetup(order.id, "forged", proposal) is RepositoryResult.Error
+      )
+      assertTrue(
+          chat(owner).respondToMeetup(order.id, "meetup", ACCEPTED) is RepositoryResult.Error
+      )
+      assertTrue(
+          chat(outsider).respondToMeetup(order.id, "meetup", ACCEPTED) is RepositoryResult.Error
+      )
       val ref =
           requester.firestore
               .collection("orders")
@@ -81,9 +92,9 @@ class MeetupSecurityEmulatorTest {
           listOf(ACCEPTED, MeetupResponse.DECLINED)
               .map { async { chat(requester).respondToMeetup(order.id, "meetup", it) } }
               .awaitAll()
-      assertEquals(1, outcomes.count { it is OrderResult.Success })
+      assertEquals(1, outcomes.count { it is RepositoryResult.Success })
       val history = chat(requester).observeChat(order.id).first()
-      val decided = (history as OrderResult.Success).data.messages.single().meetup!!
+      val decided = (history as RepositoryResult.Success).data.messages.single().meetup!!
       assertNotNull(decided.respondedAt)
       assertEquals(proposal.location, decided.location)
       assertEquals(proposal.at.truncatedTo(MICROS), decided.at)
@@ -116,22 +127,22 @@ class MeetupSecurityEmulatorTest {
             "corrupt",
             data + ("meetup" to invalid),
         )
-        assertTrue(chat(requester).observeChat(order.id).first() is OrderResult.Error)
+        assertTrue(chat(requester).observeChat(order.id).first() is RepositoryResult.Error)
         deleteDocumentAsOwner("orders/${order.id}/messages/corrupt")
       }
       assertEquals(ok, chat(owner).proposeMeetup(order.id, "pending", proposal))
       updateDocumentAsOwner("trips/${trip.id}", mapOf("status" to TripStatus.CANCELLED.name))
       assertEquals(
-          OrderResult.Error(OrderError.PermissionDenied),
+          RepositoryResult.Error(OrderError.PermissionDenied),
           chat(requester).respondToMeetup(order.id, "pending", ACCEPTED),
       )
       updateDocumentAsOwner("trips/${trip.id}", mapOf("status" to TripStatus.IN_PROGRESS.name))
       updateDocumentAsOwner("orders/${order.id}", mapOf("status" to OrderStatus.DELIVERED.name))
       assertEquals(
-          OrderResult.Error(OrderError.PermissionDenied),
+          RepositoryResult.Error(OrderError.PermissionDenied),
           chat(requester).respondToMeetup(order.id, "pending", ACCEPTED),
       )
-      assertTrue(chat(owner).proposeMeetup(order.id, "late", proposal) is OrderResult.Error)
+      assertTrue(chat(owner).proposeMeetup(order.id, "late", proposal) is RepositoryResult.Error)
       assertEquals(ok, chat(requester).respondToMeetup(order.id, "meetup", decided.response))
       assertEquals(
           decided.response.name,
@@ -146,7 +157,7 @@ class MeetupSecurityEmulatorTest {
       val repo =
           OrderChatRepositoryFirestore({ requester.auth.currentUser?.uid }, requester.firestore)
       assertEquals(
-          OrderResult.Error(OrderError.NotFound),
+          RepositoryResult.Error(OrderError.NotFound),
           repo.respondToMeetup(orderId, "missing", ACCEPTED),
       )
     }
@@ -158,7 +169,7 @@ class MeetupSecurityEmulatorTest {
       val repo =
           OrderChatRepositoryFirestore({ requester.auth.currentUser?.uid }, requester.firestore)
       assertEquals(
-          OrderResult.Error(OrderError.NotFound),
+          RepositoryResult.Error(OrderError.NotFound),
           repo.respondToMeetup("missing", "proposal", ACCEPTED),
       )
     }
@@ -174,10 +185,13 @@ class MeetupSecurityEmulatorTest {
       val expiredOwner =
           OrderChatRepositoryFirestore({ owner.auth.currentUser?.uid }, owner.firestore, clock)
       assertEquals(
-          OrderResult.Error(OrderError.InvalidData),
+          RepositoryResult.Error(OrderError.InvalidData),
           expiredOwner.proposeMeetup(orderId, "expired", proposal),
       )
-      assertEquals(OrderResult.Success(Unit), ownerRepo.proposeMeetup(orderId, "meeting", proposal))
+      assertEquals(
+          RepositoryResult.Success(Unit),
+          ownerRepo.proposeMeetup(orderId, "meeting", proposal),
+      )
       val requesterRepo =
           OrderChatRepositoryFirestore(
               { requester.auth.currentUser?.uid },
@@ -185,10 +199,10 @@ class MeetupSecurityEmulatorTest {
               clock,
           )
       assertEquals(
-          OrderResult.Error(OrderError.PermissionDenied),
+          RepositoryResult.Error(OrderError.PermissionDenied),
           requesterRepo.respondToMeetup(orderId, "meeting", ACCEPTED),
       )
-      val history = (ownerRepo.observeChat(orderId).first() as OrderResult.Success).data
+      val history = (ownerRepo.observeChat(orderId).first() as RepositoryResult.Success).data
       assertEquals(MeetupResponse.PENDING, history.messages.single().meetup!!.response)
     }
   }

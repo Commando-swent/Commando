@@ -1,12 +1,15 @@
 package com.commando.app.emulator.firestore.security
 
-// AI assistance: OpenAI Codex; cancellation preference case (#401): Claude Code.
+// AI assistance: OpenAI Codex; cancellation preference case (#401) and replacement proposal
+// case (#656): Claude Code.
 import com.commando.app.data.repository.*
-import com.commando.app.data.repository.NotificationFirestoreData as Schema
-import com.commando.app.data.repository.NotificationRepositoryFirestore
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.notificationUser
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.notifications.NotificationFirestoreData as Schema
+import com.commando.app.data.repository.notifications.NotificationRepositoryFirestore
+import com.commando.app.data.repository.notifications.notificationUser
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.orders.documentKey
 import com.commando.app.emulator.auth.FirebaseAuthEmulator.runTest
 import com.commando.app.model.*
 import com.commando.app.model.NotificationEventType.*
@@ -91,7 +94,7 @@ class NotificationFirestoreSecurityRulesEmulatorTest {
       successful(repo(client).updatePreferences(true, true))
       assertEquals(listOf(OrderNotification(existing)), inbox(client))
       assertEquals(
-          OrderResult.Error(OrderError.NotFound),
+          RepositoryResult.Error(OrderError.NotFound),
           repo(client).markAsRead(muted.first().id),
       )
       val next = seed(client)
@@ -200,8 +203,8 @@ class NotificationFirestoreSecurityRulesEmulatorTest {
         assertPermissionDenied { settings.set(invalid).await() }
       }
       assertEquals(NotificationPreferences(), successful(repo(client).getPreferences()))
-      assertEquals(OrderResult.Error(OrderError.InvalidData), repo(client).markAsRead("a/b"))
-      assertEquals(OrderResult.Error(OrderError.NotFound), repo(client).markAsRead("missing"))
+      assertEquals(RepositoryResult.Error(OrderError.InvalidData), repo(client).markAsRead("a/b"))
+      assertEquals(RepositoryResult.Error(OrderError.NotFound), repo(client).markAsRead("missing"))
     }
   }
 
@@ -212,7 +215,7 @@ class NotificationFirestoreSecurityRulesEmulatorTest {
       val stale = NotificationRepositoryFirestore({ uid }, client.firestore)
       client.auth.signOut()
       client.auth.signInAnonymously().await()
-      val denied = OrderResult.Error(OrderError.NotAuthenticated)
+      val denied = RepositoryResult.Error(OrderError.NotAuthenticated)
       assertEquals(denied, stale.getNotifications())
       assertEquals(denied, stale.getPreferences())
       assertEquals(denied, stale.markAsRead("missing"))
@@ -242,7 +245,8 @@ class NotificationFirestoreSecurityRulesEmulatorTest {
                     ORDER_EXPIRED +
                     ORDER_FINAL_AMOUNT +
                     ORDER_PARTIAL_REFUND +
-                    PAYOUT_SENT,
+                    PAYOUT_SENT +
+                    REPLACEMENT_PROPOSED,
             NotificationPreferences(true, false) to setOf(ORDER_PLACED),
         )) {
       withClients("recipient" to true) { (client) ->
@@ -308,7 +312,7 @@ class NotificationFirestoreSecurityRulesEmulatorTest {
         resume.countDown()
       }
       val expected = listOf(OrderNotification(event, true))
-      assertEquals(OrderResult.Success(expected), pending.await())
+      assertEquals(RepositoryResult.Success(expected), pending.await())
       assertTrue("Firestore must retry the conflicted transaction", attempts.get() >= 2)
       assertEquals(expected, inbox(first))
       assertEquals(1, entries(second).get(Source.SERVER).await().size())
@@ -329,6 +333,7 @@ class NotificationFirestoreSecurityRulesEmulatorTest {
             type,
             time.toInstant(),
             additional,
+            documentKey(UUID.randomUUID().toString()).takeIf { type == REPLACEMENT_PROPOSED },
         )
     createDocumentAsOwner(Schema.EVENTS, event.id, Schema.eventData(event))
     return event
@@ -343,8 +348,8 @@ class NotificationFirestoreSecurityRulesEmulatorTest {
   private suspend fun inbox(client: EmulatorClient) = successful(repo(client).getNotifications())
 
   private fun <T> successful(result: OrderResult<T>): T {
-    assertTrue("Unexpected result: $result", result is OrderResult.Success)
-    return (result as OrderResult.Success).data
+    assertTrue("Unexpected result: $result", result is RepositoryResult.Success)
+    return (result as RepositoryResult.Success).data
   }
 }
 

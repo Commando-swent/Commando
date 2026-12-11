@@ -41,7 +41,7 @@ class SessionCache(private val currentUserId: () -> String?) {
 
   /** The last confirmed value for [key], or null if none or the session has ended. */
   @Suppress("UNCHECKED_CAST") // Safe: a key's type is part of its identity.
-  fun <T> get(key: Key<T>): Confirmed<T>? =
+  operator fun <T> get(key: Key<T>): Confirmed<T>? =
       synchronized(lock) { if (isActive()) entries[key] as Confirmed<T>? else null }
 
   /**

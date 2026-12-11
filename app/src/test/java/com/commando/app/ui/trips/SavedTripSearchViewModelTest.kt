@@ -3,10 +3,11 @@ package com.commando.app.ui.trips
 // AI assistance: Claude Code.
 import androidx.test.core.app.ApplicationProvider
 import com.commando.app.MainDispatcherRule
-import com.commando.app.data.repository.SavedTripSearchRepository
-import com.commando.app.data.repository.SavedTripSearchRepositoryLocal
-import com.commando.app.data.repository.TripError
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.trips.SavedTripSearchRepository
+import com.commando.app.data.repository.trips.SavedTripSearchRepositoryLocal
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripResult
 import com.commando.app.model.DeparturePeriod
 import com.commando.app.model.SavedTripSearch
 import com.commando.app.model.StoreFilter
@@ -57,13 +58,13 @@ class SavedTripSearchViewModelTest {
     var error: TripError? = null
 
     override suspend fun getSavedSearches(): TripResult<List<SavedTripSearch>> =
-        error?.let { TripResult.Error(it) } ?: base.getSavedSearches()
+        error?.let { RepositoryResult.Error(it) } ?: base.getSavedSearches()
 
     override suspend fun saveSearch(
         name: String,
         criteria: TripSearchCriteria,
     ): TripResult<SavedTripSearch> =
-        error?.let { TripResult.Error(it) } ?: base.saveSearch(name, criteria)
+        error?.let { RepositoryResult.Error(it) } ?: base.saveSearch(name, criteria)
   }
 
   private fun SavedTripSearchViewModel.presets() =

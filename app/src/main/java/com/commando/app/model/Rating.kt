@@ -1,6 +1,7 @@
 package com.commando.app.model
 
 // AI assistance: OpenAI Codex.
+
 import java.time.Instant
 
 /** Maximum length of a nonblank rating comment, measured by [String.length]. */

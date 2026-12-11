@@ -60,25 +60,25 @@ import com.commando.app.data.cache.FirestoreCachePurger
 import com.commando.app.data.connectivity.AndroidConnectivityMonitor
 import com.commando.app.data.connectivity.ConnectivityMonitor
 import com.commando.app.data.location.DeviceLocationProvider
-import com.commando.app.data.repository.CommandoPositionRepository
-import com.commando.app.data.repository.DeliveryProgressRepository
-import com.commando.app.data.repository.HandoffDetailsRepository
-import com.commando.app.data.repository.NotificationRepository
-import com.commando.app.data.repository.OrderChatRepository
-import com.commando.app.data.repository.OrderChatRepositoryFirestore
-import com.commando.app.data.repository.OrderProblemRepository
-import com.commando.app.data.repository.OrderRepository
-import com.commando.app.data.repository.PaymentRepository
-import com.commando.app.data.repository.ProductRepository
-import com.commando.app.data.repository.ProfilePhotoRepository
-import com.commando.app.data.repository.PublicProfileRepository
-import com.commando.app.data.repository.RatingRepository
-import com.commando.app.data.repository.RatingRepositoryFirestore
-import com.commando.app.data.repository.ReceiptRepository
-import com.commando.app.data.repository.SavedTripSearchRepository
-import com.commando.app.data.repository.ShoppingChecklistRepository
-import com.commando.app.data.repository.SubstitutionRepository
-import com.commando.app.data.repository.TripRepository
+import com.commando.app.data.repository.catalogue.ProductRepository
+import com.commando.app.data.repository.chat.OrderChatRepository
+import com.commando.app.data.repository.chat.OrderChatRepositoryFirestore
+import com.commando.app.data.repository.location.CommandoPositionRepository
+import com.commando.app.data.repository.notifications.NotificationRepository
+import com.commando.app.data.repository.orders.DeliveryProgressRepository
+import com.commando.app.data.repository.orders.HandoffDetailsRepository
+import com.commando.app.data.repository.orders.OrderProblemRepository
+import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.orders.ReceiptRepository
+import com.commando.app.data.repository.orders.ShoppingChecklistRepository
+import com.commando.app.data.repository.orders.SubstitutionRepository
+import com.commando.app.data.repository.payments.PaymentRepository
+import com.commando.app.data.repository.profile.ProfilePhotoRepository
+import com.commando.app.data.repository.profile.PublicProfileRepository
+import com.commando.app.data.repository.ratings.RatingRepository
+import com.commando.app.data.repository.ratings.RatingRepositoryFirestore
+import com.commando.app.data.repository.trips.SavedTripSearchRepository
+import com.commando.app.data.repository.trips.TripRepository
 import com.commando.app.model.authentication.AuthException
 import com.commando.app.model.authentication.AuthRepository
 import com.commando.app.model.authentication.AuthRepositoryProvider
@@ -94,6 +94,7 @@ import com.commando.app.ui.home.HomeScreen
 import com.commando.app.ui.home.HomeTripUiState
 import com.commando.app.ui.home.HomeViewModel
 import com.commando.app.ui.map.PositionSharingCard
+import com.commando.app.ui.orders.MyOrdersViewModel
 import com.commando.app.ui.orders.OrderNegotiationIntegration
 import com.commando.app.ui.profile.AppLanguage
 import com.commando.app.ui.profile.ProfilePhotoSnackbarHost
@@ -326,6 +327,17 @@ private fun AuthenticatedApp(
 ) {
   val orders = session.orders
   val tripRepository = session.trips
+  val myOrders: MyOrdersViewModel = viewModel {
+    MyOrdersViewModel(
+        orders.repository,
+        tripRepository,
+        userId,
+        loadImmediately = false,
+        cache = session.cache,
+        online = connectivity.isOnline,
+        observeConnectivityAutomatically = false,
+    )
+  }
   val appViewModel: AppViewModel = viewModel()
   // Routes pass this monitor to the ViewModels that need it; it says nothing about the server.
   // Stops collecting in the background, so the monitor can release its system callback.
@@ -417,8 +429,17 @@ private fun AuthenticatedApp(
           onRetry = homeViewModel::refresh
           RefreshOnResume(homeViewModel, homeViewModel::refresh)
         }
+        val requester = appUiState.mode == AppMode.Requester
+        if (requester) RefreshMyOrdersWhileVisible(myOrders)
         HomeScreen(
             mode = appUiState.mode,
+            requesterOrders =
+                if (requester) {
+                  myOrders.uiState.collectAsStateWithLifecycle().value.forRequester(userId)
+                } else null,
+            onRetryOrders = myOrders::retry,
+            onViewOrder = navController::openOrderDetails,
+            onViewAllOrders = { navController.openScreen(CommandoScreens.MyOrders) },
             tripState = tripState,
             onRetry = onRetry,
             sharingControl = {
@@ -464,6 +485,7 @@ private fun AuthenticatedApp(
           navController = navController,
           session = session,
           userId = userId,
+          myOrders = myOrders,
           callbacks =
               OrdersRouteCallbacks(
                   ratingRepositoryFactory = ratingRepositoryFactory,

@@ -5,9 +5,10 @@ package com.commando.app.ui.trips
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.commando.app.data.repository.TripError
-import com.commando.app.data.repository.TripRepository
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripRepository
+import com.commando.app.data.repository.trips.TripResult
 import com.commando.app.model.DEFAULT_TRIP_DURATION
 import com.commando.app.model.Location
 import com.commando.app.model.NewTrip
@@ -170,13 +171,13 @@ class CreateTripViewModel(
           try {
             // A timeout may hide a server commit, so it is uncertain like an unknown failure.
             withTimeoutOrNull(publishTimeout) { repository.publishTrip(tripId, newTrip) }
-                ?: TripResult.Error(TripError.Unknown)
+                ?: RepositoryResult.Error(TripError.Unknown)
           } catch (cancelled: CancellationException) {
             // Rethrow only if this coroutine was cancelled; a repository timeout is a failure.
             currentCoroutineContext().ensureActive()
-            TripResult.Error(TripError.Unknown)
+            RepositoryResult.Error(TripError.Unknown)
           } catch (_: Exception) {
-            TripResult.Error(TripError.Unknown)
+            RepositoryResult.Error(TripError.Unknown)
           }
       onPublishResult(result)
     }
@@ -219,7 +220,7 @@ class CreateTripViewModel(
         } catch (_: Exception) {
           null
         }
-    val mine = (result as? TripResult.Success)?.data.orEmpty()
+    val mine = (result as? RepositoryResult.Success)?.data.orEmpty()
     return mine.any {
       // shortcut: a legacy trip without a return time is assumed to last the default duration.
       val end = it.returnAt ?: it.scheduledAt.plus(DEFAULT_TRIP_DURATION)
@@ -233,14 +234,15 @@ class CreateTripViewModel(
   private fun onPublishResult(result: TripResult<Trip>) {
     // Only a network or unknown failure may hide a server commit, so only those keep the ID.
     val uncertain =
-        result is TripResult.Error &&
+        result is RepositoryResult.Error &&
             (result.error == TripError.NetworkError || result.error == TripError.Unknown)
     if (!uncertain) pending = null
     val state = uiState.value.copy(isPublishing = false, hasUncertainPublication = pending != null)
     mutableState.value =
         when (result) {
-          is TripResult.Success -> state.copy(publishedTrip = result.data, canPublish = false)
-          is TripResult.Error -> validate(state.copy(publishError = result.error), clock.instant())
+          is RepositoryResult.Success -> state.copy(publishedTrip = result.data, canPublish = false)
+          is RepositoryResult.Error ->
+              validate(state.copy(publishError = result.error), clock.instant())
         }
   }
 

@@ -2,7 +2,7 @@ package com.commando.app.ui.navigation
 
 // AI assistance: OpenAI Codex; verified campus accounts (#529): Claude Code.
 import androidx.test.platform.app.InstrumentationRegistry
-import com.commando.app.data.repository.productSearchTerms
+import com.commando.app.data.repository.catalogue.productSearchTerms
 import com.commando.app.model.Order
 import com.commando.app.model.Product
 import com.commando.app.model.totalCents
@@ -18,6 +18,12 @@ import java.util.UUID
 import kotlinx.coroutines.tasks.await
 import org.json.JSONObject
 import org.junit.Assert.assertTrue
+
+/**
+ * Placeholder key, not a credential. The debug APK includes Firebase Instance ID, which rejects a
+ * callable Functions request unless the key matches Firebase's format: "A" and 38 more characters.
+ */
+private const val EMULATOR_API_KEY = "Afake-emulator-api-key-not-a-secret0000"
 
 /**
  * Isolated named client; all SDK calls target the explicitly supplied emulator, never production.
@@ -40,7 +46,7 @@ internal fun orderJourneyClient(
           FirebaseOptions.Builder()
               .setProjectId(ORDER_JOURNEY_PROJECT)
               .setApplicationId("1:123456789:android:orders-emulator")
-              .setApiKey("fake-api-key")
+              .setApiKey(EMULATOR_API_KEY)
               .build(),
           name,
       )

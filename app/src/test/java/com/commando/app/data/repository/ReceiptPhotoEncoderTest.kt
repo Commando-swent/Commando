@@ -9,6 +9,9 @@ import android.graphics.Paint
 import android.net.Uri
 import androidx.core.content.FileProvider
 import com.commando.app.FileProviderTestRule
+import com.commando.app.data.repository.common.PhotoEncoder
+import com.commando.app.data.repository.orders.ReceiptPhotoEncoder
+import com.commando.app.data.repository.ratings.context
 import com.commando.app.model.ProfilePhotoSource
 import java.io.File
 import kotlinx.coroutines.Dispatchers

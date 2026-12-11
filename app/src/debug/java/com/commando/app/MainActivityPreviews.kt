@@ -6,14 +6,14 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
-import com.commando.app.data.repository.TripError
+import com.commando.app.data.repository.trips.TripError
 import com.commando.app.model.*
 import com.commando.app.ui.home.HomeScreen
 import com.commando.app.ui.home.HomeTripUiState
 import com.commando.app.ui.navigation.AppMode
 import com.commando.app.ui.navigation.AppScaffold
 import com.commando.app.ui.navigation.CommandoScreens
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -35,7 +35,7 @@ private fun MainHomePreview(
     tripState: HomeTripUiState = HomeTripUiState.Empty,
 ) {
   var mode by rememberSaveable { mutableStateOf(initialMode) }
-  SampleAppTheme {
+  CommandoTheme {
     AppScaffold(
         currentScreen = CommandoScreens.Home,
         mode = mode,

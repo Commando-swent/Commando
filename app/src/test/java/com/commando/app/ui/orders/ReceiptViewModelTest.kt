@@ -2,9 +2,10 @@ package com.commando.app.ui.orders
 
 import android.graphics.Bitmap
 import com.commando.app.MainDispatcherRule
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.ReceiptRepository
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.orders.ReceiptRepository
 import com.commando.app.model.OrderStatus
 import com.commando.app.model.ProfilePhotoSource
 import java.io.ByteArrayOutputStream
@@ -52,9 +53,9 @@ class ReceiptViewModelTest {
       ByteArrayOutputStream()
           .also { source.bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
           .toByteArray()
-  private var load: suspend () -> OrderResult<ByteArray?> = { OrderResult.Success(null) }
+  private var load: suspend () -> OrderResult<ByteArray?> = { RepositoryResult.Success(null) }
   private var encode: suspend (ProfilePhotoSource) -> ByteArray = { photo }
-  private var write: suspend () -> OrderResult<Unit> = { OrderResult.Success(Unit) }
+  private var write: suspend () -> OrderResult<Unit> = { RepositoryResult.Success(Unit) }
   private val repository =
       object : ReceiptRepository {
         override suspend fun load(orderId: String): OrderResult<ByteArray?> {
@@ -123,7 +124,7 @@ class ReceiptViewModelTest {
     val gate = CompletableDeferred<Unit>()
     load = {
       gate.await()
-      OrderResult.Success(null)
+      RepositoryResult.Success(null)
     }
     val vm = model()
     runCurrent()
@@ -138,7 +139,7 @@ class ReceiptViewModelTest {
   fun endedIdentityCannotPublishAReadBeforeItsSessionEventArrives() = runTest {
     load = {
       user = "other"
-      OrderResult.Success(null)
+      RepositoryResult.Success(null)
     }
     val vm = model()
     advanceUntilIdle()
@@ -152,7 +153,7 @@ class ReceiptViewModelTest {
     advanceUntilIdle()
     write = {
       user = "other"
-      OrderResult.Success(Unit)
+      RepositoryResult.Success(Unit)
     }
     vm.save(requireNotNull(vm.beginPhotoSelection()), source)
     advanceUntilIdle()
@@ -197,7 +198,7 @@ class ReceiptViewModelTest {
   fun refusedUploadReportsFailureWithoutPublishingTheImage() = runTest {
     val vm = model()
     advanceUntilIdle()
-    write = { OrderResult.Error(OrderError.PermissionDenied) }
+    write = { RepositoryResult.Error(OrderError.PermissionDenied) }
     vm.save(requireNotNull(vm.beginPhotoSelection()), source)
     advanceUntilIdle()
     assertEquals(ReceiptFailure.Save(OrderError.PermissionDenied), vm.state.value.failure)
@@ -209,7 +210,7 @@ class ReceiptViewModelTest {
     val gate = CompletableDeferred<Unit>()
     write = {
       withContext(NonCancellable) { gate.await() }
-      OrderResult.Success(Unit)
+      RepositoryResult.Success(Unit)
     }
     val vm = model()
     advanceUntilIdle()
@@ -225,7 +226,7 @@ class ReceiptViewModelTest {
 
   @Test
   fun confirmedPhotoIsDecodedForTheParticipant() = runTest {
-    load = { OrderResult.Success(photo) }
+    load = { RepositoryResult.Success(photo) }
     val vm = model()
     advanceUntilIdle()
     assertNotNull(vm.state.value.image)
@@ -257,11 +258,11 @@ class ReceiptViewModelTest {
 
   @Test
   fun readFailureCanBeRefreshedWithoutUploading() = runTest {
-    load = { OrderResult.Error(OrderError.Unknown) }
+    load = { RepositoryResult.Error(OrderError.Unknown) }
     val vm = model()
     advanceUntilIdle()
     assertEquals(ReceiptFailure.Load(OrderError.Unknown), vm.state.value.failure)
-    load = { OrderResult.Success(null) }
+    load = { RepositoryResult.Success(null) }
     vm.refresh()
     advanceUntilIdle()
     assertFalse(vm.state.value.failed)
@@ -274,7 +275,7 @@ class ReceiptViewModelTest {
     val gate = CompletableDeferred<Unit>()
     write = {
       gate.await()
-      OrderResult.Success(Unit)
+      RepositoryResult.Success(Unit)
     }
     val vm = model()
     advanceUntilIdle()
@@ -327,7 +328,7 @@ class ReceiptViewModelTest {
     val gate = CompletableDeferred<Unit>()
     load = {
       withContext(NonCancellable) { gate.await() }
-      OrderResult.Success(photo)
+      RepositoryResult.Success(photo)
     }
     val vm = model()
     runCurrent()
@@ -410,7 +411,7 @@ class ReceiptViewModelTest {
 
   @Test
   fun malformedImageIsNotDisplayed() = runTest {
-    load = { OrderResult.Success(byteArrayOf(1, 2)) }
+    load = { RepositoryResult.Success(byteArrayOf(1, 2)) }
     val vm = model()
     advanceUntilIdle()
     assertTrue(vm.state.value.failed)

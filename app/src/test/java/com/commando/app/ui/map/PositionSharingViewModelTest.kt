@@ -6,11 +6,13 @@ import androidx.lifecycle.ViewModelStore
 import com.commando.app.MainDispatcherRule
 import com.commando.app.data.location.*
 import com.commando.app.data.repository.*
-import com.commando.app.data.repository.CommandoPositionRepository
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.TripError
-import com.commando.app.data.repository.TripRepository
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.location.CommandoPositionRepository
+import com.commando.app.data.repository.location.PositionUnavailableException
+import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripRepository
+import com.commando.app.data.repository.trips.TripResult
 import com.commando.app.model.*
 import java.time.Clock
 import java.time.Instant
@@ -41,7 +43,8 @@ class PositionSharingViewModelTest {
           now,
       )
   private val identity = MutableStateFlow<String?>("owner")
-  private val owned = MutableStateFlow<TripResult<List<Trip>>>(TripResult.Success(listOf(trip)))
+  private val owned =
+      MutableStateFlow<TripResult<List<Trip>>>(RepositoryResult.Success(listOf(trip)))
   private val positions = RecordingPositions()
   private var reads = 0
   private var result: DeviceLocationResult =
@@ -54,7 +57,8 @@ class PositionSharingViewModelTest {
           val gate = tripGate.also { tripGate = null }
           gate?.let { withContext(NonCancellable) { it.await() } }
           return owned.value.also {
-            positions.events += if (it == TripResult.Error(TripError.NetworkError)) NET else OK
+            positions.events +=
+                if (it == RepositoryResult.Error(TripError.NetworkError)) NET else OK
           }
         }
       }
@@ -176,12 +180,12 @@ class PositionSharingViewModelTest {
     val model = model()
     model.start(true)
     runCurrent()
-    owned.value = TripResult.Success(listOf(trip.copy(status = TripStatus.COMPLETED)))
+    owned.value = RepositoryResult.Success(listOf(trip.copy(status = TripStatus.COMPLETED)))
     advanceTimeBy(PositionSharingViewModel.PUBLICATION_INTERVAL_MILLIS)
     runCurrent()
     assertNull(positions.current)
     assertEquals(PositionSharingState.Failed(SharingFailureReason.NO_TRIP), model.uiState.value)
-    owned.value = TripResult.Success(listOf(trip))
+    owned.value = RepositoryResult.Success(listOf(trip))
     model.start(true)
     runCurrent()
     identity.value = null
@@ -199,12 +203,12 @@ class PositionSharingViewModelTest {
     val model = model()
     model.start(true)
     runCurrent()
-    owned.value = TripResult.Error(TripError.PermissionDenied)
+    owned.value = RepositoryResult.Error(TripError.PermissionDenied)
     advanceTimeBy(PositionSharingViewModel.PUBLICATION_INTERVAL_MILLIS)
     runCurrent()
     assertNull(positions.current)
     assertEquals(PositionSharingState.Failed(SharingFailureReason.PUBLISH), model.uiState.value)
-    owned.value = TripResult.Success(listOf(trip))
+    owned.value = RepositoryResult.Success(listOf(trip))
     model.start(true)
     runCurrent()
     assertEquals(PositionSharingState.Live, model.uiState.value)
@@ -215,11 +219,11 @@ class PositionSharingViewModelTest {
     val model = model()
     model.start(true)
     runCurrent()
-    owned.value = TripResult.Error(TripError.NetworkError)
+    owned.value = RepositoryResult.Error(TripError.NetworkError)
     advanceTimeBy(PositionSharingViewModel.PUBLICATION_INTERVAL_MILLIS)
     runCurrent()
     assertEquals(PositionSharingState.Live, model.uiState.value)
-    owned.value = TripResult.Success(listOf(trip))
+    owned.value = RepositoryResult.Success(listOf(trip))
     advanceTimeBy(PositionSharingViewModel.PUBLICATION_INTERVAL_MILLIS)
     runCurrent()
     assertEquals(2, positions.writes.size)
@@ -244,7 +248,7 @@ class PositionSharingViewModelTest {
   @Test
   fun inProgressTripIsPreferredOverAFuturePublishedTrip() = modelTest {
     owned.value =
-        TripResult.Success(
+        RepositoryResult.Success(
             listOf(
                 trip,
                 // Another owner's trip is never shared, even in progress.
@@ -347,7 +351,7 @@ class PositionSharingViewModelTest {
     runCurrent()
     vm.setDiscoveryEnabled(true)
     runCurrent()
-    owned.value = TripResult.Success(listOf(trip.copy(status = TripStatus.IN_PROGRESS)))
+    owned.value = RepositoryResult.Success(listOf(trip.copy(status = TripStatus.IN_PROGRESS)))
     advanceTimeBy(PositionSharingViewModel.PUBLICATION_INTERVAL_MILLIS)
     runCurrent()
     assertEquals(DiscoverySharingState.UNAVAILABLE, vm.discoveryState.value)
@@ -355,7 +359,7 @@ class PositionSharingViewModelTest {
     vm.setDiscoveryEnabled(true)
     runCurrent()
     assertEquals(1, positions.discoveryWrites)
-    owned.value = TripResult.Success(listOf(trip))
+    owned.value = RepositoryResult.Success(listOf(trip))
     advanceTimeBy(PositionSharingViewModel.PUBLICATION_INTERVAL_MILLIS)
     runCurrent()
     positions.failDiscovery = true
@@ -369,7 +373,7 @@ class PositionSharingViewModelTest {
   @Test
   fun departureWithAnotherUpcomingTripRequiresRenewedDiscoveryConsent() = modelTest {
     val later = trip.copy(id = "later", scheduledAt = trip.scheduledAt.plusSeconds(3600))
-    owned.value = TripResult.Success(listOf(trip, later))
+    owned.value = RepositoryResult.Success(listOf(trip, later))
     val advancingClock =
         object : Clock() {
           override fun getZone() = ZoneOffset.UTC
@@ -406,13 +410,13 @@ class PositionSharingViewModelTest {
     runCurrent()
     vm.setDiscoveryEnabled(true)
     runCurrent()
-    owned.value = TripResult.Success(listOf(trip.copy(id = "replacement")))
+    owned.value = RepositoryResult.Success(listOf(trip.copy(id = "replacement")))
     advanceTimeBy(PositionSharingViewModel.PUBLICATION_INTERVAL_MILLIS)
     runCurrent()
     assertEquals("replacement", positions.tripId)
     assertEquals(DiscoverySharingState.PRIVATE, vm.discoveryState.value)
     assertEquals(1, positions.discoveryWrites)
-    owned.value = TripResult.Success(listOf(trip))
+    owned.value = RepositoryResult.Success(listOf(trip))
     advanceTimeBy(PositionSharingViewModel.PUBLICATION_INTERVAL_MILLIS)
     runCurrent()
     assertEquals("trip", positions.tripId)
@@ -436,10 +440,10 @@ class PositionSharingViewModelTest {
     model.start(true)
     runCurrent()
     assertEquals(PositionSharingState.Live, model.uiState.value)
-    owned.value = TripResult.Error(TripError.NetworkError)
+    owned.value = RepositoryResult.Error(TripError.NetworkError)
     cycle(2)
     assertEquals(0, positions.stops)
-    owned.value = TripResult.Success(listOf(ended) + others)
+    owned.value = RepositoryResult.Success(listOf(ended) + others)
     val fixes = reads
     cycle()
     assertEquals(PositionSharingState.Failed(SharingFailureReason.NO_TRIP), model.uiState.value)
@@ -447,7 +451,7 @@ class PositionSharingViewModelTest {
     assertNull(positions.current)
     assertEquals(fixes, reads)
     assertEquals(listOf(OK, PUBLISH, NET, NET, OK), positions.events)
-    owned.value = TripResult.Success(listOf(trip))
+    owned.value = RepositoryResult.Success(listOf(trip))
     cycle(3)
     assertEquals(1, positions.attempts.size)
     assertEquals(PositionSharingState.Failed(SharingFailureReason.NO_TRIP), model.uiState.value)
@@ -473,7 +477,7 @@ class PositionSharingViewModelTest {
     positions.offlineOnce = true
     cycle()
     val later = trip.copy(id = "later", scheduledAt = trip.scheduledAt.plusSeconds(3600))
-    owned.value = TripResult.Success(listOf(trip.copy(status = TripStatus.COMPLETED), later))
+    owned.value = RepositoryResult.Success(listOf(trip.copy(status = TripStatus.COMPLETED), later))
     cycle()
     assertEquals(PositionSharingState.Failed(SharingFailureReason.NO_TRIP), model.uiState.value)
     assertEquals(2, positions.attempts.size)
@@ -487,7 +491,7 @@ class PositionSharingViewModelTest {
     runCurrent()
     // The shared trip ends online; the first publication for the next trip fails offline.
     val later = trip.copy(id = "later", scheduledAt = trip.scheduledAt.plusSeconds(3600))
-    owned.value = TripResult.Success(listOf(trip.copy(status = TripStatus.COMPLETED), later))
+    owned.value = RepositoryResult.Success(listOf(trip.copy(status = TripStatus.COMPLETED), later))
     positions.offlineOnce = true
     cycle()
     cycle()
@@ -501,11 +505,11 @@ class PositionSharingViewModelTest {
     val model = model()
     model.start(true)
     runCurrent()
-    owned.value = TripResult.Error(TripError.NetworkError)
+    owned.value = RepositoryResult.Error(TripError.NetworkError)
     cycle(2)
     // Both trips are still eligible, but the new one departs earlier.
     val earlier = trip.copy(id = "earlier", scheduledAt = trip.scheduledAt.minusSeconds(1800))
-    owned.value = TripResult.Success(listOf(earlier, trip))
+    owned.value = RepositoryResult.Success(listOf(earlier, trip))
     // A first publication that fails offline keeps the same trip pinned.
     positions.offlineOnce = true
     cycle()
@@ -519,7 +523,8 @@ class PositionSharingViewModelTest {
       assertEquals("trip", positions.tripId)
     }
     // Once the resumed trip ends, sharing stops instead of moving to the other trip.
-    owned.value = TripResult.Success(listOf(earlier, trip.copy(status = TripStatus.COMPLETED)))
+    owned.value =
+        RepositoryResult.Success(listOf(earlier, trip.copy(status = TripStatus.COMPLETED)))
     cycle()
     assertEquals(PositionSharingState.Failed(SharingFailureReason.NO_TRIP), model.uiState.value)
     assertEquals(4, positions.attempts.size)
@@ -530,10 +535,10 @@ class PositionSharingViewModelTest {
     val model = model()
     model.start(true)
     runCurrent()
-    owned.value = TripResult.Error(TripError.NetworkError)
+    owned.value = RepositoryResult.Error(TripError.NetworkError)
     cycle(2)
     val earlier = trip.copy(id = "earlier", scheduledAt = trip.scheduledAt.minusSeconds(1800))
-    owned.value = TripResult.Success(listOf(earlier, trip))
+    owned.value = RepositoryResult.Success(listOf(earlier, trip))
     cycle(2)
     assertEquals("trip", positions.tripId)
     // Turning on nearby discovery restarts the loop; it stays on the resumed trip.
@@ -558,10 +563,10 @@ class PositionSharingViewModelTest {
     runCurrent()
     assertTrue(model.stop().await())
     val later = trip.copy(id = "later", scheduledAt = trip.scheduledAt.plusSeconds(3600))
-    owned.value = TripResult.Error(TripError.NetworkError)
+    owned.value = RepositoryResult.Error(TripError.NetworkError)
     model.start(true)
     runCurrent()
-    owned.value = TripResult.Success(listOf(trip.copy(status = TripStatus.COMPLETED), later))
+    owned.value = RepositoryResult.Success(listOf(trip.copy(status = TripStatus.COMPLETED), later))
     cycle()
     assertEquals(PositionSharingState.Live, model.uiState.value)
     assertEquals("later", positions.tripId)
@@ -579,12 +584,12 @@ class PositionSharingViewModelTest {
     val model = model()
     model.start(true)
     runCurrent()
-    owned.value = TripResult.Error(TripError.NetworkError)
+    owned.value = RepositoryResult.Error(TripError.NetworkError)
     cycle(3)
     assertEquals(listOf(OK, PUBLISH, NET, NET, NET), positions.events)
     val gate = CompletableDeferred<Unit>()
     tripGate = gate
-    owned.value = TripResult.Success(listOf(trip))
+    owned.value = RepositoryResult.Success(listOf(trip))
     cycle()
     assertEquals(1, positions.attempts.size)
     gate.complete(Unit)
@@ -598,11 +603,11 @@ class PositionSharingViewModelTest {
     val model = model()
     model.start(true)
     runCurrent()
-    owned.value = TripResult.Error(TripError.NetworkError)
+    owned.value = RepositoryResult.Error(TripError.NetworkError)
     cycle()
     val gate = CompletableDeferred<Unit>()
     tripGate = gate
-    owned.value = TripResult.Success(listOf(trip.copy(status = TripStatus.IN_PROGRESS)))
+    owned.value = RepositoryResult.Success(listOf(trip.copy(status = TripStatus.IN_PROGRESS)))
     cycle()
     identity.value = next
     runCurrent()
@@ -629,11 +634,11 @@ class PositionSharingViewModelTest {
     val model = model()
     model.start(true)
     runCurrent()
-    owned.value = TripResult.Error(TripError.NetworkError)
+    owned.value = RepositoryResult.Error(TripError.NetworkError)
     cycle()
     val gate = CompletableDeferred<Unit>()
     tripGate = gate
-    owned.value = TripResult.Success(listOf(trip.copy(status = TripStatus.IN_PROGRESS)))
+    owned.value = RepositoryResult.Success(listOf(trip.copy(status = TripStatus.IN_PROGRESS)))
     cycle()
     val stopping = if (request) null.also { model.requestStop() } else model.stop()
     runCurrent()
@@ -663,8 +668,8 @@ class PositionSharingViewModelTest {
     val model = model()
     model.start(true)
     runCurrent()
-    val net = TripResult.Error(TripError.NetworkError)
-    val ok = TripResult.Success(listOf(trip))
+    val net = RepositoryResult.Error(TripError.NetworkError)
+    val ok = RepositoryResult.Success(listOf(trip))
     for ((index, next) in listOf(net, ok, net, ok, net, net, ok, net, ok).withIndex()) {
       owned.value = next
       // A repeated opt-in mid-flap must replace, not duplicate, the loop.
@@ -703,9 +708,9 @@ class PositionSharingViewModelTest {
     runCurrent()
     val dropped = positions.attempts.single()
     assertTrue(positions.writes.isEmpty())
-    owned.value = TripResult.Error(TripError.NetworkError)
+    owned.value = RepositoryResult.Error(TripError.NetworkError)
     cycle()
-    owned.value = TripResult.Success(listOf(trip))
+    owned.value = RepositoryResult.Success(listOf(trip))
     cycle()
     val sent = positions.writes.single()
     assertEquals(now.minusMillis(500), dropped.capturedAt)

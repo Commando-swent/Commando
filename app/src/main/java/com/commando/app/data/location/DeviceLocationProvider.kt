@@ -1,6 +1,7 @@
 package com.commando.app.data.location
 
 // AI assistance: OpenAI Codex.
+
 import com.commando.app.model.DeviceLocation
 
 /** Injectable foreground, single-fix source. Cancellation must release any platform request. */

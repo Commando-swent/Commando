@@ -2,9 +2,9 @@ package com.commando.app.ui.chat
 
 // AI assistance: OpenAI Codex.
 import androidx.lifecycle.SavedStateHandle
-import com.commando.app.data.repository.OrderChatRepository
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderResult
+import com.commando.app.data.repository.chat.OrderChatRepository
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.model.*
 import java.time.Instant
 import java.util.UUID
@@ -66,13 +66,13 @@ internal class MeetupActions(
             }
           } catch (_: Exception) {
             currentCoroutineContext().ensureActive()
-            OrderResult.Error(OrderError.Unknown)
+            RepositoryResult.Error(OrderError.Unknown)
           }
       currentCoroutineContext().ensureActive()
       if (chat.value.context?.viewerId != uid || outbox.pending != action) return@launch
-      if (result is OrderResult.Success) clear()
+      if (result is RepositoryResult.Success) clear()
       else {
-        val error = (result as OrderResult.Error).error
+        val error = (result as RepositoryResult.Error).error
         failed = action
         if (error != OrderError.Unknown) outbox.pending = null
         mutable.value = MeetupActionState(error = error)

@@ -1,16 +1,16 @@
 package com.commando.app.ui.trips
 
 // AI assistance: OpenAI Codex; Claude Code (search criteria).
-import com.commando.app.data.repository.TripError
-import com.commando.app.data.repository.TripRepository
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripRepository
 import com.commando.app.model.Location
 import com.commando.app.model.Trip
 import com.commando.app.model.TripFeed
 import com.commando.app.model.TripSearchCriteria
 import com.commando.app.model.classifyTripSearch
+import com.commando.app.ui.common.runUiOperation
 import java.time.Clock
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -50,23 +50,19 @@ internal class FilteredTripFeed(
     loading()
     loadJob = scope.launch {
       val result =
-          try {
+          runUiOperation(onFailure = { _ -> RepositoryResult.Error(TripError.Unknown) }) {
             repository.getUpcomingTrips()
-          } catch (cancelled: CancellationException) {
-            throw cancelled
-          } catch (_: Exception) {
-            TripResult.Error(TripError.Unknown)
           }
       currentCoroutineContext().ensureActive()
       when (result) {
-        is TripResult.Success -> {
+        is RepositoryResult.Success -> {
           val eligible =
               excludedOwnerId?.let { owner -> result.data.filterNot { it.ownerId == owner } }
                   ?: result.data
           loadedTrips = eligible
           show(eligible)
         }
-        is TripResult.Error -> error(result.error)
+        is RepositoryResult.Error -> error(result.error)
       }
     }
   }

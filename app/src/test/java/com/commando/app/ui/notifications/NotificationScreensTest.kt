@@ -1,6 +1,7 @@
 package com.commando.app.ui.notifications
 
-// AI assistance: OpenAI Codex; cancellation row test (#401): Claude Code.
+// AI assistance: OpenAI Codex; cancellation row test (#401) and replacement row test (#656):
+// Claude Code.
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
@@ -13,10 +14,10 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.commando.app.R
 import com.commando.app.data.repository.*
-import com.commando.app.data.repository.OrderError
+import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.model.*
 import com.commando.app.ui.navigation.*
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.time.Instant
 import org.junit.Assert.*
 import org.junit.Rule
@@ -49,7 +50,7 @@ class NotificationScreensTest {
 
   private val scrollEntries =
       NotificationEventType.entries.map { type ->
-        notice.copy(event = notice.event.copy(orderId = type.name, type = type))
+        notice.copy(event = notice.event.ofType(type).copy(orderId = type.name))
       }
 
   @Test
@@ -68,7 +69,7 @@ class NotificationScreensTest {
     var marked = ""
     var state by mutableStateOf(NotificationPageState.Content(listOf(notice, read, placed)))
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         NotificationInboxScreen(
             state,
             {},
@@ -107,7 +108,7 @@ class NotificationScreensTest {
     val cancelled =
         notice.copy(event = notice.event.copy(type = NotificationEventType.ORDER_CANCELLED))
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         NotificationInboxScreen(
             NotificationPageState.Content(listOf(cancelled)),
             {},
@@ -139,7 +140,7 @@ class NotificationScreensTest {
         notice.copy(event = notice.event.copy(type = NotificationEventType.ORDER_READY_FOR_HANDOFF))
     var opened = ""
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         NotificationInboxScreen(
             NotificationPageState.Content(listOf(ready)),
             {},
@@ -162,6 +163,31 @@ class NotificationScreensTest {
   }
 
   @Test
+  fun replacementProposalShowsItsLabelAndOpensTheOrderByItsItemId() {
+    val proposed =
+        notice.copy(event = notice.event.ofType(NotificationEventType.REPLACEMENT_PROPOSED))
+    var opened = ""
+    compose.setContent {
+      CommandoTheme {
+        NotificationInboxScreen(
+            NotificationPageState.Content(listOf(notice, proposed)),
+            {},
+            {},
+            {},
+            {},
+            {},
+            { opened = it },
+        )
+      }
+    }
+    message(R.string.notifications_replacement).assertIsDisplayed()
+    message(R.string.notifications_replacement_body).assertIsDisplayed()
+    node(NotificationTestTags.ORDER + proposed.event.id).performClick()
+    compose.runOnIdle { assertEquals(proposed.event.id, opened) }
+    assertNotEquals(notice.event.id, proposed.event.id)
+  }
+
+  @Test
   fun loadingEmptyErrorRetryAndSessionEndNeverShowStaleRows() {
     var state by
         mutableStateOf<NotificationPageState<List<OrderNotification>>>(
@@ -170,7 +196,7 @@ class NotificationScreensTest {
     var retries = 0
     var saveRetries = 0
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         Box(Modifier.height(320.dp)) {
           NotificationInboxScreen(state, {}, {}, { retries++ }, {}, { saveRetries++ }, {})
         }
@@ -308,7 +334,7 @@ class NotificationScreensTest {
     var changed: NotificationPreferences? = null
     var retries = 0
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         Box(Modifier.height(320.dp)) {
           NotificationPreferencesScreen(state, {}, {}, { changed = it }, { retries++ })
         }
@@ -356,6 +382,17 @@ internal fun Inbox(
 ) {
   val density = LocalDensity.current
   CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
-    SampleAppTheme { NotificationInboxScreen(state, {}, {}, onRefresh, {}, onRetry, {}) }
+    CommandoTheme { NotificationInboxScreen(state, {}, {}, onRefresh, {}, onRetry, {}) }
   }
 }
+
+/** Item key of the replacement fixtures: a lowercase hex SHA-256, as stored. */
+internal val REPLACEMENT_ITEM_KEY = "0".repeat(64)
+
+/** This event as [type], with the item key that only a REPLACEMENT_PROPOSED event carries. */
+internal fun OrderNotificationEvent.ofType(type: NotificationEventType) =
+    copy(
+        type = type,
+        itemKey =
+            REPLACEMENT_ITEM_KEY.takeIf { type == NotificationEventType.REPLACEMENT_PROPOSED },
+    )

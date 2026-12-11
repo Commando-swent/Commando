@@ -12,6 +12,7 @@ const { expireUnpaidOrder } = require("./order-expiry");
 const { createOrderPayout } = require("./order-payout");
 const { createPaymentService } = require("./payment-service");
 const { createStripeProvider, verifyStripeEvent } = require("./stripe-provider");
+const { createEmulatorStripeProvider, usesEmulatorStripe } = require("./emulator-stripe-provider");
 const { setShoppingChecklistPurchased } = require("./shopping-checklist");
 
 initializeApp();
@@ -26,6 +27,8 @@ const publishableKey = defineString("STRIPE_TEST_PUBLISHABLE_KEY", { default: ""
 const region = "europe-west6";
 
 function stripeProvider() {
+  // Share the guarded demo-only provider across checkout and payout handlers.
+  if (usesEmulatorStripe()) return createEmulatorStripeProvider(getFirestore());
   return createStripeProvider(stripeKey.value(), {
     returnUrl: () => onboardingReturn.value(),
     refreshUrl: () => onboardingRefresh.value(),

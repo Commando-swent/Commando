@@ -3,8 +3,8 @@ package com.commando.app.ui.trips
 // AI assistance: OpenAI Codex (shared feed classification); Claude Code (search criteria).
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.commando.app.data.repository.TripError
-import com.commando.app.data.repository.TripRepository
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripRepository
 import com.commando.app.model.CriteriaProblem
 import com.commando.app.model.Location
 import com.commando.app.model.Trip

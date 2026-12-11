@@ -3,10 +3,10 @@ package com.commando.app.ui.orders
 // AI assistance: OpenAI Codex. Claude Code reconciled callable and listener results after review.
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.commando.app.data.repository.DeliveryProgressRepository
-import com.commando.app.data.repository.DeliveryStage
-import com.commando.app.data.repository.OrderResult
-import kotlinx.coroutines.CancellationException
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.DeliveryProgressRepository
+import com.commando.app.data.repository.orders.DeliveryStage
+import com.commando.app.ui.common.runUiOperation
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
@@ -45,7 +45,7 @@ class DeliveryProgressViewModel(
                   if (validSession())
                       mutable.value =
                           when (result) {
-                            is OrderResult.Success ->
+                            is RepositoryResult.Success ->
                                 mutable.value.copy(
                                     stage = result.data,
                                     confirmed = true,
@@ -54,7 +54,7 @@ class DeliveryProgressViewModel(
                                     updateFailed =
                                         mutable.value.updateFailed && result.data != target,
                                 )
-                            is OrderResult.Error ->
+                            is RepositoryResult.Error ->
                                 mutable.value.copy(stage = null, confirmed = false, failed = true)
                           }
                 }
@@ -78,12 +78,8 @@ class DeliveryProgressViewModel(
     mutable.value = state.value.copy(busy = true, updateFailed = false)
     viewModelScope.launch {
       val success =
-          try {
-            repository.update(orderId, stage) is OrderResult.Success
-          } catch (cancelled: CancellationException) {
-            throw cancelled
-          } catch (_: Exception) {
-            false
+          runUiOperation(onFailure = { _ -> false }) {
+            repository.update(orderId, stage) is RepositoryResult.Success
           }
       if (!validSession()) return@launch
       // Merge with the listener's newer state: keep its read failure, and treat a confirmed target

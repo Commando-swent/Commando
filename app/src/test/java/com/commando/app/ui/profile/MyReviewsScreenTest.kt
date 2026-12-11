@@ -8,11 +8,12 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import com.commando.app.R
-import com.commando.app.data.repository.RatingError
-import com.commando.app.data.repository.RatingResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.ratings.RatingError
+import com.commando.app.data.repository.ratings.RatingResult
 import com.commando.app.model.Rating
 import com.commando.app.ui.orders.OrderPaymentFixture
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -29,7 +30,7 @@ class MyReviewsScreenTest {
       Rating(order.id, order.tripId, order.requesterId, "commando", 5, "Thanks!", order.createdAt)
 
   private fun show(onRetry: () -> Unit = {}) = compose.setContent {
-    SampleAppTheme { MyReviewsScreen(state.value, {}, onRetry) }
+    CommandoTheme { MyReviewsScreen(state.value, {}, onRetry) }
   }
 
   @Test
@@ -41,7 +42,7 @@ class MyReviewsScreenTest {
         .assertIsDisplayed()
         .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
     compose.onNodeWithText(loading).assertIsDisplayed()
-    compose.runOnIdle { state.value = RatingResult.Error(RatingError.Unknown) }
+    compose.runOnIdle { state.value = RepositoryResult.Error(RatingError.Unknown) }
     val error = compose.activity.getString(R.string.profile_reviews_error)
     compose.onNodeWithText(error).assertIsDisplayed()
     compose.onNodeWithTag(ProfileTestTags.MY_REVIEWS_RETRY).performClick()
@@ -50,7 +51,7 @@ class MyReviewsScreenTest {
 
   @Test
   fun confirmedEmptyDoesNotOfferRetry() {
-    state.value = RatingResult.Success(ReceivedReviews(emptyList()))
+    state.value = RepositoryResult.Success(ReceivedReviews(emptyList()))
     show()
     val empty = compose.activity.getString(R.string.profile_reviews_empty)
     compose.onNodeWithText(empty).assertIsDisplayed()
@@ -59,7 +60,7 @@ class MyReviewsScreenTest {
 
   @Test
   fun endedSessionDoesNotOfferRetry() {
-    state.value = RatingResult.Error(RatingError.NotAuthenticated)
+    state.value = RepositoryResult.Error(RatingError.NotAuthenticated)
     show()
     compose.onNodeWithTag(ProfileTestTags.MY_REVIEWS_STATE).assertIsDisplayed()
     compose.onNodeWithTag(ProfileTestTags.MY_REVIEWS_RETRY).assertDoesNotExist()
@@ -69,7 +70,7 @@ class MyReviewsScreenTest {
   fun rendersMultipleReviewsWithAccessibleRatingLabels() {
     val first = ReceivedReview(rating, "Migros", "Alex")
     val second = ReceivedReview(rating.copy(orderId = "second", score = 2, comment = null), "Coop")
-    state.value = RatingResult.Success(ReceivedReviews(listOf(first, second)))
+    state.value = RepositoryResult.Success(ReceivedReviews(listOf(first, second)))
     show()
     compose.onNodeWithContentDescription("3.5 out of 5 stars, 2 reviews").assertIsDisplayed()
     compose.onNodeWithContentDescription("5 out of 5 stars, 1 review").assertIsDisplayed()
@@ -82,7 +83,8 @@ class MyReviewsScreenTest {
   @Test
   @Config(qualifiers = "fr-rCH-w412dp-h830dp-mdpi")
   fun localizesAnonymousRequesterAndRatingInFrench() {
-    state.value = RatingResult.Success(ReceivedReviews(listOf(ReceivedReview(rating, "Migros"))))
+    state.value =
+        RepositoryResult.Success(ReceivedReviews(listOf(ReceivedReview(rating, "Migros"))))
     show()
     compose.onNodeWithContentDescription("5,0 sur 5 étoiles, 1 avis").assertIsDisplayed()
     compose.onNodeWithText("Demandeur").performScrollTo().assertIsDisplayed()

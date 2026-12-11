@@ -9,9 +9,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import com.commando.app.R
-import com.commando.app.data.repository.OrderError
+import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.model.*
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.time.*
 import org.junit.Assert.*
 import org.junit.Rule
@@ -33,7 +33,7 @@ class MeetupScreenTest {
   private val replies = mutableListOf<MeetupResponse>()
 
   private fun show() = compose.setContent {
-    SampleAppTheme {
+    CommandoTheme {
       OrderChatScreen(
           state,
           {},
@@ -152,7 +152,7 @@ class MeetupScreenTest {
             meetup = proposal,
         )
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         MeetupCard(message, state, { _, response -> replies += response }, clock = clock)
       }
     }
@@ -185,7 +185,7 @@ class MeetupScreenTest {
             meetup = MeetupProposal("Library", Instant.now().plusSeconds(3600)),
         )
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         Column {
           MeetupComposer(owner, { _, _ -> }, Modifier.testTag("meetup-composer-root"))
           MeetupCard(message, state, { _, _ -> }, Modifier.testTag("meetup-card-root"))

@@ -2,9 +2,9 @@ package com.commando.app.ui.catalogue
 
 import androidx.lifecycle.viewModelScope
 import com.commando.app.MainDispatcherRule
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.ProductError
-import com.commando.app.data.repository.ProductResult
+import com.commando.app.data.repository.catalogue.ProductError
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.FavouriteProducts
 import com.commando.app.model.Product
 import com.commando.app.ui.orders.OrderDraftState
@@ -31,7 +31,8 @@ class CatalogueFavouritesViewModelTest {
   private val coopMilk = Product("coop:1", "coop", "Coop milk", 180)
   private val trips =
       FakeTripRepository("owner", initialTrips = listOf(migrosTrip, coopTrip, volgTrip))
-  private val products = StubProductRepository(ProductResult.Success(listOf(milk, apple, coopMilk)))
+  private val products =
+      StubProductRepository(RepositoryResult.Success(listOf(milk, apple, coopMilk)))
 
   @get:Rule val mainDispatcherRule = MainDispatcherRule()
 
@@ -45,7 +46,7 @@ class CatalogueFavouritesViewModelTest {
   @Test
   fun favouritesLoadForTheTripsStoreAndUnsupportedStoresHideTheTab() = runTest {
     products.favourites =
-        ProductResult.Success(
+        RepositoryResult.Success(
             FavouriteProducts(
                 listOf(milk, coopMilk),
                 listOf("migros:missing", "coop:missing"),
@@ -57,7 +58,7 @@ class CatalogueFavouritesViewModelTest {
     assertEquals(listOf("migros:missing"), migros.favourites().unavailableProductIds)
     assertEquals(listOf("migros"), products.favouriteRequests)
 
-    products.favourites = ProductResult.Success(FavouriteProducts(listOf(coopMilk), emptyList()))
+    products.favourites = RepositoryResult.Success(FavouriteProducts(listOf(coopMilk), emptyList()))
     val coop = viewModel(coopTrip.id)
     advanceUntilIdle()
     assertEquals(listOf(coopMilk), coop.favourites().products)
@@ -72,12 +73,12 @@ class CatalogueFavouritesViewModelTest {
 
   @Test
   fun aFailedFavouriteLoadCanBeRetriedOnce() = runTest {
-    products.favourites = ProductResult.Error(ProductError.NetworkError)
+    products.favourites = RepositoryResult.Error(ProductError.NetworkError)
     val vm = viewModel()
     advanceUntilIdle()
     assertEquals(FavouritesContent.Failed(ProductError.NetworkError), vm.uiState.value.favourites)
 
-    products.favourites = ProductResult.Success(FavouriteProducts(listOf(milk), emptyList()))
+    products.favourites = RepositoryResult.Success(FavouriteProducts(listOf(milk), emptyList()))
     vm.retryFavourites()
     vm.retryFavourites()
     advanceUntilIdle()
@@ -96,7 +97,7 @@ class CatalogueFavouritesViewModelTest {
     assertEquals(1, vm.uiState.value.quantityOf(milk.id))
 
     products.favouriteThrown = null
-    products.favourites = ProductResult.Success(FavouriteProducts(listOf(milk), emptyList()))
+    products.favourites = RepositoryResult.Success(FavouriteProducts(listOf(milk), emptyList()))
     vm.retryFavourites()
     advanceUntilIdle()
     vm.retryFavourites() // Loaded: nothing to retry.
@@ -134,7 +135,7 @@ class CatalogueFavouritesViewModelTest {
 
   @Test
   fun aStoreRejectedByTheFavouritesReadHidesTheTabAndIgnoresHearts() = runTest {
-    products.favourites = ProductResult.Error(ProductError.InvalidStore)
+    products.favourites = RepositoryResult.Error(ProductError.InvalidStore)
     val vm = viewModel()
     advanceUntilIdle()
     assertEquals(FavouritesContent.Unsupported, vm.uiState.value.favourites)
@@ -150,7 +151,7 @@ class CatalogueFavouritesViewModelTest {
 
   @Test
   fun undoIgnoresStaleNoticesAndRollsBackWhenItFails() = runTest {
-    products.favourites = ProductResult.Success(FavouriteProducts(listOf(milk), emptyList()))
+    products.favourites = RepositoryResult.Success(FavouriteProducts(listOf(milk), emptyList()))
     val vm = viewModel()
     advanceUntilIdle()
     vm.toggleFavourite("migros:unknown") // Neither loaded nor favourite: nothing to save.
@@ -164,7 +165,7 @@ class CatalogueFavouritesViewModelTest {
     advanceUntilIdle()
     assertEquals(listOf(Triple("migros", milk.id, false)), products.favouriteChanges)
 
-    products.favouriteResult = ProductResult.Error(ProductError.NetworkError)
+    products.favouriteResult = RepositoryResult.Error(ProductError.NetworkError)
     vm.undoFavourite(removed)
     advanceUntilIdle()
     assertEquals(emptyList<Product>(), vm.favourites().products)
@@ -202,10 +203,10 @@ class CatalogueFavouritesViewModelTest {
 
   @Test
   fun failedAddsAndRemovalsRollBackAndOnlyReportFailure() = runTest {
-    products.favourites = ProductResult.Success(FavouriteProducts(listOf(milk), emptyList()))
+    products.favourites = RepositoryResult.Success(FavouriteProducts(listOf(milk), emptyList()))
     val vm = viewModel()
     advanceUntilIdle()
-    products.favouriteResult = ProductResult.Error(ProductError.NetworkError)
+    products.favouriteResult = RepositoryResult.Error(ProductError.NetworkError)
 
     vm.toggleFavourite(milk.id)
     advanceUntilIdle()
@@ -220,11 +221,11 @@ class CatalogueFavouritesViewModelTest {
 
   @Test
   fun aFailedRemovalKeepsItsNoticeWhenAnOverlappingAddSucceeds() = runTest {
-    products.favourites = ProductResult.Success(FavouriteProducts(listOf(milk), emptyList()))
+    products.favourites = RepositoryResult.Success(FavouriteProducts(listOf(milk), emptyList()))
     val vm = viewModel()
     advanceUntilIdle()
     products.favouriteGate = CompletableDeferred()
-    products.favouriteResults[milk.id] = ProductResult.Error(ProductError.NetworkError)
+    products.favouriteResults[milk.id] = RepositoryResult.Error(ProductError.NetworkError)
 
     vm.toggleFavourite(milk.id) // Removal: fails.
     vm.toggleFavourite(apple.id) // Add: succeeds after the failure, before the UI shows it.
@@ -240,10 +241,11 @@ class CatalogueFavouritesViewModelTest {
 
   @Test
   fun aRemovalThatSucceedsWhileAFailureShowsKeepsItsUndo() = runTest {
-    products.favourites = ProductResult.Success(FavouriteProducts(listOf(milk, apple), emptyList()))
+    products.favourites =
+        RepositoryResult.Success(FavouriteProducts(listOf(milk, apple), emptyList()))
     val vm = viewModel()
     advanceUntilIdle()
-    products.favouriteResults[milk.id] = ProductResult.Error(ProductError.NetworkError)
+    products.favouriteResults[milk.id] = RepositoryResult.Error(ProductError.NetworkError)
     vm.toggleFavourite(milk.id)
     advanceUntilIdle()
     val failed = FavouriteNotice.Failed(milk.id)
@@ -264,7 +266,8 @@ class CatalogueFavouritesViewModelTest {
 
   @Test
   fun aFailureDuringAShownRemovalWaitsInsteadOfInterruptingIt() = runTest {
-    products.favourites = ProductResult.Success(FavouriteProducts(listOf(milk, apple), emptyList()))
+    products.favourites =
+        RepositoryResult.Success(FavouriteProducts(listOf(milk, apple), emptyList()))
     val vm = viewModel()
     advanceUntilIdle()
     vm.toggleFavourite(apple.id)
@@ -272,7 +275,7 @@ class CatalogueFavouritesViewModelTest {
     val removed = FavouriteNotice.Removed(apple.id)
     assertEquals(removed, vm.uiState.value.favouriteNotice)
 
-    products.favouriteResults[milk.id] = ProductResult.Error(ProductError.NetworkError)
+    products.favouriteResults[milk.id] = RepositoryResult.Error(ProductError.NetworkError)
     vm.toggleFavourite(milk.id) // Fails while the Undo snackbar is still showing.
     advanceUntilIdle()
     assertEquals(removed, vm.uiState.value.favouriteNotice)
@@ -283,11 +286,11 @@ class CatalogueFavouritesViewModelTest {
   @Test
   fun aQueuedUndoSurvivesALaterAddConfirmation() = runTest {
     val bread = Product("migros:3", "migros", "Bread", 250)
-    products.result = ProductResult.Success(listOf(milk, apple, bread))
-    products.favourites = ProductResult.Success(FavouriteProducts(listOf(milk), emptyList()))
+    products.result = RepositoryResult.Success(listOf(milk, apple, bread))
+    products.favourites = RepositoryResult.Success(FavouriteProducts(listOf(milk), emptyList()))
     val vm = viewModel()
     advanceUntilIdle()
-    products.favouriteResults[apple.id] = ProductResult.Error(ProductError.NetworkError)
+    products.favouriteResults[apple.id] = RepositoryResult.Error(ProductError.NetworkError)
     vm.toggleFavourite(apple.id) // The error stays on screen for the next two changes.
     vm.toggleFavourite(milk.id)
     vm.toggleFavourite(bread.id)
@@ -306,7 +309,7 @@ class CatalogueFavouritesViewModelTest {
 
   @Test
   fun undoWhileTheSameProductIsBeingReAddedDoesNotWriteTwice() = runTest {
-    products.favourites = ProductResult.Success(FavouriteProducts(listOf(milk), emptyList()))
+    products.favourites = RepositoryResult.Success(FavouriteProducts(listOf(milk), emptyList()))
     val vm = viewModel()
     advanceUntilIdle()
     vm.toggleFavourite(milk.id)
@@ -334,9 +337,9 @@ class CatalogueFavouritesViewModelTest {
   fun addingFromEachTabUsesThePriceThatTabShows() = runTest {
     val favouriteMilk = milk.copy(priceCents = 220)
     val catalogueMilk = milk.copy(priceCents = 300)
-    products.result = ProductResult.Success(listOf(catalogueMilk))
+    products.result = RepositoryResult.Success(listOf(catalogueMilk))
     products.favourites =
-        ProductResult.Success(FavouriteProducts(listOf(favouriteMilk), emptyList()))
+        RepositoryResult.Success(FavouriteProducts(listOf(favouriteMilk), emptyList()))
     val draft = OrderDraftState(migrosTrip.id)
     val vm = viewModel(draft = draft)
     advanceUntilIdle()
@@ -354,7 +357,7 @@ class CatalogueFavouritesViewModelTest {
   @Test
   fun successfulRemovalsCanUndoAvailableAndUnavailableFavourites() = runTest {
     products.favourites =
-        ProductResult.Success(FavouriteProducts(listOf(milk), listOf("migros:missing")))
+        RepositoryResult.Success(FavouriteProducts(listOf(milk), listOf("migros:missing")))
     val vm = viewModel()
     advanceUntilIdle()
 
@@ -386,7 +389,7 @@ class CatalogueFavouritesViewModelTest {
   @Test
   fun favouritesUseTheSharedBasketAcrossTabsAndCatalogueFilters() = runTest {
     val yoghurt = Product("migros:9", "migros", "Yoghurt", 95)
-    products.favourites = ProductResult.Success(FavouriteProducts(listOf(yoghurt), emptyList()))
+    products.favourites = RepositoryResult.Success(FavouriteProducts(listOf(yoghurt), emptyList()))
     val draft = OrderDraftState(migrosTrip.id)
     val vm = viewModel(draft = draft)
     advanceUntilIdle()

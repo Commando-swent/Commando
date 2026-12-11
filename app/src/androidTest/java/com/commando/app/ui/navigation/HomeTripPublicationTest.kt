@@ -7,13 +7,14 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.common.field
+import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.TripLocations
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.auth.GoogleCredentialClient
 import com.commando.app.ui.home.HomeTestTags
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import com.commando.app.ui.trips.CreateTripScreenTestTags
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -39,7 +40,7 @@ class HomeTripPublicationTest {
           override suspend fun clearSession() {}
         }
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         CommandoApp(auth, trips, google, connectivityMonitor = FakeConnectivityMonitor())
       }
     }
@@ -75,7 +76,7 @@ class HomeTripPublicationTest {
     compose.onNodeWithText(TripLocations.stores[0].name).assertIsDisplayed()
     compose.onNodeWithTag(AppTestTags.COMMANDO_MODE).assertIsSelected()
     compose.runOnIdle {
-      val stored = runBlocking { (trips.getMyTrips() as TripResult.Success).data }
+      val stored = runBlocking { (trips.getMyTrips() as RepositoryResult.Success).data }
       assertEquals(1, stored.size)
       assertEquals("alice", stored.single().ownerId)
     }

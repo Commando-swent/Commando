@@ -1,5 +1,13 @@
 package com.commando.app.data.repository
 
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.payments.FakePaymentDataSource
+import com.commando.app.data.repository.payments.FakePaymentRepository
+import com.commando.app.data.repository.payments.PaymentDataSource
+import com.commando.app.data.repository.payments.PaymentError
+import com.commando.app.data.repository.payments.PaymentResult
+import com.commando.app.data.repository.payments.PaymentTransaction
+import com.commando.app.data.repository.payments.TransactionalPaymentRepository
 import com.commando.app.model.Order
 import com.commando.app.model.OrderStatus
 import com.commando.app.model.Payment
@@ -124,7 +132,7 @@ class PaymentProcessingRepositoryTest {
               async(Dispatchers.Default) { repo.processPayment(order.id, PaymentMethod.TWINT) }
             }
             .awaitAll()
-    assertEquals(listOf(PaymentResult.Success(payment())), results.distinct())
+    assertEquals(listOf(RepositoryResult.Success(payment())), results.distinct())
     assertEquals(1, simulations.get())
   }
 
@@ -207,8 +215,8 @@ class PaymentProcessingRepositoryTest {
   ) = Payment(order.id, order.id, order.requesterId, order.totalCents, method, status)
 
   private fun PaymentResult<*>.assertError(expected: PaymentError) =
-      assertEquals(PaymentResult.Error(expected), this)
+      assertEquals(RepositoryResult.Error(expected), this)
 
   private fun PaymentResult<*>.assertData(expected: Any?) =
-      assertEquals(PaymentResult.Success(expected), this)
+      assertEquals(RepositoryResult.Success(expected), this)
 }

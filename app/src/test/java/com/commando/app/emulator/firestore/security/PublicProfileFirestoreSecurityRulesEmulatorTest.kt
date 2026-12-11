@@ -1,6 +1,6 @@
 package com.commando.app.emulator.firestore.security
 
-import com.commando.app.data.repository.PublicProfileRepositoryFirestore
+import com.commando.app.data.repository.profile.PublicProfileRepositoryFirestore
 import com.commando.app.emulator.auth.FirebaseAuthEmulator
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.tasks.await

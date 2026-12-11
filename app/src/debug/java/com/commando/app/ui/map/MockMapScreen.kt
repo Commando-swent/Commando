@@ -1,7 +1,6 @@
 package com.commando.app.ui.map
 
 // AI assistance: OpenAI Codex. UI prototype based on Figma section 421:2073.
-
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*

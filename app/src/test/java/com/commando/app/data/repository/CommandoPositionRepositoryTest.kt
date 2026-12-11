@@ -1,6 +1,7 @@
 package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex.
+import com.commando.app.data.repository.location.FakeCommandoPositionRepository
 import com.commando.app.model.CommandoPosition
 import java.time.Clock
 import java.time.Instant

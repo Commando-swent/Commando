@@ -18,7 +18,7 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
 import com.commando.app.model.*
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.io.File
 import java.time.Clock
 import java.time.Instant
@@ -58,7 +58,7 @@ class OrderNegotiationPanelTest {
       current: () -> OrderNegotiationState = { override ?: state.value },
   ) {
     val content: @Composable () -> Unit = {
-      SampleAppTheme {
+      CommandoTheme {
         Column(
             Modifier.fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
@@ -417,7 +417,7 @@ class OrderNegotiationPanelTest {
     var content = state.value
     val restoration = StateRestorationTester(compose)
     restoration.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         OrderOfferSheet(
             content.snapshot,
             content.viewerId,
@@ -526,7 +526,7 @@ class OrderNegotiationPanelTest {
   fun noCheckoutIntegrationKeepsThePayActionHidden() {
     val accepted = agreed()
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         OrderNegotiationPanel(
             OrderNegotiationState.Content(accepted, original.order.requesterId),
             {},

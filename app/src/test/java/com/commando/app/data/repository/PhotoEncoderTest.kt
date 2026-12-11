@@ -4,6 +4,7 @@ package com.commando.app.data.repository
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import com.commando.app.data.repository.common.PhotoEncoder
 import com.commando.app.model.ProfilePhotoSource
 import java.io.File
 import kotlinx.coroutines.Dispatchers

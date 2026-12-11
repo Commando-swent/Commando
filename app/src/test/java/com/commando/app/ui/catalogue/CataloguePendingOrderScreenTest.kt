@@ -10,11 +10,11 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.ProductResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.OrderItem
 import com.commando.app.ui.orders.OrderDraftState
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -35,14 +35,14 @@ class CataloguePendingOrderScreenTest {
         CatalogueViewModel(
             trip.id,
             FakeTripRepository("owner", initialTrips = listOf(trip)),
-            StubProductRepository(ProductResult.Success(migrosProducts(1..3))),
+            StubProductRepository(RepositoryResult.Success(migrosProducts(1..3))),
             OrderDraftState(trip.id),
             0,
             pendingIntent = flowOf(true),
         )
     var continued = 0
     compose.setContent {
-      SampleAppTheme { CatalogueRoute(vm, onBack = {}, onContinue = { continued++ }) }
+      CommandoTheme { CatalogueRoute(vm, onBack = {}, onContinue = { continued++ }) }
     }
     compose
         .onNodeWithTag(CatalogueTestTags.PENDING_ORDER)
@@ -64,7 +64,7 @@ class CataloguePendingOrderScreenTest {
             )
         )
     compose.setContent {
-      SampleAppTheme { CatalogueScreen(state, {}, {}, {}, {}, {}, {}, {}, {}, {}) }
+      CommandoTheme { CatalogueScreen(state, {}, {}, {}, {}, {}, {}, {}, {}, {}) }
     }
     compose.onNodeWithTag(CatalogueTestTags.add(product.id)).assertIsNotEnabled()
     state = state.copy(tab = CatalogueTab.FAVOURITES)

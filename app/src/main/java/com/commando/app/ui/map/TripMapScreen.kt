@@ -191,6 +191,7 @@ fun TripMapScreen(
           Modifier.fillMaxWidth(),
           tracking = tracking != null || liveContent?.mode == LiveMapMode.TRACKING,
           titleRes = liveState?.let { liveMapTitle(liveContent?.mode) },
+          showRefresh = trackingPresentation?.canRetry != true,
       )
       fix?.let {
         Text(

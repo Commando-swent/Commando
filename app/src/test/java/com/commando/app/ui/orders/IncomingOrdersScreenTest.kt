@@ -9,7 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import com.commando.app.data.repository.OrderError
+import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.model.Order
 import com.commando.app.model.OrderItem
 import com.commando.app.model.OrderStatus

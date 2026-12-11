@@ -15,7 +15,7 @@ import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.session.SessionRefreshDialog
 import com.commando.app.ui.session.SessionRefreshTestTags
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.io.File
 import org.junit.Rule
 import org.junit.Test
@@ -45,7 +45,7 @@ class CampusVerificationScreenshotsTest {
 
   private fun verification(name: String) {
     val vm = VerifyEmailViewModel(FakeAuthRepository(AuthUser("alex", email = "alex@epfl.ch")))
-    compose.setContent { SampleAppTheme { VerifyEmailScreen(vm) {} } }
+    compose.setContent { CommandoTheme { VerifyEmailScreen(vm) {} } }
     compose
         .onNodeWithText(compose.activity.getString(R.string.verify_email_body))
         .assertIsDisplayed()
@@ -65,7 +65,7 @@ class CampusVerificationScreenshotsTest {
   private fun recovery(name: String) {
     val pending = mutableStateOf(false)
     compose.setContent {
-      SampleAppTheme { SessionRefreshDialog(pending.value) { pending.value = true } }
+      CommandoTheme { SessionRefreshDialog(pending.value) { pending.value = true } }
     }
     compose
         .onNodeWithText(compose.activity.getString(R.string.session_refresh_body))

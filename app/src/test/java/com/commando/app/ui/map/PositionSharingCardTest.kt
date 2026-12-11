@@ -9,7 +9,7 @@ import com.commando.app.R
 import com.commando.app.ui.home.HomeScreen
 import com.commando.app.ui.home.HomeTripUiState
 import com.commando.app.ui.navigation.AppMode
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -27,7 +27,7 @@ class PositionSharingCardTest {
     var discovery by mutableStateOf(DiscoverySharingState.UNAVAILABLE)
     var requested: Boolean? = null
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         PositionSharingCard(
             sharing,
             {},
@@ -57,7 +57,7 @@ class PositionSharingCardTest {
   fun failedDeletionStaysCheckedAndAllowsTheUserToRetryStopping() {
     var state: PositionSharingState by mutableStateOf(PositionSharingState.Off)
     var requested: Boolean? = null
-    compose.setContent { SampleAppTheme { PositionSharingCard(state, { requested = it }) } }
+    compose.setContent { CommandoTheme { PositionSharingCard(state, { requested = it }) } }
     compose.onNodeWithTag(PositionSharingTestTags.SHARING_TOGGLE).assertIsOff().performClick()
     compose.runOnIdle {
       assertEquals(true, requested)
@@ -75,7 +75,7 @@ class PositionSharingCardTest {
     var text = ""
     compose.setContent {
       text = stringResource(R.string.position_sharing_starting)
-      SampleAppTheme { PositionSharingCard(state, {}) }
+      CommandoTheme { PositionSharingCard(state, {}) }
     }
     compose.onNodeWithText(text).assertExists()
     compose.onNodeWithTag(PositionSharingTestTags.SHARING_TOGGLE).assertIsOn()
@@ -104,7 +104,7 @@ class PositionSharingCardTest {
     var home: HomeTripUiState by mutableStateOf(HomeTripUiState.Empty)
     var stopped = false
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         HomeScreen(
             AppMode.Commando,
             tripState = home,

@@ -4,9 +4,9 @@ package com.commando.app.ui.orders
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.commando.app.data.cache.SessionCache
-import com.commando.app.data.repository.HandoffDetailsRepository
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.HandoffDetailsRepository
+import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.model.MAX_HANDOFF_INSTRUCTIONS_LENGTH
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
@@ -108,7 +108,7 @@ class HandoffDetailsViewModel(
     if (!validSession() || !online.value || current.saving) return
     mutable.value = current.copy(saving = true, saveFailed = false)
     viewModelScope.launch {
-      val saved = repository.save(orderId, draft) is OrderResult.Success
+      val saved = repository.save(orderId, draft) is RepositoryResult.Success
       if (!validSession()) return@launch
       if (saved) {
         val text = draft.trim()
@@ -132,11 +132,11 @@ class HandoffDetailsViewModel(
     val result = repository.get(orderId)
     if (!validSession()) return
     when (result) {
-      is OrderResult.Success -> {
+      is RepositoryResult.Success -> {
         cache?.put(key, result.data)
         mutable.update { it.copy(instructions = result.data, cachedAt = null, failed = false) }
       }
-      is OrderResult.Error -> {
+      is RepositoryResult.Error -> {
         // A denial is definitive (order ended, or not a participant): drop the copy. A missing
         // document reads as "", and a missing order is denied by the rules.
         val definitive = result.error == OrderError.PermissionDenied

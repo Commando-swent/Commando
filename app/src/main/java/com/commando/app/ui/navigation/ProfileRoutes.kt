@@ -24,10 +24,10 @@ import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
-import com.commando.app.data.repository.FirebaseEarningsRepository
-import com.commando.app.data.repository.FirebasePayoutOnboardingRepository
-import com.commando.app.data.repository.NotificationRepository
-import com.commando.app.data.repository.RatingRepository
+import com.commando.app.data.repository.notifications.NotificationRepository
+import com.commando.app.data.repository.payments.FirebaseEarningsRepository
+import com.commando.app.data.repository.payments.FirebasePayoutOnboardingRepository
+import com.commando.app.data.repository.ratings.RatingRepository
 import com.commando.app.model.authentication.AuthException
 import com.commando.app.ui.notifications.NotificationInboxScreen
 import com.commando.app.ui.notifications.NotificationPreferencesScreen

@@ -18,7 +18,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import com.commando.app.data.repository.OrderError
+import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.model.ReplacementProposal
 import com.commando.app.model.ReplacementResponse
 import com.commando.app.model.ReplacementStatus

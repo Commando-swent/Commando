@@ -2,9 +2,10 @@ package com.commando.app.ui.orders
 
 // AI assistance: Claude Code; confirmed skips (#655).
 import com.commando.app.MainDispatcherRule
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.SubstitutionRepository
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.orders.SubstitutionRepository
 import com.commando.app.model.MAX_REPLACEMENT_NAME_LENGTH
 import com.commando.app.model.ProfilePhotoSource
 import com.commando.app.model.ShoppingChecklistItem
@@ -52,13 +53,15 @@ class ReplacementProposalViewModelTest {
 
   @Before
   fun setUp() {
-    coEvery { substitutions.getPreferences("early") } returns OrderResult.Success(emptyMap())
+    coEvery { substitutions.getPreferences("early") } returns RepositoryResult.Success(emptyMap())
     coEvery { substitutions.getPreferences("late") } returns
-        OrderResult.Success(mapOf("coop:milk" to SKIP))
-    coEvery { substitutions.loadReferencePhoto(any(), any()) } returns OrderResult.Success(null)
+        RepositoryResult.Success(mapOf("coop:milk" to SKIP))
+    coEvery { substitutions.loadReferencePhoto(any(), any()) } returns
+        RepositoryResult.Success(null)
     coEvery { substitutions.loadReferencePhoto("early", "coop:milk") } returns
-        OrderResult.Success(jpeg)
-    coEvery { substitutions.loadReplacementPhoto(any(), any()) } returns OrderResult.Success(null)
+        RepositoryResult.Success(jpeg)
+    coEvery { substitutions.loadReplacementPhoto(any(), any()) } returns
+        RepositoryResult.Success(null)
   }
 
   /** Opens milk's sheet, starts a proposal for "early" and fills a valid form. */
@@ -76,7 +79,7 @@ class ReplacementProposalViewModelTest {
   fun open_loadsEachOrderChoiceAndPhoto() =
       runTest(main.dispatcher) {
         coEvery { substitutions.loadReplacementPhoto("late", "coop:milk") } returns
-            OrderResult.Success(jpeg)
+            RepositoryResult.Success(jpeg)
         val vm = viewModel()
         vm.open(milk)
         assertTrue(vm.uiState.value!!.loading)
@@ -99,14 +102,15 @@ class ReplacementProposalViewModelTest {
   fun loadError_isShownAndRefreshRetries() =
       runTest(main.dispatcher) {
         coEvery { substitutions.getPreferences("late") } returns
-            OrderResult.Error(OrderError.NetworkError)
+            RepositoryResult.Error(OrderError.NetworkError)
         val vm = viewModel()
         vm.open(milk)
         advanceUntilIdle()
         assertEquals(OrderError.NetworkError, vm.uiState.value!!.error)
         assertEquals(emptyList<ReplacementLine>(), vm.uiState.value!!.lines)
 
-        coEvery { substitutions.getPreferences("late") } returns OrderResult.Success(emptyMap())
+        coEvery { substitutions.getPreferences("late") } returns
+            RepositoryResult.Success(emptyMap())
         vm.refresh()
         advanceUntilIdle()
         assertNull(vm.uiState.value!!.error)
@@ -122,7 +126,7 @@ class ReplacementProposalViewModelTest {
         vm.open(milk)
         advanceUntilIdle()
         vm.close()
-        gate.complete(OrderResult.Success(emptyMap()))
+        gate.complete(RepositoryResult.Success(emptyMap()))
         advanceUntilIdle()
         assertNull(vm.uiState.value)
       }
@@ -152,7 +156,7 @@ class ReplacementProposalViewModelTest {
       runTest(main.dispatcher) {
         coEvery {
           substitutions.proposeReplacement("early", "coop:milk", " Oat milk ", 250, jpeg)
-        } returns OrderResult.Success(Unit)
+        } returns RepositoryResult.Success(Unit)
         val vm = viewModel()
         vm.fillValidForm()
         vm.send()
@@ -174,7 +178,7 @@ class ReplacementProposalViewModelTest {
   fun failedSend_keepsTheFormWithItsError() =
       runTest(main.dispatcher) {
         coEvery { substitutions.proposeReplacement(any(), any(), any(), any(), any()) } returns
-            OrderResult.Error(OrderError.PermissionDenied)
+            RepositoryResult.Error(OrderError.PermissionDenied)
         val vm = viewModel()
         vm.fillValidForm()
         vm.send()
@@ -207,7 +211,7 @@ class ReplacementProposalViewModelTest {
         assertTrue(vm.uiState.value!!.saving)
         // The Commando sees whether the proposal was sent before the sheet can close.
         assertFalse(vm.close())
-        gate.complete(OrderResult.Success(Unit))
+        gate.complete(RepositoryResult.Success(Unit))
         advanceUntilIdle()
         assertTrue(vm.uiState.value!!.lines.single { it.orderId == "early" }.replacementSent)
         assertFalse(vm.uiState.value!!.saving)
@@ -288,7 +292,7 @@ class ReplacementProposalViewModelTest {
   fun onlyAnAskMeLineWithoutAProposalOpensAForm() =
       runTest(main.dispatcher) {
         coEvery { substitutions.proposeReplacement(any(), any(), any(), any(), any()) } returns
-            OrderResult.Success(Unit)
+            RepositoryResult.Success(Unit)
         val vm = viewModel()
         vm.open(milk)
         // Lines are not loaded yet.
@@ -316,7 +320,8 @@ class ReplacementProposalViewModelTest {
   @Test
   fun formCannotChangeWhileItIsBeingSent() =
       runTest(main.dispatcher) {
-        coEvery { substitutions.getPreferences("late") } returns OrderResult.Success(emptyMap())
+        coEvery { substitutions.getPreferences("late") } returns
+            RepositoryResult.Success(emptyMap())
         val gate = CompletableDeferred<OrderResult<Unit>>()
         coEvery { substitutions.proposeReplacement(any(), any(), any(), any(), any()) } coAnswers
             {
@@ -334,7 +339,7 @@ class ReplacementProposalViewModelTest {
         assertEquals(sending, vm.uiState.value!!.form)
 
         // The delayed result lands on its own line, and only then can another form open.
-        gate.complete(OrderResult.Success(Unit))
+        gate.complete(RepositoryResult.Success(Unit))
         advanceUntilIdle()
         val (early, late) = vm.uiState.value!!.lines
         assertTrue(early.replacementSent)
@@ -363,7 +368,7 @@ class ReplacementProposalViewModelTest {
         vm.confirmSkip("late")
         advanceUntilIdle()
         assertTrue(vm.uiState.value!!.lines[1].skipping)
-        gate.complete(OrderResult.Error(OrderError.NetworkError))
+        gate.complete(RepositoryResult.Error(OrderError.NetworkError))
         advanceUntilIdle()
         val failed = vm.uiState.value!!.lines[1]
         assertFalse(failed.skipping)
@@ -371,7 +376,8 @@ class ReplacementProposalViewModelTest {
         assertEquals(OrderError.NetworkError, failed.skipError)
         coVerify(exactly = 1) { substitutions.skipItem(any(), any()) }
 
-        coEvery { substitutions.skipItem("late", "coop:milk") } returns OrderResult.Success(Unit)
+        coEvery { substitutions.skipItem("late", "coop:milk") } returns
+            RepositoryResult.Success(Unit)
         vm.confirmSkip("late")
         advanceUntilIdle()
         val skipped = vm.uiState.value!!.lines[1]
@@ -396,7 +402,7 @@ class ReplacementProposalViewModelTest {
         assertTrue(vm.uiState.value!!.saving)
         // Closing now would reload the list before the skip is saved and hide a failure.
         assertFalse(vm.close())
-        gate.complete(OrderResult.Error(OrderError.NetworkError))
+        gate.complete(RepositoryResult.Error(OrderError.NetworkError))
         advanceUntilIdle()
         assertEquals(OrderError.NetworkError, vm.uiState.value!!.lines[1].skipError)
         assertTrue(vm.close())

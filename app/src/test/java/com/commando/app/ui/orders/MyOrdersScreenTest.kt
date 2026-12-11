@@ -16,16 +16,16 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.commando.app.R
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.OrderError
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.Location
 import com.commando.app.model.Order
 import com.commando.app.model.OrderItem
 import com.commando.app.model.OrderStatus
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import com.commando.app.ui.trips.formatTripDeparture
 import java.text.DateFormat
 import java.time.Instant
@@ -124,7 +124,7 @@ class MyOrdersScreenTest {
       onBrowseTrips: () -> Unit = {},
   ) {
     compose.setContent {
-      SampleAppTheme { MyOrdersScreen(state, onRetry, onOrderClick, onBrowseTrips) }
+      CommandoTheme { MyOrdersScreen(state, onRetry, onOrderClick, onBrowseTrips) }
     }
   }
 
@@ -197,7 +197,7 @@ class MyOrdersScreenTest {
   fun zeroCommissionTotalRemainsReadableWithLargeFont() {
     compose.setContent {
       CompositionLocalProvider(LocalDensity provides Density(1f, 1.5f)) {
-        SampleAppTheme {
+        CommandoTheme {
           MyOrdersScreen(
               MyOrdersUiState.Content(
                   listOf(MyOrderRow(aliceMigros.copy(commissionCents = 0), migrosTrip))
@@ -346,7 +346,7 @@ class MyOrdersScreenTest {
   ) {
     compose.setContent {
       CompositionLocalProvider(LocalDensity provides Density(density = 1f, fontScale = 2f)) {
-        SampleAppTheme { MyOrdersScreen(state, onRetry, {}, onBrowseTrips) }
+        CommandoTheme { MyOrdersScreen(state, onRetry, {}, onBrowseTrips) }
       }
     }
     compose.onRoot().assertWidthIsEqualTo(640.dp).assertHeightIsEqualTo(height.dp)
@@ -404,7 +404,7 @@ class MyOrdersScreenTest {
         )
     var requester by mutableStateOf("alice")
     compose.setContent {
-      SampleAppTheme { MyOrdersScreen(viewModel, requester, onOrderClick = {}, onBrowseTrips = {}) }
+      CommandoTheme { MyOrdersScreen(viewModel, requester, onOrderClick = {}, onBrowseTrips = {}) }
     }
     compose.waitForIdle()
     compose.onNodeWithTag(MyOrdersTestTags.ORDER_CARD_PREFIX + "order-a1").assertIsDisplayed()
@@ -442,7 +442,7 @@ class MyOrdersScreenTest {
     compose.setContent {
       val current = requester
       SideEffect { composedFor += current }
-      SampleAppTheme { MyOrdersScreen(viewModel, current, onOrderClick = {}, onBrowseTrips = {}) }
+      CommandoTheme { MyOrdersScreen(viewModel, current, onOrderClick = {}, onBrowseTrips = {}) }
     }
     compose.waitForIdle()
     compose.onNodeWithTag(MyOrdersTestTags.ORDER_CARD_PREFIX + "order-a1").assertIsDisplayed()

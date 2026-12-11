@@ -3,9 +3,10 @@ package com.commando.app.ui.trips
 // AI assistance: Claude Code.
 import androidx.lifecycle.SavedStateHandle
 import com.commando.app.MainDispatcherRule
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.TripError
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripResult
 import com.commando.app.model.CriteriaProblem
 import com.commando.app.model.DeparturePeriod
 import com.commando.app.model.Location
@@ -61,7 +62,7 @@ class TripSearchFeedTest {
   private val cTomorrowFar = trip("cTomorrowFar", "2026-06-16T10:00", coop, "CE building")
   private val mixed = listOf(mTodayNear, cTodayNear, mTodayFar, mTomorrowNear, cTomorrowFar)
 
-  private var source: TripResult<List<Trip>> = TripResult.Success(mixed)
+  private var source: TripResult<List<Trip>> = RepositoryResult.Success(mixed)
   private val repository =
       ScriptedTripRepository(FakeTripRepository("requester"), upcoming = { source })
   private val filter = TripLocationFilterViewModel(SavedStateHandle())
@@ -178,7 +179,7 @@ class TripSearchFeedTest {
     start()
     assertBoth(listOf("mTodayNear", "mTomorrowNear"))
     val mTodayNew = trip("mTodayNew", "2026-06-15T17:00", migros, "SV building")
-    source = TripResult.Success(listOf(cTodayNear, mTodayFar, mTodayNew, mTomorrowNear))
+    source = RepositoryResult.Success(listOf(cTodayNear, mTodayFar, mTodayNew, mTomorrowNear))
     reload()
     assertEquals(4, repository.upcomingLoads)
     assertEquals(TripSearchCriteria(store = StoreFilter.MIGROS), filter.criteria.value)
@@ -226,7 +227,7 @@ class TripSearchFeedTest {
 
   @Test
   fun emptyFeedStaysEmptyWhateverTheCriteria() = runTest {
-    source = TripResult.Success(emptyList())
+    source = RepositoryResult.Success(emptyList())
     filter.select(bc)
     filter.setCriteria(TripSearchCriteria(StoreFilter.MIGROS, custom("2026-06-20", "2026-06-19")))
     start()
@@ -236,13 +237,13 @@ class TripSearchFeedTest {
 
   @Test
   fun errorThenRetryRecoversWithTheSameCriteria() = runTest {
-    source = TripResult.Error(TripError.NetworkError)
+    source = RepositoryResult.Error(TripError.NetworkError)
     filter.setCriteria(filter.criteria.value.copy(store = StoreFilter.COOP))
     start()
     assertEquals(AvailableTripsUiState.Error(TripError.NetworkError), list.uiState.value)
     assertEquals(TripMapUiState.Error(TripError.NetworkError), map.uiState.value)
     assertEquals(TripSearchCriteria(store = StoreFilter.COOP), filter.criteria.value)
-    source = TripResult.Success(mixed)
+    source = RepositoryResult.Success(mixed)
     reload()
     assertBoth(listOf("cTodayNear", "cTomorrowFar"))
     assertEquals(4, repository.upcomingLoads)
@@ -284,12 +285,12 @@ class TripSearchFeedTest {
     val early = trip("early", "2026-06-16T00:30", migros, "BC building")
     val next = trip("next", "2026-06-17T08:00", migros, "BC building")
     clock.now = local("2026-06-15T23:30")
-    source = TripResult.Success(listOf(late, early, next))
+    source = RepositoryResult.Success(listOf(late, early, next))
     filter.setCriteria(filter.criteria.value.copy(period = DeparturePeriod.Today))
     start()
     assertBoth(listOf("late"))
     clock.now = local("2026-06-16T00:15")
-    source = TripResult.Success(listOf(early, next))
+    source = RepositoryResult.Success(listOf(early, next))
     reload()
     assertBoth(listOf("early"))
     filter.setCriteria(filter.criteria.value.copy(period = DeparturePeriod.Tomorrow))
@@ -305,7 +306,7 @@ class TripSearchFeedTest {
     val ce = trip("ce", "2026-06-15T13:45", coop, "CE building")
     val inm = trip("inm", "2026-06-15T14:00", migros, "INM building")
     val here = trip("here", "2026-06-15T18:00", coop, "BC building")
-    source = TripResult.Success(listOf(co, sv, ce, inm, here))
+    source = RepositoryResult.Success(listOf(co, sv, ce, inm, here))
     start()
     assertBoth(listOf("co", "sv", "ce", "inm", "here"))
     filter.setCriteria(filter.criteria.value.copy(sort = TripSort.DISTANCE))

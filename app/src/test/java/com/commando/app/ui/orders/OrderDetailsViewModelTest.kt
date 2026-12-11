@@ -2,20 +2,19 @@ package com.commando.app.ui.orders
 
 // AI assistance: OpenAI Codex; trip-owner query tests (#147), Commando cancellation (#401, #402):
 // Claude Code.
-
 import androidx.lifecycle.viewModelScope
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderRepository
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.PaymentRepository
-import com.commando.app.data.repository.PaymentResult
-import com.commando.app.data.repository.RatingError
-import com.commando.app.data.repository.RatingRepository
-import com.commando.app.data.repository.RatingResult
-import com.commando.app.data.repository.TripError
-import com.commando.app.data.repository.TripRepository
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.confirmedPayment
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.payments.PaymentRepository
+import com.commando.app.data.repository.ratings.RatingError
+import com.commando.app.data.repository.ratings.RatingRepository
+import com.commando.app.data.repository.ratings.RatingResult
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripRepository
+import com.commando.app.data.repository.trips.TripResult
 import com.commando.app.model.Location
 import com.commando.app.model.NewRating
 import com.commando.app.model.NewTrip
@@ -153,7 +152,7 @@ class OrderDetailsViewModelTest {
     val online = kotlinx.coroutines.flow.MutableStateFlow(true)
     val gate = CompletableDeferred<OrderResult<Order>>()
     var persisted = order
-    orders.lookup = { OrderResult.Success(persisted) }
+    orders.lookup = { RepositoryResult.Success(persisted) }
     orders.decision = { gate.await() }
     val vm =
         OrderDetailsViewModel(
@@ -173,7 +172,7 @@ class OrderDetailsViewModelTest {
     online.value = true
     advanceUntilIdle()
     persisted = order.copy(status = OrderStatus.CANCELLED)
-    gate.complete(OrderResult.Success(persisted))
+    gate.complete(RepositoryResult.Success(persisted))
     advanceUntilIdle()
     assertEquals(persisted, (vm.uiState.value as OrderDetailsUiState.Content).order)
     assertTrue((vm.uiState.value as OrderDetailsUiState.Content).live)
@@ -195,7 +194,7 @@ class OrderDetailsViewModelTest {
             online = online,
         )
     advanceUntilIdle()
-    orders.decision = { OrderResult.Success(order.copy(status = OrderStatus.CANCELLED)) }
+    orders.decision = { RepositoryResult.Success(order.copy(status = OrderStatus.CANCELLED)) }
     vm.cancel()
     advanceUntilIdle()
     assertNull(cache.get(historyKey(order.requesterId)))
@@ -208,12 +207,17 @@ class OrderDetailsViewModelTest {
   fun expiryEligibilityRequiresLiveOwnerAndDefinitiveUnpaidEvidence() {
     val due = accepted.copy(paymentDueAt = Instant.EPOCH)
     val eligible =
-        OrderDetailsUiState.Content(due, trip, trip.ownerId, payment = PaymentResult.Success(null))
+        OrderDetailsUiState.Content(
+            due,
+            trip,
+            trip.ownerId,
+            payment = RepositoryResult.Success(null),
+        )
     assertTrue(eligible.canExpire)
     for (status in com.commando.app.model.PaymentStatus.entries) {
       val content =
           eligible.copy(
-              payment = PaymentResult.Success(OrderPaymentFixture.payment(status)),
+              payment = RepositoryResult.Success(OrderPaymentFixture.payment(status)),
               providerCheckout = true,
           )
       assertEquals(status == com.commando.app.model.PaymentStatus.FAILED, content.canExpire)
@@ -241,7 +245,7 @@ class OrderDetailsViewModelTest {
   @Test
   fun elapsedDeadlineDoesNotAuthorizeExpiryWithoutPaymentEvidence() = runTest {
     val dated = accepted.copy(paymentDueAt = Instant.now().plusSeconds(60))
-    orders.lookup = { OrderResult.Success(dated) }
+    orders.lookup = { RepositoryResult.Success(dated) }
     val vm = OrderDetailsViewModel(order.id, orders, trips, { trip.ownerId })
     vm.refreshOrderAndPayment()
     runCurrent()
@@ -304,7 +308,7 @@ class OrderDetailsViewModelTest {
         )
     val vm = model()
     advanceUntilIdle()
-    orders.lookup = { OrderResult.Error(OrderError.Unknown) }
+    orders.lookup = { RepositoryResult.Error(OrderError.Unknown) }
     vm.retry()
     advanceUntilIdle()
     val stale = vm.uiState.value as OrderDetailsUiState.Content
@@ -312,17 +316,17 @@ class OrderDetailsViewModelTest {
     vm.cancel()
     vm.submitRating()
     assertEquals(0, orders.cancellations)
-    orders.lookup = { OrderResult.Success(order) }
+    orders.lookup = { RepositoryResult.Success(order) }
     for (error in listOf(TripError.NetworkError, TripError.Unknown)) {
-      trips.lookup = { TripResult.Error(error) }
+      trips.lookup = { RepositoryResult.Error(error) }
       vm.retry()
       advanceUntilIdle()
       assertEquals(stale, vm.uiState.value)
     }
-    trips.lookup = { TripResult.Error(TripError.NotFound) }
+    trips.lookup = { RepositoryResult.Error(TripError.NotFound) }
     vm.retry()
     advanceUntilIdle()
-    trips.lookup = { TripResult.Error(TripError.NetworkError) }
+    trips.lookup = { RepositoryResult.Error(TripError.NetworkError) }
     vm.retry()
     advanceUntilIdle()
     assertEquals(OrderDetailsUiState.Error.TripFailure(TripError.NetworkError), vm.uiState.value)
@@ -331,7 +335,7 @@ class OrderDetailsViewModelTest {
     vm.retry()
     assertEquals(OrderDetailsUiState.OfflineUnavailable, vm.uiState.value)
     cache.close()
-    trips.lookup = { TripResult.Success(trip) }
+    trips.lookup = { RepositoryResult.Success(trip) }
     online.value = true
     advanceUntilIdle()
     assertEquals(OrderDetailsUiState.SessionEnded, vm.uiState.value)
@@ -360,7 +364,7 @@ class OrderDetailsViewModelTest {
     assertTrue(stale.cachedAt != null)
     val reopened = model()
     assertEquals(stale, reopened.uiState.value)
-    orders.lookup = { OrderResult.Error(OrderError.PermissionDenied) }
+    orders.lookup = { RepositoryResult.Error(OrderError.PermissionDenied) }
     online.value = true
     advanceUntilIdle()
     online.value = false
@@ -384,7 +388,7 @@ class OrderDetailsViewModelTest {
     runCurrent()
     vm.cancel()
     assertEquals(0, orders.cancellations)
-    response.complete(OrderResult.Success(order))
+    response.complete(RepositoryResult.Success(order))
     advanceUntilIdle()
     assertTrue((vm.uiState.value as OrderDetailsUiState.Content).canCancel)
   }
@@ -404,7 +408,7 @@ class OrderDetailsViewModelTest {
     assertEquals(OrderMutationState.Saving, saving.mutation)
     assertTrue(saving.isSaving)
     val persisted = order.copy(status = OrderStatus.CANCELLED)
-    gate.complete(OrderResult.Success(persisted))
+    gate.complete(RepositoryResult.Success(persisted))
     advanceUntilIdle()
     val saved = vm.uiState.value as OrderDetailsUiState.Content
     assertEquals(persisted, saved.order)
@@ -423,7 +427,7 @@ class OrderDetailsViewModelTest {
       orders.cancellations = 0
       orders.decision = {
         if (throws) throw IllegalStateException("offline")
-        OrderResult.Error(OrderError.Unknown)
+        RepositoryResult.Error(OrderError.Unknown)
       }
       val vm = OrderDetailsViewModel(order.id, orders, trips, { order.requesterId })
       advanceUntilIdle()
@@ -434,7 +438,7 @@ class OrderDetailsViewModelTest {
       assertEquals(OrderMutationState.Failed(OrderError.Unknown), failed.mutation)
       assertTrue(failed.canCancel && !failed.isSaving)
       val persisted = order.copy(status = OrderStatus.CANCELLED)
-      orders.decision = { OrderResult.Success(persisted) }
+      orders.decision = { RepositoryResult.Success(persisted) }
       vm.cancel()
       advanceUntilIdle()
       val recovered = vm.uiState.value as OrderDetailsUiState.Content
@@ -449,14 +453,14 @@ class OrderDetailsViewModelTest {
 
   /** Loads [shown] for [viewer] and returns its ViewModel once idle. */
   private fun TestScope.loaded(shown: Order, viewer: String): OrderDetailsViewModel {
-    orders.lookup = { OrderResult.Success(shown) }
+    orders.lookup = { RepositoryResult.Success(shown) }
     return OrderDetailsViewModel(order.id, orders, trips, { viewer }).also { advanceUntilIdle() }
   }
 
   @Test
   fun ownerCancelsAnAcceptedOrderThroughTheCommandoOperation() = runTest {
     val cancelled = accepted.copy(status = OrderStatus.CANCELLED)
-    orders.decision = { OrderResult.Success(cancelled) }
+    orders.decision = { RepositoryResult.Success(cancelled) }
     val vm = loaded(accepted, trip.ownerId)
     val initial = vm.uiState.value as OrderDetailsUiState.Content
     assertTrue(initial.canCancelAccepted && !initial.canCancel)
@@ -479,7 +483,7 @@ class OrderDetailsViewModelTest {
     assertEquals(OrderMutationState.Failed(OrderError.Unknown), failed.mutation)
     assertTrue(failed.order == accepted && failed.canCancelAccepted)
     val ready = accepted.copy(status = OrderStatus.READY_FOR_HANDOFF)
-    orders.decision = { OrderResult.Error(OrderError.AlreadyDecided(ready)) }
+    orders.decision = { RepositoryResult.Error(OrderError.AlreadyDecided(ready)) }
     vm.cancel()
     advanceUntilIdle()
     val conflict = vm.uiState.value as OrderDetailsUiState.Content
@@ -502,7 +506,7 @@ class OrderDetailsViewModelTest {
   fun accountChangeDuringOwnerCancellationDiscardsTheLateResult() = runTest {
     val session = kotlinx.coroutines.flow.MutableStateFlow<String?>(trip.ownerId)
     val gate = CompletableDeferred<OrderResult<Order>>()
-    orders.lookup = { OrderResult.Success(accepted) }
+    orders.lookup = { RepositoryResult.Success(accepted) }
     orders.decision = { gate.await() }
     val vm = OrderDetailsViewModel(order.id, orders, trips, { session.value }, session)
     advanceUntilIdle()
@@ -511,7 +515,7 @@ class OrderDetailsViewModelTest {
     session.value = "another-commando"
     runCurrent()
     assertEquals(OrderDetailsUiState.SessionEnded, vm.uiState.value)
-    gate.complete(OrderResult.Success(accepted.copy(status = OrderStatus.CANCELLED)))
+    gate.complete(RepositoryResult.Success(accepted.copy(status = OrderStatus.CANCELLED)))
     advanceUntilIdle()
     vm.cancel()
     advanceUntilIdle()
@@ -532,7 +536,7 @@ class OrderDetailsViewModelTest {
     session.value = "another-requester"
     runCurrent()
     assertEquals(OrderDetailsUiState.SessionEnded, vm.uiState.value)
-    gate.complete(OrderResult.Success(order.copy(status = OrderStatus.CANCELLED)))
+    gate.complete(RepositoryResult.Success(order.copy(status = OrderStatus.CANCELLED)))
     advanceUntilIdle()
     vm.cancel()
     vm.retry()
@@ -557,7 +561,7 @@ class OrderDetailsViewModelTest {
       assertEquals(1, orders.cancellations)
       assertTrue((vm.uiState.value as OrderDetailsUiState.Content).isSaving)
       val persisted = order.copy(status = status)
-      gate.complete(OrderResult.Error(OrderError.AlreadyDecided(persisted)))
+      gate.complete(RepositoryResult.Error(OrderError.AlreadyDecided(persisted)))
       advanceUntilIdle()
       val content = vm.uiState.value as OrderDetailsUiState.Content
       assertEquals(persisted, content.order)
@@ -588,11 +592,11 @@ class OrderDetailsViewModelTest {
     assertEquals(listOf(order.id), orders.ids)
     assertTrue(trips.ids.isEmpty())
     assertEquals(OrderDetailsUiState.Loading, vm.uiState.value)
-    orderGate.complete(OrderResult.Success(order))
+    orderGate.complete(RepositoryResult.Success(order))
     runCurrent()
     assertEquals(listOf(order.tripId), trips.ids)
     assertEquals(listOf(OrderDetailsUiState.Loading), states)
-    tripGate.complete(TripResult.Success(trip))
+    tripGate.complete(RepositoryResult.Success(trip))
     advanceUntilIdle()
     val content = vm.uiState.value as OrderDetailsUiState.Content
     assertSame(order, content.order)
@@ -615,7 +619,7 @@ class OrderDetailsViewModelTest {
         )) {
       orders.ids.clear()
       trips.ids.clear()
-      orders.lookup = { OrderResult.Error(error) }
+      orders.lookup = { RepositoryResult.Error(error) }
       val vm = viewModel()
       advanceUntilIdle()
       val expected =
@@ -623,7 +627,7 @@ class OrderDetailsViewModelTest {
           else OrderDetailsUiState.Error.OrderFailure(error)
       assertEquals(expected, vm.uiState.value)
       assertTrue(trips.ids.isEmpty())
-      orders.lookup = { OrderResult.Success(order) }
+      orders.lookup = { RepositoryResult.Success(order) }
       vm.retry()
       assertEquals(OrderDetailsUiState.Loading, vm.uiState.value)
       advanceUntilIdle()
@@ -646,7 +650,7 @@ class OrderDetailsViewModelTest {
             )) {
           orders.ids.clear()
           trips.ids.clear()
-          trips.lookup = { TripResult.Error(error) }
+          trips.lookup = { RepositoryResult.Error(error) }
           val vm = viewModel()
           val states = mutableListOf<OrderDetailsUiState>()
           val collector =
@@ -658,7 +662,7 @@ class OrderDetailsViewModelTest {
               listOf(OrderDetailsUiState.Loading, OrderDetailsUiState.Error.TripFailure(error)),
               states,
           )
-          trips.lookup = { TripResult.Success(trip) }
+          trips.lookup = { RepositoryResult.Success(trip) }
           vm.retry()
           advanceUntilIdle()
           assertEquals(listOf(order.id, order.id), orders.ids)
@@ -675,7 +679,7 @@ class OrderDetailsViewModelTest {
     advanceUntilIdle()
     assertEquals(OrderDetailsUiState.Error.OrderFailure(OrderError.Unknown), vm.uiState.value)
     assertTrue(trips.ids.isEmpty())
-    orders.lookup = { OrderResult.Success(order) }
+    orders.lookup = { RepositoryResult.Success(order) }
     vm.retry()
     advanceUntilIdle()
     assertEquals(listOf(order.id, order.id), orders.ids)
@@ -688,7 +692,7 @@ class OrderDetailsViewModelTest {
     val vm = viewModel()
     advanceUntilIdle()
     assertEquals(OrderDetailsUiState.Error.TripFailure(TripError.Unknown), vm.uiState.value)
-    trips.lookup = { TripResult.Success(trip) }
+    trips.lookup = { RepositoryResult.Success(trip) }
     vm.retry()
     advanceUntilIdle()
     assertEquals(listOf(order.id, order.id), orders.ids)
@@ -708,17 +712,17 @@ class OrderDetailsViewModelTest {
     repeat(5) { vm.retry() }
     runCurrent()
     assertEquals(listOf(order.id), orders.ids)
-    orderGate.complete(OrderResult.Success(order))
+    orderGate.complete(RepositoryResult.Success(order))
     runCurrent()
     repeat(5) { vm.retry() }
     runCurrent()
     assertEquals(listOf(order.id), orders.ids)
     assertEquals(listOf(trip.id), trips.ids)
-    tripGate.complete(TripResult.Success(trip))
+    tripGate.complete(RepositoryResult.Success(trip))
     advanceUntilIdle()
     assertEquals(OrderDetailsUiState.Content(order, trip), vm.uiState.value)
     val refreshed = trip.copy(status = TripStatus.CANCELLED, updatedAt = now.plusSeconds(10))
-    trips.lookup = { TripResult.Success(refreshed) }
+    trips.lookup = { RepositoryResult.Success(refreshed) }
     vm.retry()
     assertEquals(OrderDetailsUiState.Loading, vm.uiState.value)
     repeat(5) { vm.retry() }
@@ -737,7 +741,7 @@ class OrderDetailsViewModelTest {
       orders.lookup = {
         assertTrue(currentCoroutineContext().isActive)
         if (atOrder) throw CancellationException("internal cancellation")
-        else OrderResult.Success(order)
+        else RepositoryResult.Success(order)
       }
       trips.lookup = {
         assertTrue(currentCoroutineContext().isActive)
@@ -750,8 +754,8 @@ class OrderDetailsViewModelTest {
           else OrderDetailsUiState.Error.TripFailure(TripError.Unknown)
       assertEquals(expected, vm.uiState.value)
       assertEquals(if (atOrder) emptyList<String>() else listOf(trip.id), trips.ids)
-      orders.lookup = { OrderResult.Success(order) }
-      trips.lookup = { TripResult.Success(trip) }
+      orders.lookup = { RepositoryResult.Success(order) }
+      trips.lookup = { RepositoryResult.Success(trip) }
       vm.retry()
       assertEquals(OrderDetailsUiState.Loading, vm.uiState.value)
       advanceUntilIdle()
@@ -768,7 +772,7 @@ class OrderDetailsViewModelTest {
     val vm = viewModel()
     runCurrent()
     vm.viewModelScope.cancel()
-    gate.complete(OrderResult.Success(order))
+    gate.complete(RepositoryResult.Success(order))
     advanceUntilIdle()
     assertEquals(listOf(order.id), orders.ids)
     assertTrue(trips.ids.isEmpty())
@@ -783,7 +787,7 @@ class OrderDetailsViewModelTest {
     runCurrent()
     assertEquals(listOf(trip.id), trips.ids)
     vm.viewModelScope.cancel()
-    gate.complete(TripResult.Success(trip))
+    gate.complete(RepositoryResult.Success(trip))
     advanceUntilIdle()
     assertEquals(OrderDetailsUiState.Loading, vm.uiState.value)
   }
@@ -795,7 +799,7 @@ class OrderDetailsViewModelTest {
     val vm = viewModel()
     runCurrent()
     vm.viewModelScope.cancel()
-    gate.complete(OrderResult.Success(order))
+    gate.complete(RepositoryResult.Success(order))
     advanceUntilIdle()
     assertEquals(1, gate.returns)
     assertTrue(trips.ids.isEmpty())
@@ -804,7 +808,8 @@ class OrderDetailsViewModelTest {
 
   @Test
   fun lateTripResultReturnedToCancelledCallerCannotPublishContentOrError() = runTest {
-    for (result in listOf(TripResult.Success(trip), TripResult.Error(TripError.Unknown))) {
+    for (result in
+        listOf(RepositoryResult.Success(trip), RepositoryResult.Error(TripError.Unknown))) {
       val gate = LateResult<TripResult<Trip>>()
       trips.lookup = { gate.await() }
       val vm = viewModel()
@@ -874,7 +879,7 @@ class OrderDetailsViewModelTest {
     // These are authorized repository responses, not tests of the fake's access policy.
     // In particular this does not claim the shared fake supports Commando authorization yet.
     for (authorizedOrder in listOf(order, order.copy(requesterId = "another-requester"))) {
-      orders.lookup = { OrderResult.Success(authorizedOrder) }
+      orders.lookup = { RepositoryResult.Success(authorizedOrder) }
       val vm = OrderDetailsViewModel(order.id, orders, trips)
       advanceUntilIdle()
       assertEquals(OrderDetailsUiState.Content(authorizedOrder, trip), vm.uiState.value)
@@ -884,12 +889,12 @@ class OrderDetailsViewModelTest {
   @Test
   fun authorizationFailureAfterContentClearsProtectedDataAndDoesNotReloadTrip() = runTest {
     for (error in listOf(OrderError.PermissionDenied, OrderError.NotAuthenticated)) {
-      orders.lookup = { OrderResult.Success(order) }
+      orders.lookup = { RepositoryResult.Success(order) }
       val vm = viewModel()
       advanceUntilIdle()
       assertEquals(OrderDetailsUiState.Content(order, trip), vm.uiState.value)
       val tripCalls = trips.ids.size
-      orders.lookup = { OrderResult.Error(error) }
+      orders.lookup = { RepositoryResult.Error(error) }
       vm.retry()
       assertEquals(OrderDetailsUiState.Loading, vm.uiState.value)
       advanceUntilIdle()
@@ -910,8 +915,8 @@ class OrderDetailsViewModelTest {
             Triple(trip.ownerId, order.copy(requesterId = trip.ownerId), trip),
             Triple(trip.ownerId, order, trip.copy(id = "wrong-trip")),
         )) {
-      orders.lookup = { OrderResult.Success(candidate) }
-      trips.lookup = { TripResult.Success(associatedTrip) }
+      orders.lookup = { RepositoryResult.Success(candidate) }
+      trips.lookup = { RepositoryResult.Success(associatedTrip) }
       val vm = OrderDetailsViewModel(order.id, orders, trips, { viewer })
       advanceUntilIdle()
       assertTrue(!(vm.uiState.value as OrderDetailsUiState.Content).canDecide)
@@ -924,13 +929,13 @@ class OrderDetailsViewModelTest {
   @Test
   fun staleDecisionShowsChangedContentAndTheNextAttemptUsesItsRevision() = runTest {
     val edited = order.copy(commissionCents = 8000, revision = 1)
-    orders.decision = { OrderResult.Error(OrderError.AlreadyDecided(edited)) }
+    orders.decision = { RepositoryResult.Error(OrderError.AlreadyDecided(edited)) }
     val vm = OrderDetailsViewModel(order.id, orders, trips, { trip.ownerId })
     advanceUntilIdle()
     vm.decide(OrderDecision.ACCEPT)
     advanceUntilIdle()
     assertEquals(edited, (vm.uiState.value as OrderDetailsUiState.Content).order)
-    orders.decision = { OrderResult.Success(edited.copy(status = OrderStatus.ACCEPTED)) }
+    orders.decision = { RepositoryResult.Success(edited.copy(status = OrderStatus.ACCEPTED)) }
     vm.decide(OrderDecision.ACCEPT)
     advanceUntilIdle()
     assertEquals(listOf(0, 1), orders.revisions)
@@ -958,7 +963,7 @@ class OrderDetailsViewModelTest {
       runCurrent()
       assertEquals(listOf(order.id to decision), orders.decisions)
       val persisted = order.copy(status = status, commissionCents = 999)
-      gate.complete(OrderResult.Success(persisted))
+      gate.complete(RepositoryResult.Success(persisted))
       advanceUntilIdle()
       val content = vm.uiState.value as OrderDetailsUiState.Content
       assertEquals(persisted, content.order)
@@ -974,7 +979,7 @@ class OrderDetailsViewModelTest {
   @Test
   fun conflictSynchronizesAuthoritativeOrderWithoutAnotherLookup() = runTest {
     val persisted = order.copy(status = OrderStatus.REJECTED)
-    orders.decision = { OrderResult.Error(OrderError.AlreadyDecided(persisted)) }
+    orders.decision = { RepositoryResult.Error(OrderError.AlreadyDecided(persisted)) }
     val vm = OrderDetailsViewModel(order.id, orders, trips, { trip.ownerId })
     advanceUntilIdle()
     vm.decide(OrderDecision.ACCEPT)
@@ -995,7 +1000,7 @@ class OrderDetailsViewModelTest {
             OrderError.PermissionDenied,
             OrderError.Unknown,
         )) {
-      orders.decision = { OrderResult.Error(error) }
+      orders.decision = { RepositoryResult.Error(error) }
       val vm = OrderDetailsViewModel(order.id, orders, trips, { trip.ownerId })
       advanceUntilIdle()
       vm.decide(OrderDecision.REJECT)
@@ -1006,7 +1011,7 @@ class OrderDetailsViewModelTest {
           val content = vm.uiState.value as OrderDetailsUiState.Content
           assertEquals(OrderMutationState.Failed(error), content.mutation)
           assertTrue(content.canDecide && !content.isSaving)
-          orders.decision = { OrderResult.Success(order.copy(status = OrderStatus.REJECTED)) }
+          orders.decision = { RepositoryResult.Success(order.copy(status = OrderStatus.REJECTED)) }
           vm.decide(OrderDecision.REJECT)
           advanceUntilIdle()
           assertEquals(
@@ -1039,7 +1044,7 @@ class OrderDetailsViewModelTest {
     vm.decide(OrderDecision.REJECT)
     runCurrent()
     assertEquals(expected, vm.uiState.value)
-    gate.complete(OrderResult.Success(order.copy(status = OrderStatus.ACCEPTED)))
+    gate.complete(RepositoryResult.Success(order.copy(status = OrderStatus.ACCEPTED)))
     advanceUntilIdle()
     assertEquals(expected, vm.uiState.value)
     vm.decide(OrderDecision.REJECT)
@@ -1063,7 +1068,7 @@ class OrderDetailsViewModelTest {
     assertEquals(OrderDetailsUiState.SessionEnded, vm.uiState.value)
     session.value = trip.ownerId
     runCurrent()
-    gate.complete(OrderResult.Success(order))
+    gate.complete(RepositoryResult.Success(order))
     advanceUntilIdle()
     vm.retry()
     vm.decide(OrderDecision.ACCEPT)
@@ -1090,7 +1095,7 @@ class OrderDetailsViewModelTest {
     runCurrent()
     val saving = vm.uiState.value
     vm.viewModelScope.cancel()
-    gate.complete(OrderResult.Success(order.copy(status = OrderStatus.ACCEPTED)))
+    gate.complete(RepositoryResult.Success(order.copy(status = OrderStatus.ACCEPTED)))
     advanceUntilIdle()
     assertEquals(saving, vm.uiState.value)
   }
@@ -1119,7 +1124,7 @@ class OrderDetailsViewModelTest {
             trip,
             trip.ownerId,
             mutation,
-            payment = PaymentResult.Success(payment),
+            payment = RepositoryResult.Success(payment),
             refund = RefundUiState.Content(payment, null),
         )
     for (status in OrderStatus.entries) for (viewer in
@@ -1129,14 +1134,14 @@ class OrderDetailsViewModelTest {
               order.copy(status = status),
               trip,
               viewer,
-              payment = PaymentResult.Success(payment),
+              payment = RepositoryResult.Success(payment),
           )
       assertEquals(
           viewer == trip.ownerId && status == OrderStatus.ACCEPTED,
           content.canMarkReadyForHandoff,
       )
     }
-    orders.lookup = { OrderResult.Success(accepted) }
+    orders.lookup = { RepositoryResult.Success(accepted) }
     val session = kotlinx.coroutines.flow.MutableStateFlow<String?>(trip.ownerId)
     val vm =
         OrderDetailsViewModel(
@@ -1148,12 +1153,12 @@ class OrderDetailsViewModelTest {
             // The fixture's opaque IDs are not document IDs, so stub the confirmed reads.
             paymentRepositoryFactory = {
               object : PaymentRepository {
-                override suspend fun getPayment(orderId: String) = PaymentResult.Success(payment)
+                override suspend fun getPayment(orderId: String) = RepositoryResult.Success(payment)
 
                 override suspend fun processPayment(orderId: String, method: PaymentMethod) =
                     error("unused")
 
-                override suspend fun getRefund(orderId: String) = PaymentResult.Success(null)
+                override suspend fun getRefund(orderId: String) = RepositoryResult.Success(null)
 
                 override suspend fun refundForCancellation(orderId: String) = error("unused")
               }
@@ -1165,7 +1170,7 @@ class OrderDetailsViewModelTest {
             OrderError.Unknown,
             OrderError.AlreadyDecided(accepted.copy(status = OrderStatus.REJECTED)),
         )) {
-      orders.decision = { OrderResult.Error(error) }
+      orders.decision = { RepositoryResult.Error(error) }
       vm.markReadyForHandoff()
       advanceUntilIdle()
       val confirmed = if (error is OrderError.AlreadyDecided) error.persistedOrder else accepted
@@ -1191,7 +1196,7 @@ class OrderDetailsViewModelTest {
     assertEquals(listOf(order.id, order.id, order.id), orders.readyIds)
     assertTrue(orders.decisions.isEmpty())
     val ready = accepted.copy(status = OrderStatus.READY_FOR_HANDOFF)
-    gate.complete(OrderResult.Success(ready))
+    gate.complete(RepositoryResult.Success(ready))
     advanceUntilIdle()
     assertEquals(
         paid(ready, OrderMutationState.Saved),
@@ -1202,12 +1207,12 @@ class OrderDetailsViewModelTest {
     for (error in listOf(OrderError.NotAuthenticated, OrderError.PermissionDenied)) {
       vm.retry()
       advanceUntilIdle()
-      orders.decision = { OrderResult.Error(error) }
+      orders.decision = { RepositoryResult.Error(error) }
       vm.markReadyForHandoff()
       advanceUntilIdle()
       assertEquals(OrderDetailsUiState.Error.OrderFailure(error), vm.uiState.value)
     }
-    orders.lookup = { OrderResult.Success(accepted) }
+    orders.lookup = { RepositoryResult.Success(accepted) }
     vm.retry()
     advanceUntilIdle()
     val late = CompletableDeferred<OrderResult<Order>>()
@@ -1216,7 +1221,7 @@ class OrderDetailsViewModelTest {
     runCurrent()
     session.value = "another-owner"
     runCurrent()
-    late.complete(OrderResult.Success(ready))
+    late.complete(RepositoryResult.Success(ready))
     advanceUntilIdle()
     assertEquals(OrderDetailsUiState.SessionEnded, vm.uiState.value)
     vm.viewModelScope.cancel()
@@ -1242,7 +1247,7 @@ class OrderDetailsViewModelTest {
                 .map {
                   OrderDetailsUiState.Content(order.copy(status = it), trip, order.requesterId)
                 }) assertTrue(!content.canConfirmReceipt)
-    orders.lookup = { OrderResult.Success(ready) }
+    orders.lookup = { RepositoryResult.Success(ready) }
     val vm = OrderDetailsViewModel(order.id, orders, trips, { trip.ownerId })
     advanceUntilIdle()
     vm.confirmReceipt()
@@ -1253,10 +1258,10 @@ class OrderDetailsViewModelTest {
   @Test
   fun receiptRetriesFailuresBlocksDuplicateSubmissionsAndUsesConfirmedResults() = runTest {
     val ready = order.copy(status = OrderStatus.READY_FOR_HANDOFF)
-    orders.lookup = { OrderResult.Success(ready) }
+    orders.lookup = { RepositoryResult.Success(ready) }
     val vm = OrderDetailsViewModel(order.id, orders, trips, { order.requesterId })
     advanceUntilIdle()
-    orders.decision = { OrderResult.Error(OrderError.Unknown) }
+    orders.decision = { RepositoryResult.Error(OrderError.Unknown) }
     vm.confirmReceipt()
     advanceUntilIdle()
     assertEquals(
@@ -1283,7 +1288,7 @@ class OrderDetailsViewModelTest {
         vm.uiState.value,
     )
     val delivered = ready.copy(status = OrderStatus.DELIVERED)
-    gate.complete(OrderResult.Success(delivered))
+    gate.complete(RepositoryResult.Success(delivered))
     advanceUntilIdle()
     assertEquals(
         OrderDetailsUiState.Content(delivered, trip, order.requesterId, OrderMutationState.Saved),
@@ -1297,8 +1302,8 @@ class OrderDetailsViewModelTest {
   fun receiptConflictsAndSessionChangesCannotLeaveStaleActionsOrResults() = runTest {
     val ready = order.copy(status = OrderStatus.READY_FOR_HANDOFF)
     val delivered = ready.copy(status = OrderStatus.DELIVERED)
-    orders.lookup = { OrderResult.Success(ready) }
-    orders.decision = { OrderResult.Error(OrderError.AlreadyDecided(delivered)) }
+    orders.lookup = { RepositoryResult.Success(ready) }
+    orders.decision = { RepositoryResult.Error(OrderError.AlreadyDecided(delivered)) }
     val vm = OrderDetailsViewModel(order.id, orders, trips, { order.requesterId })
     advanceUntilIdle()
     vm.confirmReceipt()
@@ -1322,7 +1327,7 @@ class OrderDetailsViewModelTest {
       runCurrent()
       session.value = nextUser
       runCurrent()
-      late.complete(OrderResult.Success(delivered))
+      late.complete(RepositoryResult.Success(delivered))
       advanceUntilIdle()
       assertEquals(OrderDetailsUiState.SessionEnded, pending.uiState.value)
       pending.viewModelScope.cancel()
@@ -1334,13 +1339,13 @@ class OrderDetailsViewModelTest {
     val delivered = order.copy(status = OrderStatus.DELIVERED)
     for (result in
         listOf(
-            OrderResult.Error(OrderError.Unknown),
-            OrderResult.Error(OrderError.AlreadyDecided(delivered)),
-            OrderResult.Success(delivered.copy(id = "wrong")),
-            OrderResult.Success(delivered.copy(tripId = "wrong")),
-            OrderResult.Success(delivered.copy(requesterId = trip.ownerId)),
-            OrderResult.Success(order),
-            OrderResult.Success(delivered),
+            RepositoryResult.Error(OrderError.Unknown),
+            RepositoryResult.Error(OrderError.AlreadyDecided(delivered)),
+            RepositoryResult.Success(delivered.copy(id = "wrong")),
+            RepositoryResult.Success(delivered.copy(tripId = "wrong")),
+            RepositoryResult.Success(delivered.copy(requesterId = trip.ownerId)),
+            RepositoryResult.Success(order),
+            RepositoryResult.Success(delivered),
         )) {
       val vm = ratingVm(TestRatings())
       advanceUntilIdle()
@@ -1348,7 +1353,7 @@ class OrderDetailsViewModelTest {
       orders.decision = { result }
       vm.confirmReceipt()
       advanceUntilIdle()
-      assertEquals(result == OrderResult.Success(delivered), vm.ratingState.value.visible)
+      assertEquals(result == RepositoryResult.Success(delivered), vm.ratingState.value.visible)
       vm.dismissRating()
       vm.confirmReceipt()
       vm.retry()
@@ -1356,7 +1361,7 @@ class OrderDetailsViewModelTest {
       assertTrue(!vm.ratingState.value.visible)
       vm.viewModelScope.cancel()
     }
-    orders.lookup = { OrderResult.Success(delivered) }
+    orders.lookup = { RepositoryResult.Success(delivered) }
     val initial = OrderDetailsViewModel(order.id, orders, trips, { order.requesterId })
     advanceUntilIdle()
     assertTrue(!initial.ratingState.value.visible)
@@ -1405,7 +1410,7 @@ class OrderDetailsViewModelTest {
     assertTrue(vm.ratingState.value.submitting)
     assertEquals(" preserved ", vm.ratingState.value.comment)
     assertEquals(5, vm.ratingState.value.score)
-    gate.complete(RatingResult.Error(RatingError.Unknown))
+    gate.complete(RepositoryResult.Error(RatingError.Unknown))
     advanceUntilIdle()
     assertEquals(" preserved ", vm.ratingState.value.comment)
     assertTrue(vm.ratingState.value.visible && !vm.ratingState.value.submitting)
@@ -1427,10 +1432,10 @@ class OrderDetailsViewModelTest {
     val pendingRating = CompletableDeferred<RatingResult<Rating>>()
     ratings.save = { pendingRating.await() }
     var persisted = order.copy(status = OrderStatus.READY_FOR_HANDOFF)
-    orders.lookup = { OrderResult.Success(persisted) }
+    orders.lookup = { RepositoryResult.Success(persisted) }
     orders.decision = {
       persisted = persisted.copy(status = OrderStatus.DELIVERED)
-      OrderResult.Success(persisted)
+      RepositoryResult.Success(persisted)
     }
     val vm =
         OrderDetailsViewModel(
@@ -1457,7 +1462,7 @@ class OrderDetailsViewModelTest {
       online.value = true
       advanceUntilIdle()
     }
-    pendingRating.complete(RatingResult.Error(RatingError.Unknown))
+    pendingRating.complete(RepositoryResult.Error(RatingError.Unknown))
     advanceUntilIdle()
     assertEquals(RatingDialogState(), vm.ratingState.value)
 
@@ -1484,7 +1489,7 @@ class OrderDetailsViewModelTest {
     runCurrent()
     assertEquals(listOf(NewRating(order.id, 5, " preserved ")), ratings.inputs)
     assertTrue(vm.ratingState.value.submitting)
-    gate.complete(RatingResult.Success(ratings.saved))
+    gate.complete(RepositoryResult.Success(ratings.saved))
     advanceUntilIdle()
     vm.viewModelScope.cancel()
   }
@@ -1495,12 +1500,12 @@ class OrderDetailsViewModelTest {
     val vm = confirmedRatingVm(ratings)
     vm.selectScore(5)
     vm.updateComment(" preserved ")
-    ratings.save = { RatingResult.Error(RatingError.Unknown) }
+    ratings.save = { RepositoryResult.Error(RatingError.Unknown) }
     vm.submitRating()
     advanceUntilIdle()
     assertEquals(" preserved ", vm.ratingState.value.comment)
     assertTrue(vm.ratingState.value.visible && !vm.ratingState.value.submitting)
-    ratings.save = { RatingResult.Success(ratings.saved) }
+    ratings.save = { RepositoryResult.Success(ratings.saved) }
     vm.submitRating()
     advanceUntilIdle()
     assertTrue(vm.ratingState.value.submitted && !vm.ratingState.value.visible)
@@ -1517,9 +1522,9 @@ class OrderDetailsViewModelTest {
   fun uncertainWritesReconcileAbsenceExistingFeedbackAndReadFailuresBeforeRetry() = runTest {
     for (existing in
         listOf(
-            RatingResult.Success(null),
-            RatingResult.Success(TestRatings().saved),
-            RatingResult.Error(RatingError.Unknown),
+            RepositoryResult.Success(null),
+            RepositoryResult.Success(TestRatings().saved),
+            RepositoryResult.Error(RatingError.Unknown),
         )) {
       val ratings = TestRatings()
       val vm = ratingVm(ratings)
@@ -1527,19 +1532,22 @@ class OrderDetailsViewModelTest {
       vm.confirmReceipt()
       advanceUntilIdle()
       vm.selectScore(4)
-      ratings.save = { RatingResult.Error(RatingError.Unknown) }
+      ratings.save = { RepositoryResult.Error(RatingError.Unknown) }
       vm.submitRating()
       advanceUntilIdle()
       ratings.read = { existing }
-      ratings.save = { RatingResult.Error(RatingError.AlreadyRated) }
+      ratings.save = { RepositoryResult.Error(RatingError.AlreadyRated) }
       vm.submitRating()
       advanceUntilIdle()
       // AlreadyRated after an absent reconciliation read triggers a lookup of the winning rating.
-      assertEquals(if (existing == RatingResult.Success(null)) 2 else 1, ratings.reads)
-      assertEquals(if (existing == RatingResult.Success(null)) 2 else 1, ratings.inputs.size)
-      assertEquals(existing is RatingResult.Error, vm.ratingState.value.visible)
-      assertEquals(existing == RatingResult.Success(ratings.saved), vm.ratingState.value.submitted)
-      if (existing == RatingResult.Success(null))
+      assertEquals(if (existing == RepositoryResult.Success(null)) 2 else 1, ratings.reads)
+      assertEquals(if (existing == RepositoryResult.Success(null)) 2 else 1, ratings.inputs.size)
+      assertEquals(existing is RepositoryResult.Error, vm.ratingState.value.visible)
+      assertEquals(
+          existing == RepositoryResult.Success(ratings.saved),
+          vm.ratingState.value.submitted,
+      )
+      if (existing == RepositoryResult.Success(null))
           assertEquals(RatingError.AlreadyRated, vm.ratingState.value.error)
       vm.dismissRating()
       vm.submitRating()
@@ -1622,7 +1630,7 @@ class OrderDetailsViewModelTest {
             RatingError.InvalidData,
             RatingError.AlreadyRated,
         )) {
-      val ratings = TestRatings().apply { save = { RatingResult.Error(error) } }
+      val ratings = TestRatings().apply { save = { RepositoryResult.Error(error) } }
       val vm = ratingVm(ratings)
       advanceUntilIdle()
       vm.confirmReceipt()
@@ -1652,7 +1660,7 @@ class OrderDetailsViewModelTest {
     val initial = vm.uiState.value as OrderDetailsUiState.Content
     assertEquals(OrderStatus.DELIVERED, initial.order.status)
     assertEquals(null, initial.submittedRating)
-    gate.complete(RatingResult.Success(ratings.saved))
+    gate.complete(RepositoryResult.Success(ratings.saved))
     advanceUntilIdle()
     assertEquals(initial.copy(submittedRating = ratings.saved), vm.uiState.value)
     assertEquals(listOf(order.id), ratings.readIds)
@@ -1664,8 +1672,8 @@ class OrderDetailsViewModelTest {
   fun absentOrFailedHistoricalRatingPreservesDeliveredDetails() = runTest {
     for (read in
         listOf<suspend () -> RatingResult<Rating?>>(
-            { RatingResult.Success(null) },
-            { RatingResult.Error(RatingError.Unknown) },
+            { RepositoryResult.Success(null) },
+            { RepositoryResult.Error(RatingError.Unknown) },
             { throw IllegalStateException("offline") },
         )) {
       val ratings = TestRatings().apply { this.read = read }
@@ -1714,8 +1722,8 @@ class OrderDetailsViewModelTest {
       val ratings = TestRatings()
       val session = kotlinx.coroutines.flow.MutableStateFlow<String?>(viewer)
       val vm = ratingVm(ratings, session, OrderStatus.DELIVERED)
-      orders.lookup = { OrderResult.Success(candidate) }
-      trips.lookup = { TripResult.Success(associatedTrip) }
+      orders.lookup = { RepositoryResult.Success(candidate) }
+      trips.lookup = { RepositoryResult.Success(associatedTrip) }
       advanceUntilIdle()
       assertEquals(
           OrderDetailsUiState.Content(candidate, associatedTrip, viewer),
@@ -1741,7 +1749,7 @@ class OrderDetailsViewModelTest {
     assertEquals(null, (vm.uiState.value as OrderDetailsUiState.Content).submittedRating)
     userId = "another-requester"
     assertEquals(order.requesterId, session.value)
-    gate.complete(RatingResult.Success(ratings.saved))
+    gate.complete(RepositoryResult.Success(ratings.saved))
     advanceUntilIdle()
     assertEquals(OrderDetailsUiState.SessionEnded, vm.uiState.value)
     assertEquals(RatingDialogState(), vm.ratingState.value)
@@ -1761,7 +1769,7 @@ class OrderDetailsViewModelTest {
     trips.lookup = {
       // Queue the account change before the rating coroutine, without notifying session observers.
       backgroundScope.launch { userId = "another-requester" }
-      TripResult.Success(trip)
+      RepositoryResult.Success(trip)
     }
     val vm = ratingVm(ratings, session, OrderStatus.DELIVERED, { userId })
     runCurrent()
@@ -1778,7 +1786,7 @@ class OrderDetailsViewModelTest {
 
   @Test
   fun accountChangeClearsLoadedRatingAndOriginalAccountCannotRestoreIt() = runTest {
-    val ratings = TestRatings().apply { read = { RatingResult.Success(saved) } }
+    val ratings = TestRatings().apply { read = { RepositoryResult.Success(saved) } }
     val session = kotlinx.coroutines.flow.MutableStateFlow<String?>(order.requesterId)
     val vm = ratingVm(ratings, session, OrderStatus.DELIVERED)
     advanceUntilIdle()
@@ -1809,7 +1817,7 @@ class OrderDetailsViewModelTest {
     assertEquals(OrderDetailsUiState.SessionEnded, vm.uiState.value)
     session.value = order.requesterId
     runCurrent()
-    late.complete(RatingResult.Success(ratings.saved))
+    late.complete(RepositoryResult.Success(ratings.saved))
     advanceUntilIdle()
     assertEquals(1, late.returns)
     assertEquals(OrderDetailsUiState.SessionEnded, vm.uiState.value)
@@ -1822,7 +1830,7 @@ class OrderDetailsViewModelTest {
     val ratings = TestRatings()
     val vm = confirmedRatingVm(ratings)
     val saved = ratings.saved.copy(comment = " preserved feedback ")
-    ratings.save = { RatingResult.Success(saved) }
+    ratings.save = { RepositoryResult.Success(saved) }
     vm.selectScore(saved.score)
     vm.updateComment(saved.comment!!)
     vm.submitRating()
@@ -1846,7 +1854,7 @@ class OrderDetailsViewModelTest {
     runCurrent()
     assertEquals(1, ratings.reads)
     // A refreshed order can still be ready while an older feedback lookup is in flight.
-    orders.lookup = { OrderResult.Success(order.copy(status = OrderStatus.READY_FOR_HANDOFF)) }
+    orders.lookup = { RepositoryResult.Success(order.copy(status = OrderStatus.READY_FOR_HANDOFF)) }
     vm.retry()
     runCurrent()
     vm.confirmReceipt()
@@ -1856,7 +1864,7 @@ class OrderDetailsViewModelTest {
     vm.submitRating()
     runCurrent()
     assertEquals(ratings.saved, (vm.uiState.value as OrderDetailsUiState.Content).submittedRating)
-    late.complete(RatingResult.Success(ratings.saved.copy(score = RATING_SCORE_RANGE.first)))
+    late.complete(RepositoryResult.Success(ratings.saved.copy(score = RATING_SCORE_RANGE.first)))
     advanceUntilIdle()
     assertEquals(1, late.returns)
     assertEquals(ratings.saved, (vm.uiState.value as OrderDetailsUiState.Content).submittedRating)
@@ -1880,7 +1888,7 @@ class OrderDetailsViewModelTest {
     val content = vm.uiState.value as OrderDetailsUiState.Content
     assertEquals(OrderStatus.DELIVERED, content.order.status)
     assertEquals(OrderMutationState.Saved, content.mutation)
-    ratings.read = { RatingResult.Success(persisted) }
+    ratings.read = { RepositoryResult.Success(persisted) }
     vm.submitRating()
     advanceUntilIdle()
     assertTrue(vm.ratingState.value.submitted)
@@ -1925,10 +1933,10 @@ class OrderDetailsViewModelTest {
     val vm = confirmedRatingVm(ratings)
     vm.selectScore(4)
     vm.updateComment(comment)
-    ratings.save = { RatingResult.Error(RatingError.Unknown) }
+    ratings.save = { RepositoryResult.Error(RatingError.Unknown) }
     vm.submitRating()
     advanceUntilIdle()
-    ratings.read = { RatingResult.Success(ratings.saved.copy(comment = savedComment)) }
+    ratings.read = { RepositoryResult.Success(ratings.saved.copy(comment = savedComment)) }
     vm.submitRating()
     advanceUntilIdle()
     assertTrue(vm.ratingState.value.submitted)
@@ -1945,10 +1953,10 @@ class OrderDetailsViewModelTest {
     val vm = confirmedRatingVm(ratings)
     vm.selectScore(expected.score)
     vm.updateComment(expected.comment!!)
-    ratings.save = { RatingResult.Error(RatingError.Unknown) }
+    ratings.save = { RepositoryResult.Error(RatingError.Unknown) }
     vm.submitRating()
     advanceUntilIdle()
-    ratings.read = { RatingResult.Success(change(expected)) }
+    ratings.read = { RepositoryResult.Success(change(expected)) }
     vm.submitRating()
     advanceUntilIdle()
     assertEquals(RatingError.AlreadyRated, vm.ratingState.value.error)
@@ -1964,7 +1972,7 @@ class OrderDetailsViewModelTest {
     val vm = confirmedRatingVm(ratings, session)
     vm.selectScore(4)
     val late = LateResult<RatingResult<Rating>>()
-    ratings.save = { if (duringRead) RatingResult.Error(RatingError.Unknown) else late.await() }
+    ratings.save = { if (duringRead) RepositoryResult.Error(RatingError.Unknown) else late.await() }
     vm.submitRating()
     runCurrent()
     if (duringRead) {
@@ -1978,7 +1986,7 @@ class OrderDetailsViewModelTest {
     session.value = order.requesterId
     runCurrent()
     assertEquals(null, ratings.identity())
-    late.complete(RatingResult.Success(ratings.saved))
+    late.complete(RepositoryResult.Success(ratings.saved))
     advanceUntilIdle()
     assertEquals(RatingDialogState(), vm.ratingState.value)
     assertEquals(OrderDetailsUiState.SessionEnded, vm.uiState.value)
@@ -1992,8 +2000,8 @@ class OrderDetailsViewModelTest {
       status: OrderStatus = OrderStatus.READY_FOR_HANDOFF,
       currentUserId: () -> String? = { session.value },
   ): OrderDetailsViewModel {
-    orders.lookup = { OrderResult.Success(order.copy(status = status)) }
-    orders.decision = { OrderResult.Success(order.copy(status = OrderStatus.DELIVERED)) }
+    orders.lookup = { RepositoryResult.Success(order.copy(status = status)) }
+    orders.decision = { RepositoryResult.Success(order.copy(status = OrderStatus.DELIVERED)) }
     return OrderDetailsViewModel(
         order.id,
         orders,
@@ -2016,8 +2024,8 @@ class OrderDetailsViewModelTest {
     var reads = 0
     val readIds = mutableListOf<String>()
     var initialized = false
-    var save: suspend () -> RatingResult<Rating> = { RatingResult.Success(saved) }
-    var read: suspend () -> RatingResult<Rating?> = { RatingResult.Success(null) }
+    var save: suspend () -> RatingResult<Rating> = { RepositoryResult.Success(saved) }
+    var read: suspend () -> RatingResult<Rating?> = { RepositoryResult.Success(null) }
 
     override suspend fun submitRating(input: NewRating): RatingResult<Rating> {
       inputs += input
@@ -2078,7 +2086,7 @@ class OrderDetailsViewModelTest {
     val revisions = mutableListOf<Int>()
     val readyIds = mutableListOf<String>()
     var decision: suspend () -> OrderResult<Order> = { error("Not configured") }
-    var lookup: suspend () -> OrderResult<Order> = { OrderResult.Success(order) }
+    var lookup: suspend () -> OrderResult<Order> = { RepositoryResult.Success(order) }
 
     override suspend fun getOrderById(orderId: String): OrderResult<Order> {
       ids += orderId
@@ -2125,7 +2133,7 @@ class OrderDetailsViewModelTest {
 
   private inner class RecordingTrips : TripRepository {
     val ids = mutableListOf<String>()
-    var lookup: suspend () -> TripResult<Trip> = { TripResult.Success(trip) }
+    var lookup: suspend () -> TripResult<Trip> = { RepositoryResult.Success(trip) }
 
     override suspend fun getTripById(tripId: String): TripResult<Trip> {
       ids += tripId

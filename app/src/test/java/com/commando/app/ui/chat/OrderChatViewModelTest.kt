@@ -6,16 +6,17 @@ import androidx.lifecycle.ViewModelStore
 import com.commando.app.MainDispatcherRule
 import com.commando.app.data.cache.SessionCache
 import com.commando.app.data.repository.*
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.OrderChatRepository
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderRepository
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.TripError
-import com.commando.app.data.repository.TripRepository
-import com.commando.app.data.repository.TripResult
-import com.commando.app.data.repository.context
+import com.commando.app.data.repository.chat.OrderChatRepository
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.ratings.context
+import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripRepository
+import com.commando.app.data.repository.trips.TripResult
 import com.commando.app.model.*
 import java.time.Clock
 import java.time.Instant
@@ -38,17 +39,17 @@ class OrderChatViewModelTest {
   private val items = listOf(OrderItem("milk", "Milk", 100, 1))
   private val trip = Trip("trip", "owner", store, now, handoff, TripStatus.IN_PROGRESS, now, now)
   private var order = Order("order", trip.id, "requester", items, 0, OrderStatus.ACCEPTED, now)
-  private var load: suspend () -> OrderResult<Order> = { OrderResult.Success(order) }
-  private var tripResult: TripResult<Trip> = TripResult.Success(trip)
+  private var load: suspend () -> OrderResult<Order> = { RepositoryResult.Success(order) }
+  private var tripResult: TripResult<Trip> = RepositoryResult.Success(trip)
   private val history =
       MutableStateFlow<OrderResult<OrderChat>>(
-          OrderResult.Success(OrderChat(order.status, emptyList()))
+          RepositoryResult.Success(OrderChat(order.status, emptyList()))
       )
   private var observe: () -> Flow<OrderResult<OrderChat>> = { history }
   private val delays = mutableListOf<Pair<String, Int>>()
   private val requests = mutableListOf<Pair<String, String>>()
   private var write: suspend (String, String) -> OrderResult<Unit> = { _, _ ->
-    OrderResult.Success(Unit)
+    RepositoryResult.Success(Unit)
   }
   private var subscriptions = 0
   private val repository =
@@ -148,7 +149,7 @@ class OrderChatViewModelTest {
   }
 
   private fun TestScope.publish(status: OrderStatus, message: ChatMessage) {
-    history.value = OrderResult.Success(OrderChat(status, listOf(message)))
+    history.value = RepositoryResult.Success(OrderChat(status, listOf(message)))
     runCurrent()
   }
 
@@ -156,7 +157,7 @@ class OrderChatViewModelTest {
   fun delayRetryAndRestorationKeepTheSameIdAndPreserveTypedText() = runTest {
     user.value = trip.ownerId
     val saved = SavedStateHandle()
-    write = { _, _ -> OrderResult.Error(OrderError.Unknown) }
+    write = { _, _ -> RepositoryResult.Error(OrderError.Unknown) }
     withModel(saved) { model ->
       model.updateDraft("Keep my typed message")
       for (minutes in listOf(0, MAX_CHAT_DELAY_MINUTES + 1)) model.sendDelay(minutes)
@@ -232,7 +233,7 @@ class OrderChatViewModelTest {
   @Test
   fun terminalOrderPreventsNewOwnerDelayNotices() = runTest {
     user.value = trip.ownerId
-    history.value = OrderResult.Success(OrderChat(OrderStatus.DELIVERED, emptyList()))
+    history.value = RepositoryResult.Success(OrderChat(OrderStatus.DELIVERED, emptyList()))
     withModel { model ->
       model.sendDelay(5)
       runCurrent()
@@ -243,14 +244,14 @@ class OrderChatViewModelTest {
   @Test
   fun definitiveDelayFailureDoesNotReplaceTheNextTextSend() = runTest {
     user.value = trip.ownerId
-    write = { _, _ -> OrderResult.Error(OrderError.PermissionDenied) }
+    write = { _, _ -> RepositoryResult.Error(OrderError.PermissionDenied) }
     withModel { model ->
       model.updateDraft("typed")
       model.sendDelay(3)
       runCurrent()
       assertEquals(OrderError.PermissionDenied, model.uiState.value.sendError)
       assertTrue(model.uiState.value.canSendDelay)
-      write = { _, _ -> OrderResult.Success(Unit) }
+      write = { _, _ -> RepositoryResult.Success(Unit) }
       model.send()
       runCurrent()
       assertEquals(1, delays.size)
@@ -264,12 +265,12 @@ class OrderChatViewModelTest {
   @Test
   fun definitiveDelayFailureAllowsANewDurationWithANewIdentity() = runTest {
     user.value = trip.ownerId
-    write = { _, _ -> OrderResult.Error(OrderError.PermissionDenied) }
+    write = { _, _ -> RepositoryResult.Error(OrderError.PermissionDenied) }
     withModel { model ->
       model.sendDelay(3)
       runCurrent()
       assertEquals(3, model.uiState.value.failedDelayMinutes)
-      write = { _, _ -> OrderResult.Success(Unit) }
+      write = { _, _ -> RepositoryResult.Success(Unit) }
       model.sendDelay(8)
       runCurrent()
       assertEquals(listOf(3, 8), delays.map { it.second })
@@ -290,7 +291,7 @@ class OrderChatViewModelTest {
       model.send()
       assertTrue(delays.isEmpty())
       assertTrue(requests.isEmpty())
-      observe = { flowOf(OrderResult.Error(OrderError.PermissionDenied)) }
+      observe = { flowOf(RepositoryResult.Error(OrderError.PermissionDenied)) }
       startChat(model)
       assertEquals(OrderError.PermissionDenied, model.uiState.value.error)
       assertFalse(model.uiState.value.canSend)
@@ -333,7 +334,7 @@ class OrderChatViewModelTest {
       assertEquals(1, requests.size)
       assertTrue(model.uiState.value.sending)
       assertFalse(model.uiState.value.canEditDraft)
-      gate.complete(OrderResult.Success(Unit))
+      gate.complete(RepositoryResult.Success(Unit))
       runCurrent()
       assertEquals("", model.uiState.value.draft)
       assertFalse(model.uiState.value.sending)
@@ -343,7 +344,7 @@ class OrderChatViewModelTest {
   @Test
   fun deliveredHistoryRemainsReadOnlyAfterRestart() = runTest {
     withModel { model ->
-      history.value = OrderResult.Success(OrderChat(OrderStatus.DELIVERED, emptyList()))
+      history.value = RepositoryResult.Success(OrderChat(OrderStatus.DELIVERED, emptyList()))
       runCurrent()
       model.updateDraft("late")
       model.send()
@@ -363,7 +364,7 @@ class OrderChatViewModelTest {
     for (error in
         listOf(OrderError.InvalidData, OrderError.PermissionDenied, OrderError.NotFound)) {
       val saved = SavedStateHandle()
-      write = { _, _ -> OrderResult.Error(error) }
+      write = { _, _ -> RepositoryResult.Error(error) }
       withModel(saved) { model ->
         sendDraft(model, "rejected")
         assertEquals(error, model.uiState.value.sendError)
@@ -377,7 +378,7 @@ class OrderChatViewModelTest {
         assertTrue(model.uiState.value.canEditDraft)
         model.updateDraft("corrected")
         assertNull(model.uiState.value.sendError)
-        write = { _, _ -> OrderResult.Success(Unit) }
+        write = { _, _ -> RepositoryResult.Success(Unit) }
         sendDraft(model)
         assertNotEquals(rejectedId, requests.last().first)
         assertEquals("corrected", requests.last().second)
@@ -389,7 +390,7 @@ class OrderChatViewModelTest {
   @Test
   fun retryReusesIdAndRestorationCannotCrossAccounts() = runTest {
     val saved = SavedStateHandle()
-    write = { _, _ -> OrderResult.Error(OrderError.Unknown) }
+    write = { _, _ -> RepositoryResult.Error(OrderError.Unknown) }
     withModel(saved) { model ->
       sendDraft(model, "keep me")
       assertEquals(OrderError.Unknown, model.uiState.value.sendError)
@@ -398,7 +399,7 @@ class OrderChatViewModelTest {
       assertEquals("keep me", model.uiState.value.draft)
     }
     withModel(saved) { model ->
-      write = { _, _ -> OrderResult.Success(Unit) }
+      write = { _, _ -> RepositoryResult.Success(Unit) }
       sendDraft(model)
       assertEquals(requests.first(), requests.last())
       assertEquals("", model.uiState.value.draft)
@@ -424,7 +425,7 @@ class OrderChatViewModelTest {
   @Test
   fun uncertainCommitIsRecoveredFromMatchingServerMessage() = runTest {
     withModel { model ->
-      write = { _, _ -> OrderResult.Error(OrderError.Unknown) }
+      write = { _, _ -> RepositoryResult.Error(OrderError.Unknown) }
       sendDraft(model, "committed")
       val (id, text) = requests.single()
       publish(OrderStatus.ACCEPTED, ChatMessage(id, "owner", text, now))
@@ -468,15 +469,15 @@ class OrderChatViewModelTest {
     withModel { model ->
       user.value = "outsider"
       runCurrent()
-      gate.complete(OrderResult.Success(order))
+      gate.complete(RepositoryResult.Success(order))
       runCurrent()
       assertEquals(OrderError.NotAuthenticated, model.uiState.value.error)
       assertNull(model.uiState.value.context)
     }
     user.value = "requester"
-    load = { OrderResult.Success(order) }
+    load = { RepositoryResult.Success(order) }
     withModel { model ->
-      write = { _, _ -> OrderResult.Error(OrderError.NotAuthenticated) }
+      write = { _, _ -> RepositoryResult.Error(OrderError.NotAuthenticated) }
       sendDraft(model, "secret")
       assertEquals(OrderError.NotAuthenticated, model.uiState.value.error)
       assertEquals("", model.uiState.value.draft)
@@ -492,27 +493,27 @@ class OrderChatViewModelTest {
             OrderError.NotAuthenticated,
             OrderError.InvalidData,
         )) {
-      load = { OrderResult.Error(error) }
+      load = { RepositoryResult.Error(error) }
       withModel { model -> assertEquals(error, model.uiState.value.error) }
     }
-    load = { OrderResult.Success(order) }
+    load = { RepositoryResult.Success(order) }
     for ((error, expected) in
         listOf(
             TripError.NotFound to OrderError.NotFound,
             TripError.PermissionDenied to OrderError.PermissionDenied,
             TripError.Unknown to OrderError.Unknown,
         )) {
-      tripResult = TripResult.Error(error)
+      tripResult = RepositoryResult.Error(error)
       withModel { model -> assertEquals(expected, model.uiState.value.error) }
     }
-    tripResult = TripResult.Success(trip)
+    tripResult = RepositoryResult.Success(trip)
     for (invalid in
         listOf(
             order.copy(status = OrderStatus.PENDING),
             order.copy(tripId = "wrong"),
             order.copy(requesterId = "outsider"),
         )) {
-      load = { OrderResult.Success(invalid) }
+      load = { RepositoryResult.Success(invalid) }
       withModel { model -> assertEquals(OrderError.PermissionDenied, model.uiState.value.error) }
     }
     load = { throw IllegalStateException("offline") }
@@ -538,13 +539,13 @@ class OrderChatViewModelTest {
       assertFalse(model.uiState.value.sending)
       assertEquals("pending", model.uiState.value.draft)
       startChat(model)
-      history.value = OrderResult.Error(OrderError.PermissionDenied)
+      history.value = RepositoryResult.Error(OrderError.PermissionDenied)
       runCurrent()
       assertEquals(OrderError.PermissionDenied, model.uiState.value.error)
       assertNull(model.uiState.value.chat)
-      history.value = OrderResult.Success(OrderChat(OrderStatus.DELIVERED, emptyList()))
+      history.value = RepositoryResult.Success(OrderChat(OrderStatus.DELIVERED, emptyList()))
       startChat(model)
-      write = { _, _ -> OrderResult.Success(Unit) }
+      write = { _, _ -> RepositoryResult.Success(Unit) }
       sendDraft(model)
       assertEquals(requests.first(), requests.last())
       assertEquals("", model.uiState.value.draft)
@@ -560,7 +561,7 @@ class OrderChatViewModelTest {
       val (id, text) = requests.single()
       publish(OrderStatus.ACCEPTED, ChatMessage(id, "requester", text, now))
       assertTrue(model.uiState.value.sending)
-      acknowledgement.complete(OrderResult.Error(OrderError.Unknown))
+      acknowledgement.complete(RepositoryResult.Error(OrderError.Unknown))
       runCurrent()
       assertEquals("", model.uiState.value.draft)
       assertNull(model.uiState.value.sendError)
@@ -578,18 +579,18 @@ class OrderChatViewModelTest {
     user.value = "requester"
     load = {
       user.value = "outsider"
-      OrderResult.Success(order)
+      RepositoryResult.Success(order)
     }
     withModel { model ->
       assertEquals(OrderError.NotAuthenticated, model.uiState.value.error)
       assertNull(model.uiState.value.context)
     }
     user.value = "requester"
-    load = { OrderResult.Success(order) }
+    load = { RepositoryResult.Success(order) }
     observe = {
       flow {
         user.value = "outsider"
-        emit(OrderResult.Success(OrderChat(order.status, emptyList())))
+        emit(RepositoryResult.Success(OrderChat(order.status, emptyList())))
       }
     }
     withModel { model ->
@@ -601,7 +602,7 @@ class OrderChatViewModelTest {
     withModel { model ->
       write = { _, _ ->
         user.value = "outsider"
-        OrderResult.Success(Unit)
+        RepositoryResult.Success(Unit)
       }
       sendDraft(model, "private")
       assertEquals(OrderError.NotAuthenticated, model.uiState.value.error)
@@ -615,9 +616,9 @@ class OrderChatViewModelTest {
       val acknowledgement = CompletableDeferred<OrderResult<Unit>>()
       write = { _, _ -> acknowledgement.await() }
       sendDraft(model, "private draft")
-      history.value = OrderResult.Error(OrderError.PermissionDenied)
+      history.value = RepositoryResult.Error(OrderError.PermissionDenied)
       runCurrent()
-      acknowledgement.complete(OrderResult.Error(OrderError.Unknown))
+      acknowledgement.complete(RepositoryResult.Error(OrderError.Unknown))
       runCurrent()
       assertEquals(OrderError.PermissionDenied, model.uiState.value.error)
       assertNull(model.uiState.value.chat)
@@ -627,7 +628,7 @@ class OrderChatViewModelTest {
               ChatMessage("unrelated", "requester", text, now),
               ChatMessage(id, "requester", "different", now),
           )) {
-        history.value = OrderResult.Success(OrderChat(order.status, listOf(message)))
+        history.value = RepositoryResult.Success(OrderChat(order.status, listOf(message)))
         startChat(model)
         assertEquals(text, model.uiState.value.draft)
       }
@@ -639,7 +640,7 @@ class OrderChatViewModelTest {
     val cache = SessionCache { user.value }
     val saved = SavedStateHandle()
     val message = ChatMessage("confirmed", trip.ownerId, "Meet at EPFL", now)
-    history.value = OrderResult.Success(OrderChat(order.status, listOf(message)))
+    history.value = RepositoryResult.Success(OrderChat(order.status, listOf(message)))
     withModel(saved, cache = cache) { it.updateDraft("Unsent draft") }
     load = { error("Offline reopening must not request the server") }
     withModel(
@@ -678,7 +679,7 @@ class OrderChatViewModelTest {
       assertTrue(requests.isEmpty())
       network.value = false
       runCurrent()
-      load = { OrderResult.Error(OrderError.PermissionDenied) }
+      load = { RepositoryResult.Error(OrderError.PermissionDenied) }
       network.value = true
       runCurrent()
       assertEquals(OrderError.PermissionDenied, model.uiState.value.error)
@@ -690,7 +691,7 @@ class OrderChatViewModelTest {
   fun cachedOwnerHistoryCannotSendADelayWithoutServerReconfirmation() = runTest {
     user.value = trip.ownerId
     withModel { model ->
-      history.value = OrderResult.Error(OrderError.Unknown)
+      history.value = RepositoryResult.Error(OrderError.Unknown)
       runCurrent()
       assertTrue(model.uiState.value.online)
       assertTrue(model.uiState.value.cached)
@@ -722,7 +723,8 @@ class OrderChatViewModelTest {
     val cache = SessionCache { user.value }
     withModel(cache = cache) { model ->
       cache.close()
-      history.value = OrderResult.Success(OrderChat(OrderStatus.READY_FOR_HANDOFF, emptyList()))
+      history.value =
+          RepositoryResult.Success(OrderChat(OrderStatus.READY_FOR_HANDOFF, emptyList()))
       runCurrent()
       assertEquals(OrderError.NotAuthenticated, model.uiState.value.error)
       assertNull(model.uiState.value.chat)
@@ -756,11 +758,11 @@ class OrderChatViewModelTest {
   @Test
   fun unconfirmedSnapshotUsesOnlyPreviouslyConfirmedHistoryAndDisablesSending() = runTest {
     val known = ChatMessage("known", "owner", "Meet at EPFL", now)
-    history.value = OrderResult.Success(OrderChat(order.status, listOf(known)))
+    history.value = RepositoryResult.Success(OrderChat(order.status, listOf(known)))
     withModel { model ->
       model.updateDraft("My draft")
       history.value =
-          OrderResult.Success(
+          RepositoryResult.Success(
               OrderChat(
                   OrderStatus.DELIVERED,
                   listOf(known.copy(id = "untrusted")),
@@ -781,7 +783,7 @@ class OrderChatViewModelTest {
   @Test
   fun emptyCacheNeverTurnsUnconfirmedHistoryIntoReadableMessages() = runTest {
     history.value =
-        OrderResult.Success(
+        RepositoryResult.Success(
             OrderChat(
                 order.status,
                 listOf(ChatMessage("cached-sdk", "owner", "private", now)),
@@ -802,10 +804,10 @@ class OrderChatViewModelTest {
   fun reconnectRevalidatesStatusBeforeAllowingANewSend() = runTest {
     withModel { model ->
       model.updateDraft("Kept draft")
-      history.value = OrderResult.Error(OrderError.Unknown)
+      history.value = RepositoryResult.Error(OrderError.Unknown)
       runCurrent()
       assertTrue(model.uiState.value.cached)
-      history.value = OrderResult.Success(OrderChat(OrderStatus.DELIVERED, emptyList()))
+      history.value = RepositoryResult.Success(OrderChat(OrderStatus.DELIVERED, emptyList()))
       startChat(model)
       assertFalse(model.uiState.value.cached)
       assertEquals(OrderStatus.DELIVERED, model.uiState.value.chat?.status)
@@ -819,18 +821,18 @@ class OrderChatViewModelTest {
 
   @Test
   fun uncertainSendCannotRetryFromCacheAndKeepsItsIdAfterReconnect() = runTest {
-    write = { _, _ -> OrderResult.Error(OrderError.Unknown) }
+    write = { _, _ -> RepositoryResult.Error(OrderError.Unknown) }
     withModel { model ->
       sendDraft(model, "same text")
       val initial = requests.single()
-      history.value = OrderResult.Error(OrderError.Unknown)
+      history.value = RepositoryResult.Error(OrderError.Unknown)
       runCurrent()
       model.send()
       runCurrent()
       assertEquals(1, requests.size)
-      history.value = OrderResult.Success(OrderChat(order.status, emptyList()))
+      history.value = RepositoryResult.Success(OrderChat(order.status, emptyList()))
       startChat(model)
-      write = { _, _ -> OrderResult.Success(Unit) }
+      write = { _, _ -> RepositoryResult.Success(Unit) }
       sendDraft(model)
       assertEquals(listOf(initial, initial), requests)
     }
@@ -839,10 +841,10 @@ class OrderChatViewModelTest {
   @Test
   fun authorizationFailureEvictsHistoryBeforeAnyLaterNetworkFailure() = runTest {
     withModel { model ->
-      history.value = OrderResult.Error(OrderError.PermissionDenied)
+      history.value = RepositoryResult.Error(OrderError.PermissionDenied)
       runCurrent()
       assertNull(model.uiState.value.chat)
-      load = { OrderResult.Error(OrderError.Unknown) }
+      load = { RepositoryResult.Error(OrderError.Unknown) }
       startChat(model)
       assertNull(model.uiState.value.chat)
       assertFalse(model.uiState.value.cached)
@@ -853,7 +855,7 @@ class OrderChatViewModelTest {
   fun accountSwitchPermanentlyDiscardsCachedHistoryAndDraft() = runTest {
     withModel { model ->
       model.updateDraft("private draft")
-      history.value = OrderResult.Error(OrderError.Unknown)
+      history.value = RepositoryResult.Error(OrderError.Unknown)
       runCurrent()
       user.value = "another"
       runCurrent()
@@ -887,7 +889,7 @@ class OrderChatViewModelTest {
     val otherKey = SessionCache.key<String>("trip-discovery")
     cache.put(otherKey, "Other confirmed feature", now)
     withModel(cache = cache) { model ->
-      history.value = OrderResult.Error(OrderError.NotAuthenticated)
+      history.value = RepositoryResult.Error(OrderError.NotAuthenticated)
       runCurrent()
       assertEquals(OrderError.NotAuthenticated, model.uiState.value.error)
       assertNull(model.uiState.value.chat)

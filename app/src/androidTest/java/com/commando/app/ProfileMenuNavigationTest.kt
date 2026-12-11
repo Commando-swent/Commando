@@ -14,15 +14,15 @@ import androidx.compose.ui.unit.dp
 import androidx.credentials.Credential
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.FakeTripRepository
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.auth.GoogleCredentialClient
 import com.commando.app.ui.navigation.AppTestTags
 import com.commando.app.ui.navigation.CommandoApp
 import com.commando.app.ui.navigation.NavigationTestTags
 import com.commando.app.ui.profile.ProfileTestTags
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -60,7 +60,7 @@ class ProfileMenuNavigationTest {
           override suspend fun clearSession() = Unit
         }
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         Box(Modifier.height(640.dp)) {
           CommandoApp(
               auth,

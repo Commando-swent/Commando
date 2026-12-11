@@ -288,6 +288,7 @@ otherwise shadows Firestore's runtime ([Android Test issue #999](https://github.
 
 ### Android namespace
 
-Source packages and generated resources use `com.commando.app`. The installed
-application ID remains `com.android.sample` to preserve the existing installation
-and Firebase client. See [namespace migration and future application-ID changes](docs/android-namespace.md).
+Source packages, generated resources and the installed application ID use
+`com.commando.app`; Gradle calls the project `Commando`. The matching Firebase Android
+client retains the existing trusted signing certificates. This identity installs separately
+from older `com.android.sample` APKs; see [Android identity and validation](docs/android-namespace.md).

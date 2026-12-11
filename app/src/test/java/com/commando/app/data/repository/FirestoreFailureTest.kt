@@ -1,6 +1,9 @@
 package com.commando.app.data.repository
 
 // AI assistance: Claude Code.
+import com.commando.app.data.repository.common.FirestoreFailure
+import com.commando.app.data.repository.common.runFirestoreOperation
+import com.commando.app.data.repository.common.toFirestoreFailure
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import java.io.IOException

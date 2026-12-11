@@ -1,6 +1,7 @@
 package com.commando.app.data.repository
 
 // AI assistance: Claude Code.
+import com.commando.app.data.repository.orders.toReplacementProposal
 import com.commando.app.model.MAX_REPLACEMENT_NAME_LENGTH
 import com.commando.app.model.ReplacementProposal
 import com.commando.app.model.ReplacementResponse

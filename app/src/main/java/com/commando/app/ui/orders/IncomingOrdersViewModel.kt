@@ -6,16 +6,16 @@ package com.commando.app.ui.orders
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.commando.app.data.cache.SessionCache
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderRepository
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.PublicProfileRepository
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.profile.PublicProfileRepository
 import com.commando.app.model.Order
 import com.commando.app.model.itemCount
 import com.commando.app.model.totalCents
+import com.commando.app.ui.common.runUiOperation
 import com.commando.app.ui.session.SessionGuard
 import java.time.Instant
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -188,12 +188,8 @@ class IncomingOrdersViewModel(
         .forEach { requesterId ->
           launch {
             val name =
-                try {
+                runUiOperation(onFailure = { _ -> null }) {
                   profiles.value.getDisplayName(requesterId)
-                } catch (cancelled: CancellationException) {
-                  throw cancelled
-                } catch (_: Exception) {
-                  null
                 }
             ensureActive()
             if (session?.hasEnded() == true) return@launch
@@ -215,8 +211,8 @@ class IncomingOrdersViewModel(
   private suspend fun fetch(): IncomingOrdersUiState =
       try {
         when (val result = orderRepository.getOrdersForTrip(tripId)) {
-          is OrderResult.Error -> IncomingOrdersUiState.Error(result.error)
-          is OrderResult.Success -> {
+          is RepositoryResult.Error -> IncomingOrdersUiState.Error(result.error)
+          is RepositoryResult.Success -> {
             val rows = result.data.map { IncomingOrderRow(it) }
             if (rows.isEmpty()) IncomingOrdersUiState.Empty else IncomingOrdersUiState.Content(rows)
           }

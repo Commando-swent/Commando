@@ -27,7 +27,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.commando.app.R
-import com.commando.app.data.repository.OrderError
+import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.model.*
 import com.commando.app.ui.orders.OrderStatusBadge
 import com.commando.app.ui.orders.orderStatusLabel

@@ -8,14 +8,14 @@ import org.junit.Assert.assertNotNull
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Verifies the installed APK preserves its identity while resolving the migrated launcher. */
+/** Verifies the requested application identity and the installed launcher. */
 @RunWith(AndroidJUnit4::class)
 class AppIdentityInstrumentedTest {
   @Test
-  fun applicationIdRemainsCompatibleWithExistingInstallations() {
+  fun installedApplicationUsesCommandoIdentity() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     // This is an installation/Firebase compatibility contract, not the Kotlin namespace.
-    assertEquals("com.android.sample", context.packageName)
+    assertEquals("com.commando.app", context.packageName)
   }
 
   @Test

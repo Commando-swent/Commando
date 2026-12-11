@@ -1,6 +1,10 @@
 package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex (#390).
+import com.commando.app.data.repository.chat.OrderChatRepository
+import com.commando.app.data.repository.chat.OrderChatRepositoryFirestore
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderResult
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.*
 import io.mockk.*
@@ -89,15 +93,15 @@ class OrderChatConfirmationTest {
       orderCallback.captured.onEvent(snapshot, null)
       messageCallback.captured.onEvent(history, null)
       runCurrent()
-      assertFalse((received.last() as OrderResult.Success).data.serverConfirmed)
+      assertFalse((received.last() as RepositoryResult.Success).data.serverConfirmed)
       orderCached = false
       orderCallback.captured.onEvent(snapshot, null)
       runCurrent()
-      assertFalse((received.last() as OrderResult.Success).data.serverConfirmed)
+      assertFalse((received.last() as RepositoryResult.Success).data.serverConfirmed)
       messagesCached = false
       messageCallback.captured.onEvent(history, null)
       runCurrent()
-      assertTrue((received.last() as OrderResult.Success).data.serverConfirmed)
+      assertTrue((received.last() as RepositoryResult.Success).data.serverConfirmed)
     }
   }
 
@@ -109,17 +113,17 @@ class OrderChatConfirmationTest {
       orderCallback.captured.onEvent(snapshot, null)
       messageCallback.captured.onEvent(history, null)
       runCurrent()
-      assertTrue((received.last() as OrderResult.Success).data.serverConfirmed)
+      assertTrue((received.last() as RepositoryResult.Success).data.serverConfirmed)
       orderPending = true
       orderCallback.captured.onEvent(snapshot, null)
       runCurrent()
-      assertFalse((received.last() as OrderResult.Success).data.serverConfirmed)
+      assertFalse((received.last() as RepositoryResult.Success).data.serverConfirmed)
       orderPending = false
       pending = true
       messageCallback.captured.onEvent(history, null)
       runCurrent()
-      assertFalse((received.last() as OrderResult.Success).data.serverConfirmed)
-      assertTrue((received.last() as OrderResult.Success).data.messages.isEmpty())
+      assertFalse((received.last() as RepositoryResult.Success).data.serverConfirmed)
+      assertTrue((received.last() as RepositoryResult.Success).data.messages.isEmpty())
     }
   }
 }

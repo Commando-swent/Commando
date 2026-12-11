@@ -14,10 +14,10 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.commando.app.R
 import com.commando.app.data.repository.*
-import com.commando.app.data.repository.OrderError
+import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.model.*
 import com.commando.app.ui.navigation.*
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.time.Instant
 import org.junit.Assert.*
 import org.junit.Rule
@@ -69,7 +69,7 @@ class NotificationScreensTest {
     var marked = ""
     var state by mutableStateOf(NotificationPageState.Content(listOf(notice, read, placed)))
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         NotificationInboxScreen(
             state,
             {},
@@ -108,7 +108,7 @@ class NotificationScreensTest {
     val cancelled =
         notice.copy(event = notice.event.copy(type = NotificationEventType.ORDER_CANCELLED))
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         NotificationInboxScreen(
             NotificationPageState.Content(listOf(cancelled)),
             {},
@@ -140,7 +140,7 @@ class NotificationScreensTest {
         notice.copy(event = notice.event.copy(type = NotificationEventType.ORDER_READY_FOR_HANDOFF))
     var opened = ""
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         NotificationInboxScreen(
             NotificationPageState.Content(listOf(ready)),
             {},
@@ -168,7 +168,7 @@ class NotificationScreensTest {
         notice.copy(event = notice.event.ofType(NotificationEventType.REPLACEMENT_PROPOSED))
     var opened = ""
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         NotificationInboxScreen(
             NotificationPageState.Content(listOf(notice, proposed)),
             {},
@@ -196,7 +196,7 @@ class NotificationScreensTest {
     var retries = 0
     var saveRetries = 0
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         Box(Modifier.height(320.dp)) {
           NotificationInboxScreen(state, {}, {}, { retries++ }, {}, { saveRetries++ }, {})
         }
@@ -334,7 +334,7 @@ class NotificationScreensTest {
     var changed: NotificationPreferences? = null
     var retries = 0
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         Box(Modifier.height(320.dp)) {
           NotificationPreferencesScreen(state, {}, {}, { changed = it }, { retries++ })
         }
@@ -382,7 +382,7 @@ internal fun Inbox(
 ) {
   val density = LocalDensity.current
   CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
-    SampleAppTheme { NotificationInboxScreen(state, {}, {}, onRefresh, {}, onRetry, {}) }
+    CommandoTheme { NotificationInboxScreen(state, {}, {}, onRefresh, {}, onRetry, {}) }
   }
 }
 

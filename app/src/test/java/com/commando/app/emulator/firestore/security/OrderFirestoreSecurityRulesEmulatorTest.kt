@@ -5,6 +5,16 @@ package com.commando.app.emulator.firestore.security
 // Claude Code; order intent reuse (#620): Claude Code.
 // AI assistance: OpenAI Codex for payment deadline rules regressions (#603).
 import com.commando.app.data.repository.*
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.common.field
+import com.commando.app.data.repository.notifications.NotificationFirestoreData
+import com.commando.app.data.repository.orders.FirebaseOrderFirestoreDataSource
+import com.commando.app.data.repository.orders.NEWEST_ORDER_FIRST
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepositoryFirestore
+import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.payments.PaymentRepositoryFirestore
+import com.commando.app.data.repository.ratings.summary
 import com.commando.app.model.*
 import com.commando.app.model.OrderDecision.ACCEPT
 import com.commando.app.model.OrderDecision.REJECT
@@ -49,7 +59,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
 
       val outcomes = attempts.awaitAll()
 
-      assertTrue("Outcomes: $outcomes", outcomes.all { it is OrderResult.Success })
+      assertTrue("Outcomes: $outcomes", outcomes.all { it is RepositoryResult.Success })
       for (id in listOf("intent-a", "intent-b")) {
         assertTrue(
             owner.firestore
@@ -84,21 +94,21 @@ class OrderFirestoreSecurityRulesEmulatorTest {
       assertEquals(
           "Acceptance outcomes: $outcomes",
           1,
-          outcomes.count { it is OrderResult.Success },
+          outcomes.count { it is RepositoryResult.Success },
       )
       assertEquals(
           "Acceptance outcomes: $outcomes",
           1,
-          outcomes.count { it == OrderResult.Error(OrderError.TripFull) },
+          outcomes.count { it == RepositoryResult.Error(OrderError.TripFull) },
       )
       val trip = owner.firestore.collection("trips").document(tripId)
       assertEquals(1L, trip.get(Source.SERVER).await().getLong("acceptedOrderCount"))
       assertPermissionDenied { trip.update("acceptedOrderCount", 0).await() }
       val winner = pending.single {
-        (orders(owner).getOrderById(it.id) as OrderResult.Success).data.status ==
+        (orders(owner).getOrderById(it.id) as RepositoryResult.Success).data.status ==
             OrderStatus.ACCEPTED
       }
-      assertTrue(orders(owner).cancelAcceptedOrder(winner.id) is OrderResult.Success)
+      assertTrue(orders(owner).cancelAcceptedOrder(winner.id) is RepositoryResult.Success)
       assertEquals(0L, trip.get(Source.SERVER).await().getLong("acceptedOrderCount"))
     }
   }
@@ -132,7 +142,9 @@ class OrderFirestoreSecurityRulesEmulatorTest {
       assertEquals(0L, trip.get(Source.SERVER).await().getLong("acceptedOrderCount"))
       pending.forEach { assertEquals(OrderStatus.PENDING, orders(owner).statusOf(it.id)) }
       val order = pending.first()
-      assertTrue(orders(owner).decideOrder(order.id, ACCEPT, order.revision) is OrderResult.Success)
+      assertTrue(
+          orders(owner).decideOrder(order.id, ACCEPT, order.revision) is RepositoryResult.Success
+      )
     }
   }
 
@@ -154,18 +166,18 @@ class OrderFirestoreSecurityRulesEmulatorTest {
 
               val result = orders(owner).decideOrder(order.id, ACCEPT, order.revision)
 
-              assertFalse("$corruption: $result", result is OrderResult.Success)
+              assertFalse("$corruption: $result", result is RepositoryResult.Success)
               assertEquals(OrderStatus.PENDING, orders(owner).statusOf(order.id))
             }
 
         val tripId = publishCapacityTrip(owner).also(trips::add)
         val order = createOrder(requester, tripId)
         assertTrue(
-            orders(owner).decideOrder(order.id, ACCEPT, order.revision) is OrderResult.Success
+            orders(owner).decideOrder(order.id, ACCEPT, order.revision) is RepositoryResult.Success
         )
         updateDocumentAsOwner("trips/$tripId", mapOf("acceptedOrderCount" to 0))
 
-        assertFalse(orders(owner).cancelAcceptedOrder(order.id) is OrderResult.Success)
+        assertFalse(orders(owner).cancelAcceptedOrder(order.id) is RepositoryResult.Success)
         assertEquals(OrderStatus.ACCEPTED, orders(owner).statusOf(order.id))
       } finally {
         trips.forEach { deleteDocumentAsOwner("trips/$it") }
@@ -180,7 +192,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
             requester,
             order.id,
         ) // Handoff requires a confirmed payment (#420).
-        assertTrue(orders(owner).markReadyForHandoff(order.id) is OrderResult.Success)
+        assertTrue(orders(owner).markReadyForHandoff(order.id) is RepositoryResult.Success)
         assertCampusWriteRequiresEligibility(requester) { actor ->
           actor.firestore
               .runBatch {
@@ -222,13 +234,13 @@ class OrderFirestoreSecurityRulesEmulatorTest {
       val acceptedBeforeCutover = createOrder(requester, tripId)
       writeDecision(owner, acceptedBeforeCutover.id, "ACCEPTED")
       assertEquals(
-          OrderResult.Success(acceptedBeforeCutover.copy(status = OrderStatus.ACCEPTED)),
+          RepositoryResult.Success(acceptedBeforeCutover.copy(status = OrderStatus.ACCEPTED)),
           orders(owner).getOrderById(acceptedBeforeCutover.id),
       )
       val payment =
           PaymentRepositoryFirestore({ requester.auth.currentUser?.uid }, requester.firestore)
               .processPayment(acceptedBeforeCutover.id, PaymentMethod.CARD)
-      assertEquals(PaymentStatus.CONFIRMED, (payment as PaymentResult.Success).data.status)
+      assertEquals(PaymentStatus.CONFIRMED, (payment as RepositoryResult.Success).data.status)
       val pending = createOrder(requester, tripId)
 
       createDocumentAsOwner("paymentConfig", "checkout", mapOf("stripeRequired" to true))
@@ -354,8 +366,8 @@ class OrderFirestoreSecurityRulesEmulatorTest {
           }
         }
         assertEquals(before, ref.get(Source.SERVER).await().data)
-        assertTrue(orders(owner).markReadyForHandoff(order.id) is OrderResult.Success)
-        assertTrue(orders(requester).confirmReceipt(order.id) is OrderResult.Success)
+        assertTrue(orders(owner).markReadyForHandoff(order.id) is RepositoryResult.Success)
+        assertTrue(orders(requester).confirmReceipt(order.id) is RepositoryResult.Success)
         val delivered = ref.get(Source.SERVER).await()
         assertEquals("DELIVERED", delivered.getString("status"))
         assertEquals(terms, delivered.get("agreedTerms"))
@@ -382,7 +394,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
       val tripId = publish(owner)
       val repo = OrderRepositoryFirestore({ requester.auth.currentUser?.uid }, requester.firestore)
       val draft = OrderDraft(tripId, listOf(OrderItem("milk", "Milk", 220, 1)), 100)
-      val saved = (repo.createOrder(draft) as OrderResult.Success).data
+      val saved = (repo.createOrder(draft) as RepositoryResult.Success).data
       for (client in listOf(owner, outsider, anonymous)) assertPermissionDenied {
         client.firestore
             .collection("orders")
@@ -407,12 +419,18 @@ class OrderFirestoreSecurityRulesEmulatorTest {
       val edited =
           draft.copy(items = listOf(OrderItem("bread", "Bread", 300, 2)), commissionCents = 150)
       val expected = saved.copy(items = edited.items, commissionCents = 150, revision = 1)
-      assertEquals(OrderResult.Success(expected), repo.editOrder(saved.id, edited, saved.revision))
-      assertEquals(OrderResult.Success(expected), repo.editOrder(saved.id, edited, saved.revision))
-      assertEquals(OrderResult.Success(listOf(expected)), repo.getMyOrders())
+      assertEquals(
+          RepositoryResult.Success(expected),
+          repo.editOrder(saved.id, edited, saved.revision),
+      )
+      assertEquals(
+          RepositoryResult.Success(expected),
+          repo.editOrder(saved.id, edited, saved.revision),
+      )
+      assertEquals(RepositoryResult.Success(listOf(expected)), repo.getMyOrders())
       val ownerRepo = OrderRepositoryFirestore({ owner.auth.currentUser?.uid }, owner.firestore)
-      assertEquals(OrderResult.Success(listOf(expected)), ownerRepo.getOrdersForTrip(tripId))
-      assertEquals(OrderResult.Success(expected), repo.getOrderById(saved.id))
+      assertEquals(RepositoryResult.Success(listOf(expected)), ownerRepo.getOrdersForTrip(tripId))
+      assertEquals(RepositoryResult.Success(expected), repo.getOrderById(saved.id))
       // Closing the trip independently blocks raw requester edits, not just the Kotlin guard.
       // Owners can no longer set arbitrary trip statuses (#233), so seed it as the emulator admin.
       updateDocumentAsOwner("trips/$tripId", mapOf("status" to "CANCELLED"))
@@ -420,7 +438,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
         ref.update(mapOf("commissionCents" to 200, "revision" to 2)).await()
       }
       assertEquals(
-          OrderResult.Error(OrderError.InvalidData),
+          RepositoryResult.Error(OrderError.InvalidData),
           repo.editOrder(saved.id, draft, saved.revision),
       )
     }
@@ -432,11 +450,11 @@ class OrderFirestoreSecurityRulesEmulatorTest {
       val tripId = publish(owner)
       val repo = OrderRepositoryFirestore({ requester.auth.currentUser?.uid }, requester.firestore)
       val draft = OrderDraft(tripId, listOf(OrderItem("milk", "Milk", 220, 1)), 100)
-      val saved = (repo.createOrder(draft) as OrderResult.Success).data
+      val saved = (repo.createOrder(draft) as RepositoryResult.Success).data
       val tripRef = owner.firestore.collection("trips").document(tripId)
       val fields = tripRef.get(Source.SERVER).await().data!!
       assertEquals(
-          OrderResult.Error(OrderError.InvalidData),
+          RepositoryResult.Error(OrderError.InvalidData),
           repo.editOrder(saved.id, draft.copy(tripId = "different-trip"), saved.revision),
       )
       // Historical malformed trips remain readable when PUBLISHED; eligibility must still fail.
@@ -449,14 +467,14 @@ class OrderFirestoreSecurityRulesEmulatorTest {
         deleteDocumentAsOwner("trips/$tripId")
         createDocumentAsOwner("trips", tripId, trip)
         assertEquals(
-            OrderResult.Error(OrderError.InvalidData),
+            RepositoryResult.Error(OrderError.InvalidData),
             repo.editOrder(saved.id, draft, saved.revision),
         )
-        assertEquals(OrderResult.Success(saved), repo.getOrderById(saved.id))
+        assertEquals(RepositoryResult.Success(saved), repo.getOrderById(saved.id))
       }
       val direct = FirebaseOrderFirestoreDataSource(requester.firestore) { null }
       assertEquals(
-          OrderResult.Error(OrderError.NotAuthenticated),
+          RepositoryResult.Error(OrderError.NotAuthenticated),
           OrderRepositoryFirestore(direct, { requester.auth.currentUser?.uid })
               .editOrder(saved.id, draft, saved.revision),
       )
@@ -471,7 +489,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
       val ownerRepo = orders(owner)
       val draft = OrderDraft(tripId, listOf(OrderItem("milk", "Milk", 220, 1)), 100)
       for (decision in OrderDecision.entries) {
-        val saved = (repo.createOrder(draft) as OrderResult.Success).data
+        val saved = (repo.createOrder(draft) as RepositoryResult.Success).data
         val first =
             async(Dispatchers.IO) {
               repo.editOrder(saved.id, draft.copy(commissionCents = 300), saved.revision)
@@ -481,12 +499,12 @@ class OrderFirestoreSecurityRulesEmulatorTest {
               repo.editOrder(saved.id, draft.copy(commissionCents = 8000), saved.revision)
             }
         val results = listOf(first.await(), second.await())
-        assertEquals(1, results.count { it is OrderResult.Success })
-        val edited = (repo.getOrderById(saved.id) as OrderResult.Success).data
+        assertEquals(1, results.count { it is RepositoryResult.Success })
+        val edited = (repo.getOrderById(saved.id) as RepositoryResult.Success).data
         assertEquals(1, edited.revision)
-        assertTrue(results.contains(OrderResult.Error(OrderError.AlreadyDecided(edited))))
+        assertTrue(results.contains(RepositoryResult.Error(OrderError.AlreadyDecided(edited))))
         assertEquals(
-            OrderResult.Error(OrderError.AlreadyDecided(edited)),
+            RepositoryResult.Error(OrderError.AlreadyDecided(edited)),
             ownerRepo.decideOrder(saved.id, decision, saved.revision),
         )
         val ref = requester.firestore.collection("orders").document(saved.id)
@@ -494,7 +512,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
           ref.update(mapOf("commissionCents" to 500, "revision" to revision)).await()
         }
         assertTrue(
-            ownerRepo.decideOrder(saved.id, decision, edited.revision) is OrderResult.Success
+            ownerRepo.decideOrder(saved.id, decision, edited.revision) is RepositoryResult.Success
         )
       }
     }
@@ -508,7 +526,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
       val ownerRepo = OrderRepositoryFirestore({ owner.auth.currentUser?.uid }, owner.firestore)
       val draft = OrderDraft(tripId, listOf(OrderItem("milk", "Milk", 220, 1)), 100)
       for (target in listOf(OrderStatus.ACCEPTED, OrderStatus.REJECTED, OrderStatus.CANCELLED)) {
-        val saved = (repo.createOrder(draft) as OrderResult.Success).data
+        val saved = (repo.createOrder(draft) as RepositoryResult.Success).data
         val edited = draft.copy(commissionCents = 250)
         val result = async(Dispatchers.IO) { repo.editOrder(saved.id, edited, saved.revision) }
         val transition =
@@ -521,24 +539,24 @@ class OrderFirestoreSecurityRulesEmulatorTest {
             }
         val edit = result.await()
         val decision = transition.await()
-        if (target == OrderStatus.CANCELLED) assertTrue(decision is OrderResult.Success)
-        val stored = (repo.getOrderById(saved.id) as OrderResult.Success).data
-        if (decision is OrderResult.Success) assertEquals(target, stored.status)
+        if (target == OrderStatus.CANCELLED) assertTrue(decision is RepositoryResult.Success)
+        val stored = (repo.getOrderById(saved.id) as RepositoryResult.Success).data
+        if (decision is RepositoryResult.Success) assertEquals(target, stored.status)
         else {
-          assertEquals(OrderResult.Error(OrderError.AlreadyDecided(stored)), decision)
+          assertEquals(RepositoryResult.Error(OrderError.AlreadyDecided(stored)), decision)
           assertEquals(OrderStatus.PENDING, stored.status)
         }
         assertEquals(saved.tripId, stored.tripId)
         assertEquals(saved.createdAt, stored.createdAt)
         assertTrue(
-            edit is OrderResult.Success ||
-                (edit is OrderResult.Error && edit.error is OrderError.AlreadyDecided)
+            edit is RepositoryResult.Success ||
+                (edit is RepositoryResult.Error && edit.error is OrderError.AlreadyDecided)
         )
-        if (edit is OrderResult.Success) assertEquals(250, stored.commissionCents)
+        if (edit is RepositoryResult.Success) assertEquals(250, stored.commissionCents)
         else assertEquals(100, stored.commissionCents)
         if (stored.status != OrderStatus.PENDING)
             assertEquals(
-                OrderResult.Error(OrderError.AlreadyDecided(stored)),
+                RepositoryResult.Error(OrderError.AlreadyDecided(stored)),
                 repo.editOrder(saved.id, edited, saved.revision),
             )
       }
@@ -553,15 +571,15 @@ class OrderFirestoreSecurityRulesEmulatorTest {
       val tripId = publish(owner)
       val repo = OrderRepositoryFirestore({ requester.auth.currentUser?.uid }, requester.firestore)
       val draft = OrderDraft(tripId, listOf(OrderItem("milk", "Milk", 220, 1)), 100)
-      val saved = (repo.createOrder(draft, "intent-620") as OrderResult.Success).data
-      assertEquals(OrderResult.Success(saved), repo.createOrder(draft, "intent-620"))
+      val saved = (repo.createOrder(draft, "intent-620") as RepositoryResult.Success).data
+      assertEquals(RepositoryResult.Success(saved), repo.createOrder(draft, "intent-620"))
       assertEquals(
-          OrderResult.Error(OrderError.InvalidData),
+          RepositoryResult.Error(OrderError.InvalidData),
           repo.createOrder(draft.copy(commissionCents = 200), "intent-620"),
       )
       val others = OrderRepositoryFirestore({ outsider.auth.currentUser?.uid }, outsider.firestore)
       assertEquals(
-          OrderResult.Error(OrderError.PermissionDenied),
+          RepositoryResult.Error(OrderError.PermissionDenied),
           others.createOrder(draft, "intent-620"),
       )
       // A direct overwrite of the existing order is refused by the rules, whoever sends it.
@@ -572,7 +590,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
             .set(mapOf("tripId" to tripId, "commissionCents" to 999))
             .await()
       }
-      assertEquals(OrderResult.Success(listOf(saved)), repo.getMyOrders())
+      assertEquals(RepositoryResult.Success(listOf(saved)), repo.getMyOrders())
       val trip = owner.firestore.collection("trips").document(tripId).get(Source.SERVER).await()
       assertEquals(1L, trip.getLong("openOrderCount"))
     }
@@ -585,10 +603,10 @@ class OrderFirestoreSecurityRulesEmulatorTest {
       val ownerId = owner.auth.currentUser!!.uid
       val ownerOrders = OrderRepositoryFirestore({ ownerId }, owner.firestore)
       val draft = OrderDraft(trip, listOf(OrderItem("milk", "Milk", 220, 1)))
-      assertEquals(OrderResult.Error(OrderError.OwnTrip), ownerOrders.createOrder(draft))
+      assertEquals(RepositoryResult.Error(OrderError.OwnTrip), ownerOrders.createOrder(draft))
       val requesterOrders =
           OrderRepositoryFirestore({ requester.auth.currentUser?.uid }, requester.firestore)
-      val saved = (requesterOrders.createOrder(draft) as OrderResult.Success).data
+      val saved = (requesterOrders.createOrder(draft) as RepositoryResult.Success).data
       val data =
           requester.firestore
               .collection("orders")
@@ -608,8 +626,8 @@ class OrderFirestoreSecurityRulesEmulatorTest {
             ownerId,
         )
       }
-      assertEquals(OrderResult.Success(emptyList<Order>()), ownerOrders.getMyOrders())
-      assertEquals(OrderResult.Success(listOf(saved)), requesterOrders.getMyOrders())
+      assertEquals(RepositoryResult.Success(emptyList<Order>()), ownerOrders.getMyOrders())
+      assertEquals(RepositoryResult.Success(listOf(saved)), requesterOrders.getMyOrders())
     }
   }
 
@@ -622,15 +640,15 @@ class OrderFirestoreSecurityRulesEmulatorTest {
       val repository =
           OrderRepositoryFirestore({ requester.auth.currentUser?.uid }, requester.firestore)
       val draft = OrderDraft(trip, listOf(OrderItem("milk", "Milk", 220, 2)), 150)
-      val saved = (repository.createOrder(draft) as OrderResult.Success).data
+      val saved = (repository.createOrder(draft) as RepositoryResult.Success).data
       assertEquals(draft.items, saved.items)
       assertEquals(150, saved.commissionCents)
       assertEquals(uid, saved.requesterId)
       assertEquals(OrderStatus.PENDING, saved.status)
       // New repository + explicit SERVER reads cannot pass solely from cached data.
       val fresh = OrderRepositoryFirestore({ uid }, requester.firestore)
-      assertEquals(OrderResult.Success(saved), fresh.getOrderById(saved.id))
-      assertEquals(OrderResult.Success(listOf(saved)), fresh.getMyOrders())
+      assertEquals(RepositoryResult.Success(saved), fresh.getOrderById(saved.id))
+      assertEquals(RepositoryResult.Success(listOf(saved)), fresh.getMyOrders())
       assertFalse(
           requester.firestore
               .collection("orders")
@@ -642,8 +660,8 @@ class OrderFirestoreSecurityRulesEmulatorTest {
       )
       val ownerRepository =
           OrderRepositoryFirestore({ owner.auth.currentUser?.uid }, owner.firestore)
-      assertEquals(OrderResult.Success(saved), ownerRepository.getOrderById(saved.id))
-      assertEquals(OrderResult.Success(emptyList<Order>()), ownerRepository.getMyOrders())
+      assertEquals(RepositoryResult.Success(saved), ownerRepository.getOrderById(saved.id))
+      assertEquals(RepositoryResult.Success(emptyList<Order>()), ownerRepository.getMyOrders())
       for (client in listOf(other, signedOut)) {
         assertPermissionDenied {
           client.firestore.collection("orders").document(saved.id).get(Source.SERVER).await()
@@ -666,7 +684,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
       }
       writeDecision(owner, saved.id, "ACCEPTED")
       assertEquals(
-          OrderResult.Success(saved.copy(status = OrderStatus.ACCEPTED)),
+          RepositoryResult.Success(saved.copy(status = OrderStatus.ACCEPTED)),
           fresh.getOrderById(saved.id),
       )
       assertPermissionDenied {
@@ -684,7 +702,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
             .await()
       }
       assertEquals(
-          OrderResult.Error(OrderError.NotFound),
+          RepositoryResult.Error(OrderError.NotFound),
           fresh.getOrderById("missing-${UUID.randomUUID()}"),
       )
     }
@@ -804,21 +822,21 @@ class OrderFirestoreSecurityRulesEmulatorTest {
           OrderRepositoryFirestore({ requester.auth.currentUser?.uid }, requester.firestore)
       val items = listOf(OrderItem("milk", "Milk", 220, 2))
       val drafts = listOf(150, 300).map { OrderDraft(trip, items, it) }
-      val saved = drafts.map { (requesterOrders.createOrder(it) as OrderResult.Success).data }
+      val saved = drafts.map { (requesterOrders.createOrder(it) as RepositoryResult.Success).data }
       requesterOrders.createOrder(OrderDraft(otherTrip, items, 150))
       // A fresh owner repository reads through the production rules from the server.
       val ownerOrders = OrderRepositoryFirestore({ owner.auth.currentUser?.uid }, owner.firestore)
       assertEquals(
-          OrderResult.Success(saved.sortedWith(NEWEST_ORDER_FIRST)),
+          RepositoryResult.Success(saved.sortedWith(NEWEST_ORDER_FIRST)),
           ownerOrders.getOrdersForTrip(trip),
       )
       assertEquals(
-          OrderResult.Error(OrderError.PermissionDenied),
+          RepositoryResult.Error(OrderError.PermissionDenied),
           ownerOrders.getOrdersForTrip(otherTrip),
       )
       for (client in listOf(requester, other)) {
         assertEquals(
-            OrderResult.Error(OrderError.PermissionDenied),
+            RepositoryResult.Error(OrderError.PermissionDenied),
             OrderRepositoryFirestore({ client.auth.currentUser?.uid }, client.firestore)
                 .getOrdersForTrip(trip),
         )
@@ -849,7 +867,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
         val trip = publish(owner)
         val saved = createOrder(requester, trip)
         assertEquals(
-            OrderResult.Error(OrderError.AlreadyDecided(saved)),
+            RepositoryResult.Error(OrderError.AlreadyDecided(saved)),
             orders(owner).markReadyForHandoff(saved.id),
         )
         updateDocumentAsOwner(
@@ -861,16 +879,16 @@ class OrderFirestoreSecurityRulesEmulatorTest {
         // Repeated decision writes are denied; the second call must be read-only.
         repeat(2) {
           assertEquals(
-              OrderResult.Success(expected),
+              RepositoryResult.Success(expected),
               orders(owner).decideOrder(saved.id, decision, saved.revision),
           )
         }
         val opposite = if (decision == ACCEPT) REJECT else ACCEPT
         assertEquals(
-            OrderResult.Error(OrderError.AlreadyDecided(expected)),
+            RepositoryResult.Error(OrderError.AlreadyDecided(expected)),
             orders(owner).decideOrder(saved.id, opposite, saved.revision),
         )
-        assertEquals(OrderResult.Success(expected), orders(requester).getOrderById(saved.id))
+        assertEquals(RepositoryResult.Success(expected), orders(requester).getOrderById(saved.id))
         val ref = owner.firestore.collection("orders").document(saved.id)
         for (status in
             OrderStatus.entries.filterNot {
@@ -882,9 +900,12 @@ class OrderFirestoreSecurityRulesEmulatorTest {
           seedStripeHandoffPayment(requester, saved.id)
           val ready = saved.copy(status = OrderStatus.READY_FOR_HANDOFF)
           repeat(2) {
-            assertEquals(OrderResult.Success(ready), orders(owner).markReadyForHandoff(saved.id))
+            assertEquals(
+                RepositoryResult.Success(ready),
+                orders(owner).markReadyForHandoff(saved.id),
+            )
           }
-          assertEquals(OrderResult.Success(ready), orders(requester).getOrderById(saved.id))
+          assertEquals(RepositoryResult.Success(ready), orders(requester).getOrderById(saved.id))
           for (status in OrderStatus.entries) assertPermissionDenied {
             ref.update("status", status.name).await()
           }
@@ -901,12 +922,12 @@ class OrderFirestoreSecurityRulesEmulatorTest {
       val saved = createOrder(requester, publish(owner))
       val expected = saved.copy(status = OrderStatus.CANCELLED)
       repeat(2) {
-        assertEquals(OrderResult.Success(expected), orders(requester).cancelOrder(saved.id))
+        assertEquals(RepositoryResult.Success(expected), orders(requester).cancelOrder(saved.id))
       }
-      assertEquals(OrderResult.Success(expected), orders(owner).getOrderById(saved.id))
+      assertEquals(RepositoryResult.Success(expected), orders(owner).getOrderById(saved.id))
       for (client in listOf(owner, other)) {
         assertEquals(
-            OrderResult.Error(OrderError.PermissionDenied),
+            RepositoryResult.Error(OrderError.PermissionDenied),
             orders(client).cancelOrder(saved.id),
         )
       }
@@ -918,7 +939,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
     withClients("requester" to true, "owner" to true) { (requester, owner) ->
       val saved = createOrder(requester, publish(owner))
       val repository = orders(requester)
-      assertEquals(OrderResult.Error(OrderError.NotFound), repository.cancelOrder("missing"))
+      assertEquals(RepositoryResult.Error(OrderError.NotFound), repository.cancelOrder("missing"))
       val malformed = "malformed-${saved.id}"
       val fields =
           requester.firestore
@@ -928,7 +949,10 @@ class OrderFirestoreSecurityRulesEmulatorTest {
               .await()
               .data!! + ("status" to "UNKNOWN_STATUS")
       createDocumentAsOwner("orders", malformed, fields)
-      assertEquals(OrderResult.Error(OrderError.InvalidData), repository.cancelOrder(malformed))
+      assertEquals(
+          RepositoryResult.Error(OrderError.InvalidData),
+          repository.cancelOrder(malformed),
+      )
       assertEquals(
           fields,
           requester.firestore
@@ -991,7 +1015,8 @@ class OrderFirestoreSecurityRulesEmulatorTest {
       for (decision in OrderDecision.entries) {
         val saved = createOrder(requester, publish(owner))
         val decided =
-            (orders(owner).decideOrder(saved.id, decision, saved.revision) as OrderResult.Success)
+            (orders(owner).decideOrder(saved.id, decision, saved.revision)
+                    as RepositoryResult.Success)
                 .data
         assertPermissionDenied {
           requester.firestore
@@ -1001,10 +1026,10 @@ class OrderFirestoreSecurityRulesEmulatorTest {
               .await()
         }
         assertEquals(
-            OrderResult.Error(OrderError.AlreadyDecided(decided)),
+            RepositoryResult.Error(OrderError.AlreadyDecided(decided)),
             orders(requester).cancelOrder(saved.id),
         )
-        assertEquals(OrderResult.Success(decided), orders(requester).getOrderById(saved.id))
+        assertEquals(RepositoryResult.Success(decided), orders(requester).getOrderById(saved.id))
       }
     }
   }
@@ -1027,14 +1052,15 @@ class OrderFirestoreSecurityRulesEmulatorTest {
             }
         gate.complete(Unit)
         val results = awaitAll(cancel, accept)
-        val persisted = (orders(requester).getOrderById(saved.id) as OrderResult.Success).data
+        val persisted = (orders(requester).getOrderById(saved.id) as RepositoryResult.Success).data
         assertTrue(persisted.status in listOf(OrderStatus.CANCELLED, OrderStatus.ACCEPTED))
-        assertEquals(1, results.count { it is OrderResult.Success })
+        assertEquals(1, results.count { it is RepositoryResult.Success })
         results.forEach { result ->
           val snapshot =
               when (result) {
-                is OrderResult.Success -> result.data
-                is OrderResult.Error -> (result.error as OrderError.AlreadyDecided).persistedOrder
+                is RepositoryResult.Success -> result.data
+                is RepositoryResult.Error ->
+                    (result.error as OrderError.AlreadyDecided).persistedOrder
               }
           assertEquals(persisted, snapshot)
         }
@@ -1090,7 +1116,9 @@ class OrderFirestoreSecurityRulesEmulatorTest {
       writeDecision(owner, saved.id, "REJECTED")
       assertEquals(original + ("status" to "REJECTED"), ref.get(Source.SERVER).await().data)
       assertEquals(
-          OrderResult.Error(OrderError.AlreadyDecided(saved.copy(status = OrderStatus.REJECTED))),
+          RepositoryResult.Error(
+              OrderError.AlreadyDecided(saved.copy(status = OrderStatus.REJECTED))
+          ),
           orders(owner).markReadyForHandoff(saved.id),
       )
       for (client in listOf(requester, other, signedOut)) {
@@ -1098,11 +1126,11 @@ class OrderFirestoreSecurityRulesEmulatorTest {
             if (client == signedOut) OrderError.NotAuthenticated else OrderError.PermissionDenied
         for (decision in OrderDecision.entries) {
           assertEquals(
-              OrderResult.Error(error),
+              RepositoryResult.Error(error),
               orders(client).decideOrder(saved.id, decision, saved.revision),
           )
         }
-        assertEquals(OrderResult.Error(error), orders(client).markReadyForHandoff(saved.id))
+        assertEquals(RepositoryResult.Error(error), orders(client).markReadyForHandoff(saved.id))
       }
       val accepted = createOrder(requester, publish(owner))
       writeDecision(owner, accepted.id, "ACCEPTED")
@@ -1119,7 +1147,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
         }
       }
       assertEquals(
-          OrderResult.Success(accepted.copy(status = OrderStatus.ACCEPTED)),
+          RepositoryResult.Success(accepted.copy(status = OrderStatus.ACCEPTED)),
           orders(owner).getOrderById(accepted.id),
       )
     }
@@ -1144,7 +1172,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
       // Seed historical data through the emulator admin API: clients can no longer create it.
       createDocumentAsOwner("orders", saved.id, fields + ("requesterId" to saved.requesterId))
       val repo = orders(owner)
-      val denied = OrderResult.Error(OrderError.PermissionDenied)
+      val denied = RepositoryResult.Error(OrderError.PermissionDenied)
       val ref = owner.firestore.collection("orders").document(saved.id)
       assertEquals(denied, repo.markReadyForHandoff(saved.id))
       for (decision in OrderDecision.entries) {
@@ -1152,10 +1180,10 @@ class OrderFirestoreSecurityRulesEmulatorTest {
         assertPermissionDenied {
           ref.update("status", expectedDecisionStatus(decision).name).await()
         }
-        assertEquals(OrderResult.Success(saved), repo.getOrderById(saved.id))
+        assertEquals(RepositoryResult.Success(saved), repo.getOrderById(saved.id))
       }
       val uid = owner.auth.currentUser!!.uid
-      val authError = OrderResult.Error(OrderError.NotAuthenticated)
+      val authError = RepositoryResult.Error(OrderError.NotAuthenticated)
       val direct = FirebaseOrderFirestoreDataSource(owner.firestore)
       assertEquals(
           authError,
@@ -1169,7 +1197,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
       )
       val active = OrderRepositoryFirestore(direct, { uid })
       assertEquals(
-          OrderResult.Error(OrderError.NotFound),
+          RepositoryResult.Error(OrderError.NotFound),
           active.decideOrder("missing-order", ACCEPT, 0),
       )
       owner.auth.signOut()
@@ -1195,7 +1223,8 @@ class OrderFirestoreSecurityRulesEmulatorTest {
           var saved = createOrder(requester, publish(owner))
           if (null in decisions) {
             saved =
-                (orders(owner).decideOrder(saved.id, ACCEPT, saved.revision) as OrderResult.Success)
+                (orders(owner).decideOrder(saved.id, ACCEPT, saved.revision)
+                        as RepositoryResult.Success)
                     .data
             seedStripeHandoffPayment(requester, saved.id)
           }
@@ -1210,7 +1239,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
           }
           gate.complete(Unit)
           val results = calls.awaitAll()
-          val persisted = (orders(owner).getOrderById(saved.id) as OrderResult.Success).data
+          val persisted = (orders(owner).getOrderById(saved.id) as RepositoryResult.Success).data
           assertTrue(
               decisions.any {
                 (it?.let(::expectedDecisionStatus) ?: OrderStatus.READY_FOR_HANDOFF) ==
@@ -1222,19 +1251,22 @@ class OrderFirestoreSecurityRulesEmulatorTest {
             if (null in decisions && decision != null) {
               // A stale decision can observe ACCEPTED before readiness commits, or READY after it.
               assertTrue(
-                  result == OrderResult.Error(OrderError.AlreadyDecided(saved)) ||
-                      result == OrderResult.Error(OrderError.AlreadyDecided(persisted))
+                  result == RepositoryResult.Error(OrderError.AlreadyDecided(saved)) ||
+                      result == RepositoryResult.Error(OrderError.AlreadyDecided(persisted))
               )
               return@forEach
             }
             val target = decision?.let(::expectedDecisionStatus) ?: OrderStatus.READY_FOR_HANDOFF
             assertEquals(
-                if (persisted.status == target) OrderResult.Success(persisted)
-                else OrderResult.Error(OrderError.AlreadyDecided(persisted)),
+                if (persisted.status == target) RepositoryResult.Success(persisted)
+                else RepositoryResult.Error(OrderError.AlreadyDecided(persisted)),
                 result,
             )
           }
-          assertEquals(OrderResult.Success(persisted), orders(requester).getOrderById(saved.id))
+          assertEquals(
+              RepositoryResult.Success(persisted),
+              orders(requester).getOrderById(saved.id),
+          )
         }
       }
 
@@ -1253,7 +1285,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
               )
         }
         assertEquals(
-            OrderResult.Error(OrderError.AlreadyDecided(saved.copy(status = status))),
+            RepositoryResult.Error(OrderError.AlreadyDecided(saved.copy(status = status))),
             orders(requester).confirmReceipt(saved.id),
         )
         assertPermissionDenied {
@@ -1270,7 +1302,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
       val original = ref.get(Source.SERVER).await().data!!
       for (client in listOf(owner, other, signedOut)) {
         assertEquals(
-            OrderResult.Error(
+            RepositoryResult.Error(
                 if (client == signedOut) OrderError.NotAuthenticated
                 else OrderError.PermissionDenied
             ),
@@ -1299,7 +1331,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
             }
             .await()
       }
-      val expected = OrderResult.Success(saved.copy(status = OrderStatus.DELIVERED))
+      val expected = RepositoryResult.Success(saved.copy(status = OrderStatus.DELIVERED))
       val gate = CompletableDeferred<Unit>()
       val calls =
           List(2) {
@@ -1317,7 +1349,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
         ref.update("status", status.name).await()
       }
       for (client in listOf(owner, other)) assertEquals(
-          OrderResult.Error(OrderError.PermissionDenied),
+          RepositoryResult.Error(OrderError.PermissionDenied),
           orders(client).confirmReceipt(saved.id),
       )
       val direct = createOrder(requester, publish(owner))
@@ -1335,12 +1367,12 @@ class OrderFirestoreSecurityRulesEmulatorTest {
           }
           .await()
       assertEquals(
-          OrderResult.Success(direct.copy(status = OrderStatus.DELIVERED)),
+          RepositoryResult.Success(direct.copy(status = OrderStatus.DELIVERED)),
           orders(requester).confirmReceipt(direct.id),
       )
       val uid = requester.auth.currentUser!!.uid
       assertEquals(
-          OrderResult.Error(OrderError.NotAuthenticated),
+          RepositoryResult.Error(OrderError.NotAuthenticated),
           OrderRepositoryFirestore(
                   FirebaseOrderFirestoreDataSource(requester.firestore) { null },
                   { uid },
@@ -1418,12 +1450,15 @@ class OrderFirestoreSecurityRulesEmulatorTest {
       val order = acceptedOrder(owner, requester)
       val cancelled = order.copy(status = OrderStatus.CANCELLED)
       repeat(2) {
-        assertEquals(OrderResult.Success(cancelled), orders(owner).cancelAcceptedOrder(order.id))
+        assertEquals(
+            RepositoryResult.Success(cancelled),
+            orders(owner).cancelAcceptedOrder(order.id),
+        )
       }
       val acceptedAt = eventTime(requester, order.id, NotificationEventType.ORDER_ACCEPTED)
       val cancelledAt = eventTime(requester, order.id, NotificationEventType.ORDER_CANCELLED)
       assertTrue(isPenaltyFreeCancellation(acceptedAt, cancelledAt))
-      assertEquals(OrderResult.Success(cancelled), orders(requester).getOrderById(order.id))
+      assertEquals(RepositoryResult.Success(cancelled), orders(requester).getOrderById(order.id))
     }
   }
 
@@ -1444,7 +1479,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
         writeDecision(owner, order.id, "CANCELLED")
       }
       assertEquals(
-          OrderResult.Error(
+          RepositoryResult.Error(
               OrderError.AlreadyDecided(order.copy(status = OrderStatus.READY_FOR_HANDOFF))
           ),
           orders(owner).cancelAcceptedOrder(order.id),
@@ -1464,12 +1499,12 @@ class OrderFirestoreSecurityRulesEmulatorTest {
       for (client in listOf(requester, outsider, signedOut)) {
         val error =
             if (client == signedOut) OrderError.NotAuthenticated else OrderError.PermissionDenied
-        assertEquals(OrderResult.Error(error), orders(client).cancelAcceptedOrder(order.id))
+        assertEquals(RepositoryResult.Error(error), orders(client).cancelAcceptedOrder(order.id))
         assertPermissionDenied("cancellation by ${client.app.name}") {
           writeDecision(client, order.id, "CANCELLED", requester.auth.currentUser!!.uid)
         }
       }
-      assertEquals(OrderResult.Success(order), orders(owner).getOrderById(order.id))
+      assertEquals(RepositoryResult.Success(order), orders(owner).getOrderById(order.id))
     }
   }
 
@@ -1494,13 +1529,13 @@ class OrderFirestoreSecurityRulesEmulatorTest {
             gate.complete(Unit)
             calls.awaitAll()
           }
-      val persisted = (orders(owner).getOrderById(order.id) as OrderResult.Success).data
+      val persisted = (orders(owner).getOrderById(order.id) as RepositoryResult.Success).data
       // The order is unpaid (#420), so cancellation always wins; readiness may run before it.
       assertEquals(order.copy(status = OrderStatus.CANCELLED), persisted)
-      assertEquals(OrderResult.Success(persisted), cancel)
+      assertEquals(RepositoryResult.Success(persisted), cancel)
       assertTrue(
-          ready == OrderResult.Error(OrderError.AlreadyDecided(persisted)) ||
-              ready == OrderResult.Error(OrderError.PaymentNotConfirmed)
+          ready == RepositoryResult.Error(OrderError.AlreadyDecided(persisted)) ||
+              ready == RepositoryResult.Error(OrderError.PaymentNotConfirmed)
       )
       eventTime(requester, order.id, NotificationEventType.ORDER_CANCELLED)
       for (client in listOf(owner, requester)) {
@@ -1555,7 +1590,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
                 }
                 .await()
           }
-          assertEquals(OrderResult.Success(order), orders(requester).getOrderById(order.id))
+          assertEquals(RepositoryResult.Success(order), orders(requester).getOrderById(order.id))
           assertEquals(before, trip.get(Source.SERVER).await().data)
           val client = if (omitRequester) owner else requester
           assertPermissionDenied {
@@ -1575,14 +1610,14 @@ class OrderFirestoreSecurityRulesEmulatorTest {
             .update("status", "READY_FOR_HANDOFF")
             .await()
       }
-      assertEquals(OrderResult.Success(order), orders(requester).getOrderById(order.id))
+      assertEquals(RepositoryResult.Success(order), orders(requester).getOrderById(order.id))
     }
   }
 
   private suspend fun acceptedOrder(owner: EmulatorClient, requester: EmulatorClient): Order {
     val order = createOrder(requester, publish(owner))
     val decided = orders(owner).decideOrder(order.id, ACCEPT, order.revision)
-    return (decided as OrderResult.Success).data
+    return (decided as RepositoryResult.Success).data
   }
 
   // AI assistance: OpenAI Codex authored #387 security and transaction regressions for human
@@ -1605,15 +1640,15 @@ class OrderFirestoreSecurityRulesEmulatorTest {
               }
             }
         gate.complete(Unit)
-        calls.awaitAll().forEach { assertTrue(it is OrderResult.Success) }
-        assertTrue(orders(requester).confirmReceipt(another.id) is OrderResult.Success)
+        calls.awaitAll().forEach { assertTrue(it is RepositoryResult.Success) }
+        assertTrue(orders(requester).confirmReceipt(another.id) is RepositoryResult.Success)
         assertEquals(counts(2, 0), reliability(owner).get(Source.SERVER).await().data)
       }
 
   @Test
   fun earlyCancellationDoesNotCreateCounters() =
       withReliability(late = false) { owner, _, order ->
-        assertTrue(orders(owner).cancelAcceptedOrder(order.id) is OrderResult.Success)
+        assertTrue(orders(owner).cancelAcceptedOrder(order.id) is RepositoryResult.Success)
         assertFalse(reliability(owner).get(Source.SERVER).await().exists())
       }
 
@@ -1636,7 +1671,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
               .set(event(order.id, requester.auth.currentUser!!.uid, type))
               .await()
         }
-        val saved = (orders(requester).getOrderById(order.id) as OrderResult.Success).data
+        val saved = (orders(requester).getOrderById(order.id) as RepositoryResult.Success).data
         assertEquals(OrderStatus.ACCEPTED, saved.status)
         assertFalse(saved.expiredUnpaid)
         assertFalse(reliability(owner).get(Source.SERVER).await().exists())
@@ -1671,11 +1706,11 @@ class OrderFirestoreSecurityRulesEmulatorTest {
         val trip = owner.firestore.collection("trips").document(order.tripId)
         val before = trip.get(Source.SERVER).await().data
         assertEquals(
-            OrderResult.Error(OrderError.PermissionDenied),
+            RepositoryResult.Error(OrderError.PermissionDenied),
             orders(owner).cancelAcceptedOrder(order.id),
         )
         assertPermissionDenied { writeDecision(owner, order.id, "CANCELLED") }
-        assertEquals(OrderResult.Success(order), orders(owner).getOrderById(order.id))
+        assertEquals(RepositoryResult.Success(order), orders(owner).getOrderById(order.id))
         assertEquals(before, trip.get(Source.SERVER).await().data)
         assertFalse(reliability(owner).get(Source.SERVER).await().exists())
       }
@@ -1691,7 +1726,9 @@ class OrderFirestoreSecurityRulesEmulatorTest {
                 if (seconds == null) emptyMap()
                 else mapOf("cancellationRequestedAt" to Timestamp(seconds, 0)),
             )
-        repeat(2) { assertTrue(orders(owner).cancelAcceptedOrder(order.id) is OrderResult.Success) }
+        repeat(2) {
+          assertTrue(orders(owner).cancelAcceptedOrder(order.id) is RepositoryResult.Success)
+        }
         assertEquals(
             if (late) counts(0, 1) else null,
             reliability(owner).get(Source.SERVER).await().data,
@@ -1730,7 +1767,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
         writeDecision(owner, order.id, "CANCELLED")
 
         assertEquals(
-            OrderResult.Success(order.copy(status = OrderStatus.CANCELLED)),
+            RepositoryResult.Success(order.copy(status = OrderStatus.CANCELLED)),
             orders(requester).getOrderById(order.id),
         )
         assertTrue(
@@ -1754,10 +1791,10 @@ class OrderFirestoreSecurityRulesEmulatorTest {
         )
 
         assertPermissionDenied { writeDecision(owner, order.id, "CANCELLED") }
-        assertEquals(OrderResult.Success(order), orders(requester).getOrderById(order.id))
+        assertEquals(RepositoryResult.Success(order), orders(requester).getOrderById(order.id))
         assertFalse(reliability(owner).get(Source.SERVER).await().exists())
 
-        val cancelled = OrderResult.Success(order.copy(status = OrderStatus.CANCELLED))
+        val cancelled = RepositoryResult.Success(order.copy(status = OrderStatus.CANCELLED))
         assertEquals(cancelled, orders(owner).cancelAcceptedOrder(order.id))
         assertEquals(cancelled, orders(requester).getOrderById(order.id))
         assertFalse(
@@ -1782,15 +1819,15 @@ class OrderFirestoreSecurityRulesEmulatorTest {
           }
         }
     gate.complete(Unit)
-    calls.awaitAll().forEach { assertTrue(it is OrderResult.Success) }
-    assertTrue(orders(owner).cancelAcceptedOrder(order.id) is OrderResult.Success)
+    calls.awaitAll().forEach { assertTrue(it is RepositoryResult.Success) }
+    assertTrue(orders(owner).cancelAcceptedOrder(order.id) is RepositoryResult.Success)
     assertEquals(counts(0, 1), reliability(owner).get(Source.SERVER).await().data)
   }
 
   @Test
   fun legacyMissingAcceptanceRemainsPenaltyFree() = withReliability { owner, _, order ->
     deleteDocumentAsOwner("orderEvents/${order.id}_ORDER_ACCEPTED")
-    assertTrue(orders(owner).cancelAcceptedOrder(order.id) is OrderResult.Success)
+    assertTrue(orders(owner).cancelAcceptedOrder(order.id) is RepositoryResult.Success)
     assertFalse(reliability(owner).get(Source.SERVER).await().exists())
   }
 
@@ -1836,7 +1873,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
     for (value in listOf(null, "invalid", Timestamp(4102444800L, 0))) {
       updateDocumentAsOwner("orderEvents/${order.id}_ORDER_ACCEPTED", mapOf("occurredAt" to value))
       assertEquals(
-          OrderResult.Error(OrderError.PermissionDenied),
+          RepositoryResult.Error(OrderError.PermissionDenied),
           orders(owner).cancelAcceptedOrder(order.id),
       )
       assertFalse(reliability(owner).get(Source.SERVER).await().exists())
@@ -1945,7 +1982,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
   @Test
   fun lateCancellationCannotOmitCounters() = withReliability { owner, _, order ->
     assertPermissionDenied { writeDecision(owner, order.id, "CANCELLED") }
-    assertEquals(OrderResult.Success(order), orders(owner).getOrderById(order.id))
+    assertEquals(RepositoryResult.Success(order), orders(owner).getOrderById(order.id))
     assertFalse(reliability(owner).get(Source.SERVER).await().exists())
   }
 
@@ -1954,11 +1991,11 @@ class OrderFirestoreSecurityRulesEmulatorTest {
     val before = counts(4, Int.MAX_VALUE.toLong())
     createDocumentAsOwner("reliabilitySummaries", owner.auth.currentUser!!.uid, before)
     assertEquals(
-        OrderResult.Error(OrderError.PermissionDenied),
+        RepositoryResult.Error(OrderError.PermissionDenied),
         orders(owner).cancelAcceptedOrder(order.id),
     )
     assertEquals(before, reliability(owner).get(Source.SERVER).await().data)
-    assertEquals(OrderResult.Success(order), orders(owner).getOrderById(order.id))
+    assertEquals(RepositoryResult.Success(order), orders(owner).getOrderById(order.id))
     val types =
         owner.firestore
             .collection("orderEvents")
@@ -2006,7 +2043,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
             assertEquals(FirebaseFirestoreException.Code.UNAUTHENTICATED, error.code)
           }
           assertTrue(checks >= check)
-          assertEquals(OrderResult.Success(order), orders(requester).getOrderById(order.id))
+          assertEquals(RepositoryResult.Success(order), orders(requester).getOrderById(order.id))
           assertFalse(reliability(owner).get(Source.SERVER).await().exists())
         }
       }
@@ -2068,7 +2105,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
             val data = counts(0, 0) + (field to value)
             createDocumentAsOwner("reliabilitySummaries", owner.auth.currentUser!!.uid, data)
             assertEquals(
-                OrderResult.Error(OrderError.PermissionDenied),
+                RepositoryResult.Error(OrderError.PermissionDenied),
                 orders(requester).confirmReceipt(order.id),
             )
             assertEquals(data, reliability(owner).get(Source.SERVER).await().data)
@@ -2080,7 +2117,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
   @Test
   fun summaryReadsExposeOnlyCountersAndProtectPrivateWitnesses() =
       withReliability { owner, requester, order ->
-        assertTrue(orders(owner).cancelAcceptedOrder(order.id) is OrderResult.Success)
+        assertTrue(orders(owner).cancelAcceptedOrder(order.id) is RepositoryResult.Success)
         withClients("outsider" to true, "signedOut" to false) { (outsider, signedOut) ->
           for (client in listOf(owner, requester, outsider, signedOut)) {
             val summary =
@@ -2167,7 +2204,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
   private suspend fun createOrder(requester: EmulatorClient, trip: String) =
       (orders(requester)
               .createOrder(OrderDraft(trip, listOf(OrderItem("milk", "Milk", 220, 2)), 150))
-              as OrderResult.Success)
+              as RepositoryResult.Success)
           .data
 
   /** A one-place Migros trip with the capacity contract, seeded past the creation rules. */
@@ -2197,7 +2234,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
   }
 
   private suspend fun OrderRepositoryFirestore.statusOf(orderId: String) =
-      (getOrderById(orderId) as OrderResult.Success).data.status
+      (getOrderById(orderId) as RepositoryResult.Success).data.status
 
   private suspend fun publish(owner: EmulatorClient): String {
     val time = Instant.now()

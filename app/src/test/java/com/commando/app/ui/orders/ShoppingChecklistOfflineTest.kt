@@ -4,12 +4,13 @@ package com.commando.app.ui.orders
 // row (#655).
 import com.commando.app.MainDispatcherRule
 import com.commando.app.data.cache.SessionCache
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.FakeShoppingChecklistRepository
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.ShoppingChecklistRepository
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.FakeShoppingChecklistRepository
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.orders.ShoppingChecklistRepository
+import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.*
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
@@ -66,7 +67,7 @@ class ShoppingChecklistOfflineTest {
           operations += operationId
           gate?.await()
           refusal?.let {
-            return OrderResult.Error(it)
+            return RepositoryResult.Error(it)
           }
           return server.setPurchased(tripId, item, purchased, operationId)
         }
@@ -80,8 +81,8 @@ class ShoppingChecklistOfflineTest {
 
   /** The server's purchased state of [product], read like a fresh load. */
   private suspend fun serverPurchased(product: OrderItem): Boolean {
-    val accepted = (orders.getOrdersForTrip(trip.id) as OrderResult.Success).data
-    val read = server.getChecklist(trip.id, accepted) as OrderResult.Success
+    val accepted = (orders.getOrdersForTrip(trip.id) as RepositoryResult.Success).data
+    val read = server.getChecklist(trip.id, accepted) as RepositoryResult.Success
     return read.data.items.single { it.productId == product.productId }.purchased
   }
 

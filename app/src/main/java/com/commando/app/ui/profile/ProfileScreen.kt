@@ -2,7 +2,6 @@ package com.commando.app.ui.profile
 
 // AI assistance: OpenAI Codex (notification menu entries). Claude Code: sign-out in progress
 // (#464).
-
 // AI assistance: Claude Code (#546); OpenAI Codex (review fixes).
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
@@ -38,8 +37,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.commando.app.R
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.FakeTripRepository
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.authentication.AuthException
 import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository
@@ -49,7 +48,7 @@ import com.commando.app.ui.navigation.AppScaffold
 import com.commando.app.ui.navigation.CommandoApp
 import com.commando.app.ui.navigation.CommandoScreens
 import com.commando.app.ui.navigation.NavigationTestTags
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 
 /** Displays repository-backed state; navigation and sign-out remain owned by the app root. */
 @Composable
@@ -266,7 +265,7 @@ internal fun ProfilePreview() {
   val demoUser = remember {
     AuthUser("profile-preview", "Alex Morgan", "alex@epfl.ch", isEmailVerified = true)
   }
-  SampleAppTheme {
+  CommandoTheme {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
       if (LocalInspectionMode.current) {
         // The editor renders state directly because ViewModels are unavailable in static previews.

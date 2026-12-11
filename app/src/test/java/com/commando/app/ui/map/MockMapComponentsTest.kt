@@ -11,7 +11,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.io.File
 import org.junit.Assert.*
 import org.junit.Rule
@@ -33,7 +33,7 @@ class MockMapComponentsTest {
     var selected by mutableStateOf(false)
     var clicks = 0
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         MapMarker(
             sample,
             selected,
@@ -74,7 +74,7 @@ class MockMapComponentsTest {
     val calls = mutableListOf<String>()
     val second = sample.copy(id = "other", store = "Other store", time = "19:00")
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         Column {
           listOf(sample, second).forEach { trip ->
             MapMarker(trip, false, trip.time, 1, { calls.add(trip.id) }, Modifier)
@@ -89,7 +89,7 @@ class MockMapComponentsTest {
   @Test
   fun illustrationAndEmptyStateRenderWithoutInteractiveOrNetworkControls() {
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         Box(Modifier.fillMaxSize()) {
           MapIllustration(Modifier.matchParentSize())
           EmptyMapCard(Modifier.padding(top = 186.dp, start = 24.dp, end = 24.dp))

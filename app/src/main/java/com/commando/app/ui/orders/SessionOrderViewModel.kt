@@ -5,8 +5,8 @@ package com.commando.app.ui.orders
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.OrderRepository
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.OrderRepository
 import com.commando.app.model.Order
 import com.commando.app.model.OrderDraft
 import com.commando.app.model.authentication.AuthRepository

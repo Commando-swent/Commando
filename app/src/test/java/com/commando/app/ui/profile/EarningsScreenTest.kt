@@ -9,10 +9,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.commando.app.R
-import com.commando.app.data.repository.EarningsStatus
-import com.commando.app.data.repository.OrderEarnings
+import com.commando.app.data.repository.payments.EarningsStatus
+import com.commando.app.data.repository.payments.OrderEarnings
 import com.commando.app.ui.orders.money
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -31,7 +31,7 @@ class EarningsScreenTest {
     val noPayout = OrderEarnings("zero-order", 0, EarningsStatus.NO_PAYOUT, Instant.EPOCH)
     var opened: String? = null
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         EarningsScreen(
             EarningsState.Content(listOf(row, pending, noPayout)),
             {},
@@ -78,7 +78,7 @@ class EarningsScreenTest {
   fun screenShowsLoadingThenErrorWithRetryAndEmptyHistory() {
     val state = mutableStateOf<EarningsState>(EarningsState.Loading)
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         EarningsScreen(state.value, {}, { state.value = EarningsState.Content(emptyList()) }, {})
       }
     }

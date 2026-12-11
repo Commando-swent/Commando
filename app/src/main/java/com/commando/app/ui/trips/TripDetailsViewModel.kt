@@ -5,15 +5,15 @@ package com.commando.app.ui.trips
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.commando.app.data.cache.SessionCache
-import com.commando.app.data.repository.PublicProfileRepository
-import com.commando.app.data.repository.TripError
-import com.commando.app.data.repository.TripRepository
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.profile.PublicProfileRepository
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripRepository
 import com.commando.app.model.Trip
 import com.commando.app.model.TripTransition
+import com.commando.app.ui.common.runUiOperation
 import com.commando.app.ui.session.SessionGuard
 import java.time.Instant
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -118,12 +118,12 @@ class TripDetailsViewModel(
     val job =
         viewModelScope.launch(start = CoroutineStart.LAZY) {
           val name =
-              try {
+              runUiOperation(
+                  onFailure = { _ ->
+                    return@launch
+                  }
+              ) {
                 profiles.value.getDisplayName(ownerId)
-              } catch (cancelled: CancellationException) {
-                throw cancelled
-              } catch (_: Exception) {
-                return@launch
               }
           ensureActive()
           if (
@@ -168,18 +168,14 @@ class TripDetailsViewModel(
     mutableState.value = content.copy(pendingTransition = null, transitionInProgress = true)
     viewModelScope.launch {
       val result =
-          try {
+          runUiOperation(onFailure = { _ -> RepositoryResult.Error(TripError.Unknown) }) {
             repository.transitionTrip(tripId, transition)
-          } catch (cancelled: CancellationException) {
-            throw cancelled
-          } catch (error: Exception) {
-            TripResult.Error(TripError.Unknown)
           }
       ensureActive()
       if (sessionEnded()) return@launch
       val needsReload = reloadAfterWrite
       reloadAfterWrite = false
-      if (result is TripResult.Error && needsReload && online?.value == true) {
+      if (result is RepositoryResult.Error && needsReload && online?.value == true) {
         cache?.remove(key)
         mutableState.value = TripDetailsUiState.Loading
         loadTrip()
@@ -187,8 +183,8 @@ class TripDetailsViewModel(
       }
       mutableState.value =
           when (result) {
-            is TripResult.Success -> confirmed(result.data)
-            is TripResult.Error -> {
+            is RepositoryResult.Success -> confirmed(result.data)
+            is RepositoryResult.Error -> {
               cache?.remove(key)
               if (online?.value == false) {
                 TripDetailsUiState.Error(result.error, offlineUnavailable = true)
@@ -234,19 +230,15 @@ class TripDetailsViewModel(
     mutableState.value = TripDetailsUiState.Loading
     loadJob = viewModelScope.launch {
       val result =
-          try {
+          runUiOperation(onFailure = { _ -> RepositoryResult.Error(TripError.Unknown) }) {
             repository.getTripById(tripId)
-          } catch (cancelled: CancellationException) {
-            throw cancelled
-          } catch (_: Exception) {
-            TripResult.Error(TripError.Unknown)
           }
       ensureActive()
       if (sessionEnded()) return@launch
       mutableState.value =
           when (result) {
-            is TripResult.Success -> confirmed(result.data)
-            is TripResult.Error ->
+            is RepositoryResult.Success -> confirmed(result.data)
+            is RepositoryResult.Error ->
                 when (result.error) {
                   TripError.NetworkError,
                   TripError.Unknown -> fallback(result.error)

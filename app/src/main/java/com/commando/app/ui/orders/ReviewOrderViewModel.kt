@@ -4,10 +4,9 @@ package com.commando.app.ui.orders
 // intent, #620).
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.commando.app.data.repository.*
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderRepository
-import com.commando.app.data.repository.OrderResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepository
 import com.commando.app.model.*
 import java.math.BigDecimal
 import java.util.Locale
@@ -180,12 +179,12 @@ class ReviewOrderViewModel(
               if (editOrderId == null) repository.createOrder(input, id)
               else repository.editOrder(editOrderId, input, checkNotNull(expectedRevision))
       ) {
-        is OrderResult.Success -> {
+        is RepositoryResult.Success -> {
           intent = null
           if (shared.draft.value == input) shared.clear()
           form.update { it.copy(order = result.data, draft = input, uncertain = false) }
         }
-        is OrderResult.Error -> settle(result.error)
+        is RepositoryResult.Error -> settle(result.error)
       }
     } catch (cancelled: CancellationException) {
       throw cancelled

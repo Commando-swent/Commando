@@ -1,5 +1,16 @@
 package com.commando.app.data.repository
 
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.payments.FakePaymentDataSource
+import com.commando.app.data.repository.payments.FakePaymentRepository
+import com.commando.app.data.repository.payments.PaymentContext
+import com.commando.app.data.repository.payments.PaymentDataSource
+import com.commando.app.data.repository.payments.PaymentError
+import com.commando.app.data.repository.payments.PaymentRepository
+import com.commando.app.data.repository.payments.PaymentResult
+import com.commando.app.data.repository.payments.PaymentTransaction
+import com.commando.app.data.repository.payments.TransactionalPaymentRepository
+import com.commando.app.data.repository.ratings.context
 import com.commando.app.model.*
 import com.commando.app.testing.PaymentFixtures
 import com.commando.app.testing.PaymentFixtures.OWNER
@@ -116,7 +127,7 @@ class FakePaymentRepositoryTest {
     }
     val results =
         List(20) { async(Dispatchers.Default) { repo.refundForCancellation(order.id) } }.awaitAll()
-    assertEquals(listOf(PaymentResult.Success(expectedRefund())), results.distinct())
+    assertEquals(listOf(RepositoryResult.Success(expectedRefund())), results.distinct())
     assertEquals(1, calls.get())
   }
 
@@ -342,10 +353,10 @@ class FakePaymentRepositoryTest {
   }
 
   private fun PaymentResult<*>.assertError(expected: PaymentError) =
-      assertEquals(PaymentResult.Error(expected), this)
+      assertEquals(RepositoryResult.Error(expected), this)
 
   private fun PaymentResult<*>.assertData(expected: Any?) =
-      assertEquals(PaymentResult.Success(expected), this)
+      assertEquals(RepositoryResult.Success(expected), this)
 
   private fun untrusted(context: PaymentContext): PaymentRepository =
       TransactionalPaymentRepository(UntrustedContext(context), { uid })

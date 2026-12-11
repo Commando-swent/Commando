@@ -22,14 +22,14 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import com.commando.app.data.repository.PaymentError
+import com.commando.app.data.repository.payments.PaymentError
 import com.commando.app.model.OrderItem
 import com.commando.app.model.PaymentMethod
 import com.commando.app.model.PaymentStatus
 import com.commando.app.ui.orders.OrderPaymentFixture.order
 import com.commando.app.ui.orders.OrderPaymentFixture.payment
 import com.commando.app.ui.orders.OrderPaymentFixture.trip
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -47,7 +47,7 @@ class CheckoutScreenTest {
 
   private fun show(current: androidx.compose.runtime.State<CheckoutUiState>) {
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         CheckoutScreen(
             current.value,
             onBack = { events += "back" },
@@ -236,7 +236,7 @@ class CheckoutScreenTest {
             commissionCents = 0,
         )
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         PaymentBreakdown(
             zeroCommission,
             paid = false,
@@ -441,7 +441,7 @@ class CheckoutScreenFrenchTest {
     // One item keeps the French singular plural form covered.
     val single = order.copy(items = listOf(OrderItem("milk", "Milk", 100, 1)), commissionCents = 50)
     compose.setContent {
-      SampleAppTheme { CheckoutScreen(CheckoutUiState.Content(single, trip, null), {}, {}, {}, {}) }
+      CommandoTheme { CheckoutScreen(CheckoutUiState.Content(single, trip, null), {}, {}, {}, {}) }
     }
     compose.onNodeWithText("Payez votre commando").assertExists()
     compose.onNodeWithText("Produits · 1 article").assertExists()

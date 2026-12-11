@@ -19,7 +19,7 @@ android {
   compileSdk = 37
 
   defaultConfig {
-    applicationId = "com.android.sample"
+    applicationId = "com.commando.app"
     minSdk = 28
     // Retain the tested runtime target; upgrade/acceptance rationale: docs/android-target-sdk.md.
     targetSdk = 34

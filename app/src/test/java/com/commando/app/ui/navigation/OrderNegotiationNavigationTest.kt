@@ -19,18 +19,18 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.credentials.Credential
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
-import com.commando.app.data.repository.DeliveryProgressRepository
-import com.commando.app.data.repository.DeliveryStage
-import com.commando.app.data.repository.FakeCommandoPositionRepository
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.FakePaymentRepository
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderNegotiationRepository
-import com.commando.app.data.repository.OrderRepository
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.PaymentRepository
-import com.commando.app.data.repository.ProductResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.location.FakeCommandoPositionRepository
+import com.commando.app.data.repository.orders.DeliveryProgressRepository
+import com.commando.app.data.repository.orders.DeliveryStage
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderNegotiationRepository
+import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.payments.FakePaymentRepository
+import com.commando.app.data.repository.payments.PaymentRepository
+import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.OfferStatus
 import com.commando.app.model.OrderDecision
 import com.commando.app.model.OrderNegotiation
@@ -53,7 +53,7 @@ import com.commando.app.ui.orders.OrderNegotiationIntegration
 import com.commando.app.ui.orders.OrderNegotiationPanel
 import com.commando.app.ui.orders.OrderNegotiationState
 import com.commando.app.ui.orders.ReviewOrderTags
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.io.File
 import java.time.Instant
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -101,8 +101,8 @@ class OrderNegotiationNavigationTest {
           assertEquals(original.order.id, orderId)
           reads++
           if (failReadsAfter?.let { reads > it } == true)
-              return OrderResult.Error(OrderError.Unknown)
-          return OrderResult.Success(stored)
+              return RepositoryResult.Error(OrderError.Unknown)
+          return RepositoryResult.Success(stored)
         }
 
         override suspend fun propose(
@@ -129,7 +129,7 @@ class OrderNegotiationNavigationTest {
                           commissionCents = stored.offer.terms.feeCents,
                       ),
               )
-          return OrderResult.Success(stored)
+          return RepositoryResult.Success(stored)
         }
       }
 
@@ -138,7 +138,7 @@ class OrderNegotiationNavigationTest {
       payments: Boolean = true,
       delivery: DeliveryProgressRepository? = null,
   ) = compose.setContent {
-    SampleAppTheme {
+    CommandoTheme {
       CommandoApp(
           auth,
           trips,
@@ -150,7 +150,8 @@ class OrderNegotiationNavigationTest {
               },
           orderRepositoryFactory = {
             object : OrderRepository by orders {
-              override suspend fun getOrderById(orderId: String) = OrderResult.Success(stored.order)
+              override suspend fun getOrderById(orderId: String) =
+                  RepositoryResult.Success(stored.order)
             }
           },
           positionRepositoryFactory = {
@@ -159,7 +160,7 @@ class OrderNegotiationNavigationTest {
           connectivityMonitor = FakeConnectivityMonitor(),
           productRepository =
               StubProductRepository(
-                  ProductResult.Success(listOf(Product("milk", "migros", "Milk", 230)))
+                  RepositoryResult.Success(listOf(Product("milk", "migros", "Milk", 230)))
               ),
           deliveryFactory = delivery?.let { repository -> { _ -> repository } },
           negotiation = if (!enabled) null else OrderNegotiationIntegration { negotiation },
@@ -325,7 +326,7 @@ class OrderNegotiationNavigationTest {
     tag(ReviewOrderTags.COMMISSION).performScrollTo().performTextReplacement("2.00")
     tag(ReviewOrderTags.SUBMIT).performClick()
     val edited = runBlocking {
-      (orders.getOrderById(original.order.id) as OrderResult.Success).data
+      (orders.getOrderById(original.order.id) as RepositoryResult.Success).data
     }
     assertEquals(original.order.revision + 1, edited.revision)
     // The server ignores the superseded counteroffer and reopens the edited order terms.
@@ -355,7 +356,7 @@ class OrderNegotiationNavigationTest {
   @Test
   fun configuredNegotiationHidesTheLegacyOwnerDecisionButtons() {
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         OrderDetailsScreen(
             OrderDetailsUiState.Content(
                 original.order,
@@ -396,7 +397,7 @@ class OrderNegotiationNavigationTest {
         object : DeliveryProgressRepository {
           override fun observe(orderId: String) =
               kotlinx.coroutines.flow.flowOf<OrderResult<DeliveryStage?>>(
-                  OrderResult.Success(DeliveryStage.ON_THE_WAY)
+                  RepositoryResult.Success(DeliveryStage.ON_THE_WAY)
               )
 
           override suspend fun update(orderId: String, state: DeliveryStage): OrderResult<Unit> =

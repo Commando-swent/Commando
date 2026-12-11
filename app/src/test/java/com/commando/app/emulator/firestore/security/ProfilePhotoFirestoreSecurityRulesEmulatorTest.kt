@@ -3,7 +3,7 @@ package com.commando.app.emulator.firestore.security
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
-import com.commando.app.data.repository.ProfilePhotoRepositoryFirestore
+import com.commando.app.data.repository.profile.ProfilePhotoRepositoryFirestore
 import com.commando.app.model.ProfilePhotoSource
 import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository

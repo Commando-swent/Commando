@@ -21,18 +21,17 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.commando.app.R
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
-import com.commando.app.data.repository.FirebaseNegotiationSource
-import com.commando.app.data.repository.FirebasePayoutOnboardingRepository
-import com.commando.app.data.repository.FirebaseStripeRefundCall
-import com.commando.app.data.repository.OrderNegotiationRepositoryFirestore
-import com.commando.app.data.repository.OrderRepositoryFirestore
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.PaymentRepositoryFirestore
-import com.commando.app.data.repository.PaymentResult
-import com.commando.app.data.repository.RatingRepositoryFirestore
-import com.commando.app.data.repository.StripeCheckoutPaymentRepository
-import com.commando.app.data.repository.StripeRefundPaymentRepository
-import com.commando.app.data.repository.TripRepositoryFirestore
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FirebaseNegotiationSource
+import com.commando.app.data.repository.orders.OrderNegotiationRepositoryFirestore
+import com.commando.app.data.repository.orders.OrderRepositoryFirestore
+import com.commando.app.data.repository.payments.FirebasePayoutOnboardingRepository
+import com.commando.app.data.repository.payments.FirebaseStripeRefundCall
+import com.commando.app.data.repository.payments.PaymentRepositoryFirestore
+import com.commando.app.data.repository.payments.StripeCheckoutPaymentRepository
+import com.commando.app.data.repository.payments.StripeRefundPaymentRepository
+import com.commando.app.data.repository.ratings.RatingRepositoryFirestore
+import com.commando.app.data.repository.trips.TripRepositoryFirestore
 import com.commando.app.model.Order
 import com.commando.app.model.OrderStatus
 import com.commando.app.model.PaymentMethod
@@ -47,7 +46,7 @@ import com.commando.app.ui.orders.OrderDetailsTestTags
 import com.commando.app.ui.orders.OrderNegotiationIntegration
 import com.commando.app.ui.orders.RatingDialogTestTags
 import com.commando.app.ui.orders.orderStatusLabel
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import com.commando.app.ui.trips.MyTripsTestTags
 import com.google.firebase.functions.FirebaseFunctions
 import kotlinx.coroutines.Dispatchers
@@ -114,7 +113,7 @@ class StripePaymentJourneyTest {
                 .getPayment(order.id)
         assertEquals(
             PaymentStatus.CONFIRMED,
-            (payment as PaymentResult.Success).data?.status,
+            (payment as RepositoryResult.Success).data?.status,
         )
 
         show(accounts.owner, ownerFunctions, stripe)
@@ -128,7 +127,7 @@ class StripePaymentJourneyTest {
         click(hasTestTag(RatingDialogTestTags.CANCEL))
         waitFor(status(OrderStatus.DELIVERED))
         val delivered = accounts.ownerOrders.getOrderById(order.id)
-        assertEquals(OrderStatus.DELIVERED, (delivered as OrderResult.Success).data.status)
+        assertEquals(OrderStatus.DELIVERED, (delivered as RepositoryResult.Success).data.status)
       } finally {
         compose.runOnIdle {
           compose.activity.setContent {}
@@ -158,7 +157,7 @@ class StripePaymentJourneyTest {
       previousApp = app
     }
     compose.activity.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         CompositionLocalProvider(
             LocalViewModelStoreOwner provides app,
             LocalCheckoutProviderPresenter provides { model -> PayWithStripe(model, stripe) },

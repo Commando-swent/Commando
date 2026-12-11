@@ -2,12 +2,12 @@ package com.commando.app.emulator.firestore.security
 
 // AI assistance: Claude Code for trip status seeding (#233), trip ID reuse (#394) and cancelled
 // trip reads and the open-order counter at publication (#449), and account isolation (#463).
-
-import com.commando.app.data.repository.TripError
-import com.commando.app.data.repository.TripRepositoryFirestore
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.publishTrip
 import com.commando.app.data.repository.successData
+import com.commando.app.data.repository.trips.TRIPS_COLLECTION
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripRepositoryFirestore
 import com.commando.app.model.Location
 import com.commando.app.model.NewTrip
 import com.commando.app.model.TripStatus
@@ -289,7 +289,7 @@ class TripFirestoreSecurityRulesEmulatorTest {
       val reference = owner.firestore.collection(TRIPS_COLLECTION).document(tripId)
       val stored = checkNotNull(reference.get().await().data)
 
-      val denied = TripResult.Error(TripError.PermissionDenied)
+      val denied = RepositoryResult.Error(TripError.PermissionDenied)
       assertEquals(denied, repository(otherId, other).publishTrip(tripId, newTrip))
       assertPermissionDenied {
         other.firestore
@@ -334,7 +334,7 @@ class TripFirestoreSecurityRulesEmulatorTest {
         } finally {
           reader.firestore.enableNetwork().await()
         }
-        assertEquals(TripResult.Error(TripError.NotFound), repository.getTripById(id))
+        assertEquals(RepositoryResult.Error(TripError.NotFound), repository.getTripById(id))
       } finally {
         retained.remove()
       }
@@ -366,7 +366,7 @@ class TripFirestoreSecurityRulesEmulatorTest {
         val secondTrips = TripRepositoryFirestore(auth, device.firestore, session(second)) { NOW }
         device.firestore.disableNetwork().await()
         try {
-          val denied = TripResult.Error(TripError.PermissionDenied)
+          val denied = RepositoryResult.Error(TripError.PermissionDenied)
           assertEquals(denied, firstTrips.getMyTrips())
           assertEquals(denied, firstTrips.getTripById(id))
           for (result in
@@ -375,7 +375,7 @@ class TripFirestoreSecurityRulesEmulatorTest {
                   secondTrips.getUpcomingTrips(),
                   secondTrips.getTripById(id),
               )) {
-            assertEquals(TripResult.Error(TripError.NetworkError), result)
+            assertEquals(RepositoryResult.Error(TripError.NetworkError), result)
           }
         } finally {
           device.firestore.enableNetwork().await()

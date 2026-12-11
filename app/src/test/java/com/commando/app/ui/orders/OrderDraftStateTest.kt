@@ -1,8 +1,8 @@
 package com.commando.app.ui.orders
 
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.model.OrderItem
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -138,11 +138,11 @@ class OrderDraftStateTest {
     val fake = FakeOrderRepository({ "requester" })
     shared.addItem(milk)
     fake.forcedError = OrderError.Unknown
-    assertEquals(OrderResult.Error(OrderError.Unknown), fake.createOrder(shared.draft.value))
+    assertEquals(RepositoryResult.Error(OrderError.Unknown), fake.createOrder(shared.draft.value))
     assertEquals(listOf(milk), shared.draft.value.items)
     fake.forcedError = null
     val retry = fake.createOrder(shared.draft.value)
-    assertTrue("Retry must succeed before clearing the draft", retry is OrderResult.Success)
+    assertTrue("Retry must succeed before clearing the draft", retry is RepositoryResult.Success)
     assertEquals(listOf(milk), shared.draft.value.items)
     shared.clear()
     assertTrue(shared.draft.value.items.isEmpty())

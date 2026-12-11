@@ -5,19 +5,19 @@ package com.commando.app.ui.orders
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.commando.app.data.cache.SessionCache
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderRepository
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.PaymentError
-import com.commando.app.data.repository.PaymentRepository
-import com.commando.app.data.repository.PaymentResult
-import com.commando.app.data.repository.ProviderCheckout
-import com.commando.app.data.repository.RatingError
-import com.commando.app.data.repository.RatingRepository
-import com.commando.app.data.repository.RatingResult
-import com.commando.app.data.repository.TripError
-import com.commando.app.data.repository.TripRepository
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.payments.PaymentError
+import com.commando.app.data.repository.payments.PaymentRepository
+import com.commando.app.data.repository.payments.PaymentResult
+import com.commando.app.data.repository.payments.ProviderCheckout
+import com.commando.app.data.repository.ratings.RatingError
+import com.commando.app.data.repository.ratings.RatingRepository
+import com.commando.app.data.repository.ratings.RatingResult
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripRepository
 import com.commando.app.model.MAX_RATING_COMMENT_LENGTH
 import com.commando.app.model.NewRating
 import com.commando.app.model.Order
@@ -164,7 +164,7 @@ sealed class OrderDetailsUiState {
     /** Loading or unreadable payments never enable handoff; the repository re-checks it (#420). */
     private val paymentAuthorizesHandoff: Boolean
       get() {
-        val stored = (payment as? PaymentResult.Success)?.data
+        val stored = (payment as? RepositoryResult.Success)?.data
         return paymentRefreshError == null &&
             (!providerCheckout || stored?.provider == "stripe") &&
             stored.authorizesHandoff(order)
@@ -174,7 +174,7 @@ sealed class OrderDetailsUiState {
     val paymentUnresolved: Boolean
       get() =
           providerCheckout &&
-              (payment as? PaymentResult.Success)?.data?.status.let {
+              (payment as? RepositoryResult.Success)?.data?.status.let {
                 it == PaymentStatus.PENDING || it == PaymentStatus.UNCERTAIN
               }
 
@@ -214,7 +214,7 @@ sealed class OrderDetailsUiState {
           isEligibleOwner &&
               order.status == OrderStatus.ACCEPTED &&
               deadlinePassed &&
-              payment is PaymentResult.Success &&
+              payment is RepositoryResult.Success &&
               payment.data?.status.let { it == null || it == PaymentStatus.FAILED }
 
     /** Requester checkout entry; fails closed until the persisted payment was read. */
@@ -226,7 +226,7 @@ sealed class OrderDetailsUiState {
               order.tripId == trip.id &&
               order.status == OrderStatus.ACCEPTED &&
               !deadlinePassed &&
-              payment is PaymentResult.Success &&
+              payment is RepositoryResult.Success &&
               payment.data?.status != PaymentStatus.CONFIRMED
 
     /**
@@ -251,9 +251,9 @@ sealed class OrderDetailsUiState {
               !paymentUnresolved &&
               paymentRefreshError == null &&
               // Require fresh payment evidence after reconnecting (#621).
-              (!providerCheckout || payment is PaymentResult.Success) &&
+              (!providerCheckout || payment is RepositoryResult.Success) &&
               (!deadlinePassed ||
-                  (payment as? PaymentResult.Success)?.data?.status == PaymentStatus.CONFIRMED)
+                  (payment as? RepositoryResult.Success)?.data?.status == PaymentStatus.CONFIRMED)
 
     /** Editing is requester-only and additionally requires an open trip. */
     val canEdit: Boolean
@@ -431,7 +431,7 @@ class OrderDetailsViewModel(
     if (content?.live == true && mutableRating.value.visible) return
     val retainSettlement =
         usesProvider &&
-            (content?.payment as? PaymentResult.Success)?.data?.settlement?.status?.let {
+            (content?.payment as? RepositoryResult.Success)?.data?.settlement?.status?.let {
               it != RefundStatus.CONFIRMED
             } == true
     // Set before launching so rapid retries cannot start simultaneous loads.
@@ -517,7 +517,7 @@ class OrderDetailsViewModel(
       result: PaymentResult<Payment?>,
       retainSettlement: Boolean,
   ): OrderDetailsUiState.Content =
-      if (retainSettlement && result is PaymentResult.Error)
+      if (retainSettlement && result is RepositoryResult.Error)
           copy(paymentRefreshError = result.error)
       else copy(payment = result, paymentRefreshError = null)
 
@@ -530,11 +530,11 @@ class OrderDetailsViewModel(
           throw cancelled
         } catch (failure: Exception) {
           currentCoroutineContext().ensureActive()
-          PaymentResult.Error(PaymentError.UNKNOWN)
+          RepositoryResult.Error(PaymentError.UNKNOWN)
         }
     currentCoroutineContext().ensureActive()
     if (endSessionIfChanged()) return false
-    if (recovery !is PaymentResult.Error) return true
+    if (recovery !is RepositoryResult.Error) return true
     val current = mutableState.value as? OrderDetailsUiState.Content ?: return false
     mutableState.value = current.copy(paymentRefreshError = recovery.error)
     return false
@@ -548,7 +548,7 @@ class OrderDetailsViewModel(
         loadPayment(
             loadRefund = false,
             reconcileSettlement =
-                (content.payment as? PaymentResult.Success)?.data?.settlement?.status?.let {
+                (content.payment as? RepositoryResult.Success)?.data?.settlement?.status?.let {
                   it != RefundStatus.CONFIRMED
                 } == true,
         )
@@ -580,11 +580,11 @@ class OrderDetailsViewModel(
             ratingRepository.getRatingForOrder(orderId)
           } catch (_: Exception) {
             currentCoroutineContext().ensureActive()
-            RatingResult.Error(RatingError.Unknown)
+            RepositoryResult.Error(RatingError.Unknown)
           }
       currentCoroutineContext().ensureActive()
       if (endSessionIfChanged() || generation != ratingReadGeneration) return@launch
-      if (result is RatingResult.Success) publishSubmittedRating(result.data)
+      if (result is RepositoryResult.Success) publishSubmittedRating(result.data)
     }
   }
 
@@ -607,7 +607,7 @@ class OrderDetailsViewModel(
           onSuccess = { if (usesProvider) loadPayment() },
       ) {
         val prepared = (paymentRepository as? ProviderCheckout)?.prepareHandoff(orderId)
-        if (prepared is OrderResult.Error) prepared
+        if (prepared is RepositoryResult.Error) prepared
         else orderRepository.markReadyForHandoff(orderId)
       }
 
@@ -706,7 +706,7 @@ class OrderDetailsViewModel(
                 reconcileOrSubmit(NewRating(orderId, state.score, state.comment))
               } catch (_: Exception) {
                 currentCoroutineContext().ensureActive()
-                RatingResult.Error(RatingError.Unknown)
+                RepositoryResult.Error(RatingError.Unknown)
               }
           currentCoroutineContext().ensureActive()
           finishRatingSubmission(submitting, result)
@@ -721,11 +721,11 @@ class OrderDetailsViewModel(
   ) {
     if (endSessionIfChanged()) return
     when (result) {
-      is RatingResult.Success -> {
+      is RepositoryResult.Success -> {
         invalidateRatingRead()
         publishSubmittedRating(result.data)
       }
-      is RatingResult.Error -> {
+      is RepositoryResult.Error -> {
         // Uncertain-write reconciliation already read and published any existing feedback.
         if (result.error == RatingError.AlreadyRated && !ratingUncertain) loadSubmittedRating()
       }
@@ -734,9 +734,9 @@ class OrderDetailsViewModel(
     if (isOffline || mutableRating.value !== submitting) return
     mutableRating.value =
         when (result) {
-          is RatingResult.Success ->
+          is RepositoryResult.Success ->
               submitting.copy(visible = false, submitting = false, submitted = true)
-          is RatingResult.Error ->
+          is RepositoryResult.Error ->
               submitting.copy(
                   visible = result.error != RatingError.AlreadyRated,
                   submitting = false,
@@ -748,28 +748,28 @@ class OrderDetailsViewModel(
   private suspend fun reconcileOrSubmit(input: NewRating): RatingResult<Rating> {
     if (ratingUncertain) {
       when (val existing = ratingRepository.getRatingForOrder(orderId)) {
-        is RatingResult.Error -> return existing
-        is RatingResult.Success ->
+        is RepositoryResult.Error -> return existing
+        is RepositoryResult.Success ->
             existing.data?.let { saved ->
               currentCoroutineContext().ensureActive()
-              if (endSessionIfChanged()) return RatingResult.Error(RatingError.NotAuthenticated)
+              if (endSessionIfChanged()) return RepositoryResult.Error(RatingError.NotAuthenticated)
               publishSubmittedRating(saved)
               return if (
                   saved.orderId == input.orderId &&
                       saved.score == input.score &&
                       saved.comment == normalizeRatingComment(input.comment)
               )
-                  RatingResult.Success(saved)
-              else RatingResult.Error(RatingError.AlreadyRated)
+                  RepositoryResult.Success(saved)
+              else RepositoryResult.Error(RatingError.AlreadyRated)
             }
       }
       currentCoroutineContext().ensureActive()
-      if (endSessionIfChanged()) return RatingResult.Error(RatingError.NotAuthenticated)
+      if (endSessionIfChanged()) return RepositoryResult.Error(RatingError.NotAuthenticated)
     }
     // An exception may arrive after the server commits, so assume uncertainty before submitting.
     ratingUncertain = true
     return ratingRepository.submitRating(input).also {
-      ratingUncertain = it == RatingResult.Error(RatingError.Unknown)
+      ratingUncertain = it == RepositoryResult.Error(RatingError.Unknown)
     }
   }
 
@@ -788,7 +788,7 @@ class OrderDetailsViewModel(
             save(content)
           } catch (_: Exception) {
             currentCoroutineContext().ensureActive()
-            OrderResult.Error(OrderError.Unknown)
+            RepositoryResult.Error(OrderError.Unknown)
           }
       currentCoroutineContext().ensureActive()
       if (!endSessionIfChanged()) finishOrderMutation(content, result, onSuccess)
@@ -810,8 +810,8 @@ class OrderDetailsViewModel(
     val latest = mutableState.value as? OrderDetailsUiState.Content ?: return
     mutableState.value = mutationResult(latest, result)
     // A stale payment status may have allowed the attempt; show the persisted one.
-    if (result == OrderResult.Error(OrderError.PaymentNotConfirmed)) loadPayment()
-    if (result is OrderResult.Success && latest.live) onSuccess(result.data)
+    if (result == RepositoryResult.Error(OrderError.PaymentNotConfirmed)) loadPayment()
+    if (result is RepositoryResult.Success && latest.live) onSuccess(result.data)
     if (!latest.live && !isOffline) load()
   }
 
@@ -826,9 +826,9 @@ class OrderDetailsViewModel(
       result: OrderResult<Order>,
   ): OrderDetailsUiState =
       when (result) {
-        is OrderResult.Success ->
+        is RepositoryResult.Success ->
             content.copy(order = result.data, mutation = OrderMutationState.Saved)
-        is OrderResult.Error ->
+        is RepositoryResult.Error ->
             when (val error = result.error) {
               OrderError.NotFound -> OrderDetailsUiState.NotFound
               OrderError.NotAuthenticated,
@@ -852,8 +852,8 @@ class OrderDetailsViewModel(
         }
     currentCoroutineContext().ensureActive()
     return when (result) {
-      is OrderResult.Success -> fetchTrip(result.data)
-      is OrderResult.Error ->
+      is RepositoryResult.Success -> fetchTrip(result.data)
+      is RepositoryResult.Error ->
           if (result.error == OrderError.NotFound) OrderDetailsUiState.NotFound
           else OrderDetailsUiState.Error.OrderFailure(result.error)
     }
@@ -869,14 +869,14 @@ class OrderDetailsViewModel(
         }
     currentCoroutineContext().ensureActive()
     return when (result) {
-      is TripResult.Success ->
+      is RepositoryResult.Success ->
           OrderDetailsUiState.Content(
               order,
               result.data,
               session.initialUserId,
               providerCheckout = usesProvider,
           )
-      is TripResult.Error -> OrderDetailsUiState.Error.TripFailure(result.error)
+      is RepositoryResult.Error -> OrderDetailsUiState.Error.TripFailure(result.error)
     }
   }
 
@@ -886,7 +886,7 @@ class OrderDetailsViewModel(
       repository.getPayment(orderId)
     } catch (_: Exception) {
       currentCoroutineContext().ensureActive()
-      PaymentResult.Error(PaymentError.UNKNOWN)
+      RepositoryResult.Error(PaymentError.UNKNOWN)
     }
   }
 }

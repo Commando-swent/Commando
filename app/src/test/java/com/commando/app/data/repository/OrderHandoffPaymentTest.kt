@@ -1,6 +1,12 @@
 package com.commando.app.data.repository
 
 // AI assistance: Claude Code (#420).
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.payments.FakePaymentRepository
+import com.commando.app.data.repository.payments.PaymentRepository
+import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.Location
 import com.commando.app.model.Order
 import com.commando.app.model.OrderItem
@@ -86,16 +92,16 @@ class OrderHandoffPaymentTest {
 
   private suspend fun FakeOrderRepository.assertBlocked() {
     assertEquals(
-        OrderResult.Error(OrderError.PaymentNotConfirmed),
+        RepositoryResult.Error(OrderError.PaymentNotConfirmed),
         markReadyForHandoff(order.id),
     )
-    assertEquals(OrderResult.Success(order), getOrderById(order.id))
+    assertEquals(RepositoryResult.Success(order), getOrderById(order.id))
   }
 
   @Test
   fun confirmedMatchingPaymentAllowsHandoffAndRepeatsStayIdempotent() = runTest {
     val orders = orders()
-    val ready = OrderResult.Success(order.copy(status = OrderStatus.READY_FOR_HANDOFF))
+    val ready = RepositoryResult.Success(order.copy(status = OrderStatus.READY_FOR_HANDOFF))
     repeat(2) { assertEquals(ready, orders.markReadyForHandoff(order.id)) }
   }
 
@@ -149,7 +155,7 @@ class OrderHandoffPaymentTest {
     for (status in OrderStatus.entries - OrderStatus.ACCEPTED - OrderStatus.READY_FOR_HANDOFF) {
       val stored = order.copy(status = status)
       assertEquals(
-          OrderResult.Error(OrderError.AlreadyDecided(stored)),
+          RepositoryResult.Error(OrderError.AlreadyDecided(stored)),
           orders(stored, payments = null).markReadyForHandoff(stored.id),
       )
     }
@@ -158,7 +164,7 @@ class OrderHandoffPaymentTest {
   @Test
   fun repeatedHandoffOfAReadyOrderNeedsNoPaymentRead() = runTest {
     val ready = order.copy(status = OrderStatus.READY_FOR_HANDOFF)
-    assertEquals(OrderResult.Success(ready), orders(ready, null).markReadyForHandoff(ready.id))
+    assertEquals(RepositoryResult.Success(ready), orders(ready, null).markReadyForHandoff(ready.id))
   }
 
   @Test

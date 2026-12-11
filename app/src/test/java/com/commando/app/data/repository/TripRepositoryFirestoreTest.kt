@@ -2,7 +2,15 @@ package com.commando.app.data.repository
 
 // AI assistance: Claude Code for trip transition tests (#233, #449) and idempotent publication
 // (#394), and session-bound reads (#463).
-import com.commando.app.data.repository.TripError.*
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripError.*
+import com.commando.app.data.repository.trips.TripFirestoreDataSource
+import com.commando.app.data.repository.trips.TripFirestoreDocument
+import com.commando.app.data.repository.trips.TripRepositoryFirestore
+import com.commando.app.data.repository.trips.TripResult
+import com.commando.app.data.repository.trips.TripTransitionWrite
+import com.commando.app.data.repository.trips.toTrip
 import com.commando.app.model.Location
 import com.commando.app.model.NewTrip
 import com.commando.app.model.Trip
@@ -182,11 +190,11 @@ class TripRepositoryFirestoreTest {
 
     assertTrue(
         repository.publishTrip(newTripAt(currentTime.plusNanos(1)).copy(store = minimum))
-            is TripResult.Success
+            is RepositoryResult.Success
     )
     assertTrue(
         repository.publishTrip(newTripAt(currentTime.plusNanos(1)).copy(handoffLocation = maximum))
-            is TripResult.Success
+            is RepositoryResult.Success
     )
   }
 
@@ -254,7 +262,7 @@ class TripRepositoryFirestoreTest {
 
     writeGate.complete(Unit)
 
-    assertTrue(publication.await() is TripResult.Success)
+    assertTrue(publication.await() is RepositoryResult.Success)
     assertEquals(1, dataSource.documents.size)
   }
 
@@ -280,7 +288,7 @@ class TripRepositoryFirestoreTest {
     val later = createRepository(dataSource, clock = { currentTime.plusSeconds(60) })
     val retry = later.publishTrip(TRIP_ID, newTrip)
 
-    assertEquals(TripResult.Success(first), retry)
+    assertEquals(RepositoryResult.Success(first), retry)
     assertEquals(mapOf(TRIP_ID to stored), dataSource.documents)
   }
 
@@ -359,7 +367,7 @@ class TripRepositoryFirestoreTest {
         }
     val repository = createRepository(dataSource)
 
-    assertTrue(repository.publishTrip(TRIP_ID, newTripAt(departure)) is TripResult.Success)
+    assertTrue(repository.publishTrip(TRIP_ID, newTripAt(departure)) is RepositoryResult.Success)
     assertTripError(
         InvalidData,
         repository.publishTrip(TRIP_ID, newTripAt(departure.plusNanos(1_000))),
@@ -499,7 +507,7 @@ class TripRepositoryFirestoreTest {
     val dataSource = InMemoryTripFirestoreDataSource()
 
     assertEquals(
-        TripResult.Success(emptyList<Trip>()),
+        RepositoryResult.Success(emptyList<Trip>()),
         createRepository(dataSource).getUpcomingTrips(),
     )
   }
@@ -790,7 +798,10 @@ class TripRepositoryFirestoreTest {
     assertTripError(PermissionDenied, repository.getUpcomingTrips())
     assertTripError(PermissionDenied, repository.getMyTrips())
     assertTripError(PermissionDenied, repository.transitionTrip(TRIP_ID, CLOSE))
-    assertEquals(TripResult.Error(PermissionDenied), repository.observeUpcomingTrips().first())
+    assertEquals(
+        RepositoryResult.Error(PermissionDenied),
+        repository.observeUpcomingTrips().first(),
+    )
     assertEquals(0, dataSource.createCalls + dataSource.getTripCalls + dataSource.ownerQueryCalls)
     assertEquals(0, dataSource.transitionCalls)
   }
@@ -882,7 +893,7 @@ class TripRepositoryFirestoreTest {
       expected: TripError,
       actual: TripResult<*>,
       message: String = "Unexpected TripResult",
-  ) = assertEquals(message, TripResult.Error(expected), actual)
+  ) = assertEquals(message, RepositoryResult.Error(expected), actual)
 
   private fun newTripAt(scheduledAt: Instant) =
       NewTrip(store = store, scheduledAt = scheduledAt, handoffLocation = handoff)

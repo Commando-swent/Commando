@@ -3,6 +3,10 @@ package com.commando.app.data.repository
 // AI assistance: OpenAI Codex (receipt transaction admission and session regressions).
 
 import com.commando.app.data.cache.FirestoreWriteGate
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.MAX_RECEIPT_ORDERS
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.ReceiptRepositoryFirestore
 import com.commando.app.model.MAX_PRODUCT_PHOTO_BYTES
 import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
@@ -77,7 +81,7 @@ class ReceiptRepositoryFirestoreTest {
             validReceipt + ("photo" to Blob.fromBytes(ByteArray(MAX_PRODUCT_PHOTO_BYTES + 1))),
         )
     for (fields in bad) assertEquals(
-        OrderResult.Error(OrderError.InvalidData),
+        RepositoryResult.Error(OrderError.InvalidData),
         storedReceipt(fields).load("order"),
     )
   }
@@ -92,7 +96,7 @@ class ReceiptRepositoryFirestoreTest {
     }
     val repository = ReceiptRepositoryFirestore({ user }, repositoryDatabase, FirestoreWriteGate())
     assertEquals(
-        OrderResult.Error(OrderError.NotAuthenticated),
+        RepositoryResult.Error(OrderError.NotAuthenticated),
         repository.save("trip", listOf("order"), byteArrayOf(1)),
     )
     verify(exactly = 0) { database.runTransaction(any<Transaction.Function<Unit>>()) }
@@ -101,7 +105,7 @@ class ReceiptRepositoryFirestoreTest {
   @Test
   fun blankIdentityNeverReadsReceiptData() = runTest {
     val repository = ReceiptRepositoryFirestore({ " " }, { error("Unexpected database access") })
-    assertEquals(OrderResult.Error(OrderError.NotAuthenticated), repository.load("order"))
+    assertEquals(RepositoryResult.Error(OrderError.NotAuthenticated), repository.load("order"))
   }
 
   @OptIn(ExperimentalCoroutinesApi::class)
@@ -117,13 +121,13 @@ class ReceiptRepositoryFirestoreTest {
     assertEquals(false, pending.isCompleted)
     user = "other"
     confirmation.setResult(Unit)
-    assertEquals(OrderResult.Error(OrderError.NotAuthenticated), pending.await())
+    assertEquals(RepositoryResult.Error(OrderError.NotAuthenticated), pending.await())
   }
 
   @Test
   fun endedSessionNeverResolvesFirestore() = runTest {
     val repository = ReceiptRepositoryFirestore({ null }, { error("Unexpected database access") })
-    val ended = OrderResult.Error(OrderError.NotAuthenticated)
+    val ended = RepositoryResult.Error(OrderError.NotAuthenticated)
     assertEquals(ended, repository.load("order"))
     assertEquals(ended, repository.save("trip", listOf("order"), byteArrayOf(1)))
   }
@@ -132,7 +136,7 @@ class ReceiptRepositoryFirestoreTest {
   fun malformedTargetsAndPhotoSizesNeverResolveFirestore() = runTest {
     val repository =
         ReceiptRepositoryFirestore({ "owner" }, { error("Unexpected database access") })
-    val invalid = OrderResult.Error(OrderError.InvalidData)
+    val invalid = RepositoryResult.Error(OrderError.InvalidData)
     assertEquals(invalid, repository.load("bad/id"))
     for (ids in
         listOf(
@@ -155,7 +159,7 @@ class ReceiptRepositoryFirestoreTest {
     val gate = FirestoreWriteGate().apply { freeze() }
     val repository = ReceiptRepositoryFirestore({ "owner" }, { database }, gate)
     assertEquals(
-        OrderResult.Error(OrderError.NotAuthenticated),
+        RepositoryResult.Error(OrderError.NotAuthenticated),
         repository.save("trip", listOf("order"), byteArrayOf(1)),
     )
     verify(exactly = 0) { database.runTransaction(any<Transaction.Function<Unit>>()) }
@@ -174,7 +178,7 @@ class ReceiptRepositoryFirestoreTest {
     configureTransaction(database, transaction)
     val repository = ReceiptRepositoryFirestore({ user }, { database }, FirestoreWriteGate())
     assertEquals(
-        OrderResult.Error(OrderError.NotAuthenticated),
+        RepositoryResult.Error(OrderError.NotAuthenticated),
         repository.save("trip", listOf("order"), byteArrayOf(1)),
     )
     verify(exactly = 0) { transaction.set(any(), any<Any>()) }
@@ -193,7 +197,7 @@ class ReceiptRepositoryFirestoreTest {
     configureTransaction(database, transaction)
     val repository = ReceiptRepositoryFirestore({ "owner" }, { database }, gate)
     assertEquals(
-        OrderResult.Error(OrderError.NotAuthenticated),
+        RepositoryResult.Error(OrderError.NotAuthenticated),
         repository.save("trip", listOf("order"), byteArrayOf(1)),
     )
     verify(exactly = 0) { transaction.set(any(), any<Any>()) }

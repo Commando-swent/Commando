@@ -321,7 +321,7 @@ jobs:
           disable-animations: true
           script: |
             npx --yes "firebase-tools@${FIREBASE_TOOLS_VERSION}" emulators:exec --non-interactive --project demo-commando --config firebase.json --only auth,firestore,functions './gradlew connectedCheck --parallel --build-cache -Pandroid.testInstrumentationRunnerArguments.firebaseEmulatorHost=10.0.2.2 -Pandroid.testInstrumentationRunnerArguments.stripeWebhookSecret=whsec_emulator_fixture -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true'
-            adb pull /sdcard/Android/data/com.android.sample/files app/build/outputs/device-screenshots
+            adb pull /sdcard/Android/data/com.commando.app/files app/build/outputs/device-screenshots
 
       - name: Upload refund UI screenshots
         uses: actions/upload-artifact@v4

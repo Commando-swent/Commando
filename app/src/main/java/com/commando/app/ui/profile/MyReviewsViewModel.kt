@@ -3,14 +3,13 @@ package com.commando.app.ui.profile
 // AI assistance: OpenAI Codex.
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.commando.app.data.repository.OrderRepository
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.PublicProfileRepository
-import com.commando.app.data.repository.RatingError
-import com.commando.app.data.repository.RatingRepository
-import com.commando.app.data.repository.RatingResult
-import com.commando.app.data.repository.TripRepository
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.profile.PublicProfileRepository
+import com.commando.app.data.repository.ratings.RatingError
+import com.commando.app.data.repository.ratings.RatingRepository
+import com.commando.app.data.repository.ratings.RatingResult
+import com.commando.app.data.repository.trips.TripRepository
 import com.commando.app.model.OrderStatus
 import com.commando.app.model.Rating
 import com.commando.app.ui.orders.RATING_SCORE_RANGE
@@ -51,7 +50,7 @@ internal class MyReviewsViewModel(
     sessionChanges: Flow<String?>,
 ) : ViewModel() {
   private val session = SessionGuard(currentUserId)
-  private val ended = RatingResult.Error(RatingError.NotAuthenticated)
+  private val ended = RepositoryResult.Error(RatingError.NotAuthenticated)
   private val state = MutableStateFlow<RatingResult<ReceivedReviews>?>(null)
   /** Null while loading; success can contain an empty list. */
   val uiState = state.asStateFlow()
@@ -81,34 +80,36 @@ internal class MyReviewsViewModel(
         viewModelScope.launch(start = CoroutineStart.LAZY) {
           val result =
               try {
-                fetch(uid)?.let { RatingResult.Success(ReceivedReviews(it)) }
+                fetch(uid)?.let { RepositoryResult.Success(ReceivedReviews(it)) }
               } catch (_: Exception) {
                 ensureActive()
                 null
               }
           ensureActive()
           state.value =
-              if (session.hasEnded()) ended else result ?: RatingResult.Error(RatingError.Unknown)
+              if (session.hasEnded()) ended
+              else result ?: RepositoryResult.Error(RatingError.Unknown)
         }
     load?.start()
   }
 
   private suspend fun fetch(uid: String): List<ReceivedReview>? {
     val context = currentCoroutineContext()
-    val summary = (ratings.getRatingSummary(uid) as? RatingResult.Success)?.data ?: return null
+    val summary = (ratings.getRatingSummary(uid) as? RepositoryResult.Success)?.data ?: return null
     if (summary.commandoId != uid) return null
     if (summary.ratingCount == 0) return emptyList()
     context.ensureActive()
-    val owned = (trips.getMyTrips() as? TripResult.Success)?.data ?: return null
+    val owned = (trips.getMyTrips() as? RepositoryResult.Success)?.data ?: return null
     val reviews = mutableListOf<ReceivedReview>()
     for (trip in owned) {
       context.ensureActive()
       if (trip.ownerId != uid) return null
-      val ordersForTrip = orders.getOrdersForTrip(trip.id) as? OrderResult.Success ?: return null
+      val ordersForTrip =
+          orders.getOrdersForTrip(trip.id) as? RepositoryResult.Success ?: return null
       for (order in ordersForTrip.data) {
         if (order.status != OrderStatus.DELIVERED) continue
         context.ensureActive()
-        val result = ratings.getRatingForOrder(order.id) as? RatingResult.Success ?: return null
+        val result = ratings.getRatingForOrder(order.id) as? RepositoryResult.Success ?: return null
         val review = result.data ?: continue
         if (review.commandoId != uid) return null
         reviews += ReceivedReview(review, trip.store.name)

@@ -3,9 +3,10 @@ package com.commando.app.ui.notifications
 // AI assistance: OpenAI Codex.
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.commando.app.data.repository.NotificationRepository
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.notifications.NotificationRepository
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderResult
 import com.commando.app.model.NotificationPreferences
 import com.commando.app.model.OrderNotification
 import com.commando.app.ui.session.SessionGuard
@@ -52,11 +53,11 @@ class NotificationsViewModel(
   private val session = SessionGuard(currentUserId)
   private val inboxPage = PageController {
     when (val result = repository.getNotifications()) {
-      is OrderResult.Success ->
+      is RepositoryResult.Success ->
           if (result.data.any { it.event.recipientId != session.initialUserId })
-              OrderResult.Error(OrderError.PermissionDenied)
+              RepositoryResult.Error(OrderError.PermissionDenied)
           else result
-      is OrderResult.Error -> result
+      is RepositoryResult.Error -> result
     }
   }
   private val preferencesPage = PageController(read = repository::getPreferences)
@@ -185,7 +186,7 @@ class NotificationsViewModel(
             if (active()) {
               state.value =
                   when (result) {
-                    is OrderResult.Success -> {
+                    is RepositoryResult.Success -> {
                       val recovered = retrySave != null && retryConfirmed(result.data)
                       if (recovered) retrySave = null
                       confirmed?.copy(
@@ -195,7 +196,7 @@ class NotificationsViewModel(
                           isRefreshing = false,
                       ) ?: NotificationPageState.Content(result.data)
                     }
-                    is OrderResult.Error ->
+                    is RepositoryResult.Error ->
                         confirmed?.copy(refreshError = result.error, isRefreshing = false)
                             ?: NotificationPageState.Error(result.error)
                   }
@@ -222,19 +223,19 @@ class NotificationsViewModel(
           viewModelScope.launch(start = CoroutineStart.LAZY) {
             val result = request(write)
             if (!active()) return@launch
-            if (result is OrderResult.Success) retrySave = null
+            if (result is RepositoryResult.Success) retrySave = null
             state.value =
                 when (result) {
-                  is OrderResult.Success ->
+                  is RepositoryResult.Success ->
                       content.copy(
                           value = confirmed(content.value),
                           saveError = null,
                           isRefreshing = false,
                       )
-                  is OrderResult.Error ->
+                  is RepositoryResult.Error ->
                       content.copy(saveError = result.error, isRefreshing = false)
                 }
-            if (refreshAfterSave || (result is OrderResult.Success && reloadAfterSuccess))
+            if (refreshAfterSave || (result is RepositoryResult.Success && reloadAfterSuccess))
                 refresh(keepContent = true)
           }
       job?.start()
@@ -254,7 +255,7 @@ class NotificationsViewModel(
           action()
         } catch (_: Exception) {
           currentCoroutineContext().ensureActive()
-          OrderResult.Error(OrderError.Unknown)
+          RepositoryResult.Error(OrderError.Unknown)
         }
     currentCoroutineContext().ensureActive()
     return result

@@ -3,9 +3,9 @@ package com.commando.app.ui.orders
 // AI assistance: Claude Code.
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.SubstitutionRepository
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.SubstitutionRepository
 import com.commando.app.model.OrderItem
 import com.commando.app.model.OrderStatus
 import com.commando.app.model.ReplacementProposal
@@ -136,8 +136,9 @@ class ReplacementAnswerViewModel(
       val result = repository.value.getReplacements(orderId)
       if (request != generation) return@launch
       when (result) {
-        is OrderResult.Error -> mutable.update { it.copy(loading = false, error = result.error) }
-        is OrderResult.Success -> {
+        is RepositoryResult.Error ->
+            mutable.update { it.copy(loading = false, error = result.error) }
+        is RepositoryResult.Success -> {
           val answers = items.mapNotNull { item ->
             result.data[item.productId]?.let { ReplacementAnswer(item, it) }
           }
@@ -153,7 +154,7 @@ class ReplacementAnswerViewModel(
     val photo = repository.value.loadReplacementPhoto(orderId, productId)
     if (request != generation) return
     // Without its photo the proposal can still be answered from its name and price.
-    val bytes = (photo as? OrderResult.Success)?.data ?: return
+    val bytes = (photo as? RepositoryResult.Success)?.data ?: return
     updateAnswer(productId) { it.copy(photo = ReferencePhoto(bytes)) }
   }
 
@@ -187,8 +188,8 @@ class ReplacementAnswerViewModel(
       if (request != generation) return@launch
       updateAnswer(productId) {
         when (result) {
-          is OrderResult.Success -> it.copy(answering = false, answeredStatus = result.data)
-          is OrderResult.Error -> it.copy(answering = false, error = result.error)
+          is RepositoryResult.Success -> it.copy(answering = false, answeredStatus = result.data)
+          is RepositoryResult.Error -> it.copy(answering = false, error = result.error)
         }
       }
     }

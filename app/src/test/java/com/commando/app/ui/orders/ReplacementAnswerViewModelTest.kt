@@ -2,9 +2,10 @@ package com.commando.app.ui.orders
 
 // AI assistance: Claude Code.
 import com.commando.app.MainDispatcherRule
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.SubstitutionRepository
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.orders.SubstitutionRepository
 import com.commando.app.model.OrderItem
 import com.commando.app.model.OrderStatus
 import com.commando.app.model.REPLACEMENT_ANSWER_WINDOW_MINUTES
@@ -75,10 +76,11 @@ class ReplacementAnswerViewModelTest {
       )
 
   private fun stubLoad() {
-    coEvery { repository.getReplacements(order.id) } returns OrderResult.Success(proposals)
-    coEvery { repository.loadReplacementPhoto(order.id, "milk") } returns OrderResult.Success(photo)
+    coEvery { repository.getReplacements(order.id) } returns RepositoryResult.Success(proposals)
+    coEvery { repository.loadReplacementPhoto(order.id, "milk") } returns
+        RepositoryResult.Success(photo)
     coEvery { repository.loadReplacementPhoto(order.id, "bread") } returns
-        OrderResult.Error(OrderError.NetworkError)
+        RepositoryResult.Error(OrderError.NetworkError)
   }
 
   @Test
@@ -154,7 +156,7 @@ class ReplacementAnswerViewModelTest {
 
         // Late on this clock only: the answer is still sent, and the server's EXPIRED is final.
         coEvery { repository.respondToReplacement(order.id, "milk", true) } returns
-            OrderResult.Success(ReplacementStatus.EXPIRED)
+            RepositoryResult.Success(ReplacementStatus.EXPIRED)
         assertTrue(vm.state.value.answers[0].answerable)
         vm.answer("milk", accept = true)
         runCurrent()
@@ -168,7 +170,7 @@ class ReplacementAnswerViewModelTest {
       runTest(main.dispatcher) {
         stubLoad()
         coEvery { repository.respondToReplacement(order.id, "milk", true) } returns
-            OrderResult.Success(ReplacementStatus.ACCEPTED)
+            RepositoryResult.Success(ReplacementStatus.ACCEPTED)
         // Six minutes ahead: this clock already sees the fresh proposal as expired.
         val vm = model(aheadSeconds = 6 * 60)
         runCurrent()
@@ -188,7 +190,7 @@ class ReplacementAnswerViewModelTest {
   fun loadErrorCanBeRetried() =
       runTest(main.dispatcher) {
         coEvery { repository.getReplacements(order.id) } returns
-            OrderResult.Error(OrderError.NetworkError)
+            RepositoryResult.Error(OrderError.NetworkError)
         val vm = model()
         runCurrent()
         assertEquals(OrderError.NetworkError, vm.state.value.error)
@@ -213,7 +215,7 @@ class ReplacementAnswerViewModelTest {
             }
         // The server's clock decided the answer was late.
         coEvery { repository.respondToReplacement(order.id, "bread", false) } returns
-            OrderResult.Success(ReplacementStatus.EXPIRED)
+            RepositoryResult.Success(ReplacementStatus.EXPIRED)
         val vm = model()
         runCurrent()
 
@@ -223,7 +225,7 @@ class ReplacementAnswerViewModelTest {
         // A second tap while the first answer is on its way sends nothing.
         vm.answer("milk", accept = false)
         vm.answer("unknown", accept = true)
-        reply.complete(OrderResult.Success(ReplacementStatus.ACCEPTED))
+        reply.complete(RepositoryResult.Success(ReplacementStatus.ACCEPTED))
         runCurrent()
         val accepted = vm.state.value.answers[0]
         assertFalse(accepted.answering)
@@ -244,8 +246,8 @@ class ReplacementAnswerViewModelTest {
         stubLoad()
         coEvery { repository.respondToReplacement(order.id, "milk", false) } returnsMany
             listOf(
-                OrderResult.Error(OrderError.PermissionDenied),
-                OrderResult.Success(ReplacementStatus.DECLINED),
+                RepositoryResult.Error(OrderError.PermissionDenied),
+                RepositoryResult.Success(ReplacementStatus.DECLINED),
             )
         val vm = model()
         runCurrent()
@@ -272,7 +274,7 @@ class ReplacementAnswerViewModelTest {
 
         user = "someone-else"
         sessions.emit(user)
-        load.complete(OrderResult.Success(proposals))
+        load.complete(RepositoryResult.Success(proposals))
         runCurrent()
         assertEquals(ReplacementAnswersState(), vm.state.value)
 
@@ -299,7 +301,7 @@ class ReplacementAnswerViewModelTest {
 
         details.value = OrderDetailsUiState.Loading
         runCurrent()
-        reply.complete(OrderResult.Success(ReplacementStatus.ACCEPTED))
+        reply.complete(RepositoryResult.Success(ReplacementStatus.ACCEPTED))
         runCurrent()
         assertEquals(ReplacementAnswersState(), vm.state.value)
       }
@@ -316,7 +318,7 @@ class ReplacementAnswerViewModelTest {
         sessions.emit(user)
         // A reload drops the photo of the first load and restarts the countdown.
         vm.refresh()
-        late.complete(OrderResult.Success(photo))
+        late.complete(RepositoryResult.Success(photo))
         runCurrent()
         assertEquals(2, vm.state.value.answers.size)
         coVerify(exactly = 2) { repository.getReplacements(order.id) }

@@ -1,5 +1,10 @@
 package com.commando.app.data.repository
 
+import com.commando.app.data.repository.trips.TripRepository
+import com.commando.app.data.repository.trips.TripResult
+
+
+
 // AI assistance: Claude Code (#429).
 import com.commando.app.model.NewTrip
 import com.commando.app.model.Trip

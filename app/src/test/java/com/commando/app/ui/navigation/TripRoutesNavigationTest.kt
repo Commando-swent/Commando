@@ -11,19 +11,20 @@ import androidx.credentials.Credential
 import androidx.test.core.app.ApplicationProvider
 import com.commando.app.R
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.FakeRatingRepository
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.OrderRepository
-import com.commando.app.data.repository.OrderResult
 import com.commando.app.data.repository.PublicProfileTestRepository
-import com.commando.app.data.repository.RatingError
-import com.commando.app.data.repository.RatingRepository
-import com.commando.app.data.repository.RatingResult
-import com.commando.app.data.repository.SavedTripSearchRepositoryLocal
-import com.commando.app.data.repository.TripError
-import com.commando.app.data.repository.TripRepository
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.ratings.FakeRatingRepository
+import com.commando.app.data.repository.ratings.RatingError
+import com.commando.app.data.repository.ratings.RatingRepository
+import com.commando.app.data.repository.ratings.RatingResult
+import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.data.repository.trips.SavedTripSearchRepositoryLocal
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripRepository
+import com.commando.app.data.repository.trips.TripResult
 import com.commando.app.model.Location
 import com.commando.app.model.Order
 import com.commando.app.model.OrderItem
@@ -37,7 +38,7 @@ import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.auth.GoogleCredentialClient
 import com.commando.app.ui.home.HomeTestTags
 import com.commando.app.ui.orders.IncomingOrdersTestTags
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import com.commando.app.ui.trips.AvailableTripsScreenTestTags
 import com.commando.app.ui.trips.CreateTripScreenTestTags
 import com.commando.app.ui.trips.MyTripsTestTags
@@ -136,7 +137,7 @@ class TripRoutesNavigationTest {
             readyOrder,
         )
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         CommandoApp(
             FakeAuthRepository(FakeAuthRepository.campusUser("alice")),
             trips,
@@ -338,7 +339,7 @@ class TripRoutesNavigationTest {
 
   @Test
   fun cachedRequesterTripKeepsAnAlreadyLoadedRating() {
-    show(trips(coop), RatingResult.Success(RatingSummary(coop.ownerId, 2, 4.5)))
+    show(trips(coop), RepositoryResult.Success(RatingSummary(coop.ownerId, 2, 4.5)))
     click(AppTestTags.TRIPS_BUTTON)
     openCoopAsRequester()
     val count =
@@ -358,7 +359,7 @@ class TripRoutesNavigationTest {
   @Test
   fun cachedRequesterTripKeepsNameWithoutShowingFailedRatingRetry() {
     publicProfiles.name = "Alice Commando"
-    show(trips(coop), RatingResult.Error(RatingError.Unknown))
+    show(trips(coop), RepositoryResult.Error(RatingError.Unknown))
     click(AppTestTags.TRIPS_BUTTON)
     openCoopAsRequester()
     compose.onNodeWithTag(TripRatingTestTags.RETRY).assertExists()

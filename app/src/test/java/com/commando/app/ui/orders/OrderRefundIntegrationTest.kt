@@ -7,11 +7,21 @@ import com.commando.app.MainDispatcherRule
 import com.commando.app.R
 import com.commando.app.data.cache.SessionCache
 import com.commando.app.data.repository.*
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.payments.FakePaymentRepository
+import com.commando.app.data.repository.payments.PaymentError
+import com.commando.app.data.repository.payments.PaymentRepository
+import com.commando.app.data.repository.payments.PaymentResult
+import com.commando.app.data.repository.payments.StripeRefundPaymentRepository
+import com.commando.app.data.repository.ratings.context
+import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.data.repository.trips.TripError
 import com.commando.app.model.*
 import com.commando.app.testing.PaymentFixtures
 import com.commando.app.ui.orders.OrderPaymentFixture.order
 import com.commando.app.ui.orders.OrderPaymentFixture.trip
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import kotlinx.coroutines.*
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,9 +49,9 @@ class OrderRefundIntegrationTest {
   private val online = MutableStateFlow(true)
   private val cache by lazy { SessionCache { user.value } }
   private var paymentRead: suspend () -> PaymentResult<Payment?> = {
-    PaymentResult.Success(payment)
+    RepositoryResult.Success(payment)
   }
-  private var refundRead: suspend () -> PaymentResult<Refund?> = { PaymentResult.Success(saved) }
+  private var refundRead: suspend () -> PaymentResult<Refund?> = { RepositoryResult.Success(saved) }
   private var reads = 0
   private var paymentReads = 0
   private val providerCalls = mutableListOf<String>()
@@ -69,7 +79,7 @@ class OrderRefundIntegrationTest {
 
         override suspend fun refundForCancellation(orderId: String): PaymentResult<Refund> {
           saved = refund
-          return PaymentResult.Success(refund)
+          return RepositoryResult.Success(refund)
         }
       }
 
@@ -172,7 +182,7 @@ class OrderRefundIntegrationTest {
                 captured,
             ) {
           override suspend fun getRefund(orderId: String) =
-              PaymentResult.Success(persisted[orderId])
+              RepositoryResult.Success(persisted[orderId])
         }
     val provider =
         StripeRefundPaymentRepository(storage, { trip.ownerId }) { name, id ->
@@ -200,7 +210,9 @@ class OrderRefundIntegrationTest {
             trip.ownerId,
             initialTrips = listOf(trip),
             tripOrderStatuses = { id ->
-              (lifecycleOrders.getOrdersForTrip(id) as OrderResult.Success).data.map { it.status }
+              (lifecycleOrders.getOrdersForTrip(id) as RepositoryResult.Success).data.map {
+                it.status
+              }
             },
         )
     lifecycleOrders =
@@ -228,7 +240,7 @@ class OrderRefundIntegrationTest {
         (second.uiState.value as OrderDetailsUiState.Content).order.status,
     )
     assertEquals(
-        TripResult.Error(TripError.OrdersStillOpen),
+        RepositoryResult.Error(TripError.OrdersStillOpen),
         lifecycleTrips.transitionTrip(trip.id, TripTransition.CANCEL),
     )
     secondPending = false
@@ -242,7 +254,7 @@ class OrderRefundIntegrationTest {
     )
     assertEquals(
         TripStatus.CANCELLED,
-        (lifecycleTrips.transitionTrip(trip.id, TripTransition.CANCEL) as TripResult.Success)
+        (lifecycleTrips.transitionTrip(trip.id, TripTransition.CANCEL) as RepositoryResult.Success)
             .data
             .status,
     )
@@ -254,17 +266,17 @@ class OrderRefundIntegrationTest {
   @Test
   fun refreshRecoversAnUnreadableUnpaidOrderBeforeCancellation() = runTest {
     user.value = order.requesterId
-    paymentRead = { PaymentResult.Error(PaymentError.UNKNOWN) }
+    paymentRead = { RepositoryResult.Error(PaymentError.UNKNOWN) }
     val vm = model(stored = order.copy(status = OrderStatus.PENDING))
     advanceUntilIdle()
     assertTrue(
         (vm.uiState.value as OrderDetailsUiState.Content).refund is RefundUiState.Unavailable
     )
-    paymentRead = { PaymentResult.Success(null) }
+    paymentRead = { RepositoryResult.Success(null) }
     vm.refreshRefund()
     advanceUntilIdle()
     assertEquals(
-        PaymentResult.Success(null),
+        RepositoryResult.Success(null),
         (vm.uiState.value as OrderDetailsUiState.Content).payment,
     )
     vm.cancel()
@@ -279,10 +291,10 @@ class OrderRefundIntegrationTest {
   @Test
   fun cancellationRecoversAFailedPaymentReadWithoutReopening() = runTest {
     user.value = order.requesterId
-    paymentRead = { PaymentResult.Error(PaymentError.UNKNOWN) }
+    paymentRead = { RepositoryResult.Error(PaymentError.UNKNOWN) }
     val vm = model(stored = order.copy(status = OrderStatus.PENDING))
     advanceUntilIdle()
-    paymentRead = { PaymentResult.Success(null) }
+    paymentRead = { RepositoryResult.Success(null) }
     vm.cancel()
     advanceUntilIdle()
     assertEquals(
@@ -294,10 +306,10 @@ class OrderRefundIntegrationTest {
 
   @Test
   fun paymentCapturedAfterOpeningMustBeRefundedBeforeCancellation() = runTest {
-    paymentRead = { PaymentResult.Success(null) }
+    paymentRead = { RepositoryResult.Success(null) }
     val vm = model()
     advanceUntilIdle()
-    paymentRead = { PaymentResult.Success(payment) }
+    paymentRead = { RepositoryResult.Success(payment) }
     saved = refund.copy(status = RefundStatus.PENDING)
     vm.cancel()
     advanceUntilIdle()
@@ -310,10 +322,10 @@ class OrderRefundIntegrationTest {
 
   @Test
   fun failedCancellationPaymentRecheckCannotMeanUnpaid() = runTest {
-    paymentRead = { PaymentResult.Success(null) }
+    paymentRead = { RepositoryResult.Success(null) }
     val vm = model()
     advanceUntilIdle()
-    paymentRead = { PaymentResult.Error(PaymentError.PERMISSION_DENIED) }
+    paymentRead = { RepositoryResult.Error(PaymentError.PERMISSION_DENIED) }
     vm.cancel()
     advanceUntilIdle()
     val content = vm.uiState.value as OrderDetailsUiState.Content
@@ -332,10 +344,10 @@ class OrderRefundIntegrationTest {
     vm.refreshRefund()
     runCurrent()
     assertEquals(1, paymentReads)
-    gate.complete(PaymentResult.Success(payment))
+    gate.complete(RepositoryResult.Success(payment))
     advanceUntilIdle()
     assertEquals(
-        PaymentResult.Success(payment),
+        RepositoryResult.Success(payment),
         (vm.uiState.value as OrderDetailsUiState.Content).payment,
     )
   }
@@ -365,7 +377,7 @@ class OrderRefundIntegrationTest {
     vm.cancel()
     vm.refreshRefund()
     assertEquals(2, paymentReads)
-    gate.complete(PaymentResult.Success(payment))
+    gate.complete(RepositoryResult.Success(payment))
     advanceUntilIdle()
     assertEquals(
         OrderStatus.CANCELLED,
@@ -503,7 +515,7 @@ class OrderRefundIntegrationTest {
     val previous = reads
     vm.refreshRefund()
     assertEquals(previous, reads)
-    gate.complete(PaymentResult.Success(refund))
+    gate.complete(RepositoryResult.Success(refund))
     advanceUntilIdle()
     assertEquals(
         OrderStatus.CANCELLED,
@@ -514,7 +526,7 @@ class OrderRefundIntegrationTest {
   @Test
   fun requesterCanCancelAnUnpaidPendingOrder() = runTest {
     user.value = order.requesterId
-    paymentRead = { PaymentResult.Success(null) }
+    paymentRead = { RepositoryResult.Success(null) }
     val vm = model(stored = order.copy(status = OrderStatus.PENDING))
     advanceUntilIdle()
     vm.refreshRefund()
@@ -546,7 +558,7 @@ class OrderRefundIntegrationTest {
     runCurrent()
     user.value = "another-account"
     runCurrent()
-    gate.complete(PaymentResult.Success(refund))
+    gate.complete(RepositoryResult.Success(refund))
     advanceUntilIdle()
     assertEquals(OrderDetailsUiState.SessionEnded, vm.uiState.value)
   }
@@ -618,7 +630,7 @@ class OrderRefundScreenTest {
   private var refreshes = 0
 
   private fun show(state: RefundUiState) = compose.setContent {
-    SampleAppTheme {
+    CommandoTheme {
       OrderDetailsScreen(
           OrderDetailsUiState.Content(order, trip, trip.ownerId, refund = state),
           {},

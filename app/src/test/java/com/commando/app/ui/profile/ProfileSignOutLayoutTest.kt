@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import com.commando.app.model.authentication.AuthException
 import com.commando.app.ui.navigation.*
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.io.File
 import org.junit.Assert.*
 import org.junit.Rule
@@ -42,7 +42,7 @@ class ProfileSignOutLayoutTest {
     compose.setContent {
       val density = LocalDensity.current
       CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
-        SampleAppTheme {
+        CommandoTheme {
           AppScaffold(CommandoScreens.Profile, AppMode.Requester, {}, {}, {}) { padding ->
             ProfileScreen(
                 ProfileUiState.Content("Alex Morgan", "alex@epfl.ch"),
@@ -127,7 +127,7 @@ class ProfileSignOutLayoutTest {
     compose.setContent {
       val density = LocalDensity.current
       CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
-        SampleAppTheme {
+        CommandoTheme {
           AppScaffold(CommandoScreens.Profile, AppMode.Requester, {}, {}, {}) { padding ->
             ProfileScreen(
                 ProfileUiState.Content("Alex Morgan", "alex@epfl.ch"),

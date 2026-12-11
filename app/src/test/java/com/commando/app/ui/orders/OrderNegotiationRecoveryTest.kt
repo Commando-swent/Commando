@@ -1,8 +1,9 @@
 package com.commando.app.ui.orders
 
 // AI assistance: OpenAI Codex. Scripted boundary, not an emulator E2E test.
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderResult
 import com.commando.app.model.OrderDecision
 import com.commando.app.model.OrderNegotiation
 import com.commando.app.model.OrderStatus
@@ -54,7 +55,7 @@ internal class OrderNegotiationRecoveryTest : NegotiationViewModelTestBase() {
 
   @Test
   fun reconnectionRefreshesButNeverResendsPendingOperations() = runTest {
-    write = { OrderResult.Error(OrderError.Unknown) }
+    write = { RepositoryResult.Error(OrderError.Unknown) }
     val vm = loaded()
     vm.propose(terms)
     advanceUntilIdle()
@@ -72,7 +73,7 @@ internal class OrderNegotiationRecoveryTest : NegotiationViewModelTestBase() {
 
   @Test
   fun accountSwitchClearsPrivateStateEvenIfOriginalAccountReturns() = runTest {
-    write = { OrderResult.Error(OrderError.Unknown) }
+    write = { RepositoryResult.Error(OrderError.Unknown) }
     val vm = loaded()
     vm.propose(terms)
     advanceUntilIdle()
@@ -100,7 +101,7 @@ internal class OrderNegotiationRecoveryTest : NegotiationViewModelTestBase() {
     user = null
     sessions.emit(null)
     runCurrent()
-    response.complete(OrderResult.Success(initial))
+    response.complete(RepositoryResult.Success(initial))
     advanceUntilIdle()
     assertEquals(OrderNegotiationState.SessionEnded, vm.uiState.value)
     assertTrue(confirmed.isEmpty())
@@ -109,7 +110,7 @@ internal class OrderNegotiationRecoveryTest : NegotiationViewModelTestBase() {
   @Test
   fun checkoutRereadsThePersistedAgreedFeeAndHandoff() = runTest {
     user = initial.order.requesterId
-    read = { OrderResult.Success(agreed) }
+    read = { RepositoryResult.Success(agreed) }
     val vm = loaded()
     vm.checkout()
     advanceUntilIdle()
@@ -123,7 +124,7 @@ internal class OrderNegotiationRecoveryTest : NegotiationViewModelTestBase() {
   @Test
   fun checkoutWithoutConfirmedTermsDoesNotRead() = runTest {
     user = initial.order.requesterId
-    read = { OrderResult.Error(OrderError.Unknown) }
+    read = { RepositoryResult.Error(OrderError.Unknown) }
     val vm = loaded()
     vm.checkout()
     vm.onCheckoutHandled()
@@ -135,7 +136,7 @@ internal class OrderNegotiationRecoveryTest : NegotiationViewModelTestBase() {
   @Test
   fun handlingCheckoutBeforeItIsReadyKeepsTheState() = runTest {
     user = initial.order.requesterId
-    read = { OrderResult.Success(agreed) }
+    read = { RepositoryResult.Success(agreed) }
     val vm = loaded()
     val before = vm.uiState.value
     vm.onCheckoutHandled()
@@ -146,9 +147,9 @@ internal class OrderNegotiationRecoveryTest : NegotiationViewModelTestBase() {
   @Test
   fun competingChangePreventsCheckoutWithPreviouslyAgreedTerms() = runTest {
     user = initial.order.requesterId
-    read = { OrderResult.Success(agreed) }
+    read = { RepositoryResult.Success(agreed) }
     val vm = loaded()
-    read = { OrderResult.Success(counter) }
+    read = { RepositoryResult.Success(counter) }
     vm.checkout()
     advanceUntilIdle()
     assertEquals(counter, content(vm).snapshot)
@@ -159,9 +160,9 @@ internal class OrderNegotiationRecoveryTest : NegotiationViewModelTestBase() {
   @Test
   fun failedRevalidationDoesNotOpenCheckout() = runTest {
     user = initial.order.requesterId
-    read = { OrderResult.Success(agreed) }
+    read = { RepositoryResult.Success(agreed) }
     val vm = loaded()
-    read = { OrderResult.Error(OrderError.Unknown) }
+    read = { RepositoryResult.Error(OrderError.Unknown) }
     vm.checkout()
     advanceUntilIdle()
     assertEquals(2, reads)
@@ -172,7 +173,7 @@ internal class OrderNegotiationRecoveryTest : NegotiationViewModelTestBase() {
 
   @Test
   fun ownerCannotOpenRequesterCheckout() = runTest {
-    read = { OrderResult.Success(agreed) }
+    read = { RepositoryResult.Success(agreed) }
     val vm = loaded()
     vm.checkout()
     advanceUntilIdle()
@@ -195,14 +196,14 @@ internal class OrderNegotiationRecoveryTest : NegotiationViewModelTestBase() {
   @Test
   fun aSecondCheckoutCannotRaceAnInFlightRevalidation() = runTest {
     user = initial.order.requesterId
-    read = { OrderResult.Success(agreed) }
+    read = { RepositoryResult.Success(agreed) }
     val vm = loaded()
     val response = CompletableDeferred<OrderResult<OrderNegotiation>>()
     read = { response.await() }
     vm.checkout()
     runCurrent()
     vm.checkout()
-    response.complete(OrderResult.Success(agreed))
+    response.complete(RepositoryResult.Success(agreed))
     advanceUntilIdle()
     assertTrue(content(vm).checkoutReady)
     assertEquals(2, reads)
@@ -210,7 +211,7 @@ internal class OrderNegotiationRecoveryTest : NegotiationViewModelTestBase() {
 
   @Test
   fun uncertainAcknowledgementBlocksCheckoutWithoutReading() = runTest {
-    write = { OrderResult.Error(OrderError.Unknown) }
+    write = { RepositoryResult.Error(OrderError.Unknown) }
     val vm = loaded()
     vm.propose(terms)
     advanceUntilIdle()
@@ -239,9 +240,9 @@ internal class OrderNegotiationRecoveryTest : NegotiationViewModelTestBase() {
   @Test
   fun checkoutPermissionLossHidesTermsAndDoesNotNavigate() = runTest {
     user = initial.order.requesterId
-    read = { OrderResult.Success(agreed) }
+    read = { RepositoryResult.Success(agreed) }
     val vm = loaded()
-    read = { OrderResult.Error(OrderError.NotFound) }
+    read = { RepositoryResult.Error(OrderError.NotFound) }
     vm.checkout()
     advanceUntilIdle()
     assertEquals(OrderNegotiationState.Unavailable, vm.uiState.value)
@@ -250,7 +251,7 @@ internal class OrderNegotiationRecoveryTest : NegotiationViewModelTestBase() {
   @Test
   fun anUnknownWriteCanRecoverAfterRecreationWithNoInitialSnapshot() = runTest {
     PendingNegotiation("pending", 0, terms).save(saved, user!!, initial.order.id)
-    read = { OrderResult.Error(OrderError.Unknown) }
+    read = { RepositoryResult.Error(OrderError.Unknown) }
     val vm = loaded()
     assertEquals(OrderNegotiationState.Unavailable, vm.uiState.value)
     vm.propose(terms)
@@ -263,10 +264,10 @@ internal class OrderNegotiationRecoveryTest : NegotiationViewModelTestBase() {
   @Test
   fun mismatchedPersistedFeeDoesNotReachCheckout() = runTest {
     user = initial.order.requesterId
-    read = { OrderResult.Success(agreed) }
+    read = { RepositoryResult.Success(agreed) }
     val vm = loaded()
     read = {
-      OrderResult.Success(
+      RepositoryResult.Success(
           agreed.copy(order = agreed.order.copy(commissionCents = terms.feeCents + 1))
       )
     }
@@ -280,10 +281,12 @@ internal class OrderNegotiationRecoveryTest : NegotiationViewModelTestBase() {
   @Test
   fun agreedButCancelledOrderShowsSupersededInsteadOfLoadFailure() = runTest {
     user = initial.order.requesterId
-    read = { OrderResult.Success(agreed) }
+    read = { RepositoryResult.Success(agreed) }
     val vm = loaded()
     read = {
-      OrderResult.Success(agreed.copy(order = agreed.order.copy(status = OrderStatus.CANCELLED)))
+      RepositoryResult.Success(
+          agreed.copy(order = agreed.order.copy(status = OrderStatus.CANCELLED))
+      )
     }
     vm.checkout()
     advanceUntilIdle()
@@ -300,7 +303,7 @@ internal class OrderNegotiationRecoveryTest : NegotiationViewModelTestBase() {
     online.value = false
     runCurrent()
     assertEquals(OrderNegotiationState.Loading, vm.uiState.value)
-    response.complete(OrderResult.Success(initial))
+    response.complete(RepositoryResult.Success(initial))
     advanceUntilIdle()
     assertEquals(initial, content(vm).snapshot)
     assertEquals(1, reads)
@@ -331,11 +334,11 @@ internal class OrderNegotiationRecoveryTest : NegotiationViewModelTestBase() {
   @Test
   fun checkoutRevalidationCannotNavigateAfterSignOut() = runTest {
     user = initial.order.requesterId
-    read = { OrderResult.Success(agreed) }
+    read = { RepositoryResult.Success(agreed) }
     val vm = loaded()
     read = {
       user = null
-      OrderResult.Success(agreed)
+      RepositoryResult.Success(agreed)
     }
     vm.checkout()
     advanceUntilIdle()
@@ -345,11 +348,11 @@ internal class OrderNegotiationRecoveryTest : NegotiationViewModelTestBase() {
   @Test
   fun connectivityLostDuringCheckoutReadPreventsNavigation() = runTest {
     user = initial.order.requesterId
-    read = { OrderResult.Success(agreed) }
+    read = { RepositoryResult.Success(agreed) }
     val vm = loaded()
     read = {
       online.value = false
-      OrderResult.Success(agreed)
+      RepositoryResult.Success(agreed)
     }
     vm.checkout()
     advanceUntilIdle()

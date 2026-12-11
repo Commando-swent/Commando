@@ -13,11 +13,11 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.commando.app.data.cache.SessionCache
-import com.commando.app.data.repository.PhotoEncoder
-import com.commando.app.data.repository.ProductRepository
-import com.commando.app.data.repository.ProductRepositoryFirestore
-import com.commando.app.data.repository.SubstitutionRepositoryFirestore
-import com.commando.app.data.repository.TripRepository
+import com.commando.app.data.repository.catalogue.ProductRepository
+import com.commando.app.data.repository.catalogue.ProductRepositoryFirestore
+import com.commando.app.data.repository.common.PhotoEncoder
+import com.commando.app.data.repository.orders.SubstitutionRepositoryFirestore
+import com.commando.app.data.repository.trips.TripRepository
 import com.commando.app.ui.catalogue.CatalogueRoute
 import com.commando.app.ui.catalogue.CatalogueViewModel
 import com.commando.app.ui.orders.OrderFlowDraft

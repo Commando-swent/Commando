@@ -7,8 +7,8 @@ import android.graphics.Color
 import androidx.core.content.FileProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.commando.app.data.repository.PhotoEncoder
-import com.commando.app.data.repository.ReceiptPhotoEncoder
+import com.commando.app.data.repository.common.PhotoEncoder
+import com.commando.app.data.repository.orders.ReceiptPhotoEncoder
 import com.commando.app.model.ProfilePhotoSource
 import java.io.File
 import kotlinx.coroutines.runBlocking

@@ -2,7 +2,7 @@ package com.commando.app.emulator.firestore.security
 
 // AI assistance: OpenAI Codex; open-order counter fixture (#449) and offline publish (#463):
 // Claude Code.
-import com.commando.app.data.repository.CommandoPositionRepositoryFirestore
+import com.commando.app.data.repository.location.CommandoPositionRepositoryFirestore
 import com.commando.app.model.CommandoPosition
 import com.commando.app.model.NotificationEventType
 import com.google.firebase.Timestamp

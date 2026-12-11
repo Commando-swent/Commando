@@ -3,20 +3,19 @@ package com.commando.app.ui.orders
 // AI assistance: Claude Code (checkout UI, #419), OpenAI Codex (Stripe checkout).
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderRepository
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.PaymentError
-import com.commando.app.data.repository.PaymentRepository
-import com.commando.app.data.repository.PaymentResult
-import com.commando.app.data.repository.ProviderCheckout
-import com.commando.app.data.repository.StripeCheckoutOptions
-import com.commando.app.data.repository.TripRepository
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.payments.PaymentError
+import com.commando.app.data.repository.payments.PaymentRepository
+import com.commando.app.data.repository.payments.ProviderCheckout
+import com.commando.app.data.repository.payments.StripeCheckoutOptions
+import com.commando.app.data.repository.trips.TripRepository
 import com.commando.app.model.OrderStatus
 import com.commando.app.model.Payment
 import com.commando.app.model.PaymentMethod
 import com.commando.app.model.PaymentStatus
+import com.commando.app.ui.common.LoadingGuard
 import com.commando.app.ui.session.SessionGuard
 import java.time.Instant
 import kotlinx.coroutines.channels.Channel
@@ -65,7 +64,7 @@ class CheckoutViewModel(
   internal val providerPresentations = presentations.receiveAsFlow()
   internal val usesProvider = provider != null
   private var providerFailed = false
-  private var loading = false
+  private val loading = LoadingGuard()
 
   init {
     viewModelScope.launch {
@@ -119,20 +118,20 @@ class CheckoutViewModel(
     viewModelScope.launch {
       val result =
           guarded { payments.processPayment(orderId, content.method) }
-              ?: PaymentResult.Error(PaymentError.UNKNOWN)
+              ?: RepositoryResult.Error(PaymentError.UNKNOWN)
       currentCoroutineContext().ensureActive()
       if (endIfChanged()) return@launch
       // The stored order moved on (e.g. cancelled): show it instead of offering a dead retry.
-      if (result is PaymentResult.Error && result.error in STALE_ORDER) return@launch load()
+      if (result is RepositoryResult.Error && result.error in STALE_ORDER) return@launch load()
       mutableState.value =
           when (result) {
-            is PaymentResult.Success ->
+            is RepositoryResult.Success ->
                 content.copy(
                     payment = result.data,
                     selectedMethod = result.data.method,
                     processing = false,
                 )
-            is PaymentResult.Error ->
+            is RepositoryResult.Error ->
                 if (result.error == PaymentError.NOT_AUTHENTICATED) CheckoutUiState.SessionEnded
                 else content.copy(processing = false, error = result.error)
           }
@@ -148,7 +147,7 @@ class CheckoutViewModel(
     viewModelScope.launch {
       val result = guarded { checkout.cancelAttempt(orderId) }
       if (endIfChanged()) return@launch
-      if (result is PaymentResult.Success) load()
+      if (result is RepositoryResult.Success) load()
       else {
         val current = mutableState.value as? CheckoutUiState.Content ?: return@launch
         mutableState.value = current.copy(error = PaymentError.UNKNOWN, processing = false)
@@ -164,11 +163,11 @@ class CheckoutViewModel(
     viewModelScope.launch {
       val result =
           guarded { provider.start(orderId, content.method) }
-              ?: PaymentResult.Error(PaymentError.UNKNOWN)
+              ?: RepositoryResult.Error(PaymentError.UNKNOWN)
       currentCoroutineContext().ensureActive()
       if (endIfChanged()) return@launch
       when (result) {
-        is PaymentResult.Success -> {
+        is RepositoryResult.Success -> {
           val secret = result.data.clientSecret
           if (secret == null) {
             load(waitingForProvider = true)
@@ -176,7 +175,7 @@ class CheckoutViewModel(
             presentations.trySend(StripeCheckoutPresentation(options.publishableKey, secret))
           }
         }
-        is PaymentResult.Error ->
+        is RepositoryResult.Error ->
             when (result.error) {
               PaymentError.NOT_AUTHENTICATED -> endSession()
               in STALE_ORDER -> load()
@@ -210,29 +209,23 @@ class CheckoutViewModel(
   }
 
   private fun load(waitingForProvider: Boolean = false) {
-    if (loading || endIfChanged()) return
-    loading = true
-    mutableState.value = CheckoutUiState.Loading
-    viewModelScope.launch {
-      try {
-        val state = fetch()
-        currentCoroutineContext().ensureActive()
-        if (!endIfChanged())
-            mutableState.value =
-                if (state is CheckoutUiState.Content && waitingForProvider && state.methodLocked)
-                    state.copy(providerNeedsRefresh = true)
-                else state
-      } finally {
-        loading = false
-      }
+    if (endIfChanged()) return
+    loading.launch(viewModelScope, onStart = { mutableState.value = CheckoutUiState.Loading }) {
+      val state = fetch()
+      currentCoroutineContext().ensureActive()
+      if (!endIfChanged())
+          mutableState.value =
+              if (state is CheckoutUiState.Content && waitingForProvider && state.methodLocked)
+                  state.copy(providerNeedsRefresh = true)
+              else state
     }
   }
 
   private suspend fun fetch(): CheckoutUiState {
     val order =
         when (val result = guarded { orderRepository.getOrderById(orderId) }) {
-          is OrderResult.Success -> result.data
-          is OrderResult.Error ->
+          is RepositoryResult.Success -> result.data
+          is RepositoryResult.Error ->
               return when (result.error) {
                 OrderError.NotFound -> CheckoutUiState.NotFound
                 OrderError.NotAuthenticated -> CheckoutUiState.SessionEnded
@@ -243,15 +236,15 @@ class CheckoutViewModel(
     if (order.requesterId != session.initialUserId) return CheckoutUiState.Ineligible
     val trip =
         when (val result = guarded { tripRepository.getTripById(order.tripId) }) {
-          is TripResult.Success -> result.data
+          is RepositoryResult.Success -> result.data
           else -> return CheckoutUiState.LoadFailed
         }
     // Same rule as Order Details' Pay entry: never charge against a mismatched trip.
     if (trip.id != order.tripId) return CheckoutUiState.Ineligible
     val payment: Payment? =
         when (val result = guarded { payments.getPayment(orderId) }) {
-          is PaymentResult.Success -> result.data
-          is PaymentResult.Error -> return paymentLoadFailure(result.error)
+          is RepositoryResult.Success -> result.data
+          is RepositoryResult.Error -> return paymentLoadFailure(result.error)
           null -> return CheckoutUiState.LoadFailed
         }
     // A confirmed payment stays viewable as a receipt after the order moves on.
@@ -271,8 +264,8 @@ class CheckoutViewModel(
     val options =
         providerOptions
             ?: when (val result = guarded { checkout.options() }) {
-              is PaymentResult.Success -> result.data.also { providerOptions = it }
-              is PaymentResult.Error -> return paymentLoadFailure(result.error)
+              is RepositoryResult.Success -> result.data.also { providerOptions = it }
+              is RepositoryResult.Error -> return paymentLoadFailure(result.error)
               null -> return CheckoutUiState.LoadFailed
             }
     val available = options.methods

@@ -2,8 +2,8 @@ package com.commando.app.ui.profile
 
 // AI assistance: OpenAI Codex (#571).
 import com.commando.app.MainDispatcherRule
-import com.commando.app.data.repository.EarningsStatus
-import com.commando.app.data.repository.OrderEarnings
+import com.commando.app.data.repository.payments.EarningsStatus
+import com.commando.app.data.repository.payments.OrderEarnings
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred

@@ -12,17 +12,17 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.commando.app.R
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
 import com.commando.app.data.repository.*
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.FakeRatingRepository
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderRepositoryFirestore
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.ProductRepositoryFirestore
-import com.commando.app.data.repository.ShoppingChecklistRepositoryFirestore
-import com.commando.app.data.repository.TripRepositoryFirestore
-import com.commando.app.data.repository.TripResult
-import com.commando.app.data.repository.context
+import com.commando.app.data.repository.catalogue.ProductRepositoryFirestore
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepositoryFirestore
+import com.commando.app.data.repository.orders.ShoppingChecklistRepositoryFirestore
+import com.commando.app.data.repository.payments.PaymentRepositoryFirestore
+import com.commando.app.data.repository.ratings.FakeRatingRepository
+import com.commando.app.data.repository.ratings.context
+import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.data.repository.trips.TripRepositoryFirestore
 import com.commando.app.model.*
 import com.commando.app.model.authentication.AuthRepositoryFirebase
 import com.commando.app.ui.auth.AuthTestTags
@@ -31,7 +31,7 @@ import com.commando.app.ui.auth.WelcomeTestTags
 import com.commando.app.ui.catalogue.CatalogueTestTags
 import com.commando.app.ui.home.HomeTestTags
 import com.commando.app.ui.orders.*
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import com.commando.app.ui.trips.*
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Source
@@ -90,7 +90,7 @@ class OrderLifecycleJourneyTest {
           }
       val connectivity = FakeConnectivityMonitor()
       compose.setContent {
-        SampleAppTheme {
+        CommandoTheme {
           CommandoApp(
               auth,
               trips,
@@ -117,7 +117,7 @@ class OrderLifecycleJourneyTest {
       click(HomeTestTags.TRIP_ACTION)
       publishTrip()
       awaitTag(HomeTestTags.CURRENT_TRIP)
-      val trip = (trips.getMyTrips() as TripResult.Success).data.single()
+      val trip = (trips.getMyTrips() as RepositoryResult.Success).data.single()
       assertEquals(ownerId, trip.ownerId)
       assertEquals(store, trip.store)
       assertEquals(handoff, trip.handoffLocation)
@@ -160,7 +160,7 @@ class OrderLifecycleJourneyTest {
       click(ReviewOrderTags.SUBMIT)
       awaitText(R.string.order_sent)
       click(ReviewOrderTags.SUBMIT)
-      val pending = (orders.getMyOrders() as OrderResult.Success).data.single()
+      val pending = (orders.getMyOrders() as RepositoryResult.Success).data.single()
       assertEquals(trip.id, pending.tripId)
       assertEquals(requesterId, pending.requesterId)
       assertEquals(OrderStatus.PENDING, pending.status)
@@ -183,11 +183,11 @@ class OrderLifecycleJourneyTest {
       awaitTag(OrderDetailsTestTags.EDIT)
 
       assertEquals(
-          OrderResult.Error(OrderError.PermissionDenied),
+          RepositoryResult.Error(OrderError.PermissionDenied),
           orders.decideOrder(pending.id, OrderDecision.ACCEPT, pending.revision),
       )
       assertEquals(
-          OrderResult.Error(OrderError.PermissionDenied),
+          RepositoryResult.Error(OrderError.PermissionDenied),
           orders.markReadyForHandoff(pending.id),
       )
       assertDeniedStatusWrite(client, pending.id, OrderStatus.ACCEPTED)
@@ -207,7 +207,7 @@ class OrderLifecycleJourneyTest {
       awaitTag(OrderDetailsTestTags.ACCEPT)
       assertActions(OrderDetailsTestTags.ACCEPT, OrderDetailsTestTags.REJECT)
       assertEquals(
-          OrderResult.Error(OrderError.AlreadyDecided(pending)),
+          RepositoryResult.Error(OrderError.AlreadyDecided(pending)),
           orders.markReadyForHandoff(pending.id),
       )
       assertDeniedStatusWrite(client, pending.id, OrderStatus.READY_FOR_HANDOFF)
@@ -216,7 +216,7 @@ class OrderLifecycleJourneyTest {
       val tripWithAcceptedOrder = trip.copy(acceptedOrderCount = 1)
       assertEquals(
           pending.copy(status = OrderStatus.ACCEPTED),
-          (orders.getOrderById(pending.id) as OrderResult.Success).data,
+          (orders.getOrderById(pending.id) as RepositoryResult.Success).data,
       )
       // The trip owner may now also cancel the accepted order (#402), but handoff waits for the
       // requester's payment (#420).
@@ -224,7 +224,7 @@ class OrderLifecycleJourneyTest {
       compose.onNodeWithTag(OrderDetailsTestTags.MARK_READY_FOR_HANDOFF).assertIsNotEnabled()
       compose.onNodeWithTag(OrderDetailsTestTags.CANCEL).assertIsEnabled()
       assertEquals(
-          OrderResult.Error(OrderError.PaymentNotConfirmed),
+          RepositoryResult.Error(OrderError.PaymentNotConfirmed),
           orders.markReadyForHandoff(pending.id),
       )
       assertDeniedStatusWrite(client, pending.id, OrderStatus.READY_FOR_HANDOFF)
@@ -239,8 +239,11 @@ class OrderLifecycleJourneyTest {
       val paid =
           PaymentRepositoryFirestore({ client.auth.currentUser?.uid }, client.firestore)
               .getPayment(pending.id)
-      assertTrue("Commando could not read the Stripe fixture: $paid", paid is PaymentResult.Success)
-      assertEquals(PaymentStatus.CONFIRMED, (paid as PaymentResult.Success).data?.status)
+      assertTrue(
+          "Commando could not read the Stripe fixture: $paid",
+          paid is RepositoryResult.Success,
+      )
+      assertEquals(PaymentStatus.CONFIRMED, (paid as RepositoryResult.Success).data?.status)
       if (
           compose.onAllNodesWithTag(OrderRefundTestTags.REFRESH).fetchSemanticsNodes().isNotEmpty()
       ) {
@@ -258,7 +261,7 @@ class OrderLifecycleJourneyTest {
       assertStatus(OrderStatus.READY_FOR_HANDOFF)
       assertActions()
       val ready = pending.copy(status = OrderStatus.READY_FOR_HANDOFF)
-      assertEquals(OrderResult.Success(ready), orders.getOrderById(pending.id))
+      assertEquals(RepositoryResult.Success(ready), orders.getOrderById(pending.id))
       back() // Incoming Orders
       back() // Trip Details
       back() // My Trips exposes the Profile tab.
@@ -268,7 +271,7 @@ class OrderLifecycleJourneyTest {
       openRequesterOrder(pending.id)
       assertStatus(OrderStatus.READY_FOR_HANDOFF)
       assertActions(OrderDetailsTestTags.CONFIRM_RECEIPT)
-      assertEquals(OrderResult.Success(ready), orders.getOrderById(pending.id))
+      assertEquals(RepositoryResult.Success(ready), orders.getOrderById(pending.id))
       click(OrderDetailsTestTags.CONFIRM_RECEIPT)
       click(com.commando.app.ui.orders.RatingDialogTestTags.CANCEL)
       assertStatus(OrderStatus.DELIVERED)
@@ -277,15 +280,15 @@ class OrderLifecycleJourneyTest {
       assertStatus(OrderStatus.DELIVERED)
       assertActions()
       val delivered = pending.copy(status = OrderStatus.DELIVERED)
-      assertEquals(OrderResult.Success(delivered), orders.getOrderById(pending.id))
+      assertEquals(RepositoryResult.Success(delivered), orders.getOrderById(pending.id))
       // An independent client excludes an optimistic UI or cached-only persistence success.
       val fresh = orderJourneyClient(host).also(clients::add)
       fresh.auth.signInWithEmailAndPassword(requesterEmail, password).await()
       val persisted = OrderRepositoryFirestore({ fresh.auth.currentUser?.uid }, fresh.firestore)
-      assertEquals(OrderResult.Success(delivered), persisted.getOrderById(pending.id))
-      assertEquals(OrderResult.Success(listOf(delivered)), persisted.getMyOrders())
+      assertEquals(RepositoryResult.Success(delivered), persisted.getOrderById(pending.id))
+      assertEquals(RepositoryResult.Success(listOf(delivered)), persisted.getMyOrders())
       assertEquals(
-          TripResult.Success(tripWithAcceptedOrder),
+          RepositoryResult.Success(tripWithAcceptedOrder),
           TripRepositoryFirestore(AuthRepositoryFirebase(fresh.auth), fresh.firestore)
               .getTripById(trip.id),
       )
@@ -299,8 +302,8 @@ class OrderLifecycleJourneyTest {
       click(incoming)
       assertStatus(OrderStatus.DELIVERED)
       assertActions()
-      assertEquals(OrderResult.Success(delivered), orders.getOrderById(pending.id))
-      assertEquals(TripResult.Success(tripWithAcceptedOrder), trips.getTripById(trip.id))
+      assertEquals(RepositoryResult.Success(delivered), orders.getOrderById(pending.id))
+      assertEquals(RepositoryResult.Success(tripWithAcceptedOrder), trips.getTripById(trip.id))
 
       assertEquals(
           OrderStatus.DELIVERED.name,

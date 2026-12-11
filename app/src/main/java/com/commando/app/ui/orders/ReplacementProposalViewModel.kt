@@ -3,9 +3,10 @@ package com.commando.app.ui.orders
 // AI assistance: Claude Code; confirmed skips (#655).
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.SubstitutionRepository
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.orders.SubstitutionRepository
 import com.commando.app.model.MAX_REPLACEMENT_NAME_LENGTH
 import com.commando.app.model.ProfilePhotoSource
 import com.commando.app.model.ShoppingChecklistItem
@@ -124,16 +125,18 @@ class ReplacementProposalViewModel(
     viewModelScope.launch {
       val result =
           try {
-            OrderResult.Success(item.lines.map { load(it.orderId, it.quantity, item.productId) })
+            RepositoryResult.Success(
+                item.lines.map { load(it.orderId, it.quantity, item.productId) }
+            )
           } catch (failure: LoadFailure) {
-            OrderResult.Error(failure.error)
+            RepositoryResult.Error(failure.error)
           }
       if (request != sheetRequest) return@launch
       state.update {
         it?.copy(
             loading = false,
-            lines = (result as? OrderResult.Success)?.data.orEmpty(),
-            error = (result as? OrderResult.Error)?.error,
+            lines = (result as? RepositoryResult.Success)?.data.orEmpty(),
+            error = (result as? RepositoryResult.Error)?.error,
         )
       }
     }
@@ -230,7 +233,7 @@ class ReplacementProposalViewModel(
           )
       if (request != sheetRequest) return@launch
       when (result) {
-        is OrderResult.Success ->
+        is RepositoryResult.Success ->
             state.update { current ->
               current?.copy(
                   form = null,
@@ -246,7 +249,7 @@ class ReplacementProposalViewModel(
                       },
               )
             }
-        is OrderResult.Error -> updateForm { it.copy(sending = false, error = result.error) }
+        is RepositoryResult.Error -> updateForm { it.copy(sending = false, error = result.error) }
       }
     }
   }
@@ -274,8 +277,8 @@ class ReplacementProposalViewModel(
       updateLine(orderId) {
         it.copy(
             skipping = false,
-            skipped = result is OrderResult.Success,
-            skipError = (result as? OrderResult.Error)?.error,
+            skipped = result is RepositoryResult.Success,
+            skipError = (result as? RepositoryResult.Error)?.error,
         )
       }
     }
@@ -318,7 +321,7 @@ class ReplacementProposalViewModel(
 
   private fun <T> OrderResult<T>.orFail(): T =
       when (this) {
-        is OrderResult.Success -> data
-        is OrderResult.Error -> throw LoadFailure(error)
+        is RepositoryResult.Success -> data
+        is RepositoryResult.Error -> throw LoadFailure(error)
       }
 }

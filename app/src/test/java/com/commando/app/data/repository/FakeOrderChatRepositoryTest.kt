@@ -1,6 +1,12 @@
 package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex.
+import com.commando.app.data.repository.chat.FakeChatOrder
+import com.commando.app.data.repository.chat.FakeOrderChatRepository
+import com.commando.app.data.repository.chat.FakeOrderChatStore
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderResult
 import com.commando.app.model.*
 import com.commando.app.model.CHAT_WINDOW_SIZE
 import com.commando.app.model.MAX_CHAT_TEXT_LENGTH
@@ -17,7 +23,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class FakeOrderChatRepositoryTest {
-  private val sent = OrderResult.Success(Unit)
+  private val sent = RepositoryResult.Success(Unit)
   private val uid = MutableStateFlow<String?>("requester")
   private val orders =
       MutableStateFlow(mapOf("order" to FakeChatOrder("requester", "owner", OrderStatus.ACCEPTED)))
@@ -35,33 +41,51 @@ class FakeOrderChatRepositoryTest {
             "😀".repeat(MAX_CHAT_TEXT_LENGTH / 2 + 1),
         )) {
       assertFalse(text.isValidChatText())
-      assertEquals(OrderResult.Error(OrderError.InvalidData), repo.sendMessage("order", "id", text))
+      assertEquals(
+          RepositoryResult.Error(OrderError.InvalidData),
+          repo.sendMessage("order", "id", text),
+      )
     }
     for (id in listOf("", ".", "..", "path/id")) {
-      assertEquals(OrderResult.Error(OrderError.InvalidData), repo.sendMessage(id, "id", "text"))
-      assertEquals(OrderResult.Error(OrderError.InvalidData), repo.sendMessage("order", id, "text"))
-      assertEquals(OrderResult.Error(OrderError.InvalidData), repo.observeChat(id).first())
+      assertEquals(
+          RepositoryResult.Error(OrderError.InvalidData),
+          repo.sendMessage(id, "id", "text"),
+      )
+      assertEquals(
+          RepositoryResult.Error(OrderError.InvalidData),
+          repo.sendMessage("order", id, "text"),
+      )
+      assertEquals(RepositoryResult.Error(OrderError.InvalidData), repo.observeChat(id).first())
     }
-    assertEquals(OrderResult.Error(OrderError.NotFound), repo.sendMessage("missing", "id", "text"))
-    assertEquals(OrderResult.Error(OrderError.NotFound), repo.observeChat("missing").first())
+    assertEquals(
+        RepositoryResult.Error(OrderError.NotFound),
+        repo.sendMessage("missing", "id", "text"),
+    )
+    assertEquals(RepositoryResult.Error(OrderError.NotFound), repo.observeChat("missing").first())
     assertEquals(sent, repo.sendMessage("order", "id", "text"))
     assertFailure(OrderError.InvalidData, repo.sendMessage("order", "id", "changed"))
     for (status in OrderStatus.entries) {
       orders.value = mapOf("order" to orders.value.getValue("order").copy(status = status))
       assertEquals(
-          if (status == OrderStatus.PENDING) OrderResult.Error(OrderError.PermissionDenied)
+          if (status == OrderStatus.PENDING) RepositoryResult.Error(OrderError.PermissionDenied)
           else sent,
           repo.sendMessage("order", "id", "text"),
       )
       val expected =
-          if (status.canSendChat) sent else OrderResult.Error(OrderError.PermissionDenied)
+          if (status.canSendChat) sent else RepositoryResult.Error(OrderError.PermissionDenied)
       assertEquals(expected, repo.sendMessage("order", status.name, "text"))
     }
     uid.value = "owner"
-    assertEquals(OrderResult.Error(OrderError.InvalidData), repo.sendMessage("order", "id", "text"))
+    assertEquals(
+        RepositoryResult.Error(OrderError.InvalidData),
+        repo.sendMessage("order", "id", "text"),
+    )
     uid.value = "outsider"
     assertFailure(OrderError.PermissionDenied, repo.sendMessage("order", "new", "text"))
-    assertEquals(OrderResult.Error(OrderError.PermissionDenied), repo.observeChat("order").first())
+    assertEquals(
+        RepositoryResult.Error(OrderError.PermissionDenied),
+        repo.observeChat("order").first(),
+    )
     for (user in listOf(null, "")) {
       uid.value = user
       assertFailure(OrderError.NotAuthenticated, repo.sendMessage("order", "new", "text"))
@@ -73,10 +97,10 @@ class FakeOrderChatRepositoryTest {
   fun sharedLiveWindowStableOrderingAndSessionTermination() = runTest {
     val owner = FakeOrderChatRepository(store, MutableStateFlow("owner"))
     assertEquals(
-        OrderResult.Success(OrderChat(OrderStatus.ACCEPTED, emptyList())),
+        RepositoryResult.Success(OrderChat(OrderStatus.ACCEPTED, emptyList())),
         owner.observeChat("order").first(),
     )
-    val ended = async { repo.observeChat("order").first { it is OrderResult.Error } }
+    val ended = async { repo.observeChat("order").first { it is RepositoryResult.Error } }
     testScheduler.runCurrent()
     for (index in 0..CHAT_WINDOW_SIZE.toInt()) {
       assertEquals(
@@ -84,14 +108,17 @@ class FakeOrderChatRepositoryTest {
           repo.sendMessage("order", index.toString().padStart(3, '0'), "text"),
       )
     }
-    val chat = (owner.observeChat("order").first() as OrderResult.Success).data
+    val chat = (owner.observeChat("order").first() as RepositoryResult.Success).data
     assertEquals(CHAT_WINDOW_SIZE.toInt(), chat.messages.size)
     assertEquals("001", chat.messages.first().id)
     uid.value = "owner"
-    assertEquals(OrderResult.Error(OrderError.NotAuthenticated), ended.await())
+    assertEquals(RepositoryResult.Error(OrderError.NotAuthenticated), ended.await())
     orders.value =
         mapOf("order" to orders.value.getValue("order").copy(status = OrderStatus.PENDING))
-    assertEquals(OrderResult.Error(OrderError.PermissionDenied), owner.observeChat("order").first())
+    assertEquals(
+        RepositoryResult.Error(OrderError.PermissionDenied),
+        owner.observeChat("order").first(),
+    )
   }
 
   private val ownerRepo = FakeOrderChatRepository(store, MutableStateFlow("owner"))
@@ -112,7 +139,8 @@ class FakeOrderChatRepositoryTest {
   @Test
   fun ownerDelayIsVisibleToRequesterWithCanonicalPayload() = runTest {
     assertEquals(sent, ownerRepo.sendDelayNotice("order", "delay", MAX_CHAT_DELAY_MINUTES))
-    val message = (repo.observeChat("order").first() as OrderResult.Success).data.messages.single()
+    val message =
+        (repo.observeChat("order").first() as RepositoryResult.Success).data.messages.single()
     assertEquals(MAX_CHAT_DELAY_MINUTES, message.delayMinutes)
     assertEquals(CHAT_DELAY_FALLBACK, message.text)
   }
@@ -131,7 +159,10 @@ class FakeOrderChatRepositoryTest {
       orders.value = mapOf("order" to orders.value.getValue("order").copy(status = status))
       assertEquals(sent, ownerRepo.sendDelayNotice("order", "delay", MAX_CHAT_DELAY_MINUTES))
     }
-    assertEquals(1, (repo.observeChat("order").first() as OrderResult.Success).data.messages.size)
+    assertEquals(
+        1,
+        (repo.observeChat("order").first() as RepositoryResult.Success).data.messages.size,
+    )
   }
 
   @Test
@@ -139,7 +170,7 @@ class FakeOrderChatRepositoryTest {
     for (status in OrderStatus.entries) {
       orders.value = mapOf("order" to orders.value.getValue("order").copy(status = status))
       assertEquals(
-          if (status.canSendChat) sent else OrderResult.Error(OrderError.PermissionDenied),
+          if (status.canSendChat) sent else RepositoryResult.Error(OrderError.PermissionDenied),
           ownerRepo.sendDelayNotice("order", status.name, 1),
       )
     }
@@ -150,7 +181,7 @@ class FakeOrderChatRepositoryTest {
     for (status in TripStatus.entries) {
       orders.value = mapOf("order" to orders.value.getValue("order").copy(tripStatus = status))
       assertEquals(
-          if (status.canReportDelay) sent else OrderResult.Error(OrderError.PermissionDenied),
+          if (status.canReportDelay) sent else RepositoryResult.Error(OrderError.PermissionDenied),
           ownerRepo.sendDelayNotice("order", status.name, 10),
       )
       assertEquals(sent, ownerRepo.sendMessage("order", "text-${status.name}", "hello"))
@@ -160,5 +191,5 @@ class FakeOrderChatRepositoryTest {
   }
 
   private fun assertFailure(error: OrderError, result: OrderResult<*>) =
-      assertEquals(OrderResult.Error(error), result)
+      assertEquals(RepositoryResult.Error(error), result)
 }

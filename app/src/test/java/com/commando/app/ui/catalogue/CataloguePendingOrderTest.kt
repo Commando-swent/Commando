@@ -2,8 +2,8 @@ package com.commando.app.ui.catalogue
 
 // AI assistance: Claude Code (pending order lock, #620).
 import androidx.lifecycle.ViewModelStore
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.ProductResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.ui.orders.OrderDraftState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -25,7 +25,7 @@ import org.junit.Test
 class CataloguePendingOrderTest {
   private val trip = catalogueTrip("trip-1", "Migros EPFL")
   private val trips = FakeTripRepository("owner", initialTrips = listOf(trip))
-  private val products = StubProductRepository(ProductResult.Success(migrosProducts(1..3)))
+  private val products = StubProductRepository(RepositoryResult.Success(migrosProducts(1..3)))
   private val pending = MutableStateFlow(true)
   private val store = ViewModelStore()
 

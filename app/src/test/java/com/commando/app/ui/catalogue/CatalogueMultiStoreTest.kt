@@ -1,10 +1,11 @@
 package com.commando.app.ui.catalogue
 
 // AI assistance: Claude Code (#592).
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.ProductError
-import com.commando.app.data.repository.ProductRepository
-import com.commando.app.data.repository.ProductResult
+import com.commando.app.data.repository.catalogue.ProductError
+import com.commando.app.data.repository.catalogue.ProductRepository
+import com.commando.app.data.repository.catalogue.ProductResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.FavouriteProducts
 import com.commando.app.model.Product
 import com.commando.app.ui.orders.OrderDraftState
@@ -30,7 +31,7 @@ class CatalogueMultiStoreTest {
       catalogueTrip("trip-multi", "Migros EPFL").copy(storeIds = listOf("migros", "coop"))
   private val milk = Product("migros:1", "migros", "Oat drink", 220)
   private val coopMilk = Product("coop:1", "coop", "Oat drink", 210)
-  private val products = StubProductRepository(ProductResult.Success(listOf(milk, coopMilk)))
+  private val products = StubProductRepository(RepositoryResult.Success(listOf(milk, coopMilk)))
   private val draft = OrderDraftState(trip.id)
 
   @Before fun setUp() = Dispatchers.setMain(StandardTestDispatcher())
@@ -111,10 +112,10 @@ class CatalogueMultiStoreTest {
               favourite: Boolean,
           ): ProductResult<Unit> {
             write.await()
-            return ProductResult.Error(ProductError.Unknown)
+            return RepositoryResult.Error(ProductError.Unknown)
           }
         }
-    products.favourites = ProductResult.Success(FavouriteProducts(listOf(milk), emptyList()))
+    products.favourites = RepositoryResult.Success(FavouriteProducts(listOf(milk), emptyList()))
     val vm = viewModel(repository)
     advanceUntilIdle()
     vm.toggleFavourite(milk.id)
@@ -129,7 +130,7 @@ class CatalogueMultiStoreTest {
 
   @Test
   fun switchingStoresEndsThePreviousStoreUndo() = runTest {
-    products.favourites = ProductResult.Success(FavouriteProducts(listOf(milk), emptyList()))
+    products.favourites = RepositoryResult.Success(FavouriteProducts(listOf(milk), emptyList()))
     val vm = viewModel()
     advanceUntilIdle()
     vm.toggleFavourite(milk.id)

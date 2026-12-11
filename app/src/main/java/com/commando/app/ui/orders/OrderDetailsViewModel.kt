@@ -1,7 +1,7 @@
 package com.commando.app.ui.orders
 
-// AI assistance: OpenAI Codex (session guard and offline rating); cancellation (#402) and the
-// payment-read block before cancelling (#621): Claude Code.
+// AI assistance: OpenAI Codex (session guard, offline rating and deadline clock #710).
+// Cancellation (#402) and the payment-read block before cancelling (#621): Claude Code.
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.commando.app.data.cache.SessionCache
@@ -65,6 +65,9 @@ internal suspend fun <T> MutableStateFlow<T>.onDeadline(
   }
 }
 
+private fun Order.paymentDeadlinePassed(now: () -> Instant = Instant::now): Boolean =
+    paymentDueAt?.let { now() >= it } == true
+
 /** Mutually exclusive feedback for the latest order-status operation. */
 sealed interface OrderMutationState {
   data object Idle : OrderMutationState
@@ -120,7 +123,10 @@ sealed class OrderDetailsUiState {
       val cachedAt: Instant? = null,
       val refund: RefundUiState = RefundUiState.Hidden,
       val providerCheckout: Boolean = false,
-      val deadlinePassed: Boolean = order.paymentDueAt?.let { Instant.now() >= it } == true,
+      /**
+       * The ViewModel supplies its clock's snapshot; the default preserves standalone UI callers.
+       */
+      val deadlinePassed: Boolean = order.paymentDeadlinePassed(),
       /** Retained payment is display-only while refresh failed; sensitive actions stay disabled. */
       val paymentRefreshError: PaymentError? = null,
   ) : OrderDetailsUiState() {
@@ -290,6 +296,8 @@ class OrderDetailsViewModel(
     paymentRepositoryFactory: ((() -> String?) -> PaymentRepository)? = null,
     private val cache: SessionCache? = null,
     private val online: StateFlow<Boolean>? = null,
+    /** Current time used for deadline snapshots and waits; injectable for deterministic tests. */
+    private val now: () -> Instant = Instant::now,
 ) : ViewModel() {
   private val mutableState = MutableStateFlow<OrderDetailsUiState>(OrderDetailsUiState.Loading)
   val uiState: StateFlow<OrderDetailsUiState> = mutableState.asStateFlow()
@@ -338,7 +346,7 @@ class OrderDetailsViewModel(
   init {
     viewModelScope.launch {
       mutableState.onDeadline(
-          Instant::now,
+          now,
           { (it as? OrderDetailsUiState.Content)?.order?.paymentDueAt },
       ) {
         (it as OrderDetailsUiState.Content).copy(deadlinePassed = true)
@@ -387,6 +395,7 @@ class OrderDetailsViewModel(
             session.initialUserId,
             live = false,
             cachedAt = it.confirmedAt,
+            deadlinePassed = it.value.first.paymentDeadlinePassed(now),
         )
       }
 
@@ -827,7 +836,11 @@ class OrderDetailsViewModel(
   ): OrderDetailsUiState =
       when (result) {
         is RepositoryResult.Success ->
-            content.copy(order = result.data, mutation = OrderMutationState.Saved)
+            content.copy(
+                order = result.data,
+                mutation = OrderMutationState.Saved,
+                deadlinePassed = result.data.paymentDeadlinePassed(now),
+            )
         is RepositoryResult.Error ->
             when (val error = result.error) {
               OrderError.NotFound -> OrderDetailsUiState.NotFound
@@ -837,6 +850,7 @@ class OrderDetailsViewModel(
                   content.copy(
                       order = error.persistedOrder,
                       mutation = OrderMutationState.Failed(error),
+                      deadlinePassed = error.persistedOrder.paymentDeadlinePassed(now),
                   )
               else -> content.copy(mutation = OrderMutationState.Failed(error))
             }
@@ -875,6 +889,7 @@ class OrderDetailsViewModel(
               result.data,
               session.initialUserId,
               providerCheckout = usesProvider,
+              deadlinePassed = order.paymentDeadlinePassed(now),
           )
       is RepositoryResult.Error -> OrderDetailsUiState.Error.TripFailure(result.error)
     }

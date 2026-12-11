@@ -1,7 +1,8 @@
 package com.commando.app.ui.notifications
 
 // AI assistance: OpenAI Codex. Layout: Notifications proposal, Figma #190/#202.
-// AI assistance: Claude Code for the order cancellation event (#401).
+// AI assistance: Claude Code for the order cancellation event (#401) and the replacement
+// proposal event (#656).
 import androidx.annotation.StringRes
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -302,6 +303,7 @@ private fun NotificationCard(
         NotificationEventType.COMMANDO_ARRIVED -> R.string.delivery_arrived
         NotificationEventType.ORDER_CANCELLED -> R.string.notifications_cancelled
         NotificationEventType.ORDER_EXPIRED -> R.string.payment_order_expired
+        NotificationEventType.REPLACEMENT_PROPOSED -> R.string.notifications_replacement
       }
   val message =
       when (event.type) {
@@ -316,6 +318,7 @@ private fun NotificationCard(
         NotificationEventType.COMMANDO_ARRIVED -> R.string.delivery_arrival_body
         NotificationEventType.ORDER_CANCELLED -> R.string.notifications_cancelled_body
         NotificationEventType.ORDER_EXPIRED -> R.string.payment_expired_requester
+        NotificationEventType.REPLACEMENT_PROPOSED -> R.string.notifications_replacement_body
       }
   val locale = LocalConfiguration.current.locales[0]
   val zone = ZoneId.systemDefault()

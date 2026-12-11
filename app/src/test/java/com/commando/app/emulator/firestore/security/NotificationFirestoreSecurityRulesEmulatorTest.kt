@@ -1,6 +1,7 @@
 package com.commando.app.emulator.firestore.security
 
-// AI assistance: OpenAI Codex; cancellation preference case (#401): Claude Code.
+// AI assistance: OpenAI Codex; cancellation preference case (#401) and replacement proposal
+// case (#656): Claude Code.
 import com.commando.app.data.repository.*
 import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.notifications.NotificationFirestoreData as Schema
@@ -8,6 +9,7 @@ import com.commando.app.data.repository.notifications.NotificationRepositoryFire
 import com.commando.app.data.repository.notifications.notificationUser
 import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.orders.documentKey
 import com.commando.app.emulator.auth.FirebaseAuthEmulator.runTest
 import com.commando.app.model.*
 import com.commando.app.model.NotificationEventType.*
@@ -243,7 +245,8 @@ class NotificationFirestoreSecurityRulesEmulatorTest {
                     ORDER_EXPIRED +
                     ORDER_FINAL_AMOUNT +
                     ORDER_PARTIAL_REFUND +
-                    PAYOUT_SENT,
+                    PAYOUT_SENT +
+                    REPLACEMENT_PROPOSED,
             NotificationPreferences(true, false) to setOf(ORDER_PLACED),
         )) {
       withClients("recipient" to true) { (client) ->
@@ -330,6 +333,7 @@ class NotificationFirestoreSecurityRulesEmulatorTest {
             type,
             time.toInstant(),
             additional,
+            documentKey(UUID.randomUUID().toString()).takeIf { type == REPLACEMENT_PROPOSED },
         )
     createDocumentAsOwner(Schema.EVENTS, event.id, Schema.eventData(event))
     return event

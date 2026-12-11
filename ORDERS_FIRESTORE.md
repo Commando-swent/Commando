@@ -345,10 +345,11 @@ order status.
 - `replacementProposals/{key}`: the Commando's replacement for an unavailable item, with `name`
   (non-blank, at most 100 UTF-16 code units, `MAX_REPLACEMENT_NAME_LENGTH`), `unitPriceCents`
   (>= 0), `response: "PENDING"` and a server `proposedAt`. The trip owner writes it while the
-  order is `ACCEPTED`, together with `productPhotos/REPLACEMENT_{key}`, and only if the item is
-  not `SKIP` (no saved preference means "Ask me"). The app sends both in one transaction that reads
-  the order first, so a send made offline fails instead of being queued and replayed later. There
-  is one proposal per item; nobody deletes it.
+  order is `ACCEPTED`, together with `productPhotos/REPLACEMENT_{key}` and the requester's
+  `orderEvents/{orderId}_REPLACEMENT_PROPOSED_{key}` (#656, see NOTIFICATIONS.md), and only if the
+  item is not `SKIP` (no saved preference means "Ask me"). The app sends all three in one
+  transaction that reads the order first, so a send made offline fails instead of being queued and
+  replayed later. There is one proposal per item; nobody deletes it.
 - Only the requester answers a proposal: `response` becomes `ACCEPTED` or `DECLINED` with a server
   `respondedAt`, once, while the order is `ACCEPTED` and before `proposedAt` plus 5 minutes
   (`REPLACEMENT_ANSWER_WINDOW_MINUTES`, mirrored in the rules). The first answer wins. `EXPIRED` is

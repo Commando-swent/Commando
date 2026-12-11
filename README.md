@@ -256,6 +256,33 @@ Run the command above with the class replaced by
 automatically includes it when `firebaseEmulatorHost` is provided. The test skips without that
 argument. This does not validate Google OAuth, physical location or deployed production rules.
 
+#### Stripe payment Android check
+
+`StripePaymentJourneyTest` pays an order through the production callables and webhook: the
+Commando accepts the requester's terms, the requester pays by card in Checkout, the signed
+`payment_intent.succeeded` event confirms the payment, then the handoff and receipt end in
+DELIVERED. Only Stripe's servers are replaced. In the Functions emulator of a `demo-*` project,
+`COMMANDO_EMULATOR_STRIPE=true` in `functions/.env.local` selects
+`functions/src/emulator-stripe-provider.js`, and the test plays Stripe's part
+(`EmulatorStripe.kt`): it completes the intent and signs the webhook event. Deployed functions
+never use the stand-in, so this test does not prove that the Stripe sandbox account works.
+The journey stops at DELIVERED; it does not validate a successful payout. The payout triggers
+remain enabled, but the stand-in does not implement charges or transfers, so an attempted
+emulator payout can fail and retry without contacting Stripe.
+
+Write the two emulator-only files as CI does, then add `functions` to the emulators and pass the
+webhook secret:
+
+```bash
+npm --prefix functions ci
+printf '%s\n' COMMANDO_EMULATOR_STRIPE=true STRIPE_TEST_PUBLISHABLE_KEY=pk_test_emulator > functions/.env.local
+printf '%s\n' STRIPE_TEST_SECRET_KEY=sk_test_emulator_fixture STRIPE_WEBHOOK_SECRET=whsec_emulator_fixture > functions/.secret.local
+firebase emulators:exec --project demo-commando --only auth,firestore,functions \
+  './gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.commando.app.ui.navigation.StripePaymentJourneyTest -Pandroid.testInstrumentationRunnerArguments.firebaseEmulatorHost=10.0.2.2 -Pandroid.testInstrumentationRunnerArguments.stripeWebhookSecret=whsec_emulator_fixture'
+```
+
+The test skips without `stripeWebhookSecret`.
+
 The instrumentation configuration excludes legacy `protobuf-lite` from Espresso-contrib, which
 otherwise shadows Firestore's runtime ([Android Test issue #999](https://github.com/android/android-test/issues/999)).
 

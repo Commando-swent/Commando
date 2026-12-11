@@ -137,6 +137,25 @@ class CheckoutViewModelTest {
   }
 
   @Test
+  fun expiredOrderCannotStartAnotherProviderAttempt() = runTest {
+    now = { Instant.EPOCH }
+    val expired =
+        order.copy(
+            status = OrderStatus.CANCELLED,
+            paymentDueAt = Instant.EPOCH,
+            expiredUnpaid = true,
+        )
+    val provider = SandboxPayments(payments(stored = expired))
+    val vm = viewModel(provider, expired)
+    runCurrent()
+    assertTrue(vm.content().order.expiredUnpaid)
+    assertFalse(vm.content().canPay)
+    vm.pay()
+    runCurrent()
+    assertTrue(provider.attempts.isEmpty())
+  }
+
+  @Test
   fun idleCheckoutPublishesCutoffAndOverdueRefreshDoesNotStartProvider() = runTest {
     now = { Instant.EPOCH.plusMillis(testScheduler.currentTime) }
     val stored = order.copy(paymentDueAt = Instant.EPOCH.plusMillis(100))

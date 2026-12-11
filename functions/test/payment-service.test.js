@@ -137,6 +137,18 @@ async function signIn() {
   return response.json();
 }
 
+async function verifiedSignIn(user) {
+  const email = randomUUID() + "@epfl.ch";
+  const password = randomUUID();
+  await getAuth(app).updateUser(user.localId, { email, password, emailVerified: true });
+  const response = await fetch(`http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=local`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password, returnSecureToken: true }),
+  });
+  assert.equal(response.status, 200);
+  return response.json();
+}
+
 function clientRead(path, token) {
   return fetch(`http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${project}/databases/(default)/documents/${path}`, {
     headers: { Authorization: "Bearer " + token },
@@ -163,14 +175,7 @@ test("checkout options hide payment methods disabled by Stripe", async () => {
 test("a Stripe-only order refuses a simulated payment written by its verified requester", async () => {
   const f = await fixture();
   await f.order.update({ paymentProvider: "stripe" });
-  const auth = getAuth(app);
-  const email = randomUUID() + "@epfl.ch";
-  const password = randomUUID();
-  await auth.updateUser(f.requester.localId, { email, password, emailVerified: true });
-  const user = await fetch(`http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=local`, {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, password, returnSecureToken: true }),
-  }).then((response) => response.json());
+  const user = await verifiedSignIn(f.requester);
   assert.ok(user.idToken);
   const write = () => fetch(`http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${project}/databases/(default)/documents/payments?documentId=${f.orderId}`, {
     method: "POST", headers: { Authorization: "Bearer " + user.idToken, "Content-Type": "application/json" },
@@ -1101,6 +1106,112 @@ test("unpaid expiry checks time and ownership and releases both trip counters on
   assert.equal(event.recipientId, f.requester.localId);
   assert.equal(event.type, "ORDER_EXPIRED");
   assert.equal((await db.doc(`reliabilitySummaries/${f.owner}`).get()).exists, false);
+});
+
+// #670: focused invariants beyond the original single-order expiry scenario.
+for (const offset of [-1, 0, 1]) {
+  test(`unpaid expiry at deadline offset ${offset}ms uses the trusted clock`, async () => {
+    const f = await fixture();
+    const deadline = Timestamp.fromMillis(1_800_000);
+    await f.order.update({ paymentDueAt: deadline });
+    const before = (await db.getAll(f.order, f.trip)).map((doc) => doc.data());
+    const expire = () => expireUnpaidOrder(db, f.owner, f.orderId, () => deadline.toMillis() + offset);
+    if (offset < 0) {
+      await assert.rejects(expire(), { code: "failed-precondition" });
+      assert.deepEqual((await db.getAll(f.order, f.trip)).map((doc) => doc.data()), before);
+    } else {
+      await expire();
+      const saved = (await f.order.get()).data();
+      assert.equal(saved.status, "CANCELLED");
+      assert.equal(saved.expiredUnpaid, true);
+      assert.deepEqual(saved.paymentDueAt, deadline);
+    }
+  });
+}
+
+test("unpaid expiry and replay preserve an existing Commando reliability summary without writing it", async () => {
+  const f = await fixture();
+  const summary = db.doc(`reliabilitySummaries/${f.owner}`);
+  await summary.set({ completedCount: 7, lateCancellationCount: 2 });
+  await f.order.update({ paymentDueAt: Timestamp.fromMillis(f.now()) });
+  const before = await summary.get();
+  await expireUnpaidOrder(db, f.owner, f.orderId, f.now);
+  await expireUnpaidOrder(db, f.owner, f.orderId, f.now);
+  const after = await summary.get();
+  assert.deepEqual(after.data(), before.data());
+  assert.ok(after.updateTime.isEqual(before.updateTime));
+});
+
+for (const mode of ["sequential", "concurrent"]) {
+  test(`unpaid expiry ${mode} retries release only the target reservation on a multi-order trip`, async () => {
+    const f = await fixture();
+    const otherAccepted = db.collection("orders").doc();
+    const otherPending = db.collection("orders").doc();
+    const stored = (await f.order.get()).data();
+    const siblingRequester = randomUUID();
+    const pending = { ...stored, requesterId: randomUUID(), status: "PENDING" };
+    delete pending.agreedTerms;
+    const siblings = [
+      { ...stored, requesterId: siblingRequester,
+        agreedTerms: { ...stored.agreedTerms, proposerId: siblingRequester } },
+      pending,
+    ];
+    await Promise.all([
+      f.order.update({ paymentDueAt: Timestamp.fromMillis(f.now()) }),
+      f.trip.update({ capacity: 3, openOrderCount: 3, acceptedOrderCount: 2 }),
+      otherAccepted.set(siblings[0]), otherPending.set(siblings[1]),
+    ]);
+    const expire = () => expireUnpaidOrder(db, f.owner, f.orderId, f.now);
+    if (mode === "concurrent") {
+      await Promise.all([expire(), expire(), expire()]);
+    } else {
+      await expire();
+      await expire();
+      await expire();
+    }
+    const trip = (await f.trip.get()).data();
+    assert.equal(trip.openOrderCount, 2);
+    assert.equal(trip.acceptedOrderCount, 1);
+    assert.deepEqual((await db.getAll(otherAccepted, otherPending)).map((doc) => doc.data()), siblings);
+    const events = await db.collection("orderEvents").where("orderId", "==", f.orderId).get();
+    assert.equal(events.size, 1);
+    assert.equal(events.docs[0].id, `${f.orderId}_ORDER_EXPIRED`);
+    assert.equal(events.docs[0].data().recipientId, f.requester.localId);
+    const beforeReplay = events.docs[0];
+    await expire();
+    const afterReplay = await beforeReplay.ref.get();
+    assert.ok(afterReplay.updateTime.isEqual(beforeReplay.updateTime));
+    assert.deepEqual((await f.trip.get()).data(), trip);
+  });
+}
+
+test("both verified participants read the same terminal state after the expiry callable", async () => {
+  assert.match(functionsHost, /^(127\.0\.0\.1|localhost):\d+$/);
+  const f = await fixture();
+  const [owner, requesterAccount] = await Promise.all([
+    signIn().then(verifiedSignIn), verifiedSignIn(f.requester),
+  ]);
+  await Promise.all([
+    f.trip.update({ ownerId: owner.localId }),
+    f.order.update({ paymentDueAt: Timestamp.fromMillis(f.now()), "agreedTerms.acceptedBy": owner.localId }),
+  ]);
+  const read = async (token) => {
+    const response = await clientRead(`orders/${f.orderId}`, token);
+    assert.equal(response.status, 200);
+    return (await response.json()).fields;
+  };
+  const tokens = [owner.idToken, requesterAccount.idToken];
+  for (const token of tokens) assert.equal((await read(token)).status.stringValue, "ACCEPTED");
+  const expired = await fetch(`http://${functionsHost}/${project}/europe-west6/expireUnpaidOrder`, {
+    method: "POST",
+    headers: { Authorization: "Bearer " + owner.idToken, "Content-Type": "application/json" },
+    body: JSON.stringify({ data: { orderId: f.orderId } }),
+  });
+  assert.equal(expired.status, 200);
+  const [commando, requester] = await Promise.all(tokens.map(read));
+  assert.deepEqual(commando, requester);
+  assert.equal(requester.status.stringValue, "CANCELLED");
+  assert.equal(requester.expiredUnpaid.booleanValue, true);
 });
 
 test("deadline prevents reservation during beneficiary verification and suppresses a delayed secret", async () => {

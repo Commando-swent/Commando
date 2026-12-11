@@ -1,21 +1,25 @@
 package com.commando.app.ui.orders
 
-// AI assistance: Claude Code; offline copy and pending ticks (#621).
+// AI assistance: Claude Code; offline copy and pending ticks (#621); proposal answers (#655).
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.commando.app.data.cache.SessionCache
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderRepository
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.ShoppingChecklistRepository
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.orders.ShoppingChecklistRepository
+import com.commando.app.model.ReplacementStatus
 import com.commando.app.model.ShoppingChecklist
 import com.commando.app.model.ShoppingChecklistItem
+import com.commando.app.model.ShoppingChecklistProposal
+import com.commando.app.model.answerDeadline
 import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -65,6 +69,11 @@ sealed class ShoppingChecklistUiState {
  * pending change with its operation ID, sent once back online if its item is unchanged; otherwise
  * the server wins. [cache] belongs to one account, so another account never sees or sends these
  * changes.
+ *
+ * While the screen shows it, between [followProposals] and [stopFollowingProposals], the list is
+ * reloaded every [proposalRefreshMillis] as long as a proposal waits for the requester (#655), so
+ * an answer or an expiry shows there. An expiry is only final once a read started at or after the
+ * deadline, by [now], confirms it: an answer may land between an earlier read and the deadline.
  */
 class ShoppingChecklistViewModel(
     private val orderRepository: OrderRepository,
@@ -72,17 +81,24 @@ class ShoppingChecklistViewModel(
     private val tripId: String,
     private val cache: SessionCache? = null,
     private val online: StateFlow<Boolean>? = null,
+    private val proposalRefreshMillis: Long = PROPOSAL_REFRESH_MILLIS,
+    private val now: () -> Instant = Instant::now,
 ) : ViewModel() {
   private val mutableState =
       MutableStateFlow<ShoppingChecklistUiState>(ShoppingChecklistUiState.Loading)
   /** Current state of the checklist, read by the screen. */
   val uiState: StateFlow<ShoppingChecklistUiState> = mutableState.asStateFlow()
   private var loadJob: Job? = null
+  private var following: Job? = null
   private var latestLoad = 0
   private val pendingSaves = mutableSetOf<Job>()
   private val savingItems = mutableSetOf<String>()
+  /** Counts the saves started, so a quiet reload that read the list before one is dropped. */
+  private var savesStarted = 0
   /** A save that failed while a reload was in progress, shown once the list is back. */
   private var unreportedSaveError: OrderError? = null
+  /** When the read of the shown server list started, to know if it saw an expiry as final. */
+  private var shownReadStartedAt: Instant? = null
   private val copyKey = checklistCopyKey(tripId)
   private val pendingKey = checklistPendingKey(tripId)
 
@@ -96,44 +112,116 @@ class ShoppingChecklistViewModel(
   }
 
   /** Reloads orders and progress, e.g. on retry or when newly accepted orders may exist. */
-  fun refresh() {
+  fun refresh() = load(quiet = false)
+
+  /**
+   * Until [stopFollowingProposals], e.g. when the screen pauses, reloads the list every
+   * [proposalRefreshMillis] while a proposal waits for an answer. The list stays shown meanwhile. A
+   * reload is skipped offline, on a saved copy, and while a save, an offline change or another load
+   * is in progress. Calling it again restarts the wait instead of adding a second follower.
+   */
+  fun followProposals() {
+    following?.cancel()
+    following = viewModelScope.launch {
+      while (true) {
+        delay(proposalRefreshMillis)
+        if (shouldFollow()) load(quiet = true)
+      }
+    }
+  }
+
+  /** Stops the reloads started by [followProposals]. */
+  fun stopFollowingProposals() {
+    following?.cancel()
+    following = null
+  }
+
+  /** Whether a quiet reload may run now: a proposal waits and nothing else touches the list. */
+  private fun shouldFollow(): Boolean {
+    val content = mutableState.value as? ShoppingChecklistUiState.Content ?: return false
+    val readAt = shownReadStartedAt
+    return content.items.any { item -> item.proposals.any { it.mayStillChange(readAt) } } &&
+        content.confirmedAt == null &&
+        online?.value != false &&
+        savingItems.isEmpty() &&
+        pending().isEmpty() &&
+        loadJob?.isActive != true
+  }
+
+  /** Reads the list again; a [quiet] load keeps the current list shown until it is replaced. */
+  private fun load(quiet: Boolean) {
     val previous = loadJob?.also { it.cancel() }
     val load = ++latestLoad
     if (online?.value == false) {
-      mutableState.value = savedCopy()
-      // A cancelled load may still put a failed change back to pending: show it once it ends.
-      previous?.let {
-        viewModelScope.launch {
-          it.join()
-          if (load == latestLoad) mutableState.value = savedCopy()
-        }
-      }
+      showSavedCopy(previous, load)
       return
     }
-    mutableState.value = ShoppingChecklistUiState.Loading
+    if (!quiet) mutableState.value = ShoppingChecklistUiState.Loading
     val saves = pendingSaves.toList()
+    val savesBefore = savesStarted
     loadJob = viewModelScope.launch {
       // Reading before a pending save commits would show the item with its old state; an old
       // load may still be sending a pending change.
       previous?.join()
       saves.joinAll()
-      var state = fetch()
+      val readStartedAt = now()
+      val state = fetch()
       if (load != latestLoad) return@launch
-      if (state is ShoppingChecklistUiState.Error && state.error == OrderError.NetworkError) {
-        state = savedCopy(orElse = state)
-      } else if (
-          state is ShoppingChecklistUiState.Content || state is ShoppingChecklistUiState.Empty
-      ) {
-        val fresh = state as? ShoppingChecklistUiState.Content
-        state = sendPending(ShoppingChecklist(fresh?.items.orEmpty(), fresh?.totalAmountCents ?: 0))
-        ensureActive()
-      }
-      mutableState.value =
-          (state as? ShoppingChecklistUiState.Content)?.let {
-            it.copy(saveError = it.saveError ?: unreportedSaveError)
-          } ?: state
-      unreportedSaveError = null
+      // A tick saved after this read would be shown undone; the next quiet reload catches up. A
+      // failed quiet read keeps the list shown; an empty one means the last order left.
+      if (quiet && (savesStarted != savesBefore || state.isFailedRead())) return@launch
+      if (state is ShoppingChecklistUiState.Content) shownReadStartedAt = readStartedAt
+      publish(withPendingSent(state))
     }
+  }
+
+  /**
+   * Whether a reload may still change this proposal: it waits for an answer, or it shows as expired
+   * but the list was read before its deadline, so an answer given in time may not be shown yet.
+   */
+  private fun ShoppingChecklistProposal.mayStillChange(readAt: Instant?) =
+      status == ReplacementStatus.PENDING ||
+          (status == ReplacementStatus.EXPIRED &&
+              (readAt == null || readAt.isBefore(proposal.answerDeadline)))
+
+  private fun ShoppingChecklistUiState.isFailedRead() =
+      this !is ShoppingChecklistUiState.Content && this !is ShoppingChecklistUiState.Empty
+
+  /** Shows the saved copy offline, and again once [previous], an older load, has ended. */
+  private fun showSavedCopy(previous: Job?, load: Int) {
+    mutableState.value = savedCopy()
+    // A cancelled load may still put a failed change back to pending: show it once it ends.
+    previous?.let {
+      viewModelScope.launch {
+        it.join()
+        if (load == latestLoad) mutableState.value = savedCopy()
+      }
+    }
+  }
+
+  /**
+   * Completes a read [state]: a lost connection shows the saved copy, and a list read from the
+   * server first receives the pending offline changes.
+   */
+  private suspend fun withPendingSent(state: ShoppingChecklistUiState): ShoppingChecklistUiState =
+      when {
+        state is ShoppingChecklistUiState.Error && state.error == OrderError.NetworkError ->
+            savedCopy(orElse = state)
+        state is ShoppingChecklistUiState.Content || state is ShoppingChecklistUiState.Empty -> {
+          val fresh = state as? ShoppingChecklistUiState.Content
+          sendPending(ShoppingChecklist(fresh?.items.orEmpty(), fresh?.totalAmountCents ?: 0))
+              .also { currentCoroutineContext().ensureActive() }
+        }
+        else -> state
+      }
+
+  /** Shows [state] with a save error that failed while it was read. */
+  private fun publish(state: ShoppingChecklistUiState) {
+    mutableState.value =
+        (state as? ShoppingChecklistUiState.Content)?.let {
+          it.copy(saveError = it.saveError ?: unreportedSaveError)
+        } ?: state
+    unreportedSaveError = null
   }
 
   /**
@@ -142,6 +230,8 @@ class ShoppingChecklistViewModel(
    * save reloads the list, so a retry sends the server's current versions.
    */
   fun setPurchased(item: ShoppingChecklistItem, purchased: Boolean) {
+    // A row with only proposed replacements has nothing to buy.
+    if (item.lines.isEmpty()) return
     val shown = mutableState.value as? ShoppingChecklistUiState.Content ?: return
     // Offline, or while earlier changes wait, the change is kept to be sent once back online.
     if (online?.value == false || item.key in shown.syncing) {
@@ -149,10 +239,11 @@ class ShoppingChecklistViewModel(
       return
     }
     if (!savingItems.add(item.key)) return
+    savesStarted++
     val operationId = UUID.randomUUID().toString()
     val save = viewModelScope.launch {
       val result = checklistRepository.setPurchased(tripId, item, purchased, operationId)
-      if (result == OrderResult.Error(OrderError.NetworkError)) {
+      if (result == RepositoryResult.Error(OrderError.NetworkError)) {
         // Kept with its ID: a save that landed is skipped by the next load as already on the
         // server; one that commits only after that load read the list replays its receipt.
         keepPending(item, purchased, operationId)
@@ -161,17 +252,17 @@ class ShoppingChecklistViewModel(
       // While a refresh is loading, it waits for this save, reads its result and shows its error.
       val content = mutableState.value as? ShoppingChecklistUiState.Content
       if (content == null) {
-        if (result is OrderResult.Error) unreportedSaveError = result.error
+        if (result is RepositoryResult.Error) unreportedSaveError = result.error
         return@launch
       }
       when (result) {
-        is OrderResult.Error -> {
+        is RepositoryResult.Error -> {
           // A refused save (e.g. stale versions, a line no longer eligible) would fail the same
           // way on retry, so the list is read again and shown with this error.
           unreportedSaveError = result.error
           refresh()
         }
-        is OrderResult.Success ->
+        is RepositoryResult.Success ->
             mutableState.value = applySaved(content, item.withPurchased(purchased, result.data))
       }
     }
@@ -238,7 +329,9 @@ class ShoppingChecklistViewModel(
       setPending(pending() - key)
       // Already on the server, e.g. a save that landed after a timeout.
       if (current?.purchased == tick.purchased) continue
-      if (current != tick.base) {
+      // Only what the save sends counts: a proposal or a skip on another line of the row (e.g. a
+      // proposal that expired meanwhile) does not change this tick.
+      if (current == null || current.tickData() != tick.base.tickData()) {
         overridden += key
         continue
       }
@@ -248,13 +341,13 @@ class ShoppingChecklistViewModel(
             checklistRepository.setPurchased(tripId, current, tick.purchased, tick.operationId)
           }
       when {
-        result is OrderResult.Success -> items = items.map {
+        result is RepositoryResult.Success -> items = items.map {
               if (it.key == key) it.withPurchased(tick.purchased, result.data) else it
             }
         // Back to pending, unless a newer change was made meanwhile.
-        result == OrderResult.Error(OrderError.NetworkError) && key !in pending() ->
+        result == RepositoryResult.Error(OrderError.NetworkError) && key !in pending() ->
             setPending(pending() + (key to tick))
-        result is OrderResult.Error -> error = result.error
+        result is RepositoryResult.Error -> error = result.error
       }
     }
     currentCoroutineContext().ensureActive()
@@ -309,13 +402,13 @@ class ShoppingChecklistViewModel(
       try {
         val orders =
             when (val result = orderRepository.getOrdersForTrip(tripId)) {
-              is OrderResult.Error -> return ShoppingChecklistUiState.Error(result.error)
-              is OrderResult.Success -> result.data
+              is RepositoryResult.Error -> return ShoppingChecklistUiState.Error(result.error)
+              is RepositoryResult.Success -> result.data
             }
         val checklist =
             when (val result = checklistRepository.getChecklist(tripId, orders)) {
-              is OrderResult.Error -> return ShoppingChecklistUiState.Error(result.error)
-              is OrderResult.Success -> result.data
+              is RepositoryResult.Error -> return ShoppingChecklistUiState.Error(result.error)
+              is RepositoryResult.Success -> result.data
             }
         if (checklist.items.isEmpty()) ShoppingChecklistUiState.Empty
         else ShoppingChecklistUiState.Content(checklist.items, checklist.totalAmountCents)
@@ -333,11 +426,25 @@ internal data class PendingTick(
     val operationId: String,
 )
 
+/** How often an open checklist reloads while a proposal waits for the requester's answer. */
+internal const val PROPOSAL_REFRESH_MILLIS = 15_000L
+
 internal fun checklistCopyKey(tripId: String) =
     SessionCache.key<ShoppingChecklist>("shopping-checklist/$tripId")
 
 internal fun checklistPendingKey(tripId: String) =
     SessionCache.key<Map<String, PendingTick>>("shopping-checklist-pending/$tripId")
+
+/**
+ * The row as a tick saves it: its lines, quantities and versions, without the lines it does not buy
+ * nor the save times, which a save of this app leaves unknown until the next read.
+ */
+private fun ShoppingChecklistItem.tickData() =
+    copy(
+        proposals = emptyList(),
+        skipped = emptyList(),
+        lines = lines.map { it.copy(updatedAt = null) },
+    )
 
 /** This row with every line [purchased], and the [versions] the server returned, if any. */
 private fun ShoppingChecklistItem.withPurchased(

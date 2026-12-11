@@ -15,8 +15,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.commando.app.R
-import com.commando.app.data.repository.RatingError
-import com.commando.app.data.repository.RatingResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.ratings.RatingError
+import com.commando.app.data.repository.ratings.RatingResult
 import com.commando.app.model.ReliabilitySummary
 import java.text.NumberFormat
 
@@ -42,7 +43,7 @@ internal fun TripReliabilitySummary(
     modifier: Modifier = Modifier,
 ) {
   val colors = MaterialTheme.colorScheme
-  val summary = (state as? RatingResult.Success<ReliabilitySummary>)?.data
+  val summary = (state as? RepositoryResult.Success<ReliabilitySummary>)?.data
   val headingStyle = MaterialTheme.typography.bodySmall.copy(fontSize = HEADING_FONT_SIZE)
   val percentage = summary?.percentage
   val locale = LocalConfiguration.current.locales[0]
@@ -106,7 +107,7 @@ internal fun TripReliabilitySummary(
         )
       }
     }
-    if (state is RatingResult.Error && state.error != RatingError.NotAuthenticated) {
+    if (state is RepositoryResult.Error && state.error != RatingError.NotAuthenticated) {
       TextButton(onClick = onRetry, modifier = Modifier.testTag(TripReliabilityTestTags.RETRY)) {
         Text(stringResource(R.string.trips_retry))
       }

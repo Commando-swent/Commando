@@ -31,7 +31,7 @@ transport where available.
 
 1. Sign in as a test account A, save a trip search, and load data that Firestore caches.
 2. Select the appropriate transport with `adb shell bmgr transport <transport>` and
-   trigger backup with `adb shell bmgr backupnow com.android.sample`.
+   trigger backup with `adb shell bmgr backupnow com.commando.app`.
 3. Reinstall the same APK and allow the transport to restore it. Check that the app
    presents the signed-out screen and that no private content is available offline.
 4. Sign in as a different test account B. Check that account A's search and private

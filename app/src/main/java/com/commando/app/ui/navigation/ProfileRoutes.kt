@@ -24,15 +24,18 @@ import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
-import com.commando.app.data.repository.FirebasePayoutOnboardingRepository
-import com.commando.app.data.repository.NotificationRepository
-import com.commando.app.data.repository.RatingRepository
+import com.commando.app.data.repository.notifications.NotificationRepository
+import com.commando.app.data.repository.payments.FirebaseEarningsRepository
+import com.commando.app.data.repository.payments.FirebasePayoutOnboardingRepository
+import com.commando.app.data.repository.ratings.RatingRepository
 import com.commando.app.model.authentication.AuthException
 import com.commando.app.ui.notifications.NotificationInboxScreen
 import com.commando.app.ui.notifications.NotificationPreferencesScreen
 import com.commando.app.ui.notifications.NotificationsViewModel
 import com.commando.app.ui.orders.SessionOrderViewModel
 import com.commando.app.ui.profile.AppLanguage
+import com.commando.app.ui.profile.EarningsScreen
+import com.commando.app.ui.profile.EarningsViewModel
 import com.commando.app.ui.profile.EditProfileScreen
 import com.commando.app.ui.profile.MyReviewsScreen
 import com.commando.app.ui.profile.MyReviewsViewModel
@@ -106,6 +109,10 @@ internal fun NavGraphBuilder.profileRoutes(
         onNotificationPreferences = {
           navController.openScreen(CommandoScreens.NotificationPreferences)
         },
+        onEarnings =
+            if (isCommandoMode()) {
+              { navController.openScreen(CommandoScreens.Earnings) }
+            } else null,
         onPayouts =
             if (isCommandoMode()) {
               { navController.openScreen(CommandoScreens.PayoutOnboarding) }
@@ -135,6 +142,24 @@ internal fun NavGraphBuilder.profileRoutes(
   composable(route = CommandoScreens.UsualDeliveryLocation.name) {
     val state by usualLocation.uiState.collectAsState()
     UsualDeliveryLocationScreen(state, usualLocation::select) { navController.popBackStack() }
+  }
+  composable(route = CommandoScreens.Earnings.name) { entry ->
+    val model: EarningsViewModel =
+        viewModel(viewModelStoreOwner = entry, key = userId) {
+          EarningsViewModel(FirebaseEarningsRepository(userId))
+        }
+    val state by model.uiState.collectAsState()
+    RefreshOnResume(model, model::refresh)
+    EarningsScreen(
+        state,
+        { navController.popBackStack() },
+        model::refresh,
+        { orderId ->
+          navController.navigate(CommandoScreens.orderDetailsRoute(orderId)) {
+            launchSingleTop = true
+          }
+        },
+    )
   }
   composable(route = CommandoScreens.PayoutOnboarding.name) { entry ->
     val model: PayoutOnboardingViewModel =

@@ -1,12 +1,17 @@
 package com.commando.app.emulator.firestore.security
 
-// AI assistance: Claude Code.
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.SubstitutionRepositoryFirestore
-import com.commando.app.data.repository.documentKey
+// AI assistance: Claude Code; interrupted proposal and confirmed skips (#655), proposal events
+// (#656).
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.notifications.NotificationRepositoryFirestore
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.SubstitutionRepositoryFirestore
+import com.commando.app.data.repository.orders.documentKey
+import com.commando.app.data.repository.parseEmulatorHostAndPort
+import com.commando.app.emulator.auth.FirebaseAuthEmulator
 import com.commando.app.model.MAX_PRODUCT_PHOTO_BYTES
 import com.commando.app.model.MAX_REPLACEMENT_NAME_LENGTH
+import com.commando.app.model.NotificationEventType
 import com.commando.app.model.OrderStatus
 import com.commando.app.model.REPLACEMENT_ANSWER_WINDOW_MINUTES
 import com.commando.app.model.ReplacementStatus
@@ -20,10 +25,14 @@ import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -42,7 +51,7 @@ class SubstitutionSecurityRulesEmulatorTest {
   private val milk = "milk"
   private val bread = "bread/rye"
   private val photo = ByteArray(16) { it.toByte() }
-  private val ok = OrderResult.Success(Unit)
+  private val ok = RepositoryResult.Success(Unit)
 
   private class Setup(
       val owner: EmulatorClient,
@@ -94,18 +103,43 @@ class SubstitutionSecurityRulesEmulatorTest {
           "proposedAt" to FieldValue.serverTimestamp(),
       ) + changes
 
-  /** [client]'s direct batch of milk's replacement photo and [proposal] at [key]. */
+  /**
+   * [client]'s direct batch of milk's replacement photo and [proposal] at [key], with milk's
+   * requester event unless [withEvent] is false.
+   */
   private fun Setup.proposalBatch(
       client: EmulatorClient,
       proposal: Map<String, Any?> = proposalFields(),
       key: String = documentKey(milk),
+      withEvent: Boolean = true,
   ) =
       client.firestore
           .batch()
           .set(ref(client, "productPhotos", "REPLACEMENT_${documentKey(milk)}"), photoFields())
           .set(ref(client, "replacementProposals", key), proposal)
+          .apply { if (withEvent) set(eventRef(client), eventFields()) }
 
-  private fun denied(error: OrderError) = OrderResult.Error(error)
+  /** The requester's notification inbox, read through the production repository. */
+  private suspend fun Setup.requesterInbox() =
+      NotificationRepositoryFirestore({ requester.auth.currentUser?.uid }, requester.firestore)
+          .getNotifications()
+
+  /** [client]'s reference to the REPLACEMENT_PROPOSED event of the item at [key]. */
+  private fun Setup.eventRef(client: EmulatorClient, key: String = documentKey(milk)) =
+      client.firestore
+          .collection("orderEvents")
+          .document(NotificationEventType.REPLACEMENT_PROPOSED.itemEventId(orderId, key))
+
+  /** Valid fields of a REPLACEMENT_PROPOSED event for the requester, with [changes] applied. */
+  private fun Setup.eventFields(vararg changes: Pair<String, Any?>) =
+      mapOf(
+          "orderId" to orderId,
+          "recipientId" to requester.auth.currentUser!!.uid,
+          "type" to "REPLACEMENT_PROPOSED",
+          "occurredAt" to FieldValue.serverTimestamp(),
+      ) + changes
+
+  private fun denied(error: OrderError) = RepositoryResult.Error(error)
 
   private suspend fun withOrder(
       status: OrderStatus,
@@ -114,32 +148,42 @@ class SubstitutionSecurityRulesEmulatorTest {
     withClients("owner" to true, "requester" to true, "outsider" to true, "signedOut" to false) {
         (owner, requester, outsider, signedOut) ->
       val id = owner.app.name
-      createDocumentAsOwner(
-          "trips",
-          id,
-          mapOf("ownerId" to owner.auth.currentUser!!.uid, "status" to "PUBLISHED"),
-      )
-      createDocumentAsOwner(
-          "orders",
-          id,
-          mapOf(
-              "tripId" to id,
-              "requesterId" to requester.auth.currentUser!!.uid,
-              "status" to status.name,
-              "items" to
-                  listOf(milk, bread).map {
-                    mapOf(
-                        "productId" to it,
-                        "name" to it,
-                        "unitPriceCents" to 100,
-                        "quantity" to 1,
-                    )
-                  },
-              "totalCents" to 200,
-          ),
-      )
+      seedOrder(owner, requester, id, status)
       test(Setup(owner, requester, outsider, signedOut, id))
     }
+  }
+
+  /** Seeds trip and order [id] of [owner] for [requester], with milk and bread at [status]. */
+  private fun seedOrder(
+      owner: EmulatorClient,
+      requester: EmulatorClient,
+      id: String,
+      status: OrderStatus,
+  ) {
+    createDocumentAsOwner(
+        "trips",
+        id,
+        mapOf("ownerId" to owner.auth.currentUser!!.uid, "status" to "PUBLISHED"),
+    )
+    createDocumentAsOwner(
+        "orders",
+        id,
+        mapOf(
+            "tripId" to id,
+            "requesterId" to requester.auth.currentUser!!.uid,
+            "status" to status.name,
+            "items" to
+                listOf(milk, bread).map {
+                  mapOf(
+                      "productId" to it,
+                      "name" to it,
+                      "unitPriceCents" to 100,
+                      "quantity" to 1,
+                  )
+                },
+            "totalCents" to 200,
+        ),
+    )
   }
 
   /** Seeds milk's PENDING proposal as the emulator owner, [age] old, with [changes] applied. */
@@ -185,7 +229,7 @@ class SubstitutionSecurityRulesEmulatorTest {
   fun requesterPreferenceIsReadByBothParticipants() = runTest {
     withOrder(OrderStatus.PENDING) { s ->
       assertEquals(
-          OrderResult.Success(emptyMap<String, SubstitutionPreference>()),
+          RepositoryResult.Success(emptyMap<String, SubstitutionPreference>()),
           repo(s.requester).getPreferences(s.orderId),
       )
       assertEquals(
@@ -193,7 +237,7 @@ class SubstitutionSecurityRulesEmulatorTest {
           repo(s.requester).setPreference(s.orderId, milk, SubstitutionPreference.SKIP),
       )
       for (reader in listOf(s.requester, s.owner)) {
-        val saved = (repo(reader).getPreferences(s.orderId) as OrderResult.Success).data
+        val saved = (repo(reader).getPreferences(s.orderId) as RepositoryResult.Success).data
         assertEquals(mapOf(milk to SubstitutionPreference.SKIP), saved)
       }
       // The slash in the product ID is hashed into a valid document key.
@@ -203,7 +247,7 @@ class SubstitutionSecurityRulesEmulatorTest {
       )
       assertEquals(
           mapOf(milk to SubstitutionPreference.SKIP, bread to SubstitutionPreference.ASK_ME),
-          (repo(s.owner).getPreferences(s.orderId) as OrderResult.Success).data,
+          (repo(s.owner).getPreferences(s.orderId) as RepositoryResult.Success).data,
       )
     }
   }
@@ -223,7 +267,7 @@ class SubstitutionSecurityRulesEmulatorTest {
           mapOf("productId" to 7, "preference" to "SKIP"),
       )
       assertEquals(
-          OrderResult.Success(mapOf(milk to SubstitutionPreference.SKIP)),
+          RepositoryResult.Success(mapOf(milk to SubstitutionPreference.SKIP)),
           repo(s.requester).getPreferences(s.orderId),
       )
     }
@@ -338,7 +382,10 @@ class SubstitutionSecurityRulesEmulatorTest {
   @Test
   fun referencePhotoIsSharedWithTheCommandoButNotWithOthers() = runTest {
     withOrder(OrderStatus.PENDING) { s ->
-      assertEquals(OrderResult.Success(null), repo(s.requester).loadReferencePhoto(s.orderId, milk))
+      assertEquals(
+          RepositoryResult.Success(null),
+          repo(s.requester).loadReferencePhoto(s.orderId, milk),
+      )
       assertEquals(ok, repo(s.requester).saveReferencePhoto(s.orderId, milk, photo))
       assertEquals(
           denied(OrderError.PermissionDenied),
@@ -352,7 +399,7 @@ class SubstitutionSecurityRulesEmulatorTest {
       updateDocumentAsOwner("orders/${s.orderId}", mapOf("status" to "ACCEPTED"))
       for (reader in listOf(s.requester, s.owner)) {
         val loaded = repo(reader).loadReferencePhoto(s.orderId, milk)
-        assertArrayEquals(photo, (loaded as OrderResult.Success).data)
+        assertArrayEquals(photo, (loaded as RepositoryResult.Success).data)
       }
       assertEquals(
           denied(OrderError.PermissionDenied),
@@ -429,7 +476,7 @@ class SubstitutionSecurityRulesEmulatorTest {
       )
       updateDocumentAsOwner("orders/${s.orderId}", mapOf("status" to "ACCEPTED"))
       assertEquals(
-          OrderResult.Success(null),
+          RepositoryResult.Success(null),
           repo(s.requester).loadReplacementPhoto(s.orderId, milk),
       )
       assertEquals(ok, repo(s.owner).proposeReplacement(s.orderId, milk, "Oat milk", 250, photo))
@@ -447,8 +494,9 @@ class SubstitutionSecurityRulesEmulatorTest {
         assertEquals("PENDING", data["response"])
         assertNotNull(data["proposedAt"])
         val loaded = repo(reader).loadReplacementPhoto(s.orderId, milk)
-        assertArrayEquals(photo, (loaded as OrderResult.Success).data)
-        val replacements = (repo(reader).getReplacements(s.orderId) as OrderResult.Success).data
+        assertArrayEquals(photo, (loaded as RepositoryResult.Success).data)
+        val replacements =
+            (repo(reader).getReplacements(s.orderId) as RepositoryResult.Success).data
         assertEquals(setOf(milk), replacements.keys)
         assertEquals("Oat milk", replacements.getValue(milk).name)
         assertEquals(250, replacements.getValue(milk).unitPriceCents)
@@ -460,7 +508,7 @@ class SubstitutionSecurityRulesEmulatorTest {
           mapOf("productId" to bread, "name" to "Rye"),
       )
       val replacements = repo(s.requester).getReplacements(s.orderId)
-      assertEquals(setOf(milk), (replacements as OrderResult.Success).data.keys)
+      assertEquals(setOf(milk), (replacements as RepositoryResult.Success).data.keys)
       val listed =
           s.requester.firestore
               .collection("orders/${s.orderId}/replacementProposals")
@@ -541,7 +589,7 @@ class SubstitutionSecurityRulesEmulatorTest {
           repo(s.owner).proposeReplacement(s.orderId, milk, "Oat milk", 250, photo),
       )
       assertEquals(
-          OrderResult.Success(null),
+          RepositoryResult.Success(null),
           repo(s.requester).loadReplacementPhoto(s.orderId, milk),
       )
       val proposal =
@@ -549,6 +597,134 @@ class SubstitutionSecurityRulesEmulatorTest {
       assertFalse(proposal.exists())
       // No saved preference counts as "Ask me".
       assertEquals(ok, repo(s.owner).proposeReplacement(s.orderId, bread, "Rye", 300, photo))
+    }
+  }
+
+  // ---- Confirmed skips (#655) ----
+
+  private fun Setup.skipRef(client: EmulatorClient, productId: String = milk) =
+      ref(client, "skippedItems", documentKey(productId))
+
+  private fun skipFields(productId: String = milk) =
+      mapOf("productId" to productId, "skippedAt" to FieldValue.serverTimestamp())
+
+  @Test
+  fun commandoConfirmsASkipItItemOnceAndBothParticipantsReadIt() = runTest {
+    withOrder(OrderStatus.ACCEPTED) { s ->
+      s.seedSkipPreference(milk)
+      assertEquals(ok, repo(s.owner).skipItem(s.orderId, milk))
+      // A repeat, e.g. after a lost reply, finds the skip and changes nothing.
+      assertEquals(ok, repo(s.owner).skipItem(s.orderId, milk))
+      for (reader in listOf(s.requester, s.owner)) {
+        val data = s.skipRef(reader).get(Source.SERVER).await().data.orEmpty()
+        assertEquals(setOf("productId", "skippedAt"), data.keys)
+        assertEquals(milk, data["productId"])
+        assertEquals(
+            1,
+            reader.firestore
+                .collection("orders/${s.orderId}/skippedItems")
+                .get(Source.SERVER)
+                .await()
+                .size(),
+        )
+      }
+      for (client in listOf(s.outsider, s.signedOut)) {
+        assertPermissionDenied("outsider get") { s.skipRef(client).get(Source.SERVER).await() }
+      }
+      assertPermissionDenied("update") {
+        s.skipRef(s.owner).update("skippedAt", FieldValue.serverTimestamp()).await()
+      }
+      assertPermissionDenied("delete") { s.skipRef(s.owner).delete().await() }
+    }
+  }
+
+  @Test
+  fun onlyTheCommandoSkipsOnlyASkipItItemOfAnAcceptedUnsettledOrder() = runTest {
+    val deniedSkip = denied(OrderError.PermissionDenied)
+    withOrder(OrderStatus.ACCEPTED) { s ->
+      s.seedSkipPreference(milk)
+      // No saved preference means "Ask me": that item gets a proposal, not a skip.
+      assertEquals(deniedSkip, repo(s.owner).skipItem(s.orderId, bread))
+      assertEquals(deniedSkip, repo(s.requester).skipItem(s.orderId, milk))
+      assertEquals(deniedSkip, repo(s.outsider).skipItem(s.orderId, milk))
+      assertEquals(
+          denied(OrderError.NotAuthenticated),
+          repo(s.signedOut).skipItem(s.orderId, milk),
+      )
+      createDocumentAsOwner("orderSettlements", s.orderId, mapOf("status" to "CONFIRMED"))
+      assertEquals(deniedSkip, repo(s.owner).skipItem(s.orderId, milk))
+      assertFalse(s.skipRef(s.requester).get(Source.SERVER).await().exists())
+    }
+    withOrder(OrderStatus.PENDING) { s ->
+      s.seedSkipPreference(milk)
+      assertEquals(deniedSkip, repo(s.owner).skipItem(s.orderId, milk))
+      updateDocumentAsOwner("orders/${s.orderId}", mapOf("status" to "READY_FOR_HANDOFF"))
+      assertEquals(deniedSkip, repo(s.owner).skipItem(s.orderId, milk))
+    }
+  }
+
+  @Test
+  fun directSkipWritesWithWrongShapeAreDenied() = runTest {
+    withOrder(OrderStatus.ACCEPTED) { s ->
+      s.seedSkipPreference(milk)
+      assertPermissionDenied("wrong key") {
+        s.ref(s.owner, "skippedItems", "wrong").set(skipFields()).await()
+      }
+      assertPermissionDenied("extra field") {
+        s.skipRef(s.owner).set(skipFields() + ("extra" to 1)).await()
+      }
+      assertPermissionDenied("client skippedAt") {
+        s.skipRef(s.owner).set(skipFields() + ("skippedAt" to Timestamp(0, 0))).await()
+      }
+      assertPermissionDenied("product not in the order") {
+        s.ref(s.owner, "skippedItems", documentKey("pear")).set(skipFields("pear")).await()
+      }
+      s.skipRef(s.owner).set(skipFields()).await()
+    }
+  }
+
+  @Test
+  fun skipNeedsAVerifiedCampusAccount() = runTest {
+    withOrder(OrderStatus.ACCEPTED) { s ->
+      s.seedSkipPreference(milk)
+      assertCampusWriteRequiresEligibility(s.owner) { actor ->
+        s.skipRef(actor).set(skipFields()).await()
+      }
+    }
+  }
+
+  @Test
+  fun interruptedProposalIsNeverSentOnReconnect() = FirebaseAuthEmulator.runTest {
+    withClients("requester" to true) { (requester) ->
+      val endpoint =
+          checkNotNull(System.getenv("FIRESTORE_EMULATOR_HOST")).parseEmulatorHostAndPort()
+      ReceiptConnectionProxy(endpoint).use { connection ->
+        withClients("owner" to true, firestoreEndpointOverride = connection.address) { (owner) ->
+          val id = owner.app.name
+          seedOrder(owner, requester, id, OrderStatus.ACCEPTED)
+          val proposal =
+              requester.firestore.document("orders/$id/replacementProposals/${documentKey(milk)}")
+          // Offline, the Commando starts sending, then leaves the form before it ends.
+          owner.firestore.disableNetwork().await()
+          connection.disconnect()
+          val send =
+              async(start = CoroutineStart.UNDISPATCHED) {
+                repo(owner).proposeReplacement(id, milk, "Oat milk", 250, photo)
+              }
+          try {
+            withTimeoutOrNull(1500) { send.join() }
+            send.cancelAndJoin()
+          } finally {
+            connection.reconnect()
+            owner.firestore.enableNetwork().await()
+          }
+          withTimeout(10000) { owner.firestore.waitForPendingWrites().await() }
+          // Nothing reached the requester, and the Commando can still propose.
+          assertFalse(proposal.get(Source.SERVER).await().exists())
+          assertEquals(ok, repo(owner).proposeReplacement(id, milk, "Soy milk", 240, photo))
+          assertEquals("Soy milk", proposal.get(Source.SERVER).await().getString("name"))
+        }
+      }
     }
   }
 
@@ -596,7 +772,7 @@ class SubstitutionSecurityRulesEmulatorTest {
       assertEquals(250L, data["unitPriceCents"])
       assertEquals("PENDING", data["response"])
       val loaded = repo(s.requester).loadReplacementPhoto(s.orderId, milk)
-      assertArrayEquals(photo, (loaded as OrderResult.Success).data)
+      assertArrayEquals(photo, (loaded as RepositoryResult.Success).data)
     }
   }
 
@@ -668,13 +844,116 @@ class SubstitutionSecurityRulesEmulatorTest {
     }
   }
 
+  // ---- Proposal events (#656) ----
+
+  @Test
+  fun proposalPublishesOneEventThatOnlyTheRequesterReads() = runTest {
+    withOrder(OrderStatus.ACCEPTED) { s ->
+      assertEquals(ok, repo(s.owner).proposeReplacement(s.orderId, milk, "Oat milk", 250, photo))
+      val requesterId = s.requester.auth.currentUser!!.uid
+      val stored = s.eventRef(s.requester).get(Source.SERVER).await()
+      assertEquals(setOf("orderId", "recipientId", "type", "occurredAt"), stored.data?.keys)
+      assertEquals(s.orderId, stored.getString("orderId"))
+      assertEquals(requesterId, stored.getString("recipientId"))
+      assertEquals("REPLACEMENT_PROPOSED", stored.getString("type"))
+      val proposedAt = s.storedProposal().getTimestamp("proposedAt")
+      assertEquals(proposedAt, stored.getTimestamp("occurredAt"))
+      for (client in listOf(s.owner, s.outsider, s.signedOut)) {
+        assertPermissionDenied("event read") { s.eventRef(client).get(Source.SERVER).await() }
+      }
+      val event = (s.requesterInbox() as RepositoryResult.Success).data.single().event
+      assertEquals(NotificationEventType.REPLACEMENT_PROPOSED, event.type)
+      assertEquals(s.orderId, event.orderId)
+      assertEquals(documentKey(milk), event.itemKey)
+      assertEquals(stored.id, event.id)
+    }
+  }
+
+  @Test
+  fun proposalAndItsEventAreDeniedWithoutEachOther() = runTest {
+    withOrder(OrderStatus.ACCEPTED) { s ->
+      assertPermissionDenied("proposal without event") {
+        s.proposalBatch(s.owner, withEvent = false).commit().await()
+      }
+      assertPermissionDenied("event alone") { s.eventRef(s.owner).set(s.eventFields()).await() }
+      assertPermissionDenied("event with photo only") {
+        s.owner.firestore
+            .batch()
+            .set(s.ref(s.owner, "productPhotos", "REPLACEMENT_${documentKey(milk)}"), photoFields())
+            .set(s.eventRef(s.owner), s.eventFields())
+            .commit()
+            .await()
+      }
+      val cases =
+          listOf(
+              "event to the Commando" to
+                  s.eventFields("recipientId" to s.owner.auth.currentUser!!.uid),
+              "event of another order" to s.eventFields("orderId" to "other"),
+              "client occurredAt" to s.eventFields("occurredAt" to Timestamp(0, 0)),
+              "extra event field" to s.eventFields("extra" to 1),
+          )
+      for ((description, fields) in cases) {
+        assertPermissionDenied(description) {
+          s.proposalBatch(s.owner, withEvent = false)
+              .set(s.eventRef(s.owner), fields)
+              .commit()
+              .await()
+        }
+      }
+      assertPermissionDenied("event of another item") {
+        s.proposalBatch(s.owner, withEvent = false)
+            .set(s.eventRef(s.owner, documentKey(bread)), s.eventFields())
+            .commit()
+            .await()
+      }
+      assertFalse(s.storedProposal().exists())
+      // A missing event is unreadable by rule, so its absence shows as an empty inbox.
+      assertEquals(RepositoryResult.Success(emptyList<Any>()), s.requesterInbox())
+    }
+  }
+
+  @Test
+  fun proposalForAMissingOrderIsNotFoundAndPublishesNothing() = runTest {
+    withOrder(OrderStatus.ACCEPTED) { s ->
+      // Anyone may read a missing order, so the send reaches the requester lookup and stops there.
+      assertEquals(
+          denied(OrderError.NotFound),
+          repo(s.owner).proposeReplacement("missing-${s.orderId}", milk, "Oat milk", 250, photo),
+      )
+      assertEquals(RepositoryResult.Success(emptyList<Any>()), s.requesterInbox())
+    }
+  }
+
+  @Test
+  fun eventCannotBeAddedLaterChangedOrDeleted() = runTest {
+    withOrder(OrderStatus.ACCEPTED) { s ->
+      // A proposal stored before the event existed (admin seed) cannot get a late event.
+      s.seedProposal()
+      assertPermissionDenied("late event") { s.eventRef(s.owner).set(s.eventFields()).await() }
+    }
+    withOrder(OrderStatus.ACCEPTED) { s ->
+      assertEquals(ok, repo(s.owner).proposeReplacement(s.orderId, milk, "Oat milk", 250, photo))
+      for (client in listOf(s.owner, s.requester)) {
+        assertPermissionDenied("event update") {
+          s.eventRef(client).update("recipientId", client.auth.currentUser!!.uid).await()
+        }
+        assertPermissionDenied("event rewrite") { s.eventRef(client).set(s.eventFields()).await() }
+        assertPermissionDenied("event delete") { s.eventRef(client).delete().await() }
+      }
+      assertEquals(
+          s.requester.auth.currentUser!!.uid,
+          s.eventRef(s.requester).get(Source.SERVER).await().getString("recipientId"),
+      )
+    }
+  }
+
   // ---- Answers ----
 
   @Test
   fun requesterDeclinesOnceAndTheFirstAnswerWins() = runTest {
     withOrder(OrderStatus.ACCEPTED) { s ->
       assertEquals(ok, repo(s.owner).proposeReplacement(s.orderId, milk, "Oat milk", 250, photo))
-      val declined = OrderResult.Success(ReplacementStatus.DECLINED)
+      val declined = RepositoryResult.Success(ReplacementStatus.DECLINED)
       assertEquals(declined, repo(s.requester).respondToReplacement(s.orderId, milk, false))
       val answeredAt = s.storedProposal().getTimestamp("respondedAt")
       assertNotNull(answeredAt)
@@ -727,7 +1006,7 @@ class SubstitutionSecurityRulesEmulatorTest {
       s.assertStoredPending()
       // Still inside the window by server time, so the rules allow it.
       assertEquals(
-          OrderResult.Success(ReplacementStatus.ACCEPTED),
+          RepositoryResult.Success(ReplacementStatus.ACCEPTED),
           repo(s.requester).respondToReplacement(s.orderId, milk, true),
       )
       assertEquals("ACCEPTED", s.storedProposal().getString("response"))
@@ -741,7 +1020,7 @@ class SubstitutionSecurityRulesEmulatorTest {
       val before = order.get(Source.SERVER).await().data
       assertEquals(ok, repo(s.owner).proposeReplacement(s.orderId, milk, "Oat milk", 250, photo))
       assertEquals(
-          OrderResult.Success(ReplacementStatus.ACCEPTED),
+          RepositoryResult.Success(ReplacementStatus.ACCEPTED),
           repo(s.requester).respondToReplacement(s.orderId, milk, true),
       )
       // The price difference is settled at checkout, so items and totalCents stay as ordered.
@@ -761,7 +1040,11 @@ class SubstitutionSecurityRulesEmulatorTest {
               }
               .awaitAll()
       val stored = ReplacementStatus.valueOf(checkNotNull(s.storedProposal().getString("response")))
-      for (result in results) assertEquals("results=$results", OrderResult.Success(stored), result)
+      for (result in results) assertEquals(
+          "results=$results",
+          RepositoryResult.Success(stored),
+          result,
+      )
     }
   }
 
@@ -770,7 +1053,7 @@ class SubstitutionSecurityRulesEmulatorTest {
     withOrder(OrderStatus.ACCEPTED) { s ->
       s.seedProposal(late)
       assertEquals(
-          OrderResult.Success(ReplacementStatus.EXPIRED),
+          RepositoryResult.Success(ReplacementStatus.EXPIRED),
           repo(s.requester).respondToReplacement(s.orderId, milk, true),
       )
       assertEquals(
@@ -809,7 +1092,7 @@ class SubstitutionSecurityRulesEmulatorTest {
       // Inside the window by server time but past it on this phone: the server decides.
       val ahead = Clock.fixed(Instant.now().plus(window), ZoneOffset.UTC)
       assertEquals(
-          OrderResult.Success(ReplacementStatus.ACCEPTED),
+          RepositoryResult.Success(ReplacementStatus.ACCEPTED),
           repo(s.requester, ahead).respondToReplacement(s.orderId, milk, true),
       )
       assertEquals("ACCEPTED", s.storedProposal().getString("response"))

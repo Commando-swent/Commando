@@ -40,17 +40,17 @@ import coil3.request.ErrorResult
 import coil3.request.ImageResult
 import coil3.request.SuccessResult
 import com.commando.app.R
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.ProductError
-import com.commando.app.data.repository.ProductResult
-import com.commando.app.data.repository.TripError
+import com.commando.app.data.repository.catalogue.ProductError
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.data.repository.trips.TripError
 import com.commando.app.model.MAX_ORDER_PRODUCTS
 import com.commando.app.model.OrderItem
 import com.commando.app.model.Product
 import com.commando.app.model.Trip
 import com.commando.app.ui.components.formatTripTime
 import com.commando.app.ui.orders.OrderDraftState
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
@@ -73,7 +73,7 @@ class CatalogueScreenTest {
   private val trip = catalogueTrip("trip-1", "Migros EPFL")
   private val milk = Product("migros:1", "migros", "Oat drink", 220)
   private val bread = Product("migros:2", "migros", "Wholemeal bread", 340)
-  private val products = StubProductRepository(ProductResult.Success(listOf(milk, bread)))
+  private val products = StubProductRepository(RepositoryResult.Success(listOf(milk, bread)))
   private val draft = OrderDraftState(trip.id)
   private val continued = mutableListOf<Trip>()
   private var backs = 0
@@ -116,7 +116,7 @@ class CatalogueScreenTest {
       CompositionLocalProvider(
           LocalDensity provides Density(LocalDensity.current.density, fontScale)
       ) {
-        SampleAppTheme { CatalogueRoute(vm, onBack = { backs++ }, onContinue = continued::add) }
+        CommandoTheme { CatalogueRoute(vm, onBack = { backs++ }, onContinue = continued::add) }
       }
     }
   }
@@ -153,7 +153,7 @@ class CatalogueScreenTest {
     var state by mutableStateOf(CatalogueUiState(content = failures.first().first, items = basket))
     var retries = 0
     compose.setContent {
-      SampleAppTheme { CatalogueScreen(state, {}, {}, {}, {}, {}, {}, { retries++ }, {}, {}) }
+      CommandoTheme { CatalogueScreen(state, {}, {}, {}, {}, {}, {}, { retries++ }, {}, {}) }
     }
     failures.forEachIndexed { index, (failure, message) ->
       compose.runOnIdle { state = state.copy(content = failure) }
@@ -178,7 +178,7 @@ class CatalogueScreenTest {
   fun sixDifferentProductsExplainTheLimitAndRemovingOneRestoresContinue() {
     val selection =
         List(MAX_ORDER_PRODUCTS + 1) { Product("migros:$it", "migros", "Product $it", 100) }
-    products.result = ProductResult.Success(selection)
+    products.result = RepositoryResult.Success(selection)
     show()
     selection.forEach { product ->
       compose
@@ -250,7 +250,7 @@ class CatalogueScreenTest {
 
   @Test
   fun scrollingToTheEndLoadsEachPageOnceAndAFailedPageWaitsForRetry() {
-    products.result = ProductResult.Success(migrosProducts(0..120))
+    products.result = RepositoryResult.Success(migrosProducts(0..120))
     products.pageError = ProductError.NetworkError
     show()
     val list = compose.onNodeWithTag(CatalogueTestTags.PRODUCT_LIST)
@@ -286,7 +286,7 @@ class CatalogueScreenTest {
 
   @Test
   fun aLoadingPageIsAnnouncedOnceToScreenReaders() {
-    products.result = ProductResult.Success(migrosProducts(0..120))
+    products.result = RepositoryResult.Success(migrosProducts(0..120))
     show()
     val held = CompletableDeferred<Unit>()
     products.gate = held
@@ -312,7 +312,7 @@ class CatalogueScreenTest {
   fun unsearchableQueriesAskToTypeMoreOrShortenInsteadOfReportingNoMatch() {
     show()
     compose.onNodeWithTag(CatalogueTestTags.add(milk.id)).performClick()
-    products.result = ProductResult.Error(ProductError.InvalidQuery)
+    products.result = RepositoryResult.Error(ProductError.InvalidQuery)
     compose.onNodeWithTag(CatalogueTestTags.SEARCH).performTextReplacement("o")
     compose.onNodeWithText("Keep typing to search").assertIsDisplayed()
     compose.onNodeWithText("Use at least 2 letters or digits", substring = true).assertIsDisplayed()
@@ -325,7 +325,7 @@ class CatalogueScreenTest {
     compose.onNodeWithText("Use at most 100 characters", substring = true).assertIsDisplayed()
     compose.onNodeWithText("Keep typing to search").assertDoesNotExist()
 
-    products.result = ProductResult.Success(listOf(milk, bread))
+    products.result = RepositoryResult.Success(listOf(milk, bread))
     compose.onNodeWithText("Clear search").performClick()
     compose.onNodeWithText("ALL PRODUCTS · 2").assertIsDisplayed()
   }
@@ -334,7 +334,7 @@ class CatalogueScreenTest {
   fun sameNamedProductsShowTheirSize() {
     val small = Product("migros:10", "migros", "M-Budget Lait", 80, sizeText = "100g")
     val pack = Product("migros:11", "migros", "M-Budget Lait", 110, sizeText = "3 x 100g")
-    products.result = ProductResult.Success(listOf(small, pack, bread))
+    products.result = RepositoryResult.Success(listOf(small, pack, bread))
     show()
     compose.onNodeWithText("100g · CHF 0.80").assertIsDisplayed()
     compose.onNodeWithText("3 x 100g · CHF 1.10").assertIsDisplayed()
@@ -345,7 +345,7 @@ class CatalogueScreenTest {
   @Test
   fun productsWithAnImageShowItOverThePlaceholder() {
     val photo = Product("migros:12", "migros", "M-Budget Lait", 80, imageUrl = MIGROS_IMAGE)
-    products.result = ProductResult.Success(listOf(photo, bread))
+    products.result = RepositoryResult.Success(listOf(photo, bread))
     show()
     fun imageIn(productId: String) =
         compose.onNode(
@@ -363,7 +363,7 @@ class CatalogueScreenTest {
   @Test
   fun tappingAPhotoPreviewsItWithoutChangingTheCartOrSearch() {
     val photo = Product("migros:12", "migros", "M-Budget Lait", 80, imageUrl = MIGROS_IMAGE)
-    products.result = ProductResult.Success(listOf(photo, bread))
+    products.result = RepositoryResult.Success(listOf(photo, bread))
     show()
     compose.onNodeWithTag(CatalogueTestTags.add(bread.id)).performClick()
     compose.onNodeWithTag(CatalogueTestTags.SEARCH).performTextReplacement("lait")
@@ -395,7 +395,7 @@ class CatalogueScreenTest {
   fun aPhotoThatFailsKeepsThePlaceholderAndThePreviewExplainsIt() {
     imagesFail = true
     val photo = Product("migros:12", "migros", "M-Budget Lait", 80, imageUrl = MIGROS_IMAGE)
-    products.result = ProductResult.Success(listOf(photo))
+    products.result = RepositoryResult.Success(listOf(photo))
     show()
     imageWasRequested(productImageUrl(MIGROS_IMAGE, THUMBNAIL_PX))
     compose.onNodeWithContentDescription("View photo of M-Budget Lait").performClick()
@@ -429,7 +429,7 @@ class CatalogueScreenTest {
     val avocado =
         Product("coop:1", "coop", "Bio Avocado", 195, imageUrl = COOP_IMAGE, sizeText = "1 Stück")
     val oat = Product("coop:2", "coop", "Oat drink", 210)
-    products.result = ProductResult.Success(listOf(avocado, oat, milk))
+    products.result = RepositoryResult.Success(listOf(avocado, oat, milk))
     show(coopTrip)
     compose.onNodeWithText("ALL PRODUCTS · 2").assertIsDisplayed()
     compose.onNodeWithTag(CatalogueTestTags.row(milk.id)).assertDoesNotExist()
@@ -462,13 +462,13 @@ class CatalogueScreenTest {
 
   @Test
   fun permissionFailureIsAnErrorWithRetryNotAnEmptyCatalogue() {
-    products.result = ProductResult.Error(ProductError.PermissionDenied)
+    products.result = RepositoryResult.Error(ProductError.PermissionDenied)
     show()
     compose.onNodeWithText("Couldn’t load the catalogue").assertIsDisplayed()
     compose.onNodeWithText("You don’t have access", substring = true).assertIsDisplayed()
     compose.onNodeWithText("No products yet").assertDoesNotExist()
 
-    products.result = ProductResult.Success(emptyList())
+    products.result = RepositoryResult.Success(emptyList())
     compose.onNodeWithText("Retry").performClick()
     compose.onNodeWithText("No products yet").assertIsDisplayed()
     compose.runOnIdle { assertEquals(2, products.requests.size) }

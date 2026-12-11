@@ -1,7 +1,6 @@
 package com.commando.app.ui.trips
 
 // AI assistance: Claude Code.
-
 import android.content.Context
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
@@ -12,6 +11,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import com.commando.app.R
+import com.commando.app.data.repository.ratings.summary
 import com.commando.app.model.DeparturePeriod
 import com.commando.app.model.StoreFilter
 import com.commando.app.model.TripSearchCriteria

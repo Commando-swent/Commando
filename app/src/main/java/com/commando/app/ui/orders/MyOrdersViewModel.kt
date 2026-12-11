@@ -4,12 +4,12 @@ package com.commando.app.ui.orders
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.commando.app.data.cache.SessionCache
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderRepository
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.TripRepository
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.trips.TripRepository
 import com.commando.app.model.Order
+import com.commando.app.model.OrderStatus
 import com.commando.app.model.Trip
 import com.commando.app.model.itemCount
 import java.time.Instant
@@ -33,7 +33,13 @@ sealed class MyOrdersUiState {
   data object Loading : MyOrdersUiState()
 
   data class Content(val rows: List<MyOrderRow>, val confirmedAt: Instant? = null) :
-      MyOrdersUiState()
+      MyOrdersUiState() {
+    /** Orders needing action first, most recent first within each status. */
+    internal val activeOrders: List<MyOrderRow>
+      get() = activeStatuses.flatMap { status ->
+        rows.filter { it.order.status == status }.sortedByDescending { it.order.createdAt }
+      }
+  }
 
   data object OfflineUnavailable : MyOrdersUiState()
 
@@ -57,6 +63,7 @@ class MyOrdersViewModel(
     loadImmediately: Boolean = true,
     private val cache: SessionCache? = null,
     private val online: StateFlow<Boolean>? = null,
+    observeConnectivityAutomatically: Boolean = true,
 ) : ViewModel() {
   private val mutableState = MutableStateFlow<MyOrdersUiState>(MyOrdersUiState.Loading)
   val uiState: StateFlow<MyOrdersUiState> = mutableState.asStateFlow()
@@ -65,9 +72,9 @@ class MyOrdersViewModel(
 
   init {
     // Navigation may own the first load through ON_RESUME, as well as refreshes on return.
-    online?.let {
+    if (observeConnectivityAutomatically) {
       viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-        it.drop(1).collect { load() }
+        observeConnectivity()
       }
     }
     if (loadImmediately) load()
@@ -77,6 +84,11 @@ class MyOrdersViewModel(
     if (requesterId == this.requesterId) return
     this.requesterId = requesterId
     load()
+  }
+
+  /** Routes keep the connectivity observer active only while displaying order state. */
+  internal suspend fun observeConnectivity() {
+    online?.drop(1)?.collect { load() }
   }
 
   fun retry() {
@@ -135,8 +147,8 @@ class MyOrdersViewModel(
   private suspend fun fetch(requester: String): MyOrdersUiState =
       try {
         when (val result = orderRepository.getMyOrders()) {
-          is OrderResult.Error -> MyOrdersUiState.Error(result.error)
-          is OrderResult.Success -> {
+          is RepositoryResult.Error -> MyOrdersUiState.Error(result.error)
+          is RepositoryResult.Success -> {
             // The repository scopes by session; this also guards against a session/route mismatch.
             val orders = result.data.filter { it.requesterId == requester }
             if (orders.isEmpty()) MyOrdersUiState.Empty
@@ -156,7 +168,7 @@ class MyOrdersViewModel(
   /** A missing or unreadable trip keeps the order visible without its trip summary. */
   private suspend fun findTrip(tripId: String): Trip? =
       try {
-        (tripRepository.getTripById(tripId) as? TripResult.Success)?.data
+        (tripRepository.getTripById(tripId) as? RepositoryResult.Success)?.data
       } catch (_: Exception) {
         currentCoroutineContext().ensureActive()
         null
@@ -164,3 +176,6 @@ class MyOrdersViewModel(
 }
 
 internal fun historyKey(uid: String) = SessionCache.key<List<MyOrderRow>>("my-orders/$uid")
+
+private val activeStatuses =
+    listOf(OrderStatus.READY_FOR_HANDOFF, OrderStatus.ACCEPTED, OrderStatus.PENDING)

@@ -10,17 +10,16 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.credentials.Credential
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
 import com.commando.app.data.repository.*
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.ProductResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.*
 import com.commando.app.model.authentication.*
 import com.commando.app.ui.auth.GoogleCredentialClient
 import com.commando.app.ui.catalogue.CatalogueTestTags
 import com.commando.app.ui.catalogue.StubProductRepository
 import com.commando.app.ui.orders.*
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.time.Instant
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -61,7 +60,9 @@ class EditOrderNavigationTest {
   private val auth = FakeAuthRepository(FakeAuthRepository.campusUser("requester"))
   private val trips = FakeTripRepository("owner", initialTrips = listOf(trip))
   private val products =
-      StubProductRepository(ProductResult.Success(listOf(Product("milk", "migros", "Milk", 220))))
+      StubProductRepository(
+          RepositoryResult.Success(listOf(Product("milk", "migros", "Milk", 220)))
+      )
   private val repo =
       FakeOrderRepository({ auth.currentUser?.uid }, listOf(order), tripRepository = trips)
   private val credentials =
@@ -71,7 +72,7 @@ class EditOrderNavigationTest {
         override suspend fun clearSession() {}
       }
   private val content: @Composable () -> Unit = {
-    SampleAppTheme {
+    CommandoTheme {
       CommandoApp(
           auth,
           trips,
@@ -111,7 +112,7 @@ class EditOrderNavigationTest {
         .assertTextContains("View saved order")
         .performClick()
     compose.onNodeWithTag(OrderDetailsTestTags.EDIT).assertExists()
-    val stored = runBlocking { (repo.getOrderById(order.id) as OrderResult.Success).data }
+    val stored = runBlocking { (repo.getOrderById(order.id) as RepositoryResult.Success).data }
     assertEquals(
         order.copy(
             items = order.items.map { it.copy(quantity = 3) },
@@ -120,7 +121,7 @@ class EditOrderNavigationTest {
         ),
         stored,
     )
-    assertEquals(1, runBlocking { (repo.getMyOrders() as OrderResult.Success).data.size })
+    assertEquals(1, runBlocking { (repo.getMyOrders() as RepositoryResult.Success).data.size })
     compose.onNodeWithContentDescription("Back").performClick()
     compose.onNodeWithText("Total: CHF 8.60").assertIsDisplayed()
   }
@@ -152,7 +153,7 @@ class EditOrderNavigationTest {
     click(CatalogueTestTags.BACK)
     click(OrderDetailsTestTags.EDIT)
     compose.onNodeWithTag(CatalogueTestTags.quantity("milk")).assertTextEquals("2")
-    assertEquals(OrderResult.Success(order), runBlocking { repo.getOrderById(order.id) })
+    assertEquals(RepositoryResult.Success(order), runBlocking { repo.getOrderById(order.id) })
   }
 
   @Test
@@ -167,6 +168,6 @@ class EditOrderNavigationTest {
     compose.onNodeWithTag(OrderDetailsTestTags.EDIT).performScrollTo().performClick()
     click(CatalogueTestTags.CONTINUE)
     compose.onNodeWithText("2").assertExists()
-    assertEquals(OrderResult.Success(order), runBlocking { repo.getOrderById(order.id) })
+    assertEquals(RepositoryResult.Success(order), runBlocking { repo.getOrderById(order.id) })
   }
 }

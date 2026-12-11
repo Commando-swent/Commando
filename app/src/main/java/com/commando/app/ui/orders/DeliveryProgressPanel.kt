@@ -12,7 +12,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.commando.app.R
-import com.commando.app.data.repository.DeliveryStage
+import com.commando.app.data.repository.orders.DeliveryStage
 
 /** Confirmed progress for both participants, with controls for the Commando only. */
 @Composable

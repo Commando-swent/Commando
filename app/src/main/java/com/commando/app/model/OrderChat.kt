@@ -1,6 +1,7 @@
 package com.commando.app.model
 
 // AI assistance: OpenAI Codex.
+
 import java.time.Instant
 
 /** UTF-16 code units, matching Kotlin String.length; mirrored in firestore.rules. */

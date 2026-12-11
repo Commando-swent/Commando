@@ -2,6 +2,10 @@ package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex authored targeted #387/#509 adapter failure regressions for human
 // review.
+import com.commando.app.data.repository.orders.FirebaseOrderFirestoreDataSource
+import com.commando.app.data.repository.orders.OrderFirestoreDocument
+import com.commando.app.data.repository.orders.firestoreFields
+import com.commando.app.data.repository.payments.firestoreFields
 import com.commando.app.model.OrderDraft
 import com.commando.app.model.OrderStatus
 import com.commando.app.testing.PaymentFixtures

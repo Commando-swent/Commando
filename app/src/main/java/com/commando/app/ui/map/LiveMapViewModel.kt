@@ -3,13 +3,12 @@ package com.commando.app.ui.map
 // AI assistance: OpenAI Codex.
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.commando.app.data.repository.*
-import com.commando.app.data.repository.CommandoPositionRepository
-import com.commando.app.data.repository.OrderRepository
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.TripRepository
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.location.CommandoPositionRepository
+import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.trips.TripRepository
 import com.commando.app.model.*
+import com.commando.app.ui.common.runUiOperation
 import com.commando.app.ui.session.SessionGuard
 import java.time.Clock
 import java.time.Instant
@@ -74,23 +73,19 @@ class LiveMapViewModel(
     val epoch = generation
     observer = viewModelScope.launch {
       previous?.join()
-      try {
+      runUiOperation(onFailure = { _ -> show(LiveMapState.Unavailable, epoch) }) {
         orders.observeMyOrders().collectLatest { result ->
           show(LiveMapState.Loading, epoch)
           when (result) {
             null -> Unit
-            is OrderResult.Error -> show(LiveMapState.Unavailable, epoch)
-            is OrderResult.Success -> {
+            is RepositoryResult.Error -> show(LiveMapState.Unavailable, epoch)
+            is RepositoryResult.Success -> {
               check(result.data.all { it.requesterId == session.initialUserId })
               val active = result.data.filter { it.status.isActiveForTracking() }
               if (active.isEmpty()) discover(epoch) else track(active, epoch)
             }
           }
         }
-      } catch (cancelled: CancellationException) {
-        throw cancelled
-      } catch (_: Exception) {
-        show(LiveMapState.Unavailable, epoch)
       }
     }
   }
@@ -99,8 +94,8 @@ class LiveMapViewModel(
     trips.observeUpcomingTrips().collectLatest { result ->
       when (result) {
         null -> show(LiveMapState.Loading, epoch)
-        is TripResult.Error -> show(LiveMapState.Unavailable, epoch)
-        is TripResult.Success ->
+        is RepositoryResult.Error -> show(LiveMapState.Unavailable, epoch)
+        is RepositoryResult.Success ->
             combine(selectedPoint, criteria, ticks()) { point, filters, now ->
                   val eligible =
                       result.data.filter {
@@ -131,7 +126,7 @@ class LiveMapViewModel(
             .map { it.tripId }
             .distinct()
             .map { id ->
-              val trip = (trips.getTripById(id) as? TripResult.Success)?.data
+              val trip = (trips.getTripById(id) as? RepositoryResult.Success)?.data
               check(
                   trip?.id == id &&
                       trip.ownerId.isNotBlank() &&

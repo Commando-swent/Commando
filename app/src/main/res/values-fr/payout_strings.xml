@@ -18,5 +18,4 @@
     <string name="payouts_ready_body">Stripe a vérifié vos informations de versement en mode test.</string>
     <string name="payouts_unavailable">Impossible d’accéder à la configuration. Vérifiez votre connexion et réessayez.</string>
     <string name="payouts_retry">Réessayer</string>
-    <string name="payouts_back_to_profile">Retour au profil</string>
 </resources>

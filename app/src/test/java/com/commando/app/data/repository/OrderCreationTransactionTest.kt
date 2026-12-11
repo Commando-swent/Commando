@@ -2,6 +2,11 @@ package com.commando.app.data.repository
 
 // AI assistance: Claude Code (independent tests, #620).
 import com.commando.app.data.cache.FirestoreWriteGate
+import com.commando.app.data.repository.notifications.NotificationFirestoreData
+import com.commando.app.data.repository.orders.FirebaseOrderFirestoreDataSource
+import com.commando.app.data.repository.trips.FIELD_LAST_ORDER_ID
+import com.commando.app.data.repository.trips.ORDER_COUNTER_WRITES_COLLECTION
+import com.commando.app.data.repository.trips.TRIPS_COLLECTION
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference

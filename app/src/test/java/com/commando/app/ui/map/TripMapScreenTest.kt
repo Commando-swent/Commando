@@ -13,10 +13,10 @@ import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ApplicationProvider
 import com.commando.app.R
 import com.commando.app.data.location.DeviceLocationResult
-import com.commando.app.data.repository.TripError
+import com.commando.app.data.repository.trips.TripError
 import com.commando.app.model.*
 import com.commando.app.ui.navigation.NavigationTestTags
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.time.Instant
 import org.junit.Assert.*
 import org.junit.Rule
@@ -65,7 +65,7 @@ class TripMapScreenTest {
     val screen: @Composable () -> Unit = {
       val density = LocalDensity.current
       CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
-        SampleAppTheme {
+        CommandoTheme {
           TripMapScreen(
               state,
               { refreshes++ },

@@ -13,17 +13,17 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import com.commando.app.data.location.*
 import com.commando.app.data.repository.*
-import com.commando.app.data.repository.FakeCommandoPositionRepository
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.context
+import com.commando.app.data.repository.location.FakeCommandoPositionRepository
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.ratings.context
+import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.*
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.home.*
 import com.commando.app.ui.navigation.*
 import com.commando.app.ui.orders.MyOrdersTestTags
 import com.commando.app.ui.orders.OrderDetailsTestTags
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.io.File
 import java.time.Instant
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -68,7 +68,7 @@ class PositionSharingIntegrationTest {
         )
     compose.runOnUiThread { compose.activity.viewModelStore.put("sharing-device", model) }
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         val (state, toggle) = rememberPositionSharingControl(model)
         AppScaffold(
             CommandoScreens.Home,
@@ -122,7 +122,7 @@ class PositionSharingIntegrationTest {
         )
     runBlocking { owner.publish(trip.id, CommandoPosition(46.521, 6.566, 20.0, now)) }
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         CommandoApp(
             repository = FakeAuthRepository(FakeAuthRepository.campusUser("viewer")),
             tripRepository = FakeTripRepository("viewer", initialTrips = listOf(trip)),

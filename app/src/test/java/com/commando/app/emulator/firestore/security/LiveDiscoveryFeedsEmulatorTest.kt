@@ -2,11 +2,11 @@ package com.commando.app.emulator.firestore.security
 
 // AI assistance: OpenAI Codex.
 import com.commando.app.data.repository.*
-import com.commando.app.data.repository.CommandoPositionRepositoryFirestore
-import com.commando.app.data.repository.OrderRepositoryFirestore
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.TripRepositoryFirestore
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.location.CommandoPositionRepositoryFirestore
+import com.commando.app.data.repository.orders.OrderRepositoryFirestore
+import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.trips.TripRepositoryFirestore
 import com.commando.app.model.*
 import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository
@@ -28,16 +28,17 @@ class LiveDiscoveryFeedsEmulatorTest {
     withContext(Dispatchers.Default) {
       withClients("owner" to true, "viewer" to true) { (owner, viewer) ->
         withUpdates(trips(viewer).observeUpcomingTrips()) { updates ->
-          updates.await { it is TripResult.Success }
+          updates.await { it is RepositoryResult.Success }
           val created = publish(owner)
           updates.await {
-            it is TripResult.Success && it.data.any { trip -> trip.id == created.id }
+            it is RepositoryResult.Success && it.data.any { trip -> trip.id == created.id }
           }
           assertTrue(
-              trips(owner).transitionTrip(created.id, TripTransition.CLOSE) is TripResult.Success
+              trips(owner).transitionTrip(created.id, TripTransition.CLOSE)
+                  is RepositoryResult.Success
           )
           updates.await {
-            it is TripResult.Success && it.data.none { trip -> trip.id == created.id }
+            it is RepositoryResult.Success && it.data.none { trip -> trip.id == created.id }
           }
         }
       }
@@ -52,11 +53,11 @@ class LiveDiscoveryFeedsEmulatorTest {
         val repo =
             OrderRepositoryFirestore({ requester.auth.currentUser?.uid }, requester.firestore)
         withUpdates(repo.observeMyOrders()) { updates ->
-          updates.await { it is OrderResult.Success }
+          updates.await { it is RepositoryResult.Success }
           val draft = OrderDraft(trip.id, listOf(OrderItem("milk", "Milk", 220, 1)))
-          val placed = (repo.createOrder(draft) as OrderResult.Success).data
+          val placed = (repo.createOrder(draft) as RepositoryResult.Success).data
           updates.await { it.hasOrder(placed.id, OrderStatus.PENDING) }
-          assertTrue(repo.cancelOrder(placed.id) is OrderResult.Success)
+          assertTrue(repo.cancelOrder(placed.id) is RepositoryResult.Success)
           updates.await { it.hasOrder(placed.id, OrderStatus.CANCELLED) }
         }
       }
@@ -91,7 +92,7 @@ class LiveDiscoveryFeedsEmulatorTest {
   }
 
   private fun OrderResult<List<Order>>?.hasOrder(id: String, status: OrderStatus) =
-      this is OrderResult.Success && data.any { it.id == id && it.status == status }
+      this is RepositoryResult.Success && data.any { it.id == id && it.status == status }
 
   private suspend fun <T> withUpdates(flow: Flow<T>, block: suspend (ReceiveChannel<T>) -> Unit) =
       coroutineScope {
@@ -119,6 +120,6 @@ class LiveDiscoveryFeedsEmulatorTest {
             Instant.now().plusSeconds(3600),
             TripLocations.handoffPoints.first(),
         )
-    return (trips(owner).publishTrip(draft) as TripResult.Success).data
+    return (trips(owner).publishTrip(draft) as RepositoryResult.Success).data
   }
 }

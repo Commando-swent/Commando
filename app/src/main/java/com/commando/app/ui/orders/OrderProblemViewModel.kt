@@ -3,8 +3,8 @@ package com.commando.app.ui.orders
 // AI assistance: OpenAI Codex; Claude Code split this ViewModel out of the screen after review.
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.commando.app.data.repository.OrderProblemRepository
-import com.commando.app.data.repository.OrderResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderProblemRepository
 import com.commando.app.model.MAX_PROBLEM_DESCRIPTION_LENGTH
 import com.commando.app.model.OrderProblem
 import com.commando.app.model.OrderStatus
@@ -85,14 +85,14 @@ class OrderProblemViewModel(
                   if (valid())
                       update { state ->
                         when (result) {
-                          is OrderResult.Success ->
+                          is RepositoryResult.Success ->
                               state.copy(
                                   report = result.data,
                                   ready = true,
                                   failed = result.data == null && state.failed,
                               )
                           // Keep the last confirmed report: a failed read does not erase it.
-                          is OrderResult.Error -> state.copy(ready = false, failed = true)
+                          is RepositoryResult.Error -> state.copy(ready = false, failed = true)
                         }
                       }
                 }
@@ -137,7 +137,7 @@ class OrderProblemViewModel(
     viewModelScope.launch {
       val success =
           try {
-            repository.report(orderId, type, description) is OrderResult.Success
+            repository.report(orderId, type, description) is RepositoryResult.Success
           } catch (cancelled: CancellationException) {
             throw cancelled
           } catch (_: Exception) {

@@ -1,6 +1,7 @@
 package com.commando.app.model
 
 // AI assistance: OpenAI Codex.
+import com.commando.app.data.repository.orders.isValid
 import java.time.Instant
 
 /** CHF cents and the handoff agreed for this order, independent of the trip shopping time. */

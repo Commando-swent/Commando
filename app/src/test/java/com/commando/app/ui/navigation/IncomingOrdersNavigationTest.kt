@@ -8,17 +8,18 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.credentials.Credential
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
-import com.commando.app.data.repository.DeliveryProgressRepository
-import com.commando.app.data.repository.DeliveryStage
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.FakeRatingRepository
-import com.commando.app.data.repository.FakeShoppingChecklistRepository
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.HandoffDetailsRepository
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderProblemRepository
-import com.commando.app.data.repository.OrderRepository
-import com.commando.app.data.repository.OrderResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.DeliveryProgressRepository
+import com.commando.app.data.repository.orders.DeliveryStage
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.FakeShoppingChecklistRepository
+import com.commando.app.data.repository.orders.HandoffDetailsRepository
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderProblemRepository
+import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.ratings.FakeRatingRepository
+import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.Location
 import com.commando.app.model.Order
 import com.commando.app.model.OrderItem
@@ -32,7 +33,7 @@ import com.commando.app.ui.auth.GoogleCredentialClient
 import com.commando.app.ui.orders.HandoffDetailsTestTags
 import com.commando.app.ui.orders.IncomingOrdersTestTags
 import com.commando.app.ui.orders.ShoppingChecklistTestTags
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import com.commando.app.ui.trips.MyTripsTestTags
 import java.time.Instant
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -82,7 +83,7 @@ class IncomingOrdersNavigationTest {
       }
   private var sessions = 0
   private var problemsEnabled = false
-  private val reports = MutableStateFlow<OrderResult<OrderProblem?>>(OrderResult.Success(null))
+  private val reports = MutableStateFlow<OrderResult<OrderProblem?>>(RepositoryResult.Success(null))
   private var reportReads = 0
   private val problems =
       object : OrderProblemRepository {
@@ -99,8 +100,8 @@ class IncomingOrdersNavigationTest {
             description: String,
         ): OrderResult<Unit> {
           assertEquals(order.id, orderId)
-          reports.value = OrderResult.Success(OrderProblem(orderId, type, description, false))
-          return OrderResult.Success(Unit)
+          reports.value = RepositoryResult.Success(OrderProblem(orderId, type, description, false))
+          return RepositoryResult.Success(Unit)
         }
       }
   private var deliveryEnabled = false
@@ -111,16 +112,18 @@ class IncomingOrdersNavigationTest {
       override suspend fun get(orderId: String): OrderResult<String> {
         assertEquals(order.id, orderId)
         handoffReaders += identity()
-        return OrderResult.Success("Room CE 1 515")
+        return RepositoryResult.Success("Room CE 1 515")
       }
 
       override suspend fun save(orderId: String, instructions: String) =
-          OrderResult.Error(OrderError.PermissionDenied)
+          RepositoryResult.Error(OrderError.PermissionDenied)
     }
   }
   private var status = OrderStatus.PENDING
   private var progress =
-      MutableStateFlow<OrderResult<DeliveryStage?>>(OrderResult.Success(DeliveryStage.SHOPPING))
+      MutableStateFlow<OrderResult<DeliveryStage?>>(
+          RepositoryResult.Success(DeliveryStage.SHOPPING)
+      )
   private var progressReads = 0
   private var selected: DeliveryStage? = null
   private val delivery =
@@ -136,8 +139,8 @@ class IncomingOrdersNavigationTest {
         override suspend fun update(orderId: String, state: DeliveryStage): OrderResult<Unit> {
           assertEquals(order.id, orderId)
           selected = state
-          progress.value = OrderResult.Success(state)
-          return OrderResult.Success(Unit)
+          progress.value = RepositoryResult.Success(state)
+          return RepositoryResult.Success(Unit)
         }
       }
   // Each signed-in session gets its own store; only the first one holds bob's order.
@@ -151,7 +154,7 @@ class IncomingOrdersNavigationTest {
 
   private fun show() {
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         CommandoApp(
             auth,
             trips,
@@ -281,14 +284,14 @@ class IncomingOrdersNavigationTest {
   fun failedDeliveryReadRefreshesWithoutRepeatingMutation() {
     deliveryEnabled = true
     status = OrderStatus.READY_FOR_HANDOFF
-    progress.value = OrderResult.Error(OrderError.Unknown)
+    progress.value = RepositoryResult.Error(OrderError.Unknown)
     openIncomingOrders()
     card().performClick()
     compose.onNodeWithText("Refresh").performScrollTo().performClick()
     compose.runOnIdle {
       assertEquals(2, progressReads)
       assertEquals(null, selected)
-      progress.value = OrderResult.Success(DeliveryStage.DELAYED)
+      progress.value = RepositoryResult.Success(DeliveryStage.DELAYED)
     }
     compose.onNode(hasText("Delayed") and !hasClickAction()).assertExists()
   }
@@ -329,7 +332,7 @@ class IncomingOrdersNavigationTest {
   fun failedReportReadCanBeRefreshedInDetails() {
     problemsEnabled = true
     status = OrderStatus.READY_FOR_HANDOFF
-    reports.value = OrderResult.Error(OrderError.Unknown)
+    reports.value = RepositoryResult.Error(OrderError.Unknown)
     openIncomingOrders()
     card().performClick()
     compose.onNodeWithText("Refresh").performScrollTo().performClick()
@@ -350,7 +353,8 @@ class IncomingOrdersNavigationTest {
   fun completedOrderRetainsExistingReportReference() {
     problemsEnabled = true
     status = OrderStatus.DELIVERED
-    reports.value = OrderResult.Success(OrderProblem(order.id, ProblemType.OTHER, "Issue", true))
+    reports.value =
+        RepositoryResult.Success(OrderProblem(order.id, ProblemType.OTHER, "Issue", true))
     openIncomingOrders()
     card().performClick()
     compose.onNodeWithText("Reference: " + order.id).performScrollTo().assertIsDisplayed()

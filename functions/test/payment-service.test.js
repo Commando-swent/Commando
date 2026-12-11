@@ -1,4 +1,5 @@
 // AI assistance: OpenAI Codex. Exercise the real Firestore transaction boundary with a fake Stripe.
+// AI assistance: Claude Code; skipped items (#655).
 const assert = require("node:assert/strict");
 const { randomUUID, createHash } = require("node:crypto");
 const { after, before, test } = require("node:test");
@@ -1047,6 +1048,30 @@ for (const response of ["DECLINED", "PENDING"]) test(`all items skipped by ${res
   }
 });
 
+// #655: a "Skip it" item the Commando confirmed not buying is not charged at handoff.
+test("a confirmed skipped item publishes the fee alone and refunds the item", async () => {
+  const f = await capturedRefundFixture();
+  const key = createHash("sha256").update("apple").digest("hex");
+  await f.order.collection("skippedItems").doc(key).set({ productId: "apple", skippedAt: Timestamp.now() });
+  assert.deepEqual(await f.service.prepareHandoff(f.owner, f.orderId), { status: "CONFIRMED" });
+  const summary = (await db.doc("orderSettlements/" + f.orderId).get()).data();
+  assert.equal(summary.finalAmountCents, 275);
+  assert.equal(summary.refundedCents, 1000);
+});
+
+test("a skipped item that does not match its product or has a proposal blocks handoff", async () => {
+  const key = createHash("sha256").update("apple").digest("hex");
+  for (const proposal of [null, { productId: "apple", unitPriceCents: 350, response: "ACCEPTED",
+    proposedAt: Timestamp.fromMillis(1) }]) {
+    const f = await capturedRefundFixture();
+    await f.order.collection("skippedItems").doc(key).set({
+      productId: proposal ? "apple" : "pear", skippedAt: Timestamp.now() });
+    if (proposal) await f.order.collection("replacementProposals").doc(key).set(proposal);
+    await assert.rejects(f.service.prepareHandoff(f.owner, f.orderId), { code: "failed-precondition" });
+    assert.equal((await db.doc("orderSettlements/" + f.orderId).get()).exists, false);
+  }
+});
+
 test("only the requester can abandon a resumable payment and releases it after Stripe cancels", async () => {
   const f = await fixture();
   await f.service.startOnboarding(f.owner, "commando@example.test");
@@ -1564,6 +1589,31 @@ test("payout waits for delivery, resolution of an open problem, and the expected
   f.charge.amount_refunded = 300;
   await f.send();
   assert.equal(f.keys.length, 1);
+});
+
+test("Firestore earnings are beneficiary-only and payout data cannot be written by an Android client", async () => {
+  const f = await fixture();
+  const owner = await signIn();
+  await db.doc("orderPayouts/" + f.orderId).set({
+    orderId: f.orderId, amountCents: f.amount, commandoId: owner.localId, status: "SENT",
+  });
+  const path = "orderPayouts/" + f.orderId;
+  assert.equal((await clientRead(path, owner.idToken)).status, 200);
+  assert.equal((await clientRead(path, f.requester.idToken)).status, 403);
+  const base = "http://" + process.env.FIRESTORE_EMULATOR_HOST +
+    "/v1/projects/" + project + "/databases/(default)/documents";
+  const headers = { Authorization: "Bearer " + owner.idToken, "Content-Type": "application/json" };
+  const query = await fetch(base + ":runQuery", { method: "POST", headers, body: JSON.stringify({
+    structuredQuery: { from: [{ collectionId: "orderPayouts" }], where: { fieldFilter: {
+      field: { fieldPath: "commandoId" }, op: "EQUAL", value: { stringValue: owner.localId },
+    } } },
+  }) });
+  assert.equal(query.status, 200);
+  const matches = await query.json();
+  assert.equal(matches.filter((result) => result.document).length, 1);
+  assert.equal((await fetch(base + "/" + path, { method: "DELETE", headers })).status, 403);
+  await db.doc("stripeOrderPayouts/" + f.orderId).set({ accountId: "acct_fixture" });
+  assert.equal((await clientRead("stripeOrderPayouts/" + f.orderId, owner.idToken)).status, 403);
 });
 
 test("a lost cancellation response is reconciled from the now-cancelled Stripe intent", async () => {

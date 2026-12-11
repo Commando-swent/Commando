@@ -1,6 +1,10 @@
 package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex.
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderProblemRepositoryFirestore
+import com.commando.app.data.repository.orders.OrderResult
 import com.commando.app.model.OrderProblem
 import com.commando.app.model.ProblemType
 import com.google.android.gms.tasks.TaskCompletionSource
@@ -62,7 +66,7 @@ class OrderProblemRepositoryFirestoreTest {
     ProblemType.entries.forEach { stage ->
       listener.captured.onEvent(snapshot(stage.name), null)
       assertEquals(
-          OrderResult.Success(OrderProblem("order", stage, "Issue", false)),
+          RepositoryResult.Success(OrderProblem("order", stage, "Issue", false)),
           results.last(),
       )
     }
@@ -83,7 +87,7 @@ class OrderProblemRepositoryFirestoreTest {
     listener.captured.onEvent(snapshot("OTHER"), null)
     listener.captured.onEvent(snapshot("MISSING_ITEMS", cache = true), null)
     assertEquals(
-        listOf(OrderResult.Success(OrderProblem("order", ProblemType.OTHER, "Issue", false))),
+        listOf(RepositoryResult.Success(OrderProblem("order", ProblemType.OTHER, "Issue", false))),
         results,
     )
   }
@@ -95,10 +99,10 @@ class OrderProblemRepositoryFirestoreTest {
       repository().observe("order").toList(results)
     }
     listener.captured.onEvent(snapshot(null, exists = false), null)
-    assertEquals(OrderResult.Success<OrderProblem?>(null), results.last())
+    assertEquals(RepositoryResult.Success<OrderProblem?>(null), results.last())
     listOf(null, 7, "unsupported").forEach {
       listener.captured.onEvent(snapshot(it), null)
-      assertEquals(OrderResult.Error(OrderError.InvalidData), results.last())
+      assertEquals(RepositoryResult.Error(OrderError.InvalidData), results.last())
     }
   }
 
@@ -112,10 +116,10 @@ class OrderProblemRepositoryFirestoreTest {
         null,
         FirebaseFirestoreException("denied", FirebaseFirestoreException.Code.PERMISSION_DENIED),
     )
-    assertEquals(OrderResult.Error(OrderError.Unknown), results.last())
+    assertEquals(RepositoryResult.Error(OrderError.Unknown), results.last())
     listener.captured.onEvent(snapshot(), null)
     assertEquals(
-        OrderResult.Success(OrderProblem("order", ProblemType.NO_SHOW, "Issue", false)),
+        RepositoryResult.Success(OrderProblem("order", ProblemType.NO_SHOW, "Issue", false)),
         results.last(),
     )
   }
@@ -153,7 +157,7 @@ class OrderProblemRepositoryFirestoreTest {
     ProblemType.entries.forEach { stage ->
       val payload = mapOf("orderId" to "order", "type" to stage.name, "description" to "Issue")
       every { callable.call(payload) } returns Tasks.forResult(mockk<HttpsCallableResult>())
-      assertEquals(OrderResult.Success(Unit), repo.report("order", stage, "Issue"))
+      assertEquals(RepositoryResult.Success(Unit), repo.report("order", stage, "Issue"))
       verify(exactly = 1) { callable.call(payload) }
     }
   }
@@ -162,17 +166,17 @@ class OrderProblemRepositoryFirestoreTest {
   fun invalidWritesNeverCallBackend() = runTest {
     val repo = repository()
     assertEquals(
-        OrderResult.Error(OrderError.InvalidData),
+        RepositoryResult.Error(OrderError.InvalidData),
         repo.report("a/b", ProblemType.OTHER, "Issue"),
     )
     user = "other"
     assertEquals(
-        OrderResult.Error(OrderError.NotAuthenticated),
+        RepositoryResult.Error(OrderError.NotAuthenticated),
         repo.report("order", ProblemType.OTHER, "Issue"),
     )
     user = null
     assertEquals(
-        OrderResult.Error(OrderError.NotAuthenticated),
+        RepositoryResult.Error(OrderError.NotAuthenticated),
         repository().report("order", ProblemType.OTHER, "Issue"),
     )
     verify { functions wasNot Called }
@@ -183,7 +187,7 @@ class OrderProblemRepositoryFirestoreTest {
     every { functions.getHttpsCallable("reportOrderProblem").call(any()) } returns
         Tasks.forException(IOException("offline"))
     assertEquals(
-        OrderResult.Error(OrderError.Unknown),
+        RepositoryResult.Error(OrderError.Unknown),
         repository().report("order", ProblemType.OTHER, "Issue"),
     )
   }
@@ -206,7 +210,7 @@ class OrderProblemRepositoryFirestoreTest {
     runCurrent()
     user = "other"
     pending.setResult(mockk())
-    assertEquals(OrderResult.Error(OrderError.NotAuthenticated), request.await())
+    assertEquals(RepositoryResult.Error(OrderError.NotAuthenticated), request.await())
   }
 
   @Test
@@ -221,13 +225,13 @@ class OrderProblemRepositoryFirestoreTest {
       every { item.get("description") } returns description
       every { item.get("status") } returns status
       listener.captured.onEvent(item, null)
-      assertEquals(OrderResult.Error(OrderError.InvalidData), results.last())
+      assertEquals(RepositoryResult.Error(OrderError.InvalidData), results.last())
     }
     val resolved = snapshot()
     every { resolved.get("status") } returns "RESOLVED"
     listener.captured.onEvent(resolved, null)
     assertEquals(
-        OrderResult.Success(OrderProblem("order", ProblemType.NO_SHOW, "Issue", true)),
+        RepositoryResult.Success(OrderProblem("order", ProblemType.NO_SHOW, "Issue", true)),
         results.last(),
     )
   }
@@ -236,7 +240,7 @@ class OrderProblemRepositoryFirestoreTest {
   fun invalidDescriptionsNeverReachCallable() = runTest {
     for (description in listOf("", "x".repeat(501))) {
       assertEquals(
-          OrderResult.Error(OrderError.InvalidData),
+          RepositoryResult.Error(OrderError.InvalidData),
           repository().report("order", ProblemType.OTHER, description),
       )
     }

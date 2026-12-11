@@ -2,9 +2,9 @@ package com.commando.app.ui.orders
 
 // AI assistance: Claude Code.
 import com.commando.app.MainDispatcherRule
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.SubstitutionRepository
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.SubstitutionRepository
 import com.commando.app.model.Order
 import com.commando.app.model.OrderItem
 import com.commando.app.model.OrderStatus
@@ -69,7 +69,7 @@ class SubstitutionChoicesViewModelTest {
     savePreference()
   }
 
-  private fun fail(error: OrderError) = OrderResult.Error(error)
+  private fun fail(error: OrderError) = RepositoryResult.Error(error)
 
   @Test
   fun sheetDraft_isCommittedOnlyOnSaveAndDiscardedOnDismiss() =
@@ -121,7 +121,7 @@ class SubstitutionChoicesViewModelTest {
             {
               started += secondArg<String>()
               gate.await()
-              OrderResult.Success(Unit)
+              RepositoryResult.Success(Unit)
             }
         val vm = viewModel()
         vm.choose("milk", SKIP)
@@ -157,9 +157,9 @@ class SubstitutionChoicesViewModelTest {
   fun failedWrite_failsThenRetryWritesOnlyThePendingOne() =
       runTest(main.dispatcher) {
         coEvery { repository.setPreference("order-1", "milk", SKIP) } returns
-            OrderResult.Success(Unit)
+            RepositoryResult.Success(Unit)
         coEvery { repository.setPreference("order-1", "eggs", SKIP) } returnsMany
-            listOf(fail(OrderError.NetworkError), OrderResult.Success(Unit))
+            listOf(fail(OrderError.NetworkError), RepositoryResult.Success(Unit))
         val vm = viewModel()
         vm.choose("milk", SKIP)
         vm.choose("eggs", SKIP)
@@ -177,7 +177,7 @@ class SubstitutionChoicesViewModelTest {
   fun notAuthenticated_isAFailureThatCanBeRetried() =
       runTest(main.dispatcher) {
         coEvery { repository.setPreference(any(), any(), any()) } returnsMany
-            listOf(fail(OrderError.NotAuthenticated), OrderResult.Success(Unit))
+            listOf(fail(OrderError.NotAuthenticated), RepositoryResult.Success(Unit))
         val vm = viewModel()
         vm.choose("milk", SKIP)
         placed.value = order
@@ -210,7 +210,8 @@ class SubstitutionChoicesViewModelTest {
   @Test
   fun repositoryThatCannotBeBuilt_failsThenRetryBuildsItAgain() =
       runTest(main.dispatcher) {
-        coEvery { repository.setPreference(any(), any(), any()) } returns OrderResult.Success(Unit)
+        coEvery { repository.setPreference(any(), any(), any()) } returns
+            RepositoryResult.Success(Unit)
         var builds = 0
         val vm =
             viewModel(
@@ -384,9 +385,9 @@ class SubstitutionChoicesViewModelTest {
   fun placing_uploadsOrderedPhotosOnceAndRetryUploadsOnlyTheFailedOne() =
       runTest(main.dispatcher) {
         coEvery { repository.setPreference("order-1", "eggs", SKIP) } returns
-            OrderResult.Success(Unit)
+            RepositoryResult.Success(Unit)
         coEvery { repository.saveReferencePhoto("order-1", "milk", jpeg) } returnsMany
-            listOf(fail(OrderError.NetworkError), OrderResult.Success(Unit))
+            listOf(fail(OrderError.NetworkError), RepositoryResult.Success(Unit))
         val vm = viewModel()
         listOf("milk", "bread").forEach { // Bread is not ordered.
           vm.openSheet(it)
@@ -416,9 +417,9 @@ class SubstitutionChoicesViewModelTest {
       runTest(main.dispatcher) {
         // The first Review's submit was committed but its response was lost: it never places.
         coEvery { repository.saveReferencePhoto("order-1", "milk", jpeg) } returns
-            OrderResult.Success(Unit)
+            RepositoryResult.Success(Unit)
         coEvery { repository.setPreference("order-1", "eggs", SKIP) } returns
-            OrderResult.Success(Unit)
+            RepositoryResult.Success(Unit)
         val drafts = SubstitutionDrafts()
         val first = viewModel(drafts = drafts, placedOrder = MutableStateFlow(null))
         first.openSheet("milk")

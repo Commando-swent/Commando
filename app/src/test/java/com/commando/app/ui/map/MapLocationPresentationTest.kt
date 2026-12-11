@@ -1,6 +1,7 @@
 package com.commando.app.ui.map
 
 // AI assistance: OpenAI Codex.
+
 import com.commando.app.model.*
 import org.junit.Assert.*
 import org.junit.Test

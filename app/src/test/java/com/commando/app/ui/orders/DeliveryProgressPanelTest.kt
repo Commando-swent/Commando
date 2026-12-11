@@ -7,7 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import com.commando.app.data.repository.DeliveryStage
+import com.commando.app.data.repository.orders.DeliveryStage
 import java.io.File
 import org.junit.Rule
 import org.junit.Test
@@ -60,7 +60,7 @@ class DeliveryProgressPanelTest {
 
   private fun capture(language: String) {
     compose.setContent {
-      com.commando.app.ui.theme.SampleAppTheme {
+      com.commando.app.ui.theme.CommandoTheme {
         DeliveryProgressPanel(
             DeliveryProgressState(stage = DeliveryStage.ARRIVED, confirmed = true, online = true),
             true,

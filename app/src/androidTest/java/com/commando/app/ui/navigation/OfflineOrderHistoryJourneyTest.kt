@@ -11,12 +11,17 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.commando.app.R
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
 import com.commando.app.data.repository.*
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepositoryFirestore
+import com.commando.app.data.repository.ratings.context
+import com.commando.app.data.repository.trips.TripRepositoryFirestore
 import com.commando.app.model.*
 import com.commando.app.model.authentication.AuthRepositoryFirebase
 import com.commando.app.ui.auth.WelcomeTestTags
 import com.commando.app.ui.orders.MyOrdersTestTags
 import com.commando.app.ui.orders.orderStatusLabel
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import com.google.firebase.firestore.Source
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -50,10 +55,10 @@ internal class OfflineOrderAccounts(
                     Instant.now().plus(1, ChronoUnit.DAYS),
                     TripLocations.handoffPoints.first(),
                 )
-            ) as TripResult.Success)
+            ) as RepositoryResult.Success)
             .data
     val draft = OrderDraft(trip.id, listOf(OrderItem("milk", "Milk", 220, 2)), 150)
-    return (orders.createOrder(draft) as OrderResult.Success).data
+    return (orders.createOrder(draft) as RepositoryResult.Success).data
   }
 }
 
@@ -87,7 +92,7 @@ class OfflineOrderHistoryJourneyTest {
       val ref = db.collection("orders").document(order.id)
       val pinned = ref.addSnapshotListener { _, _ -> }
       try {
-        assertEquals(OrderResult.Success(listOf(order)), accounts.orders.getMyOrders())
+        assertEquals(RepositoryResult.Success(listOf(order)), accounts.orders.getMyOrders())
         db.disableNetwork().await()
         try {
           val local = ref.get(Source.CACHE).await()
@@ -95,18 +100,21 @@ class OfflineOrderHistoryJourneyTest {
           assertEquals(OrderStatus.PENDING.name, local.getString("status"))
           val accepted =
               accounts.ownerOrders.decideOrder(order.id, OrderDecision.ACCEPT, order.revision)
-          assertTrue(accepted is OrderResult.Success)
-          assertEquals(OrderResult.Error(OrderError.NetworkError), accounts.orders.getMyOrders())
+          assertTrue(accepted is RepositoryResult.Success)
           assertEquals(
-              OrderResult.Error(OrderError.Unknown),
+              RepositoryResult.Error(OrderError.NetworkError),
+              accounts.orders.getMyOrders(),
+          )
+          assertEquals(
+              RepositoryResult.Error(OrderError.Unknown),
               accounts.orders.getOrderById(order.id),
           )
         } finally {
           db.enableNetwork().await()
         }
         val confirmed = order.copy(status = OrderStatus.ACCEPTED)
-        assertEquals(OrderResult.Success(listOf(confirmed)), accounts.orders.getMyOrders())
-        assertEquals(OrderResult.Success(confirmed), accounts.orders.getOrderById(order.id))
+        assertEquals(RepositoryResult.Success(listOf(confirmed)), accounts.orders.getMyOrders())
+        assertEquals(RepositoryResult.Success(confirmed), accounts.orders.getOrderById(order.id))
       } finally {
         pinned.remove()
       }
@@ -123,7 +131,7 @@ class OfflineOrderHistoryJourneyTest {
       val empty = context.getString(R.string.my_orders_empty)
       val card = hasTestTag(MyOrdersTestTags.ORDER_CARD_PREFIX + order.id)
       compose.setContent {
-        SampleAppTheme {
+        CommandoTheme {
           CommandoApp(
               accounts.auth,
               accounts.trips,
@@ -183,7 +191,10 @@ class OfflineOrderHistoryJourneyTest {
           val original = savedConfirmation()
           val rejected =
               accounts.ownerOrders.decideOrder(order.id, OrderDecision.REJECT, order.revision)
-          assertEquals(OrderResult.Success(order.copy(status = OrderStatus.REJECTED)), rejected)
+          assertEquals(
+              RepositoryResult.Success(order.copy(status = OrderStatus.REJECTED)),
+              rejected,
+          )
 
           compose.runOnIdle { network.setOnline(true) }
           compose.waitForIdle()
@@ -250,7 +261,7 @@ class OfflineOrderHistoryJourneyTest {
       block: suspend () -> Unit,
   ) {
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         CommandoApp(
             accounts.auth,
             accounts.trips,

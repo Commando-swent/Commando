@@ -16,13 +16,13 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.commando.app.R
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.PaymentResult
-import com.commando.app.data.repository.RatingError
-import com.commando.app.data.repository.TripError
+import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.confirmedPayment
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.ratings.RatingError
+import com.commando.app.data.repository.trips.TripError
 import com.commando.app.model.*
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -47,13 +47,13 @@ class OrderDetailsScreenTest {
         order.copy(status = OrderStatus.ACCEPTED, paymentDueAt = Instant.now().plusSeconds(3600))
     val context = ApplicationProvider.getApplicationContext<Context>()
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         OrderDetailsScreen(
             OrderDetailsUiState.Content(
                 due,
                 trip,
                 due.requesterId,
-                payment = PaymentResult.Success(null),
+                payment = RepositoryResult.Success(null),
             ),
             {},
             {},
@@ -74,7 +74,12 @@ class OrderDetailsScreenTest {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val due = order.copy(status = OrderStatus.ACCEPTED, paymentDueAt = Instant.EPOCH)
     show(
-        OrderDetailsUiState.Content(due, trip, trip.ownerId, payment = PaymentResult.Success(null))
+        OrderDetailsUiState.Content(
+            due,
+            trip,
+            trip.ownerId,
+            payment = RepositoryResult.Success(null),
+        )
     )
     val owner = (state.value as OrderDetailsUiState.Content).copy(providerCheckout = true)
     for ((status, label) in
@@ -82,7 +87,8 @@ class OrderDetailsScreenTest {
             PaymentStatus.PENDING to R.string.payment_status_pending,
             PaymentStatus.UNCERTAIN to R.string.payment_status_uncertain,
         )) {
-      state.value = owner.copy(payment = PaymentResult.Success(OrderPaymentFixture.payment(status)))
+      state.value =
+          owner.copy(payment = RepositoryResult.Success(OrderPaymentFixture.payment(status)))
       compose.onNodeWithText(context.getString(label)).assertExists()
       compose.onNodeWithText(context.getString(R.string.payment_expiry_wait)).assertExists()
       compose.onNodeWithTag(OrderDetailsTestTags.HANDOFF_PAYMENT_REFRESH).assertIsEnabled()
@@ -90,7 +96,8 @@ class OrderDetailsScreenTest {
       compose.onNodeWithText(context.getString(R.string.payment_close_expired)).assertDoesNotExist()
     }
     for (stored in listOf(null, OrderPaymentFixture.payment(PaymentStatus.CONFIRMED))) {
-      state.value = owner.copy(viewerId = due.requesterId, payment = PaymentResult.Success(stored))
+      state.value =
+          owner.copy(viewerId = due.requesterId, payment = RepositoryResult.Success(stored))
       val message =
           if (stored == null) R.string.payment_expiry_refresh else R.string.payment_deadline_hint
       compose.onNodeWithText(context.getString(message)).assertExists()
@@ -105,7 +112,7 @@ class OrderDetailsScreenTest {
     state.value =
         owner.copy(
             deadlinePassed = false,
-            payment = PaymentResult.Success(OrderPaymentFixture.payment(PaymentStatus.PENDING)),
+            payment = RepositoryResult.Success(OrderPaymentFixture.payment(PaymentStatus.PENDING)),
         )
     compose.onNodeWithText(context.getString(R.string.payment_cancellation_wait)).assertExists()
     state.value = (state.value as OrderDetailsUiState.Content).copy(viewerId = due.requesterId)
@@ -139,7 +146,7 @@ class OrderDetailsScreenTest {
 
   private fun showRating() {
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         OrderDetailsScreen(
             OrderDetailsUiState.Content(order.copy(status = OrderStatus.DELIVERED), trip),
             {},
@@ -331,7 +338,7 @@ class OrderDetailsScreenTest {
             )
         )
     compose.setContent {
-      SampleAppTheme { OrderDetailsScreen(content.value, {}, {}, onEdit = { edits++ }) }
+      CommandoTheme { OrderDetailsScreen(content.value, {}, {}, onEdit = { edits++ }) }
     }
     compose.onNodeWithTag(OrderDetailsTestTags.EDIT).performScrollTo().performClick()
     assertEquals(1, edits)
@@ -521,7 +528,7 @@ class OrderDetailsScreenTest {
       CompositionLocalProvider(
           LocalDensity provides Density(density.density, fontScale ?: density.fontScale)
       ) {
-        SampleAppTheme {
+        CommandoTheme {
           OrderDetailsScreen(
               state.value,
               onBack = { backs++ },
@@ -666,7 +673,7 @@ class OrderDetailsScreenTest {
             accepted,
             trip,
             trip.ownerId,
-            payment = PaymentResult.Success(confirmedPayment(accepted)),
+            payment = RepositoryResult.Success(confirmedPayment(accepted)),
         )
     show(content)
     val ready = compose.onNodeWithTag(OrderDetailsTestTags.MARK_READY_FOR_HANDOFF)

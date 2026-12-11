@@ -4,8 +4,8 @@ package com.commando.app.emulator.firestore.security
 import android.content.Context
 import com.commando.app.data.cache.FirestoreCachePurger
 import com.commando.app.data.cache.FirestoreWriteGate
-import com.commando.app.data.repository.ProfilePhotoRepositoryFirestore
 import com.commando.app.data.repository.parseEmulatorHostAndPort
+import com.commando.app.data.repository.profile.ProfilePhotoRepositoryFirestore
 import com.commando.app.emulator.auth.FirebaseAuthEmulator.runTest
 import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository

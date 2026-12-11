@@ -19,7 +19,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.commando.app.model.authentication.AuthException
 import com.commando.app.ui.navigation.*
 import com.commando.app.ui.profile.*
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.io.File
 import org.junit.Assert.*
 import org.junit.Rule
@@ -37,7 +37,7 @@ class ProfileSignOutLayoutAndroidTest {
   ) {
     compose.activityRule.scenario.onActivity { it.enableEdgeToEdge() }
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         AppScaffold(CommandoScreens.Profile, AppMode.Requester, {}, {}, {}) { padding ->
           ProfileScreen(
               ProfileUiState.Content("Alex Morgan", "alex@epfl.ch"),

@@ -3,7 +3,7 @@ package com.commando.app.ui.map
 // AI assistance: OpenAI Codex; Claude Code (search criteria).
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.commando.app.data.repository.TripRepository
+import com.commando.app.data.repository.trips.TripRepository
 import com.commando.app.model.Location
 import com.commando.app.model.TripFeed
 import com.commando.app.model.TripSearchCriteria

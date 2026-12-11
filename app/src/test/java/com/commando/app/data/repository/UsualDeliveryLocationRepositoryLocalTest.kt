@@ -4,6 +4,10 @@ package com.commando.app.data.repository
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.test.core.app.ApplicationProvider
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.profile.UsualDeliveryLocationRepositoryLocal
+import com.commando.app.data.repository.ratings.context
+import com.commando.app.data.repository.trips.TripError
 import com.commando.app.model.Location
 import com.commando.app.model.TripLocations
 import io.mockk.every
@@ -29,7 +33,7 @@ class UsualDeliveryLocationRepositoryLocalTest {
   private val rolex = TripLocations.handoffPoints[0]
   private val ce = TripLocations.handoffPoints[4]
   private var uid: String? = "alice"
-  private val denied = TripResult.Error(TripError.PermissionDenied)
+  private val denied = RepositoryResult.Error(TripError.PermissionDenied)
 
   @Before
   @After
@@ -42,27 +46,27 @@ class UsualDeliveryLocationRepositoryLocalTest {
 
   @Test
   fun savedPointIsReadBackByAFreshInstance() = runTest {
-    assertEquals(TripResult.Success(null), repo().get())
-    assertEquals(TripResult.Success(Unit), repo().set(ce))
-    assertEquals(TripResult.Success(ce), repo().get())
+    assertEquals(RepositoryResult.Success(null), repo().get())
+    assertEquals(RepositoryResult.Success(Unit), repo().set(ce))
+    assertEquals(RepositoryResult.Success(ce), repo().get())
   }
 
   @Test
   fun settingNullClearsTheSavedPoint() = runTest {
     repo().set(ce)
-    assertEquals(TripResult.Success(Unit), repo().set(null))
-    assertEquals(TripResult.Success(null), repo().get())
+    assertEquals(RepositoryResult.Success(Unit), repo().set(null))
+    assertEquals(RepositoryResult.Success(null), repo().get())
   }
 
   @Test
   fun eachAccountOnlySeesItsOwnPoint() = runTest {
     repo().set(ce)
     uid = "bob"
-    assertEquals(TripResult.Success(null), repo().get())
+    assertEquals(RepositoryResult.Success(null), repo().get())
     repo().set(rolex)
-    assertEquals(TripResult.Success(rolex), repo().get())
+    assertEquals(RepositoryResult.Success(rolex), repo().get())
     uid = "alice"
-    assertEquals(TripResult.Success(ce), repo().get())
+    assertEquals(RepositoryResult.Success(ce), repo().get())
   }
 
   @Test
@@ -89,15 +93,15 @@ class UsualDeliveryLocationRepositoryLocalTest {
   @Test
   fun pointOutsideTheFixedListIsInvalidAndNotWritten() = runTest {
     val outside = Location("Somewhere else", 46.0, 6.0)
-    assertEquals(TripResult.Error(TripError.InvalidData), repo().set(outside))
-    assertEquals(TripResult.Error(TripError.InvalidData), repo().set(ce.copy(latitude = 0.0)))
+    assertEquals(RepositoryResult.Error(TripError.InvalidData), repo().set(outside))
+    assertEquals(RepositoryResult.Error(TripError.InvalidData), repo().set(ce.copy(latitude = 0.0)))
     assertTrue(prefs.all.isEmpty())
   }
 
   @Test
   fun unknownStoredNameIsIgnored() = runTest {
     prefs.edit().putString("alice", "Old building").commit()
-    assertEquals(TripResult.Success(null), repo().get())
+    assertEquals(RepositoryResult.Success(null), repo().get())
   }
 
   @Test
@@ -106,6 +110,6 @@ class UsualDeliveryLocationRepositoryLocalTest {
     every { failing.edit().putString(any(), any()).commit() } returns false
     val ctx = mockk<Context>()
     every { ctx.applicationContext.getSharedPreferences(any(), any()) } returns failing
-    assertEquals(TripResult.Error(TripError.Unknown), repo(ctx = ctx).set(ce))
+    assertEquals(RepositoryResult.Error(TripError.Unknown), repo(ctx = ctx).set(ce))
   }
 }

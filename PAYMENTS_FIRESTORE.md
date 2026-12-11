@@ -96,6 +96,13 @@ canceled attempt cannot change its replacement.
 See [the payment backend setup](functions/README.md) for the callable contract,
 local test commands and live activation requirements.
 
+The Android payment journey replaces only Stripe's servers, with
+`functions/src/emulator-stripe-provider.js`. The Functions select it only in the
+emulator of a `demo-*` project that sets `COMMANDO_EMULATOR_STRIPE=true` in
+`functions/.env.local`, a file that is never deployed. Its intents live in the
+admin-only `emulatorStripePaymentIntents` collection. See the README's Stripe
+payment Android check.
+
 ## Trusted Stripe refunds (#505)
 
 AI assistance: OpenAI Codex for the refund implementation and tests.
@@ -204,7 +211,9 @@ It stores the order and requester IDs, agreed revision, captured cents, final
 amount, confirmed refunded cents and settlement status. The backend reads
 the replacement proposals for every frozen item. A pending answer blocks
 preparation, an accepted replacement uses its bounded price, and declined or
-expired proposals count as skipped. Settling closes the proposal set.
+expired proposals count as skipped. A "Skip it" item the Commando confirmed not
+buying (`orders/{orderId}/skippedItems`) is not charged either. Settling closes
+the proposal and skip sets.
 A positive difference reserves one private `stripeHandoffRefunds/{orderId}`
 attempt. Firebase rules require a Stripe-confirmed payment and a confirmed
 settlement with captured − refunded = final. A cancellation after a confirmed
@@ -280,3 +289,17 @@ no refund exists, verify the remaining refundable balance and issue the outstand
 from that same payment in the sandbox Dashboard. Record the replacement refund ID with
 the incident. The failed application operation remains an audit record. Never reset the
 reservation or replay an expired key to force a second refund.
+
+The receipt-confirmation transition to `DELIVERED` triggers payout. The backend checks the
+Stripe capture, confirmed settlement, current beneficiary, and problem-report status while
+reserving the transfer. It verifies the captured and refunded cents against Stripe before
+creating the transfer. `stripeOrderPayouts/{orderId}` stores the private operation and provider
+IDs. The operation never creates again after the safe idempotency window, but can reconcile a
+transfer found by its exact group and metadata. The recipient's `orderPayouts/{orderId}` holds only
+the order and beneficiary IDs, final CHF cents, status and update timestamp. The beneficiary can
+query their history from the server. Firebase clients cannot write either collection.
+
+`PENDING` is awaiting provider reconciliation, `SENT` means Stripe accepted the transfer to
+the connected account, and `NO_PAYOUT` means the settled amount was zero. Bank disbursement
+follows the connected account's Stripe payout schedule. The backend writes
+`orderEvents/{orderId}_PAYOUT_SENT` atomically with `SENT`, so inbox taps open Order Details.

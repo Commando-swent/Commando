@@ -1,7 +1,7 @@
 package com.commando.app.ui.map
 
 // AI assistance: OpenAI Codex; Claude Code (search criteria states).
-import com.commando.app.data.repository.TripError
+import com.commando.app.data.repository.trips.TripError
 import com.commando.app.model.CriteriaProblem
 import com.commando.app.model.Location
 import com.commando.app.model.Trip

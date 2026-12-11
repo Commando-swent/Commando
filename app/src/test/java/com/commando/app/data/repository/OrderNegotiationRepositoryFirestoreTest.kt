@@ -1,6 +1,14 @@
 package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex. Scripted transport; not a two-account device journey.
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.common.field
+import com.commando.app.data.repository.orders.FirebaseNegotiationSource
+import com.commando.app.data.repository.orders.NegotiationSource
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderNegotiationRepositoryFirestore
+import com.commando.app.data.repository.orders.agreedTermsField
+import com.commando.app.data.repository.orders.decodeNegotiation
 import com.commando.app.model.*
 import com.commando.app.ui.orders.NegotiationFixture
 import com.google.android.gms.tasks.Tasks
@@ -44,32 +52,38 @@ class OrderNegotiationRepositoryFirestoreTest {
 
   @Test
   fun readsConfirmedAggregate() = runTest {
-    assertEquals(OrderResult.Success(initial), repository().get(initial.order.id))
+    assertEquals(RepositoryResult.Success(initial), repository().get(initial.order.id))
   }
 
   @Test
   fun signedOutDoesNotTouchTransport() = runTest {
     user = null
-    assertEquals(OrderResult.Error(OrderError.NotAuthenticated), repository().get(initial.order.id))
+    assertEquals(
+        RepositoryResult.Error(OrderError.NotAuthenticated),
+        repository().get(initial.order.id),
+    )
     assertEquals(0, reads)
   }
 
   @Test
   fun invalidOrderDoesNotTouchTransport() = runTest {
-    assertEquals(OrderResult.Error(OrderError.InvalidData), repository().get("bad/path"))
+    assertEquals(RepositoryResult.Error(OrderError.InvalidData), repository().get("bad/path"))
     assertEquals(0, reads)
   }
 
   @Test
   fun missingOrderIsNotFound() = runTest {
     snapshot = null
-    assertEquals(OrderResult.Error(OrderError.NotFound), repository().get(initial.order.id))
+    assertEquals(RepositoryResult.Error(OrderError.NotFound), repository().get(initial.order.id))
   }
 
   @Test
   fun outsiderCannotSeeAggregate() = runTest {
     user = "stranger"
-    assertEquals(OrderResult.Error(OrderError.PermissionDenied), repository().get(initial.order.id))
+    assertEquals(
+        RepositoryResult.Error(OrderError.PermissionDenied),
+        repository().get(initial.order.id),
+    )
   }
 
   @Test
@@ -89,7 +103,7 @@ class OrderNegotiationRepositoryFirestoreTest {
     repository.respond(initial.order.id, "operation", 0, OrderDecision.ACCEPT)
     snapshot = initial.copy(offer = initial.offer.copy(revision = 1))
     assertEquals(
-        OrderResult.Success(snapshot),
+        RepositoryResult.Success(snapshot),
         repository.respond(initial.order.id, "operation", 0, OrderDecision.ACCEPT),
     )
     assertEquals(calls.first(), calls.last())
@@ -99,7 +113,7 @@ class OrderNegotiationRepositoryFirestoreTest {
   fun abortedMutationReturnsCurrentOrderConflict() = runTest {
     response = { throw functionFailure(FirebaseFunctionsException.Code.ABORTED) }
     assertEquals(
-        OrderResult.Error(OrderError.AlreadyDecided(initial.order)),
+        RepositoryResult.Error(OrderError.AlreadyDecided(initial.order)),
         repository().respond(initial.order.id, "op", 0, OrderDecision.ACCEPT),
     )
   }
@@ -109,7 +123,7 @@ class OrderNegotiationRepositoryFirestoreTest {
     val repository = repository()
     response = { user = "other" }
     assertEquals(
-        OrderResult.Error(OrderError.NotAuthenticated),
+        RepositoryResult.Error(OrderError.NotAuthenticated),
         repository.respond(initial.order.id, "op", 0, OrderDecision.ACCEPT),
     )
     assertEquals(0, reads)
@@ -129,7 +143,7 @@ class OrderNegotiationRepositoryFirestoreTest {
   @Test
   fun invalidOperationDoesNotSubmit() = runTest {
     assertEquals(
-        OrderResult.Error(OrderError.InvalidData),
+        RepositoryResult.Error(OrderError.InvalidData),
         repository().respond(initial.order.id, "bad/path", 0, OrderDecision.ACCEPT),
     )
     assertTrue(calls.isEmpty())
@@ -139,7 +153,7 @@ class OrderNegotiationRepositoryFirestoreTest {
   fun networkFailureStaysUncertain() = runTest {
     response = { throw functionFailure(FirebaseFunctionsException.Code.UNAVAILABLE) }
     assertEquals(
-        OrderResult.Error(OrderError.Unknown),
+        RepositoryResult.Error(OrderError.Unknown),
         repository().respond(initial.order.id, "op", 0, OrderDecision.ACCEPT),
     )
   }
@@ -257,7 +271,7 @@ class OrderNegotiationRepositoryFirestoreTest {
             terms.copy(at = Instant.MIN),
         )) {
       assertEquals(
-          OrderResult.Error(OrderError.InvalidData),
+          RepositoryResult.Error(OrderError.InvalidData),
           repository().propose(initial.order.id, "op", 0, invalid),
       )
     }
@@ -267,12 +281,12 @@ class OrderNegotiationRepositoryFirestoreTest {
   @Test
   fun invalidRevisionsNeverSubmit() = runTest {
     assertEquals(
-        OrderResult.Error(OrderError.InvalidData),
+        RepositoryResult.Error(OrderError.InvalidData),
         repository().respond(initial.order.id, "op", -1, OrderDecision.ACCEPT),
     )
     for (revision in listOf(-1, Int.MAX_VALUE)) {
       assertEquals(
-          OrderResult.Error(OrderError.InvalidData),
+          RepositoryResult.Error(OrderError.InvalidData),
           repository().propose(initial.order.id, "op", revision, initial.offer.terms),
       )
     }
@@ -282,7 +296,7 @@ class OrderNegotiationRepositoryFirestoreTest {
   @Test
   fun lastRevisionCanStillBeAnswered() = runTest {
     assertEquals(
-        OrderResult.Success(initial),
+        RepositoryResult.Success(initial),
         repository().respond(initial.order.id, "op", Int.MAX_VALUE, OrderDecision.REJECT),
     )
     assertEquals(Int.MAX_VALUE, calls.single().second["expectedRevision"])
@@ -300,7 +314,7 @@ class OrderNegotiationRepositoryFirestoreTest {
       calls.clear()
       readAfterCall = failure
       assertEquals(
-          OrderResult.Error(OrderError.Unknown),
+          RepositoryResult.Error(OrderError.Unknown),
           repository().respond(initial.order.id, "op", 0, OrderDecision.ACCEPT),
       )
       assertEquals(1, calls.size)
@@ -322,7 +336,7 @@ class OrderNegotiationRepositoryFirestoreTest {
       response = { throw functionFailure(code) }
       assertEquals(
           code.name,
-          OrderResult.Error(error),
+          RepositoryResult.Error(error),
           repository().respond(initial.order.id, "op", 0, OrderDecision.ACCEPT),
       )
     }
@@ -332,14 +346,14 @@ class OrderNegotiationRepositoryFirestoreTest {
   fun endedSessionRejectsReadsBeforeTransport() = runTest {
     val repo = repository()
     user = "other"
-    assertEquals(OrderResult.Error(OrderError.NotAuthenticated), repo.get(initial.order.id))
+    assertEquals(RepositoryResult.Error(OrderError.NotAuthenticated), repo.get(initial.order.id))
     assertEquals(0, reads)
   }
 
   @Test
   fun anotherOrderCannotBeAcknowledged() = runTest {
     snapshot = initial.copy(order = initial.order.copy(id = "other"))
-    assertEquals(OrderResult.Error(OrderError.InvalidData), repository().get(initial.order.id))
+    assertEquals(RepositoryResult.Error(OrderError.InvalidData), repository().get(initial.order.id))
   }
 
   @Test
@@ -347,17 +361,17 @@ class OrderNegotiationRepositoryFirestoreTest {
     val repo = repository()
     response = { throw functionFailure(FirebaseFunctionsException.Code.FAILED_PRECONDITION) }
     assertEquals(
-        OrderResult.Error(OrderError.InvalidData),
+        RepositoryResult.Error(OrderError.InvalidData),
         repo.respond(initial.order.id, "op", 0, OrderDecision.ACCEPT),
     )
-    assertEquals(OrderResult.Success(initial), repo.get(initial.order.id))
+    assertEquals(RepositoryResult.Success(initial), repo.get(initial.order.id))
   }
 
   @Test
   fun lostTransportReplyRemainsUncertain() = runTest {
     response = { throw IOException("lost reply") }
     assertEquals(
-        OrderResult.Error(OrderError.Unknown),
+        RepositoryResult.Error(OrderError.Unknown),
         repository().respond(initial.order.id, "op", 0, OrderDecision.ACCEPT),
     )
   }

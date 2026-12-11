@@ -225,6 +225,7 @@ jobs:
   android-tests:
     name: Android tests
     runs-on: ubuntu-latest
+    timeout-minutes: 25
 
     steps:
       - name: Checkout
@@ -298,6 +299,14 @@ jobs:
             echo "CI_KEYSTORE_PATH=$RUNNER_TEMP/ci.keystore" >> "$GITHUB_ENV"
           fi
 
+      # The payment journey runs the real Functions with a Stripe stand-in. These files are
+      # emulator-only (.env.local and .secret.local are never deployed) and hold no credential.
+      - name: Configure Functions emulator with the Stripe stand-in
+        run: |
+          npm --prefix functions ci
+          printf '%s\n' COMMANDO_EMULATOR_STRIPE=true STRIPE_TEST_PUBLISHABLE_KEY=pk_test_emulator > functions/.env.local
+          printf '%s\n' STRIPE_TEST_SECRET_KEY=sk_test_emulator_fixture STRIPE_WEBHOOK_SECRET=whsec_emulator_fixture > functions/.secret.local
+
       # Run connected tests on the emulator
       - name: Run Android tests with Firebase emulators
         uses: reactivecircus/android-emulator-runner@v2
@@ -306,11 +315,13 @@ jobs:
           target: google_apis
           arch: x86_64
           force-avd-creation: false
-          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          # Restored graphics snapshots can freeze the device before instrumentation reports a
+          # failure. Keep the AVD cache, but always cold-boot the test device.
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: |
-            npx --yes "firebase-tools@${FIREBASE_TOOLS_VERSION}" emulators:exec --non-interactive --project demo-commando --config firebase.json --only auth,firestore './gradlew connectedCheck --parallel --build-cache -Pandroid.testInstrumentationRunnerArguments.firebaseEmulatorHost=10.0.2.2 -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true'
-            adb pull /sdcard/Android/data/com.android.sample/files app/build/outputs/device-screenshots
+            npx --yes "firebase-tools@${FIREBASE_TOOLS_VERSION}" emulators:exec --non-interactive --project demo-commando --config firebase.json --only auth,firestore,functions './gradlew connectedCheck --parallel --build-cache -Pandroid.testInstrumentationRunnerArguments.firebaseEmulatorHost=10.0.2.2 -Pandroid.testInstrumentationRunnerArguments.stripeWebhookSecret=whsec_emulator_fixture -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true'
+            adb pull /sdcard/Android/data/com.commando.app/files app/build/outputs/device-screenshots
 
       - name: Upload refund UI screenshots
         uses: actions/upload-artifact@v4

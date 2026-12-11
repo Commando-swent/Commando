@@ -9,7 +9,7 @@ import com.commando.app.model.authentication.AuthException
 import com.commando.app.model.authentication.AuthRepository
 import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.CampusEligibility
-import kotlinx.coroutines.CancellationException
+import com.commando.app.ui.common.runUiOperation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -140,15 +140,19 @@ class AuthViewModel(
     mutableState.value = state.copy(isLoading = true, authError = null)
     viewModelScope.launch {
       try {
-        val user = operation()
-        if (user != null) {
-          mutableState.value = uiState.value.copy(user = user, password = "", confirmation = "")
+        runUiOperation(
+            onFailure = { error ->
+              mutableState.value =
+                  uiState.value.copy(
+                      authError = error as? AuthException ?: AuthException.Unknown(error)
+                  )
+            }
+        ) {
+          val user = operation()
+          if (user != null) {
+            mutableState.value = uiState.value.copy(user = user, password = "", confirmation = "")
+          }
         }
-      } catch (cancelled: CancellationException) {
-        throw cancelled
-      } catch (error: Exception) {
-        mutableState.value =
-            uiState.value.copy(authError = error as? AuthException ?: AuthException.Unknown(error))
       } finally {
         mutableState.value = uiState.value.copy(isLoading = false)
       }

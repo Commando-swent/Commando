@@ -2,13 +2,14 @@ package com.commando.app.emulator.firestore.adapter
 
 // AI assistance: OpenAI Codex for server-confirmed by-ID read regressions (#391).
 // AI assistance: Claude Code for idempotent and offline publication tests (#394).
-import com.commando.app.data.repository.FirebaseTripFirestoreDataSource
-import com.commando.app.data.repository.TripError
-import com.commando.app.data.repository.TripRepositoryFirestore
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.parseEmulatorHostAndPort
 import com.commando.app.data.repository.publishTrip
 import com.commando.app.data.repository.successData
+import com.commando.app.data.repository.trips.FirebaseTripFirestoreDataSource
+import com.commando.app.data.repository.trips.TRIPS_COLLECTION
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripRepositoryFirestore
 import com.commando.app.model.Location
 import com.commando.app.model.NewTrip
 import com.commando.app.model.Trip
@@ -85,7 +86,7 @@ class FirebaseTripFirestoreDataSourceEmulatorTest {
               now = { currentTime },
           )
       assertEquals(
-          TripResult.Success(publishedTrip),
+          RepositoryResult.Success(publishedTrip),
           reloadedRepository.getTripById(publishedTrip.id),
       )
       assertNull(dataSource.getTrip("missing-document"))
@@ -218,7 +219,7 @@ class FirebaseTripFirestoreDataSourceEmulatorTest {
       println("Offline publish: $code after $elapsed (${failure.exceptionOrNull()}); $result")
 
       assertEquals(FirebaseFirestoreException.Code.UNAVAILABLE, code)
-      assertEquals(TripResult.Error(TripError.NetworkError), result)
+      assertEquals(RepositoryResult.Error(TripError.NetworkError), result)
       // Completes at once only if nothing was queued for replay on reconnection.
       withContext(Dispatchers.Default) {
         withTimeout(OFFLINE_TIMEOUT_MS) { offline.waitForPendingWrites().await() }
@@ -247,17 +248,17 @@ class FirebaseTripFirestoreDataSourceEmulatorTest {
           val cached = reference.get().await()
           assertTrue(cached.exists())
           assertTrue(cached.metadata.isFromCache)
-          assertEquals(TripResult.Error(TripError.NetworkError), repository.getTripById(id))
+          assertEquals(RepositoryResult.Error(TripError.NetworkError), repository.getTripById(id))
         } finally {
           firestore.enableNetwork().await()
         }
         reference.update("status", TripStatus.IN_PROGRESS.name).await()
         assertEquals(
-            TripResult.Success(confirmed.copy(status = TripStatus.IN_PROGRESS)),
+            RepositoryResult.Success(confirmed.copy(status = TripStatus.IN_PROGRESS)),
             repository.getTripById(id),
         )
         reference.delete().await()
-        assertEquals(TripResult.Error(TripError.NotFound), repository.getTripById(id))
+        assertEquals(RepositoryResult.Error(TripError.NotFound), repository.getTripById(id))
       } finally {
         retained.remove()
       }
@@ -270,7 +271,7 @@ class FirebaseTripFirestoreDataSourceEmulatorTest {
       firestore.disableNetwork().await()
       try {
         assertEquals(
-            TripResult.Error(TripError.NetworkError),
+            RepositoryResult.Error(TripError.NetworkError),
             createRepository(FirebaseTripFirestoreDataSource(firestore)).getTripById("never-read"),
         )
       } finally {
@@ -294,15 +295,18 @@ class FirebaseTripFirestoreDataSourceEmulatorTest {
       val reference = firestore.collection(TRIPS_COLLECTION).document(trip.id)
       val retained = reference.addSnapshotListener({ it.run() }) { _, _ -> }
       try {
-        assertEquals(TripResult.Success(trip), later.getTripById(trip.id))
+        assertEquals(RepositoryResult.Success(trip), later.getTripById(trip.id))
         firestore.disableNetwork().await()
         try {
           assertTrue(reference.get().await().metadata.isFromCache)
-          assertEquals(TripResult.Error(TripError.NetworkError), later.publishTrip(trip.id, input))
+          assertEquals(
+              RepositoryResult.Error(TripError.NetworkError),
+              later.publishTrip(trip.id, input),
+          )
         } finally {
           firestore.enableNetwork().await()
         }
-        assertEquals(TripResult.Success(trip), later.publishTrip(trip.id, input))
+        assertEquals(RepositoryResult.Success(trip), later.publishTrip(trip.id, input))
       } finally {
         retained.remove()
       }

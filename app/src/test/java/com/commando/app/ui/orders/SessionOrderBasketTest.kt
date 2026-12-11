@@ -3,7 +3,7 @@ package com.commando.app.ui.orders
 // AI assistance: Claude Code (independent tests, #620).
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
-import com.commando.app.data.repository.FakeOrderRepository
+import com.commando.app.data.repository.orders.FakeOrderRepository
 import com.commando.app.model.Order
 import com.commando.app.model.OrderDraft
 import com.commando.app.model.OrderItem

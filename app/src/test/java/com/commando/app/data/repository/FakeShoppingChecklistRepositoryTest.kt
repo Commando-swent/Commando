@@ -1,9 +1,14 @@
 package com.commando.app.data.repository
 
+// AI assistance: Claude Code.
 // AI assistance: OpenAI Codex. #593 fake parity for CAS and durable replay.
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FakeShoppingChecklistRepository
+import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.model.Order
 import com.commando.app.model.OrderItem
 import com.commando.app.model.OrderStatus
+import com.commando.app.model.ShoppingChecklistItem
 import java.time.Instant
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -29,11 +34,11 @@ class FakeShoppingChecklistRepositoryTest {
   fun checkingAndUncheckingPersistsPerLineVersions() = runTest {
     val initial = item()
     assertFalse(initial.purchased)
-    assertEquals(OrderResult.Success(mapOf(order.id to 1L)), save(initial, true, "first"))
+    assertEquals(RepositoryResult.Success(mapOf(order.id to 1L)), save(initial, true, "first"))
     val checked = item()
     assertTrue(checked.purchased)
     assertEquals(1L, checked.lines.single().version)
-    assertEquals(OrderResult.Success(mapOf(order.id to 2L)), save(checked, false, "second"))
+    assertEquals(RepositoryResult.Success(mapOf(order.id to 2L)), save(checked, false, "second"))
     assertFalse(item().purchased)
   }
 
@@ -50,8 +55,8 @@ class FakeShoppingChecklistRepositoryTest {
   fun staleVersionConflictsAndOperationIdsBindTheirPayload() = runTest {
     val initial = item()
     save(initial, true, "operation")
-    assertEquals(OrderResult.Error(OrderError.Unknown), save(initial, false, "other"))
-    assertEquals(OrderResult.Error(OrderError.InvalidData), save(initial, false, "operation"))
+    assertEquals(RepositoryResult.Error(OrderError.Unknown), save(initial, false, "other"))
+    assertEquals(RepositoryResult.Error(OrderError.InvalidData), save(initial, false, "operation"))
   }
 
   @Test
@@ -61,13 +66,16 @@ class FakeShoppingChecklistRepositoryTest {
     assertFalse(item().purchased)
     userId = null
     assertEquals(
-        OrderResult.Error(OrderError.NotAuthenticated),
+        RepositoryResult.Error(OrderError.NotAuthenticated),
         repository.getChecklist("trip", listOf(order)),
     )
   }
 
   private suspend fun item() =
-      (repository.getChecklist("trip", listOf(order)) as OrderResult.Success).data.items.single()
+      (repository.getChecklist("trip", listOf(order)) as RepositoryResult.Success)
+          .data
+          .items
+          .single()
 
   private suspend fun save(
       item: com.commando.app.model.ShoppingChecklistItem,

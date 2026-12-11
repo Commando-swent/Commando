@@ -1,5 +1,8 @@
 package com.commando.app.data.repository
 
+import com.commando.app.data.repository.common.FirestoreDocument
+import com.commando.app.data.repository.payments.PaymentFailure
+import com.commando.app.data.repository.payments.withSettlement
 import com.commando.app.model.*
 import com.commando.app.ui.orders.OrderPaymentFixture
 import org.junit.Assert.*

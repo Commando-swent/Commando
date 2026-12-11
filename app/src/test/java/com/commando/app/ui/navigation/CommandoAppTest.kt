@@ -2,7 +2,6 @@ package com.commando.app.ui.navigation
 
 // AI assistance: OpenAI Codex (real-trip map integration). Claude Code: connectivity banner (#393),
 // cache purge on sign-out (#464); password reset (#397); durable write admission (#549).
-
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
@@ -44,18 +43,19 @@ import com.commando.app.data.cache.ControlledPreferences
 import com.commando.app.data.cache.FirestoreCachePurger
 import com.commando.app.data.connectivity.ConnectivityMonitor
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
-import com.commando.app.data.repository.FakeCommandoPositionRepository
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.FakeTripRepository
 import com.commando.app.data.repository.PublicProfileTestRepository
-import com.commando.app.data.repository.RatingError
-import com.commando.app.data.repository.RatingRepository
-import com.commando.app.data.repository.RatingResult
-import com.commando.app.data.repository.SavedTripSearchRepository
-import com.commando.app.data.repository.SavedTripSearchRepositoryLocal
-import com.commando.app.data.repository.TripError
-import com.commando.app.data.repository.TripRepository
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.location.FakeCommandoPositionRepository
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.ratings.RatingError
+import com.commando.app.data.repository.ratings.RatingRepository
+import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.data.repository.trips.SavedTripSearchRepository
+import com.commando.app.data.repository.trips.SavedTripSearchRepositoryLocal
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripRepository
+import com.commando.app.data.repository.trips.TripResult
 import com.commando.app.model.Location
 import com.commando.app.model.SavedTripSearch
 import com.commando.app.model.StoreFilter
@@ -84,7 +84,7 @@ import com.commando.app.ui.map.TripMapTestTags
 import com.commando.app.ui.profile.ProfileEditTestTags
 import com.commando.app.ui.profile.ProfileTestTags
 import com.commando.app.ui.session.SessionRefreshTestTags
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import com.commando.app.ui.trips.AvailableTripsScreenTestTags
 import com.commando.app.ui.trips.CreateTripScreenTestTags
 import com.commando.app.ui.trips.MyTripsTestTags
@@ -99,8 +99,12 @@ import com.commando.app.ui.trips.discoveryTrip
 import com.commando.app.ui.trips.onTripCard
 import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
+import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.QuerySnapshot
+import com.google.firebase.firestore.Source
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.functions.HttpsCallableResult
 import io.mockk.every
@@ -199,7 +203,8 @@ class CommandoAppTest {
     val trips =
         object : TripRepository by base {
           override suspend fun getTripById(tripId: String): TripResult<Trip> =
-              if (failRead) TripResult.Error(TripError.NetworkError) else base.getTripById(tripId)
+              if (failRead) RepositoryResult.Error(TripError.NetworkError)
+              else base.getTripById(tripId)
         }
     val addItems = compose.activity.getString(R.string.trip_details_add_items)
     val saved = compose.activity.getString(R.string.offline_confirmed_time, "").trimEnd()
@@ -285,7 +290,7 @@ class CommandoAppTest {
       assertEquals(Intent.ACTION_VIEW, launched.action)
       assertEquals(url, launched.dataString)
     }
-    compose.onNodeWithText("Back to profile").performScrollTo().performClick()
+    click(ProfileTestTags.SETTINGS_BACK)
     assertScreen(NavigationTestTags.PROFILE_SCREEN)
   }
 
@@ -297,6 +302,58 @@ class CommandoAppTest {
     compose.onNodeWithText("My Orders").assertIsDisplayed()
     compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
     compose.onNodeWithTag(ProfileTestTags.FULL_NAME).assertTextEquals("Alice Smith")
+  }
+
+  // AI assistance: OpenAI Codex (#571).
+  @Test
+  @Config(qualifiers = "en-rUS-w412dp-h830dp-mdpi")
+  fun commandoCanOpenEarningsAndFollowAnOrderFromProfile() {
+    val orderId = "settled-order"
+    val payout =
+        mockk<DocumentSnapshot> {
+          every { id } returns orderId
+          every { getString("orderId") } returns orderId
+          every { getString("commandoId") } returns alice.uid
+          every { getString("status") } returns "SENT"
+          every { getLong("amountCents") } returns 975L
+          every { getTimestamp("updatedAt") } returns Timestamp(1, 0)
+        }
+    val snapshot =
+        mockk<QuerySnapshot> {
+          every { metadata } returns mockk(relaxed = true)
+          every { documents } returns listOf(payout)
+        }
+    val auth = mockk<FirebaseAuth>()
+    val firestore = mockk<FirebaseFirestore>()
+    mockkStatic(FirebaseAuth::class, FirebaseFirestore::class)
+    every { FirebaseAuth.getInstance() } returns auth
+    every { FirebaseFirestore.getInstance() } returns firestore
+    every { auth.currentUser } returns mockk { every { uid } returns alice.uid }
+    every {
+      firestore.collection("orderPayouts").whereEqualTo("commandoId", alice.uid).get(Source.SERVER)
+    } returns Tasks.forResult(snapshot)
+
+    fun label(id: Int) = compose.activity.getString(id)
+    val requestedOrders = mutableListOf<String>()
+    show(
+        FakeAuthRepository(alice),
+        FakeTripRepository(alice.uid),
+        orderRead = { requestedOrders += it },
+    )
+    click(AppTestTags.PROFILE_BUTTON)
+    compose.onNodeWithText(label(R.string.earnings_title)).assertDoesNotExist()
+    click(AppTestTags.COMMANDO_MODE)
+    compose.onNodeWithText(label(R.string.earnings_title)).performScrollTo().performClick()
+    compose.onNodeWithText(label(R.string.earnings_refresh)).performScrollTo().performClick()
+    compose
+        .onNodeWithText(compose.activity.getString(R.string.earnings_order, "-order"))
+        .performScrollTo()
+        .performClick()
+    compose.onNodeWithText(label(R.string.order_details_title)).assertIsDisplayed()
+    compose.runOnIdle { assertEquals(setOf(orderId), requestedOrders.toSet()) }
+    compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+    compose.onNodeWithTag(ProfileTestTags.SETTINGS_BACK).performClick()
+    assertScreen(NavigationTestTags.PROFILE_SCREEN)
   }
 
   @Test
@@ -458,9 +515,10 @@ class CommandoAppTest {
       ratings: ((() -> String?) -> RatingRepository)? = null,
       connectivity: ConnectivityMonitor? = FakeConnectivityMonitor(),
       cachePurger: FirestoreCachePurger? = null,
+      orderRead: ((String) -> Unit)? = null,
   ) {
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         CommandoApp(
             repository,
             trips,
@@ -470,7 +528,13 @@ class CommandoAppTest {
             ratingRepositoryFactory = ratings ?: { RecordingRatings(it, ratingIds) },
             orderRepositoryFactory = {
               sessionsStarted++
-              FakeOrderRepository(it, tripRepository = trips)
+              val orders = FakeOrderRepository(it, tripRepository = trips)
+              if (orderRead == null) orders
+              else
+                  object : OrderRepository by orders {
+                    override suspend fun getOrderById(orderId: String) =
+                        orders.getOrderById(orderId).also { orderRead(orderId) }
+                  }
             },
             positionRepositoryFactory = {
               FakeCommandoPositionRepository(MutableStateFlow(repository.currentUser?.uid))
@@ -591,8 +655,8 @@ class CommandoAppTest {
     publicProfiles.name = "Public owner"
     val trips = ScriptedTripRepository(twoTrips(alice.uid))
     val ratings = RecordingRatings()
-    ratings.load = { RatingResult.Error(RatingError.Unknown) }
-    ratings.loadReliability = { RatingResult.Error(RatingError.Unknown) }
+    ratings.load = { RepositoryResult.Error(RatingError.Unknown) }
+    ratings.loadReliability = { RepositoryResult.Error(RatingError.Unknown) }
     show(FakeAuthRepository(alice), trips, ratings = { ratings })
     click(HomeTestTags.TRIP_ACTION)
     compose.onTripCard(firstTrip.id).performClick()
@@ -686,7 +750,7 @@ class CommandoAppTest {
             details = {
               detailLoads++
               if (detailLoads == 1) awaitCancellation()
-              TripResult.Error(TripError.NetworkError)
+              RepositoryResult.Error(TripError.NetworkError)
             },
         )
     show(FakeAuthRepository(alice), trips)
@@ -790,7 +854,7 @@ class CommandoAppTest {
         object : TripRepository by scripted {
           override suspend fun getMyTrips(): TripResult<List<Trip>> {
             homeLoads++
-            return TripResult.Success(
+            return RepositoryResult.Success(
                 listOf(firstTrip.copy(ownerId = alice.uid, status = TripStatus.IN_PROGRESS))
             )
           }
@@ -1727,7 +1791,7 @@ class CommandoAppTest {
     val trips = FakeTripRepository(currentUserId = alice.uid)
     val picker = Picker()
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         CommandoApp(
             tripRepository = trips,
             googleCredentials = picker,
@@ -1896,7 +1960,7 @@ class CommandoAppTest {
       savedSearches: ((() -> String?) -> SavedTripSearchRepository)?,
   ) {
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         CommandoApp(
             repository,
             trips,
@@ -1993,7 +2057,7 @@ class CommandoAppTest {
     scrollAndClick(SavedTripSearchTestTags.SAVE)
     nameAndConfirm("  Mine ")
     val saved = compose.runOnIdle { runBlocking { presets.getSavedSearches() } }
-    val preset = (saved as TripResult.Success).data.single()
+    val preset = (saved as RepositoryResult.Success).data.single()
     assertEquals(
         SavedTripSearch(preset.id, "Mine", TripSearchCriteria(StoreFilter.MIGROS), tripTime),
         preset,
@@ -2086,7 +2150,7 @@ class CommandoAppTest {
         val result = runBlocking {
           SavedTripSearchRepositoryLocal(context, { uid }).getSavedSearches()
         }
-        (result as TripResult.Success).data.map { it.name to it.criteria }
+        (result as RepositoryResult.Success).data.map { it.name to it.criteria }
       }
       assertEquals(listOf("Alice preset" to TripSearchCriteria()), names(alice.uid))
       assertEquals(listOf("Bob preset" to TripSearchCriteria()), names(bob.uid))

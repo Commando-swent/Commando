@@ -110,7 +110,7 @@ class ReceiptPanelTest {
       model.save(
           "owner",
           match<ProfilePhotoSource.Gallery> {
-            it.uri.authority == "com.android.sample.receipt-files"
+            it.uri.authority == "com.commando.app.receipt-files"
           },
       )
     }
@@ -133,7 +133,7 @@ class ReceiptPanelTest {
       model.save(
           "camera-token",
           match<ProfilePhotoSource.Gallery> {
-            it.uri.authority == "com.android.sample.receipt-files"
+            it.uri.authority == "com.commando.app.receipt-files"
           },
       )
     }
@@ -141,7 +141,7 @@ class ReceiptPanelTest {
       model.save(
           "gallery-token",
           match<ProfilePhotoSource.Gallery> {
-            it.uri.authority == "com.android.sample.receipt-files"
+            it.uri.authority == "com.commando.app.receipt-files"
           },
       )
     }
@@ -251,7 +251,8 @@ class ReceiptPanelTest {
     render(
         ReceiptState(
             visible = true,
-            failure = ReceiptFailure.Load(com.commando.app.data.repository.OrderError.Unknown),
+            failure =
+                ReceiptFailure.Load(com.commando.app.data.repository.orders.OrderError.Unknown),
         )
     )
     label(R.string.receipt_failed).assertExists()
@@ -267,7 +268,9 @@ class ReceiptPanelTest {
             visible = true,
             canWrite = true,
             failure =
-                ReceiptFailure.Save(com.commando.app.data.repository.OrderError.PermissionDenied),
+                ReceiptFailure.Save(
+                    com.commando.app.data.repository.orders.OrderError.PermissionDenied
+                ),
         )
     )
     label(R.string.receipt_save_failed).assertExists()
@@ -296,7 +299,8 @@ class ReceiptPanelTest {
     render(
         ReceiptState(
             visible = true,
-            failure = ReceiptFailure.Load(com.commando.app.data.repository.OrderError.Unknown),
+            failure =
+                ReceiptFailure.Load(com.commando.app.data.repository.orders.OrderError.Unknown),
         )
     )
     label(R.string.receipt_title).assertTextEquals("TICKET DE CAISSE")

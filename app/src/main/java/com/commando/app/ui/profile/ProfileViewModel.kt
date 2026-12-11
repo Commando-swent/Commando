@@ -2,11 +2,12 @@ package com.commando.app.ui.profile
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.commando.app.data.repository.ProfilePhotoRepository
+import com.commando.app.data.repository.profile.ProfilePhotoRepository
 import com.commando.app.model.ProfilePhotoSource
 import com.commando.app.model.authentication.AuthException
 import com.commando.app.model.authentication.AuthRepository
 import com.commando.app.model.authentication.AuthUser
+import com.commando.app.ui.common.runUiOperation
 import java.util.Base64
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -81,14 +82,14 @@ class ProfileViewModel(
     if (activeUser?.uid != owner || mutablePhotoState.value.busy) return
     mutablePhotoState.value = mutablePhotoState.value.copy(busy = true, failed = false)
     photoJob = viewModelScope.launch {
-      try {
+      runUiOperation(
+          onFailure = { _ ->
+            if (activeUser?.uid == owner)
+                mutablePhotoState.value = mutablePhotoState.value.copy(busy = false, failed = true)
+          }
+      ) {
         val image = action(photos)?.let { Base64.getEncoder().encodeToString(it) }
         if (activeUser?.uid == owner) mutablePhotoState.value = PhotoUiState(image)
-      } catch (cancelled: CancellationException) {
-        throw cancelled
-      } catch (_: Exception) {
-        if (activeUser?.uid == owner)
-            mutablePhotoState.value = mutablePhotoState.value.copy(busy = false, failed = true)
       }
     }
   }

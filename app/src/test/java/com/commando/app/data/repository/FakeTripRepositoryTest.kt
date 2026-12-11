@@ -1,6 +1,10 @@
 package com.commando.app.data.repository
 
 // AI assistance: Claude Code for idempotent publication tests (#394).
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripResult
 import com.commando.app.model.Location
 import com.commando.app.model.NewTrip
 import com.commando.app.model.Trip
@@ -26,8 +30,8 @@ class FakeTripRepositoryTest {
 
     val result = repository.publishTrip(newTrip)
 
-    assertTrue(result is TripResult.Success)
-    val trip = (result as TripResult.Success).data
+    assertTrue(result is RepositoryResult.Success)
+    val trip = (result as RepositoryResult.Success).data
     assertTrue(trip.id.isNotBlank())
     assertEquals("current-user", trip.ownerId)
     assertEquals(store, trip.store)
@@ -36,7 +40,7 @@ class FakeTripRepositoryTest {
     assertEquals(TripStatus.PUBLISHED, trip.status)
     assertEquals(currentTime, trip.createdAt)
     assertEquals(currentTime, trip.updatedAt)
-    assertEquals(TripResult.Success(trip), repository.getTripById(trip.id))
+    assertEquals(RepositoryResult.Success(trip), repository.getTripById(trip.id))
   }
 
   @Test
@@ -61,12 +65,12 @@ class FakeTripRepositoryTest {
 
     invalidTrips.forEach { invalidTrip ->
       assertEquals(
-          TripResult.Error(TripError.InvalidData),
+          RepositoryResult.Error(TripError.InvalidData),
           repository.publishTrip(invalidTrip),
       )
     }
 
-    assertEquals(TripResult.Success(emptyList<Trip>()), repository.getMyTrips())
+    assertEquals(RepositoryResult.Success(emptyList<Trip>()), repository.getMyTrips())
   }
 
   @Test
@@ -84,12 +88,12 @@ class FakeTripRepositoryTest {
         .forEach {
           assertEquals(
               it.toString(),
-              TripResult.Error(TripError.InvalidData),
+              RepositoryResult.Error(TripError.InvalidData),
               repository.publishTrip(it),
           )
         }
 
-    assertEquals(TripResult.Success(emptyList<Trip>()), repository.getMyTrips())
+    assertEquals(RepositoryResult.Success(emptyList<Trip>()), repository.getMyTrips())
   }
 
   @Test
@@ -131,7 +135,7 @@ class FakeTripRepositoryTest {
 
       invalidTrips.forEach { invalidTrip ->
         assertEquals(
-            TripResult.Error(TripError.InvalidData),
+            RepositoryResult.Error(TripError.InvalidData),
             repository.publishTrip(invalidTrip),
         )
       }
@@ -150,11 +154,12 @@ class FakeTripRepositoryTest {
     boundaryLocations.forEach { boundaryLocation ->
       val validTrip = newTripAt(currentTime.plusSeconds(3_600))
       assertTrue(
-          repository.publishTrip(validTrip.copy(store = boundaryLocation)) is TripResult.Success
+          repository.publishTrip(validTrip.copy(store = boundaryLocation))
+              is RepositoryResult.Success
       )
       assertTrue(
           repository.publishTrip(validTrip.copy(handoffLocation = boundaryLocation))
-              is TripResult.Success
+              is RepositoryResult.Success
       )
     }
   }
@@ -176,7 +181,7 @@ class FakeTripRepositoryTest {
 
       invalidTrips.forEach { invalidTrip ->
         assertEquals(
-            TripResult.Error(TripError.InvalidData),
+            RepositoryResult.Error(TripError.InvalidData),
             repository.publishTrip(invalidTrip),
         )
       }
@@ -189,12 +194,14 @@ class FakeTripRepositoryTest {
 
     listOf(currentTime.minusSeconds(1), currentTime).forEach { scheduledAt ->
       assertEquals(
-          TripResult.Error(TripError.InvalidData),
+          RepositoryResult.Error(TripError.InvalidData),
           repository.publishTrip(newTripAt(scheduledAt)),
       )
     }
 
-    assertTrue(repository.publishTrip(newTripAt(currentTime.plusNanos(1))) is TripResult.Success)
+    assertTrue(
+        repository.publishTrip(newTripAt(currentTime.plusNanos(1))) is RepositoryResult.Success
+    )
   }
 
   @Test
@@ -222,7 +229,7 @@ class FakeTripRepositoryTest {
     val existingTrip = trip(id = "existing", scheduledAt = currentTime.plusSeconds(3_600))
     val repository = createRepository(initialTrips = listOf(existingTrip))
 
-    assertEquals(TripResult.Success(existingTrip), repository.getTripById(existingTrip.id))
+    assertEquals(RepositoryResult.Success(existingTrip), repository.getTripById(existingTrip.id))
   }
 
   @Test
@@ -230,7 +237,7 @@ class FakeTripRepositoryTest {
     val repository = createRepository()
 
     assertEquals(
-        TripResult.Error(TripError.NotFound),
+        RepositoryResult.Error(TripError.NotFound),
         repository.getTripById("missing"),
     )
   }
@@ -242,7 +249,7 @@ class FakeTripRepositoryTest {
     val repository = createRepository(initialTrips = listOf(later, earlier))
 
     assertEquals(
-        TripResult.Success(listOf(earlier, later)),
+        RepositoryResult.Success(listOf(earlier, later)),
         repository.getUpcomingTrips(),
     )
   }
@@ -273,7 +280,7 @@ class FakeTripRepositoryTest {
     val repository = createRepository(initialTrips = excludedTrips + upcoming)
 
     assertEquals(
-        TripResult.Success(listOf(upcoming)),
+        RepositoryResult.Success(listOf(upcoming)),
         repository.getUpcomingTrips(),
     )
   }
@@ -285,7 +292,7 @@ class FakeTripRepositoryTest {
             initialTrips = listOf(trip(id = "past", scheduledAt = currentTime.minusSeconds(1)))
         )
 
-    assertEquals(TripResult.Success(emptyList<Trip>()), repository.getUpcomingTrips())
+    assertEquals(RepositoryResult.Success(emptyList<Trip>()), repository.getUpcomingTrips())
   }
 
   @Test
@@ -324,7 +331,7 @@ class FakeTripRepositoryTest {
     val someoneElses = trip(id = "theirs", ownerId = "another-user")
     val repository = createRepository(initialTrips = listOf(someoneElses) + mine)
 
-    assertEquals(TripResult.Success(mine), repository.getMyTrips())
+    assertEquals(RepositoryResult.Success(mine), repository.getMyTrips())
   }
 
   @Test
@@ -341,7 +348,7 @@ class FakeTripRepositoryTest {
 
     errors.forEach { error ->
       repository.forcedError = error
-      val expected = TripResult.Error(error)
+      val expected = RepositoryResult.Error(error)
       assertEquals(expected, repository.publishTrip(newTripAt(currentTime.plusSeconds(3_600))))
       assertEquals(expected, repository.getTripById("missing"))
       assertEquals(expected, repository.getUpcomingTrips())
@@ -349,9 +356,10 @@ class FakeTripRepositoryTest {
     }
 
     repository.forcedError = null
-    assertEquals(TripResult.Success(emptyList<Trip>()), repository.getUpcomingTrips())
+    assertEquals(RepositoryResult.Success(emptyList<Trip>()), repository.getUpcomingTrips())
     assertTrue(
-        repository.publishTrip(newTripAt(currentTime.plusSeconds(3_600))) is TripResult.Success
+        repository.publishTrip(newTripAt(currentTime.plusSeconds(3_600)))
+            is RepositoryResult.Success
     )
   }
 
@@ -363,16 +371,16 @@ class FakeTripRepositoryTest {
     val repository = createRepository(listOf(stored, foreign, departed))
     val sameIntent = newTripAt(stored.scheduledAt)
 
-    assertEquals(TripResult.Success(stored), repository.publishTrip("trip-1", sameIntent))
+    assertEquals(RepositoryResult.Success(stored), repository.publishTrip("trip-1", sameIntent))
     // Same Trip.isPublicationOf as Firestore: below a microsecond is the same departure.
     val subMicro = sameIntent.copy(scheduledAt = stored.scheduledAt.plusNanos(1))
-    assertEquals(TripResult.Success(stored), repository.publishTrip("trip-1", subMicro))
+    assertEquals(RepositoryResult.Success(stored), repository.publishTrip("trip-1", subMicro))
     assertEquals(
-        TripResult.Success(departed),
+        RepositoryResult.Success(departed),
         repository.publishTrip("trip-3", newTripAt(departed.scheduledAt)),
     )
     assertEquals(
-        TripResult.Error(TripError.PermissionDenied),
+        RepositoryResult.Error(TripError.PermissionDenied),
         repository.publishTrip("trip-2", sameIntent),
     )
     listOf(
@@ -382,17 +390,17 @@ class FakeTripRepositoryTest {
         )
         .forEach {
           assertEquals(
-              TripResult.Error(TripError.InvalidData),
+              RepositoryResult.Error(TripError.InvalidData),
               repository.publishTrip("trip-1", it),
           )
         }
     assertEquals(
-        TripResult.Error(TripError.InvalidData),
+        RepositoryResult.Error(TripError.InvalidData),
         repository.publishTrip("  ", sameIntent),
     )
 
-    assertEquals(TripResult.Success(stored), repository.getTripById("trip-1"))
-    assertEquals(TripResult.Success(foreign), repository.getTripById("trip-2"))
+    assertEquals(RepositoryResult.Success(stored), repository.getTripById("trip-1"))
+    assertEquals(RepositoryResult.Success(foreign), repository.getTripById("trip-2"))
     assertEquals(listOf(stored, departed), repository.getMyTrips().successData())
   }
 
@@ -431,7 +439,7 @@ class FakeTripRepositoryTest {
 
   private fun <T> TripResult<T>.successData(): T =
       when (this) {
-        is TripResult.Success -> data
-        is TripResult.Error -> error("Expected success, got $error")
+        is RepositoryResult.Success -> data
+        is RepositoryResult.Error -> error("Expected success, got $error")
       }
 }

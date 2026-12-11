@@ -6,11 +6,11 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
-import com.commando.app.data.repository.FakeTripRepository
+import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.auth.GoogleCredentialClient
 import com.commando.app.ui.orders.MyOrdersTestTags
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.*
@@ -66,7 +66,7 @@ class OrderProviderTest {
     try {
       every { FirebaseFirestore.getInstance() } returns firestore
       compose.setContent {
-        SampleAppTheme {
+        CommandoTheme {
           CommandoApp(
               FakeAuthRepository(FakeAuthRepository.campusUser("alice")),
               FakeTripRepository("alice"),

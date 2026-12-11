@@ -1,6 +1,12 @@
 package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex. Provider boundary tests reuse the shared refund fixtures.
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.payments.FirebaseStripeRefundCall
+import com.commando.app.data.repository.payments.PaymentError
+import com.commando.app.data.repository.payments.PaymentFailure
+import com.commando.app.data.repository.payments.PaymentRepository
+import com.commando.app.data.repository.payments.StripeRefundPaymentRepository
 import com.commando.app.model.Refund
 import com.commando.app.model.RefundStatus
 import com.commando.app.testing.PaymentFixtures
@@ -34,7 +40,7 @@ class StripeRefundPaymentRepositoryTest {
   private var saved: Refund? = PaymentFixtures.refund()
   private val stored =
       mockk<PaymentRepository> {
-        coEvery { getRefund(any()) } answers { PaymentResult.Success(saved) }
+        coEvery { getRefund(any()) } answers { RepositoryResult.Success(saved) }
       }
   private val calls = mutableListOf<Pair<String, String>>()
   private var invoke: suspend () -> RefundStatus? = { saved?.status }
@@ -49,7 +55,7 @@ class StripeRefundPaymentRepositoryTest {
     assertTrue(repository.supportsRefundRequests)
     for (status in RefundStatus.entries) {
       saved = PaymentFixtures.refund(status)
-      assertEquals(PaymentResult.Success(saved), repository.refundForCancellation("order"))
+      assertEquals(RepositoryResult.Success(saved), repository.refundForCancellation("order"))
     }
     assertEquals(List(4) { "startStripeRefund" to "order" }, calls)
     coVerify(exactly = 4) { stored.getRefund("order") }
@@ -65,7 +71,7 @@ class StripeRefundPaymentRepositoryTest {
       RefundStatus.CONFIRMED
     }
     assertEquals(
-        PaymentResult.Success(saved?.copy(status = RefundStatus.CONFIRMED)),
+        RepositoryResult.Success(saved?.copy(status = RefundStatus.CONFIRMED)),
         repository.getRefund("order"),
     )
     assertEquals(listOf("getStripeRefundStatus" to "order"), calls)
@@ -78,21 +84,21 @@ class StripeRefundPaymentRepositoryTest {
       throw IllegalStateException("Lost reply")
     }
     assertEquals(
-        PaymentResult.Error(PaymentError.UNKNOWN),
+        RepositoryResult.Error(PaymentError.UNKNOWN),
         repository.refundForCancellation("order"),
     )
     coVerify(exactly = 0) { stored.getRefund(any()) }
     invoke = { RefundStatus.CONFIRMED }
-    assertEquals(PaymentResult.Success(saved), repository.getRefund("order"))
+    assertEquals(RepositoryResult.Success(saved), repository.getRefund("order"))
     assertEquals(listOf("startStripeRefund" to "order", "getStripeRefundStatus" to "order"), calls)
   }
 
   @Test
   fun legacyStatusCanReadExistingRefundsButCannotFabricateATrustedStart() = runTest {
     invoke = { null }
-    assertEquals(PaymentResult.Success(saved), repository.getRefund("order"))
+    assertEquals(RepositoryResult.Success(saved), repository.getRefund("order"))
     assertEquals(
-        PaymentResult.Error(PaymentError.INVALID_DATA),
+        RepositoryResult.Error(PaymentError.INVALID_DATA),
         repository.refundForCancellation("order"),
     )
   }
@@ -102,16 +108,16 @@ class StripeRefundPaymentRepositoryTest {
     invoke = { RefundStatus.CONFIRMED }
     for (refund in listOf(null, PaymentFixtures.refund(RefundStatus.PENDING))) {
       saved = refund
-      assertEquals(PaymentResult.Error(PaymentError.INVALID_DATA), repository.getRefund("order"))
+      assertEquals(RepositoryResult.Error(PaymentError.INVALID_DATA), repository.getRefund("order"))
     }
   }
 
   @Test
   fun authorizedStorageErrorsRemainErrorsAfterASuccessfulCallable() = runTest {
     coEvery { stored.getRefund("order") } returns
-        PaymentResult.Error(PaymentError.PERMISSION_DENIED)
+        RepositoryResult.Error(PaymentError.PERMISSION_DENIED)
     assertEquals(
-        PaymentResult.Error(PaymentError.PERMISSION_DENIED),
+        RepositoryResult.Error(PaymentError.PERMISSION_DENIED),
         repository.refundForCancellation("order"),
     )
   }
@@ -121,7 +127,7 @@ class StripeRefundPaymentRepositoryTest {
     saved = null
     invoke = { RefundStatus.PENDING }
     assertEquals(
-        PaymentResult.Error(PaymentError.INVALID_DATA),
+        RepositoryResult.Error(PaymentError.INVALID_DATA),
         repository.refundForCancellation("order"),
     )
   }
@@ -148,7 +154,10 @@ class StripeRefundPaymentRepositoryTest {
       uid = "other"
       RefundStatus.CONFIRMED
     }
-    assertEquals(PaymentResult.Error(PaymentError.NOT_AUTHENTICATED), repository.getRefund("order"))
+    assertEquals(
+        RepositoryResult.Error(PaymentError.NOT_AUTHENTICATED),
+        repository.getRefund("order"),
+    )
     coVerify(exactly = 0) { stored.getRefund(any()) }
   }
 
@@ -157,19 +166,25 @@ class StripeRefundPaymentRepositoryTest {
     coEvery { stored.getRefund("order") } answers
         {
           uid = null
-          PaymentResult.Success(saved)
+          RepositoryResult.Success(saved)
         }
-    assertEquals(PaymentResult.Error(PaymentError.NOT_AUTHENTICATED), repository.getRefund("order"))
+    assertEquals(
+        RepositoryResult.Error(PaymentError.NOT_AUTHENTICATED),
+        repository.getRefund("order"),
+    )
   }
 
   @Test
   fun invalidIdsAndEndedSessionsNeverReachTheCallable() = runTest {
     assertEquals(
-        PaymentResult.Error(PaymentError.INVALID_DATA),
+        RepositoryResult.Error(PaymentError.INVALID_DATA),
         repository.getRefund("orders/order"),
     )
     uid = null
-    assertEquals(PaymentResult.Error(PaymentError.NOT_AUTHENTICATED), repository.getRefund("order"))
+    assertEquals(
+        RepositoryResult.Error(PaymentError.NOT_AUTHENTICATED),
+        repository.getRefund("order"),
+    )
     assertTrue(calls.isEmpty())
   }
 
@@ -179,12 +194,12 @@ class StripeRefundPaymentRepositoryTest {
       uid = identity
       val signedOut = StripeRefundPaymentRepository(stored, { uid }) { _, _ -> error("No call") }
       assertEquals(
-          PaymentResult.Error(PaymentError.NOT_AUTHENTICATED),
+          RepositoryResult.Error(PaymentError.NOT_AUTHENTICATED),
           signedOut.getRefund("order"),
       )
       uid = PaymentFixtures.order.requesterId
       assertEquals(
-          PaymentResult.Error(PaymentError.NOT_AUTHENTICATED),
+          RepositoryResult.Error(PaymentError.NOT_AUTHENTICATED),
           signedOut.getRefund("order"),
       )
     }
@@ -219,7 +234,7 @@ class StripeRefundPaymentRepositoryTest {
         )
     for ((code, reason, error) in cases) {
       invoke = { throw callableFailure(code, reason) }
-      assertEquals(PaymentResult.Error(error), repository.refundForCancellation("order"))
+      assertEquals(RepositoryResult.Error(error), repository.refundForCancellation("order"))
     }
     coVerify(exactly = 0) { stored.getRefund(any()) }
   }
@@ -234,10 +249,10 @@ class StripeRefundPaymentRepositoryTest {
   fun unavailableStatusKeepsStoredReadsButDisablesNewRefundCommands() = runTest {
     for (code in listOf(Code.NOT_FOUND, Code.UNAVAILABLE)) {
       invoke = { throw callableFailure(code) }
-      assertEquals(PaymentResult.Success(saved), repository.getRefund("order"))
+      assertEquals(RepositoryResult.Success(saved), repository.getRefund("order"))
       assertFalse(repository.supportsRefundRequests)
       assertEquals(
-          PaymentResult.Error(PaymentError.INELIGIBLE),
+          RepositoryResult.Error(PaymentError.INELIGIBLE),
           repository.refundForCancellation("order"),
       )
     }
@@ -249,8 +264,8 @@ class StripeRefundPaymentRepositoryTest {
   @Test
   fun unavailableServiceCannotTurnAFailedStoredReadIntoAConfirmedRefund() = runTest {
     invoke = { throw callableFailure(Code.UNAVAILABLE) }
-    coEvery { stored.getRefund("order") } returns PaymentResult.Error(PaymentError.UNKNOWN)
-    assertEquals(PaymentResult.Error(PaymentError.UNKNOWN), repository.getRefund("order"))
+    coEvery { stored.getRefund("order") } returns RepositoryResult.Error(PaymentError.UNKNOWN)
+    assertEquals(RepositoryResult.Error(PaymentError.UNKNOWN), repository.getRefund("order"))
   }
 
   @Test
@@ -258,14 +273,17 @@ class StripeRefundPaymentRepositoryTest {
     invoke = { throw callableFailure(Code.UNAVAILABLE) }
     repository.getRefund("order")
     invoke = { saved?.status }
-    assertEquals(PaymentResult.Success(saved), repository.getRefund("order"))
+    assertEquals(RepositoryResult.Success(saved), repository.getRefund("order"))
     assertTrue(repository.supportsRefundRequests)
   }
 
   @Test
   fun deniedStatusNeverFallsBackToStoredData() = runTest {
     invoke = { throw callableFailure(Code.PERMISSION_DENIED) }
-    assertEquals(PaymentResult.Error(PaymentError.PERMISSION_DENIED), repository.getRefund("order"))
+    assertEquals(
+        RepositoryResult.Error(PaymentError.PERMISSION_DENIED),
+        repository.getRefund("order"),
+    )
     coVerify(exactly = 0) { stored.getRefund(any()) }
   }
 

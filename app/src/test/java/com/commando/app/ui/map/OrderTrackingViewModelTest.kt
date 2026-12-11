@@ -4,14 +4,14 @@ package com.commando.app.ui.map
 import androidx.lifecycle.ViewModelStore
 import com.commando.app.MainDispatcherRule
 import com.commando.app.data.repository.*
-import com.commando.app.data.repository.CommandoPositionRepository
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.OrderRepository
-import com.commando.app.data.repository.OrderResult
-import com.commando.app.data.repository.TripError
-import com.commando.app.data.repository.TripRepository
-import com.commando.app.data.repository.TripResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.location.CommandoPositionRepository
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.data.repository.trips.TripError
+import com.commando.app.data.repository.trips.TripRepository
+import com.commando.app.data.repository.trips.TripResult
 import com.commando.app.model.*
 import java.time.Instant
 import kotlinx.coroutines.*
@@ -48,7 +48,7 @@ class OrderTrackingViewModelTest {
           OrderStatus.ACCEPTED,
           now,
       )
-  private var tripResult: TripResult<Trip> = TripResult.Success(trip)
+  private var tripResult: TripResult<Trip> = RepositoryResult.Success(trip)
   private val fixes = MutableStateFlow<CommandoPosition?>(null)
   private val fix = CommandoPosition(46.521, 6.566, 20.0, now)
   private var failure = false
@@ -71,7 +71,7 @@ class OrderTrackingViewModelTest {
     val store = ViewModelStore()
     val orders =
         object : OrderRepository by FakeOrderRepository({ identity.value }) {
-          override suspend fun getOrderById(orderId: String) = OrderResult.Success(order)
+          override suspend fun getOrderById(orderId: String) = RepositoryResult.Success(order)
         }
     val trips =
         object : TripRepository by FakeTripRepository("viewer") {
@@ -115,12 +115,12 @@ class OrderTrackingViewModelTest {
   @Test
   fun failedTripFetchCanRecoverOnRetryWithoutRecreatingTheViewModel() = runTest {
     withModel { model ->
-      tripResult = TripResult.Error(TripError.NetworkError)
+      tripResult = RepositoryResult.Error(TripError.NetworkError)
       model.start()
       runCurrent()
       assertEquals(OrderTrackingState.Unavailable, model.uiState.value)
       assertTrue(witnesses.isEmpty())
-      tripResult = TripResult.Success(trip)
+      tripResult = RepositoryResult.Success(trip)
       model.start()
       runCurrent()
       assertEquals(OrderTrackingState.Position(null), model.uiState.value)
@@ -166,7 +166,7 @@ class OrderTrackingViewModelTest {
     withModel { model ->
       for (invalid in
           listOf(trip.copy(id = "wrong"), trip.copy(ownerId = ""), trip.copy(ownerId = "viewer"))) {
-        tripResult = TripResult.Success(invalid)
+        tripResult = RepositoryResult.Success(invalid)
         model.start()
         runCurrent()
         assertEquals(OrderTrackingState.Unavailable, model.uiState.value)

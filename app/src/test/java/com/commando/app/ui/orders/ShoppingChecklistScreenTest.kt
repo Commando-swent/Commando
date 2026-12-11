@@ -1,7 +1,7 @@
 package com.commando.app.ui.orders
 
 // AI assistance: OpenAI Codex. #593 store sections, amounts and accessibility.
-// AI assistance: Claude Code; offline states (#621).
+// AI assistance: Claude Code; offline states (#621); proposed replacements (#655).
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,11 +18,17 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import com.commando.app.data.repository.OrderError
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.model.ReplacementProposal
+import com.commando.app.model.ReplacementResponse
+import com.commando.app.model.ReplacementStatus
 import com.commando.app.model.ShoppingChecklistItem
 import com.commando.app.model.ShoppingChecklistLine
+import com.commando.app.model.ShoppingChecklistProposal
+import com.commando.app.model.ShoppingChecklistSkip
 import java.time.Instant
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -146,5 +152,96 @@ class ShoppingChecklistScreenTest {
 
     state = ShoppingChecklistUiState.OfflineUnavailable
     tag(ShoppingChecklistTestTags.OFFLINE).assertTextEquals("No saved copy is available offline.")
+  }
+
+  private fun proposal(orderId: String, name: String, status: ReplacementStatus) =
+      ShoppingChecklistProposal(
+          orderId,
+          1,
+          ReplacementProposal(
+              "migros:milk",
+              name,
+              120,
+              ReplacementResponse.PENDING,
+              Instant.EPOCH,
+          ),
+          status,
+      )
+
+  @Test
+  fun proposedReplacementsStayOnTheirRowAndAreNotBought() {
+    val proposals =
+        listOf(
+            proposal("a", "Oat milk", ReplacementStatus.PENDING),
+            proposal("b", "Soy milk", ReplacementStatus.DECLINED),
+            proposal("c", "Rice milk", ReplacementStatus.EXPIRED),
+        )
+    // Every line of this row has a proposal or a skip, so it has nothing left to buy.
+    val onlyProposed =
+        milk.copy(
+            requiredQuantity = 0,
+            lines = emptyList(),
+            proposals = proposals,
+            skipped = listOf(ShoppingChecklistSkip("d", 2)),
+        )
+    val unavailable = mutableListOf<String>()
+    compose.setContent {
+      MaterialTheme {
+        ShoppingChecklistScreen(
+            ShoppingChecklistUiState.Content(listOf(bread, onlyProposed), totalAmountCents = 900),
+            {},
+            { row, value -> toggles += row.key to value },
+            onItemUnavailable = { unavailable += it.key },
+        )
+      }
+    }
+    fun status(orderId: String) = tag(ShoppingChecklistTestTags.proposal(onlyProposed.key, orderId))
+    status("a")
+        .assertTextEquals(
+            "Oat milk at CHF 1.20 ×1 proposed: waiting for the answer, do not buy yet."
+        )
+    status("b").assertTextEquals("Soy milk at CHF 1.20 ×1 declined: do not buy.")
+    status("c").assertTextEquals("Rice milk at CHF 1.20 ×1: no answer in time, do not buy.")
+    tag(ShoppingChecklistTestTags.skip(onlyProposed.key, "d"))
+        .assertTextEquals("Skipped ×2: do not buy. The requester is not charged for them.")
+    // The row shows no quantity to buy, is neither counted nor checkable, and offers no
+    // second proposal.
+    row(onlyProposed).assertContentDescriptionEquals("Milk")
+    compose.onNodeWithText("Qty 0 · CHF 1.50 each", useUnmergedTree = true).assertDoesNotExist()
+    tag(ShoppingChecklistTestTags.PROGRESS).assertTextEquals("1 of 1 purchased")
+    row(onlyProposed).performClick()
+    assertEquals(emptyList<Pair<String, Boolean>>(), toggles)
+    tag(ShoppingChecklistTestTags.UNAVAILABLE_PREFIX + onlyProposed.key).assertDoesNotExist()
+    tag(ShoppingChecklistTestTags.UNAVAILABLE_PREFIX + bread.key).performClick()
+    assertEquals(listOf(bread.key), unavailable)
+  }
+
+  @Test
+  @Config(qualifiers = "en-rUS-w412dp-h915dp")
+  fun nameStaysReadableNextToTheUnavailableActionOnAPhone() {
+    val longName = milk.copy(name = "Organic semi-skimmed milk 1 L")
+    compose.setContent {
+      MaterialTheme {
+        ShoppingChecklistScreen(
+            ShoppingChecklistUiState.Content(listOf(longName), totalAmountCents = 300),
+            {},
+            { _, _ -> },
+            onItemUnavailable = {},
+        )
+      }
+    }
+    // The quantity and price go under the name, so the action leaves the name its own line.
+    fun bounds(text: String) =
+        compose.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+    val name = bounds("Organic semi-skimmed milk 1 L")
+    val price = bounds("Qty 2 · CHF 1.50 each")
+    val action =
+        tag(ShoppingChecklistTestTags.UNAVAILABLE_PREFIX + longName.key)
+            .assertIsDisplayed()
+            .fetchSemanticsNode()
+            .boundsInRoot
+    assertTrue(price.top >= name.bottom)
+    assertEquals(name.left, price.left, 0f)
+    assertTrue(name.right <= action.left && price.right <= action.left)
   }
 }

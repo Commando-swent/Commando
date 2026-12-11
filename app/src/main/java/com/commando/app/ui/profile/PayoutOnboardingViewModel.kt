@@ -3,10 +3,10 @@ package com.commando.app.ui.profile
 // AI assistance: OpenAI Codex (#484).
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.commando.app.data.repository.PayoutOnboarding
-import com.commando.app.data.repository.PayoutOnboardingRepository
-import com.commando.app.data.repository.PayoutSetupStatus
-import kotlinx.coroutines.CancellationException
+import com.commando.app.data.repository.payments.PayoutOnboarding
+import com.commando.app.data.repository.payments.PayoutOnboardingRepository
+import com.commando.app.data.repository.payments.PayoutSetupStatus
+import com.commando.app.ui.common.runUiOperation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -41,14 +41,12 @@ internal class PayoutOnboardingViewModel(private val repository: PayoutOnboardin
     if (state.value.busy || state.value.onboardingUrl != null) return
     state.update { it.copy(busy = true, unavailable = false) }
     viewModelScope.launch {
-      try {
+      runUiOperation(
+          onFailure = { _ -> state.update { it.copy(busy = false, unavailable = true) } }
+      ) {
         val result = operation()
         state.value =
             PayoutOnboardingState(status = result.status, onboardingUrl = result.onboardingUrl)
-      } catch (error: CancellationException) {
-        throw error
-      } catch (_: Exception) {
-        state.update { it.copy(busy = false, unavailable = true) }
       }
     }
   }

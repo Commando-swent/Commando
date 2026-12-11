@@ -1,12 +1,13 @@
 package com.commando.app.ui.orders
 
 // AI assistance: Claude Code; OpenAI Codex (cancellation regression tests).
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.OrderError
-import com.commando.app.data.repository.OrderRepository
-import com.commando.app.data.repository.OrderResult
 import com.commando.app.data.repository.PublicProfileTestRepository
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.Location
 import com.commando.app.model.Order
 import com.commando.app.model.OrderItem
@@ -81,7 +82,7 @@ class IncomingOrdersViewModelTest {
     advanceUntilIdle()
     sessionUser = newer.requesterId
     val cancelled = newer.copy(status = OrderStatus.CANCELLED)
-    assertEquals(OrderResult.Success(cancelled), orders.cancelOrder(newer.id))
+    assertEquals(RepositoryResult.Success(cancelled), orders.cancelOrder(newer.id))
     sessionUser = trip.ownerId
     vm.refresh()
     advanceUntilIdle()
@@ -166,10 +167,10 @@ class IncomingOrdersViewModelTest {
     runCurrent()
     viewModel.refresh()
     runCurrent()
-    repository.gates[0].complete(OrderResult.Success(listOf(older)))
+    repository.gates[0].complete(RepositoryResult.Success(listOf(older)))
     advanceUntilIdle()
     assertEquals(IncomingOrdersUiState.Loading, viewModel.uiState.value)
-    repository.gates[1].complete(OrderResult.Success(listOf(newer)))
+    repository.gates[1].complete(RepositoryResult.Success(listOf(newer)))
     advanceUntilIdle()
     assertEquals(listOf("newer"), rowIds(viewModel.uiState.value))
     assertEquals(listOf(trip.id, trip.id), repository.tripIds)
@@ -305,7 +306,7 @@ class IncomingOrdersViewModelTest {
         object : OrderRepository by orders {
           override suspend fun getOrdersForTrip(tripId: String): OrderResult<List<Order>> {
             sessionUser = null
-            return OrderResult.Success(listOf(newer))
+            return RepositoryResult.Success(listOf(newer))
           }
         }
     val model = publicOrders(repository)

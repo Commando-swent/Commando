@@ -1,6 +1,6 @@
 package com.commando.app.ui.notifications
 
-// AI assistance: OpenAI Codex; cancellation row (#401): Claude Code.
+// AI assistance: OpenAI Codex; cancellation row (#401) and replacement row (#656): Claude Code.
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Surface
@@ -9,11 +9,13 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import com.commando.app.R
-import com.commando.app.data.repository.OrderError
+import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.model.*
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.model.NotificationEventType.REPLACEMENT_PROPOSED
+import com.commando.app.ui.theme.CommandoTheme
 import java.io.File
 import java.time.Instant
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,6 +37,7 @@ class NotificationFrenchScreenTest {
                 "alice",
                 type,
                 Instant.parse("2026-11-01T09:42:00Z").minusSeconds(index * 3600L),
+                itemKey = REPLACEMENT_ITEM_KEY.takeIf { type == REPLACEMENT_PROPOSED },
             ),
             isRead = index == 2,
         )
@@ -43,7 +46,7 @@ class NotificationFrenchScreenTest {
   @Test
   fun inboxShowsFrenchEventLabelsAndReadActions() {
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         Surface {
           NotificationInboxScreen(
               NotificationPageState.Content(notifications),
@@ -211,10 +214,32 @@ class NotificationFrenchScreenTest {
     )
   }
 
+  @Test
+  fun replacementNotificationShowsItsExplanationInFrench() {
+    showEvent(
+        REPLACEMENT_PROPOSED,
+        R.string.notifications_replacement,
+        R.string.notifications_replacement_body,
+    )
+    assertEquals(
+        "Remplacement proposé",
+        compose.activity.getString(R.string.notifications_replacement),
+    )
+  }
+
+  @Test
+  fun payoutNotificationShowsItsExplanationInFrench() {
+    showEvent(
+        NotificationEventType.PAYOUT_SENT,
+        R.string.earnings_notification_title,
+        R.string.earnings_notification_body,
+    )
+  }
+
   private fun showEvent(type: NotificationEventType, title: Int, body: Int) {
     val notification = notifications.single { it.event.type == type }
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         NotificationInboxScreen(
             NotificationPageState.Content(listOf(notification)),
             {},
@@ -233,7 +258,7 @@ class NotificationFrenchScreenTest {
   @Test
   fun preferencesExposeBothSupportedCategoriesInFrench() {
     compose.setContent {
-      SampleAppTheme {
+      CommandoTheme {
         Surface {
           NotificationPreferencesScreen(
               NotificationPageState.Content(NotificationPreferences()),

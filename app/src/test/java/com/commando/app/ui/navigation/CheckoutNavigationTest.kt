@@ -11,14 +11,15 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.credentials.Credential
 import com.commando.app.R
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
-import com.commando.app.data.repository.FakeCommandoPositionRepository
-import com.commando.app.data.repository.FakeOrderRepository
-import com.commando.app.data.repository.FakeTripRepository
-import com.commando.app.data.repository.PaymentRepository
-import com.commando.app.data.repository.PaymentResult
-import com.commando.app.data.repository.ProviderCheckout
-import com.commando.app.data.repository.StripeCheckoutAttempt
-import com.commando.app.data.repository.StripeCheckoutOptions
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.location.FakeCommandoPositionRepository
+import com.commando.app.data.repository.orders.FakeOrderRepository
+import com.commando.app.data.repository.payments.PaymentRepository
+import com.commando.app.data.repository.payments.PaymentResult
+import com.commando.app.data.repository.payments.ProviderCheckout
+import com.commando.app.data.repository.payments.StripeCheckoutAttempt
+import com.commando.app.data.repository.payments.StripeCheckoutOptions
+import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.*
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.auth.GoogleCredentialClient
@@ -26,7 +27,7 @@ import com.commando.app.ui.orders.CheckoutTestTags
 import com.commando.app.ui.orders.FakeCheckoutPayments
 import com.commando.app.ui.orders.MyOrdersTestTags
 import com.commando.app.ui.orders.OrderDetailsTestTags
-import com.commando.app.ui.theme.SampleAppTheme
+import com.commando.app.ui.theme.CommandoTheme
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -84,7 +85,7 @@ class CheckoutNavigationTest {
 
   @Composable
   private fun CheckoutTestApp(paymentFactory: ((() -> String?) -> PaymentRepository)?) {
-    SampleAppTheme {
+    CommandoTheme {
       CommandoApp(
           auth,
           trips,
@@ -153,7 +154,7 @@ class CheckoutNavigationTest {
     val provider =
         object : PaymentRepository by payments, ProviderCheckout {
           override suspend fun options() =
-              PaymentResult.Success(
+              RepositoryResult.Success(
                   StripeCheckoutOptions("pk_test_fixture", setOf(PaymentMethod.CARD))
               )
 
@@ -165,7 +166,7 @@ class CheckoutNavigationTest {
             assertEquals(PaymentMethod.CARD, method)
             payments.outcome = { payments.stored(it, PaymentStatus.PENDING) }
             payments.processPayment(orderId, method)
-            return PaymentResult.Success(StripeCheckoutAttempt("pi_fixture_secret_value"))
+            return RepositoryResult.Success(StripeCheckoutAttempt("pi_fixture_secret_value"))
           }
         }
     show { provider }

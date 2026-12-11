@@ -20,10 +20,10 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.commando.app.data.cache.SessionCache
-import com.commando.app.data.repository.OrderRepository
-import com.commando.app.data.repository.PublicProfileRepository
-import com.commando.app.data.repository.RatingRepository
-import com.commando.app.data.repository.TripRepository
+import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.profile.PublicProfileRepository
+import com.commando.app.data.repository.ratings.RatingRepository
+import com.commando.app.data.repository.trips.TripRepository
 import com.commando.app.model.TripLocations
 import com.commando.app.ui.profile.UsualDeliveryLocationViewModel
 import com.commando.app.ui.trips.AvailableTripsScreen

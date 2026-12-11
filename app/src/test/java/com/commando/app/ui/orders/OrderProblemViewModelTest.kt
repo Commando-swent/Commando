@@ -3,6 +3,10 @@ package com.commando.app.ui.orders
 // AI assistance: OpenAI Codex.
 import com.commando.app.MainDispatcherRule
 import com.commando.app.data.repository.*
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderProblemRepository
+import com.commando.app.data.repository.orders.OrderResult
 import com.commando.app.model.OrderProblem
 import com.commando.app.model.OrderStatus
 import com.commando.app.model.ProblemType
@@ -23,7 +27,7 @@ class OrderProblemViewModelTest {
   private var user: String? = "owner"
   private val sessions = MutableSharedFlow<String?>()
   private val online = MutableStateFlow(true)
-  private val updates = MutableStateFlow<OrderResult<OrderProblem?>>(OrderResult.Success(null))
+  private val updates = MutableStateFlow<OrderResult<OrderProblem?>>(RepositoryResult.Success(null))
   private var reads = 0
   private var write: (suspend () -> OrderResult<Unit>)? = null
   private val repository =
@@ -42,7 +46,7 @@ class OrderProblemViewModelTest {
           write?.let {
             return it()
           }
-          return OrderResult.Success(Unit)
+          return RepositoryResult.Success(Unit)
         }
       }
 
@@ -79,13 +83,13 @@ class OrderProblemViewModelTest {
   fun confirmedReportAndResolutionReplaceTheFormState() = runTest {
     val vm = model()
     val report = OrderProblem("order", ProblemType.NO_SHOW, "Nobody here", false)
-    updates.value = OrderResult.Success(report)
+    updates.value = RepositoryResult.Success(report)
     advanceUntilIdle()
     assertEquals(report, vm.state.value.report)
     vm.report(ProblemType.OTHER, "Duplicate")
     advanceUntilIdle()
     assertEquals(0, writes)
-    updates.value = OrderResult.Success(report.copy(resolved = true))
+    updates.value = RepositoryResult.Success(report.copy(resolved = true))
     advanceUntilIdle()
     assertTrue(vm.state.value.report!!.resolved)
     assertTrue(vm.state.value.ready)
@@ -94,7 +98,7 @@ class OrderProblemViewModelTest {
   @Test
   fun readFailureCanBeRetriedWithoutCreatingReport() = runTest {
     val vm = model()
-    updates.value = OrderResult.Error(OrderError.Unknown)
+    updates.value = RepositoryResult.Error(OrderError.Unknown)
     advanceUntilIdle()
     assertTrue(vm.state.value.failed)
     assertFalse(vm.state.value.ready)
@@ -103,7 +107,8 @@ class OrderProblemViewModelTest {
     advanceUntilIdle()
     assertEquals(2, reads)
     assertEquals(0, writes)
-    updates.value = OrderResult.Success(OrderProblem("order", ProblemType.OTHER, "Issue", false))
+    updates.value =
+        RepositoryResult.Success(OrderProblem("order", ProblemType.OTHER, "Issue", false))
     advanceUntilIdle()
     assertFalse(vm.state.value.failed)
   }
@@ -125,12 +130,13 @@ class OrderProblemViewModelTest {
   fun failedSubmissionRemainsVisibleUntilConfirmedReportArrives() = runTest {
     val vm = model()
     advanceUntilIdle()
-    write = { OrderResult.Error(OrderError.Unknown) }
+    write = { RepositoryResult.Error(OrderError.Unknown) }
     vm.report(ProblemType.OTHER, "Issue")
     advanceUntilIdle()
     assertTrue(vm.state.value.failed)
     assertFalse(vm.state.value.busy)
-    updates.value = OrderResult.Success(OrderProblem("order", ProblemType.OTHER, "Issue", false))
+    updates.value =
+        RepositoryResult.Success(OrderProblem("order", ProblemType.OTHER, "Issue", false))
     advanceUntilIdle()
     assertFalse(vm.state.value.failed)
   }
@@ -192,8 +198,9 @@ class OrderProblemViewModelTest {
     vm.report(ProblemType.OTHER, "Issue")
     runCurrent()
     user = "other"
-    updates.value = OrderResult.Success(OrderProblem("order", ProblemType.OTHER, "Private", false))
-    pending.complete(OrderResult.Error(OrderError.Unknown))
+    updates.value =
+        RepositoryResult.Success(OrderProblem("order", ProblemType.OTHER, "Private", false))
+    pending.complete(RepositoryResult.Error(OrderError.Unknown))
     advanceUntilIdle()
     assertNull(vm.state.value.report)
     assertFalse(vm.state.value.failed)
@@ -207,9 +214,9 @@ class OrderProblemViewModelTest {
     order.value = ProblemOrder(OrderStatus.DELIVERED, live = true)
     val vm = model()
     val report = OrderProblem("order", ProblemType.NO_SHOW, "Nobody here", false)
-    updates.value = OrderResult.Success(report)
+    updates.value = RepositoryResult.Success(report)
     advanceUntilIdle()
-    updates.value = OrderResult.Error(OrderError.Unknown)
+    updates.value = RepositoryResult.Error(OrderError.Unknown)
     advanceUntilIdle()
     assertEquals(report, vm.state.value.report)
     assertTrue(vm.state.value.failed)

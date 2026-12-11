@@ -1,9 +1,10 @@
 package com.commando.app.ui.orders
 
 // AI assistance: Claude Code (#419).
-import com.commando.app.data.repository.FakePaymentRepository
-import com.commando.app.data.repository.PaymentRepository
-import com.commando.app.data.repository.PaymentResult
+import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.payments.FakePaymentRepository
+import com.commando.app.data.repository.payments.PaymentRepository
+import com.commando.app.data.repository.payments.PaymentResult
 import com.commando.app.model.*
 import kotlinx.coroutines.CompletableDeferred
 
@@ -39,7 +40,7 @@ internal class FakeCheckoutPayments(
       )
 
   fun stored(method: PaymentMethod, status: PaymentStatus): PaymentResult<Payment> =
-      PaymentResult.Success(
+      RepositoryResult.Success(
           Payment(order.id, order.id, order.requesterId, order.totalCents, method, status)
       )
 
@@ -51,10 +52,10 @@ internal class FakeCheckoutPayments(
     payment
         ?.takeIf { it.status != PaymentStatus.FAILED }
         ?.let {
-          return PaymentResult.Success(it)
+          return RepositoryResult.Success(it)
         }
     val result = outcome(method)
-    if (result is PaymentResult.Success) {
+    if (result is RepositoryResult.Success) {
       payment = result.data
       shared = rebuild()
       check(!loseReply) { "reply lost after the payment was stored" }

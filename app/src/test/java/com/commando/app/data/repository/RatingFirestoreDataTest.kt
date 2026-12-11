@@ -1,6 +1,15 @@
 package com.commando.app.data.repository
 
 // AI assistance: OpenAI Codex.
+import com.commando.app.data.repository.common.FirestoreDocument
+import com.commando.app.data.repository.ratings.RATING_SCORES
+import com.commando.app.data.repository.ratings.RatingError
+import com.commando.app.data.repository.ratings.RatingFailure
+import com.commando.app.data.repository.ratings.RatingTransaction
+import com.commando.app.data.repository.ratings.context
+import com.commando.app.data.repository.ratings.rating
+import com.commando.app.data.repository.ratings.readRating
+import com.commando.app.data.repository.ratings.summary
 import com.commando.app.model.MAX_RATING_COMMENT_LENGTH
 import com.google.firebase.Timestamp
 import org.junit.Assert.*

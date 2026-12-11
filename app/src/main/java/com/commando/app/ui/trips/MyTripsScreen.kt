@@ -60,83 +60,88 @@ fun MyTripsScreen(
     modifier: Modifier = Modifier,
 ) {
   val colors = MaterialTheme.colorScheme
-  Box(modifier.fillMaxSize().background(colors.background).testTag(MyTripsTestTags.SCREEN)) {
-    Column(
-        Modifier.fillMaxSize().padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-      Column(Modifier.padding(start = 4.dp, top = 16.dp)) {
-        Text(
-            stringResource(R.string.my_trips_title),
-            color = colors.onBackground,
-            style = MaterialTheme.typography.headlineMedium,
-        )
-        Text(
-            stringResource(R.string.my_trips_subtitle),
-            color = colors.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall,
-        )
+  Column(
+      modifier
+          .fillMaxSize()
+          .background(colors.background)
+          .testTag(MyTripsTestTags.SCREEN)
+          .padding(horizontal = 20.dp),
+      verticalArrangement = Arrangement.spacedBy(14.dp),
+  ) {
+    Column(Modifier.padding(start = 4.dp, top = 16.dp)) {
+      Text(
+          stringResource(R.string.my_trips_title),
+          color = colors.onBackground,
+          style = MaterialTheme.typography.headlineMedium,
+      )
+      Text(
+          stringResource(R.string.my_trips_subtitle),
+          color = colors.onSurfaceVariant,
+          style = MaterialTheme.typography.bodySmall,
+      )
+    }
+    when (state) {
+      MyTripsUiState.Loading -> {
+        val loading = stringResource(R.string.my_trips_loading)
+        Column(
+            Modifier.testTag(MyTripsTestTags.LOADING).semantics { contentDescription = loading },
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+          repeat(3) { SkeletonCard() }
+        }
       }
-      when (state) {
-        MyTripsUiState.Loading -> {
-          val loading = stringResource(R.string.my_trips_loading)
-          Column(
-              Modifier.testTag(MyTripsTestTags.LOADING).semantics { contentDescription = loading },
+      is MyTripsUiState.Content ->
+          LazyColumn(
+              modifier = Modifier.weight(1f).fillMaxWidth(),
               verticalArrangement = Arrangement.spacedBy(14.dp),
           ) {
-            repeat(3) { SkeletonCard() }
-          }
-        }
-        is MyTripsUiState.Content ->
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-                // Leaves room so the last card is not hidden behind the publish button.
-                contentPadding = PaddingValues(bottom = 96.dp),
-            ) {
-              // The view model orders active trips first, so the history follows them.
-              val (past, active) = state.trips.partition { it.isPast() }
-              items(active, key = Trip::id) { trip -> TripCard(trip) { onTripSelected(trip.id) } }
-              if (past.isNotEmpty()) {
-                item(key = MyTripsTestTags.PAST_HEADER) {
-                  Text(
-                      stringResource(R.string.my_trips_past_title),
-                      modifier =
-                          Modifier.padding(start = 4.dp, top = 8.dp)
-                              .testTag(MyTripsTestTags.PAST_HEADER)
-                              .semantics { heading() },
-                      color = colors.onBackground,
-                      style = MaterialTheme.typography.titleMedium,
-                  )
+            // The view model orders active trips first, so the history follows them.
+            val (past, active) = state.trips.partition(state::isPast)
+            items(active, key = Trip::id) { trip -> TripCard(trip) { onTripSelected(trip.id) } }
+            if (past.isNotEmpty()) {
+              item(key = MyTripsTestTags.PAST_HEADER) {
+                Text(
+                    stringResource(R.string.my_trips_past_title),
+                    modifier =
+                        Modifier.padding(start = 4.dp, top = 8.dp)
+                            .testTag(MyTripsTestTags.PAST_HEADER)
+                            .semantics { heading() },
+                    color = colors.onBackground,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+              }
+              items(past, key = Trip::id) { trip ->
+                TripCard(trip, overdue = trip.id in state.overdueTripIds) {
+                  onTripSelected(trip.id)
                 }
-                items(past, key = Trip::id) { trip -> TripCard(trip) { onTripSelected(trip.id) } }
               }
             }
-        MyTripsUiState.Empty ->
-            StateCard(
-                tag = MyTripsTestTags.EMPTY,
-                icon = R.drawable.ic_trip_shopping_bag,
-                message = stringResource(R.string.my_trips_empty),
-                action = stringResource(R.string.my_trips_publish),
-                actionTag = MyTripsTestTags.PUBLISH_TRIP,
-                onAction = onPublishTrip,
-            )
-        is MyTripsUiState.Error ->
-            StateCard(
-                tag = MyTripsTestTags.ERROR,
-                icon = R.drawable.ic_trip_alert_circle,
-                message = stringResource(R.string.my_trips_error),
-                action = stringResource(R.string.my_trips_retry),
-                actionTag = MyTripsTestTags.RETRY,
-                onAction = onRetry,
-            )
-      }
+          }
+      MyTripsUiState.Empty ->
+          StateCard(
+              tag = MyTripsTestTags.EMPTY,
+              icon = R.drawable.ic_trip_shopping_bag,
+              message = stringResource(R.string.my_trips_empty),
+              action = stringResource(R.string.my_trips_publish),
+              actionTag = MyTripsTestTags.PUBLISH_TRIP,
+              onAction = onPublishTrip,
+          )
+      is MyTripsUiState.Error ->
+          StateCard(
+              tag = MyTripsTestTags.ERROR,
+              icon = R.drawable.ic_trip_alert_circle,
+              message = stringResource(R.string.my_trips_error),
+              action = stringResource(R.string.my_trips_retry),
+              actionTag = MyTripsTestTags.RETRY,
+              onAction = onRetry,
+          )
     }
     if (state is MyTripsUiState.Content) {
       ExtendedFloatingActionButton(
           onClick = onPublishTrip,
           modifier =
-              Modifier.align(Alignment.BottomEnd)
-                  .padding(20.dp)
+              Modifier.align(Alignment.End)
+                  .padding(bottom = 12.dp)
                   .testTag(MyTripsTestTags.PUBLISH_TRIP),
           containerColor = colors.primary,
           contentColor = colors.onPrimary,
@@ -154,7 +159,7 @@ fun MyTripsScreen(
 }
 
 @Composable
-private fun TripCard(trip: Trip, onClick: () -> Unit) {
+private fun TripCard(trip: Trip, overdue: Boolean = false, onClick: () -> Unit) {
   val colors = MaterialTheme.colorScheme
   Card(
       onClick = onClick,
@@ -182,7 +187,7 @@ private fun TripCard(trip: Trip, onClick: () -> Unit) {
         )
         Text("›", Modifier.clearAndSetSemantics {}, color = colors.onSurfaceVariant)
       }
-      TripStatusBadge(trip)
+      TripStatusBadge(trip, overdue = overdue)
       TripDepartureRow(trip.scheduledAt)
       Text(
           stringResource(R.string.my_trips_handoff, localizedPlaceName(trip.handoffLocation)),
@@ -195,11 +200,13 @@ private fun TripCard(trip: Trip, onClick: () -> Unit) {
 
 /** Shows the stored status; closed trips use a muted style, as in the Figma. */
 @Composable
-internal fun TripStatusBadge(trip: Trip) {
+internal fun TripStatusBadge(trip: Trip, overdue: Boolean = false) {
   val colors = MaterialTheme.colorScheme
   val (label, active) =
       when (trip.status) {
-        TripStatus.PUBLISHED -> R.string.my_trips_status_published to true
+        TripStatus.PUBLISHED ->
+            if (overdue) R.string.my_trips_status_window_ended to false
+            else R.string.my_trips_status_published to true
         TripStatus.IN_PROGRESS -> R.string.my_trips_status_in_progress to true
         TripStatus.COMPLETED -> R.string.my_trips_status_completed to false
         TripStatus.CANCELLED -> R.string.my_trips_status_cancelled to false

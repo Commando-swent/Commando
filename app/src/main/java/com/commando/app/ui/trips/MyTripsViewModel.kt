@@ -10,6 +10,7 @@ import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
 import com.commando.app.ui.common.LoadingGuard
 import com.commando.app.ui.common.runUiOperation
+import java.time.Instant
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,7 +18,13 @@ import kotlinx.coroutines.flow.asStateFlow
 sealed class MyTripsUiState {
   data object Loading : MyTripsUiState()
 
-  data class Content(val trips: List<Trip>) : MyTripsUiState()
+  data class Content(val trips: List<Trip>, val overdueTripIds: Set<String> = emptySet()) :
+      MyTripsUiState() {
+    internal fun isPast(trip: Trip): Boolean =
+        trip.id in overdueTripIds ||
+            trip.status == TripStatus.COMPLETED ||
+            trip.status == TripStatus.CANCELLED
+  }
 
   data object Empty : MyTripsUiState()
 
@@ -29,8 +36,11 @@ sealed class MyTripsUiState {
  * discards it together with the previous account's trips; trips owned by anyone else are never
  * displayed, even if a repository returns them.
  */
-class MyTripsViewModel(private val repository: TripRepository, private val ownerId: String) :
-    ViewModel() {
+class MyTripsViewModel(
+    private val repository: TripRepository,
+    private val ownerId: String,
+    private val now: () -> Instant = Instant::now,
+) : ViewModel() {
   private val mutableState = MutableStateFlow<MyTripsUiState>(MyTripsUiState.Loading)
   val uiState: StateFlow<MyTripsUiState> = mutableState.asStateFlow()
   private val loading = LoadingGuard()
@@ -55,8 +65,8 @@ class MyTripsViewModel(private val repository: TripRepository, private val owner
         mutableState.value =
             when (val result = repository.getMyTrips()) {
               is RepositoryResult.Success -> {
-                val trips = result.data.filter { it.ownerId == ownerId }.sortedWith(DISPLAY_ORDER)
-                if (trips.isEmpty()) MyTripsUiState.Empty else MyTripsUiState.Content(trips)
+                val trips = result.data.filter { it.ownerId == ownerId }
+                if (trips.isEmpty()) MyTripsUiState.Empty else groupTrips(trips, now())
               }
               is RepositoryResult.Error -> MyTripsUiState.Error(result.error)
             }
@@ -64,18 +74,17 @@ class MyTripsViewModel(private val repository: TripRepository, private val owner
     }
   }
 
-  private companion object {
-    /** Active trips come first by departure; closed trips follow, most recent first. */
-    val DISPLAY_ORDER: Comparator<Trip> =
-        compareBy<Trip> { it.isPast() }
-            .thenComparator { a, b ->
-              if (a.isPast()) b.scheduledAt.compareTo(a.scheduledAt)
-              else a.scheduledAt.compareTo(b.scheduledAt)
-            }
-            .thenBy(Trip::id)
+  private fun groupTrips(trips: List<Trip>, now: Instant): MyTripsUiState.Content {
+    val overdue =
+        trips
+            .filter { it.status == TripStatus.PUBLISHED && (it.returnAt ?: it.scheduledAt) <= now }
+            .mapTo(mutableSetOf(), Trip::id)
+    val state = MyTripsUiState.Content(trips, overdue)
+    val (past, active) = trips.partition(state::isPast)
+    return state.copy(
+        trips =
+            active.sortedWith(compareBy(Trip::scheduledAt, Trip::id)) +
+                past.sortedWith(compareByDescending(Trip::scheduledAt).thenBy(Trip::id))
+    )
   }
 }
-
-/** True once the trip has ended: it then belongs to the owner's history. */
-internal fun Trip.isPast(): Boolean =
-    status == TripStatus.COMPLETED || status == TripStatus.CANCELLED

@@ -60,9 +60,29 @@ class MyTripsViewModelTest {
   }
 
   @Test
+  fun expiredPublishedTripsFollowActiveTripsButOngoingTripsStayManageable() = runTest {
+    val elapsed = trip.copy(id = "elapsed", scheduledAt = now.minusSeconds(3600), returnAt = now)
+    val ongoing = elapsed.copy(id = "ongoing", status = TripStatus.IN_PROGRESS)
+    val recentDeparture =
+        trip.copy(
+            id = "recent",
+            scheduledAt = now.minusSeconds(10),
+            returnAt = now.plusSeconds(30),
+        )
+    repository.result = RepositoryResult.Success(listOf(elapsed, trip, ongoing, recentDeparture))
+    val viewModel = MyTripsViewModel(repository, "owner", now = { now })
+    advanceUntilIdle()
+
+    assertEquals(
+        MyTripsUiState.Content(listOf(ongoing, recentDeparture, trip, elapsed), setOf(elapsed.id)),
+        viewModel.uiState.value,
+    )
+  }
+
+  @Test
   fun startsLoadingAndAutomaticallyRequestsOwnTrips() = runTest {
     repository.gate = CompletableDeferred()
-    val viewModel = MyTripsViewModel(repository, "owner")
+    val viewModel = MyTripsViewModel(repository, "owner", now = { now })
     assertEquals(MyTripsUiState.Loading, viewModel.uiState.value)
     assertEquals(0, repository.calls)
     runCurrent()
@@ -76,7 +96,7 @@ class MyTripsViewModelTest {
   @Test
   fun tripsOwnedByOtherAccountsAreNeverDisplayed() = runTest {
     repository.result = RepositoryResult.Success(listOf(otherOwnersTrip, trip))
-    val viewModel = MyTripsViewModel(repository, "owner")
+    val viewModel = MyTripsViewModel(repository, "owner", now = { now })
     advanceUntilIdle()
     assertEquals(MyTripsUiState.Content(listOf(trip)), viewModel.uiState.value)
   }
@@ -84,18 +104,18 @@ class MyTripsViewModelTest {
   @Test
   fun newAccountDoesNotSeePreviousAccountTrips() = runTest {
     // The repository still returns the previous account's trips; the new account's list is empty.
-    val previous = MyTripsViewModel(repository, "owner")
+    val previous = MyTripsViewModel(repository, "owner", now = { now })
     advanceUntilIdle()
     assertEquals(MyTripsUiState.Content(listOf(trip)), previous.uiState.value)
 
-    val next = MyTripsViewModel(repository, "new-owner")
+    val next = MyTripsViewModel(repository, "new-owner", now = { now })
     advanceUntilIdle()
     assertEquals(MyTripsUiState.Empty, next.uiState.value)
   }
 
   @Test
   fun blankOwnerIsDeniedWithoutRequestingTrips() = runTest {
-    val viewModel = MyTripsViewModel(repository, " ")
+    val viewModel = MyTripsViewModel(repository, " ", now = { now })
     advanceUntilIdle()
     assertEquals(0, repository.calls)
     assertEquals(MyTripsUiState.Error(TripError.PermissionDenied), viewModel.uiState.value)
@@ -118,7 +138,7 @@ class MyTripsViewModelTest {
         trip.copy(id = "recent", status = TripStatus.CANCELLED, scheduledAt = now.minusSeconds(60))
     repository.result =
         RepositoryResult.Success(listOf(oldCompleted, later, recentCancelled, inProgress, trip))
-    val viewModel = MyTripsViewModel(repository, "owner")
+    val viewModel = MyTripsViewModel(repository, "owner", now = { now })
     advanceUntilIdle()
     assertEquals(
         MyTripsUiState.Content(listOf(inProgress, trip, later, recentCancelled, oldCompleted)),
@@ -137,7 +157,7 @@ class MyTripsViewModelTest {
             TripError.Unknown,
         )) {
       fake.forcedError = error
-      val viewModel = MyTripsViewModel(repository, "owner")
+      val viewModel = MyTripsViewModel(repository, "owner", now = { now })
       advanceUntilIdle()
       assertEquals(MyTripsUiState.Error(error), viewModel.uiState.value)
     }
@@ -146,7 +166,7 @@ class MyTripsViewModelTest {
   @Test
   fun retryMakesFreshRequestAndCanRecoverFromError() = runTest {
     fake.forcedError = TripError.NetworkError
-    val viewModel = MyTripsViewModel(repository, "owner")
+    val viewModel = MyTripsViewModel(repository, "owner", now = { now })
     advanceUntilIdle()
     assertEquals(1, repository.calls)
     assertEquals(MyTripsUiState.Error(TripError.NetworkError), viewModel.uiState.value)
@@ -161,7 +181,7 @@ class MyTripsViewModelTest {
   @Test
   fun unexpectedExceptionBecomesUnknownAndRetryCanRecover() = runTest {
     repository.failure = IllegalStateException("Unexpected repository failure")
-    val viewModel = MyTripsViewModel(repository, "owner")
+    val viewModel = MyTripsViewModel(repository, "owner", now = { now })
     advanceUntilIdle()
     assertEquals(MyTripsUiState.Error(TripError.Unknown), viewModel.uiState.value)
 
@@ -175,7 +195,7 @@ class MyTripsViewModelTest {
   @Test
   fun repeatedRetriesCannotStartConcurrentLoads() = runTest {
     repository.gate = CompletableDeferred()
-    val viewModel = MyTripsViewModel(repository, "owner")
+    val viewModel = MyTripsViewModel(repository, "owner", now = { now })
     repeat(3) { viewModel.retry() }
     runCurrent()
     assertEquals(1, repository.calls)
@@ -189,7 +209,7 @@ class MyTripsViewModelTest {
   @Test
   fun cancellationDoesNotBecomeErrorAndReleasesLoadGuard() = runTest {
     repository.cancel = true
-    val viewModel = MyTripsViewModel(repository, "owner")
+    val viewModel = MyTripsViewModel(repository, "owner", now = { now })
     advanceUntilIdle()
     assertEquals(MyTripsUiState.Loading, viewModel.uiState.value)
     repository.cancel = false

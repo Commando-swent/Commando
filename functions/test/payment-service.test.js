@@ -978,9 +978,11 @@ test("both participants observe processing and the same trusted confirmation aft
     assert.deepEqual(await restarted.getPaymentStatus(uid, f.orderId), { status: "PENDING" });
   }
   Object.assign(f.getIntent(), { status: "succeeded", amount_received: f.amount });
+  await restarted.reconcilePayment(f.getIntent(), true);
+  const confirmed = await f.payment.get();
   await Promise.all([restarted.reconcilePayment(f.getIntent(), true),
     f.service.reconcilePayment(f.getIntent(), true)]);
-  const confirmed = await f.payment.get();
+  assert.deepEqual((await f.payment.get()).updateTime, confirmed.updateTime);
   for (const uid of [f.owner, f.requester.localId]) {
     assert.deepEqual(await restarted.getPaymentStatus(uid, f.orderId), { status: "CONFIRMED" });
   }

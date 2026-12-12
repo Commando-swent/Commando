@@ -199,6 +199,47 @@ internal constructor(
     RepositoryResult.Success(order)
   }
 
+  override fun observeOrdersForTrip(tripId: String): Flow<OrderResult<List<Order>>?> = flow {
+    val uid = currentUserId()
+    if (uid.isNullOrBlank()) {
+      emit(failure(OrderError.NotAuthenticated))
+      return@flow
+    }
+    if (!tripId.isDocumentId()) {
+      emit(failure(OrderError.InvalidData))
+      return@flow
+    }
+    emitAll(
+        source
+            .observeForTrip(tripId, uid)
+            .map { documents ->
+              when {
+                !sameSession(uid) -> failure(OrderError.NotAuthenticated)
+                source.getTrip(tripId)?.get("ownerId") != uid ->
+                    failure(OrderError.PermissionDenied)
+                !sameSession(uid) -> failure(OrderError.NotAuthenticated)
+                documents == null -> null
+                else -> {
+                  val orders = documents.map { it.toOrder() }
+                  when {
+                    null in orders -> failure(OrderError.InvalidData)
+                    orders.filterNotNull().any { it.tripId != tripId } ->
+                        failure(OrderError.PermissionDenied)
+                    else ->
+                        RepositoryResult.Success(
+                            orders.filterNotNull().sortedWith(NEWEST_ORDER_FIRST)
+                        )
+                  }
+                }
+              }
+            }
+            .catch { error ->
+              if (error is CancellationException || error !is Exception) throw error
+              emit(failure(error.toOrderError()))
+            }
+    )
+  }
+
   /** Checks trip ownership, then reads the trip's orders from the server; see the interface. */
   override suspend fun getOrdersForTrip(tripId: String): OrderResult<List<Order>> =
       // An unreachable server is NetworkError, so Incoming orders may show its session copy (#621).
@@ -346,6 +387,9 @@ internal interface OrderFirestoreDataSource {
   /** Server query filtered by the persisted requester; the repository applies shared ordering. */
   suspend fun getMine(uid: String): List<OrderFirestoreDocument>
 
+  fun observeForTrip(tripId: String, uid: String): Flow<List<OrderFirestoreDocument>?> =
+      kotlinx.coroutines.flow.emptyFlow()
+
   /** Server read of every order whose `tripId` is [tripId]; the rules restrict it to the owner. */
   suspend fun getForTrip(tripId: String): List<OrderFirestoreDocument>
 
@@ -438,6 +482,9 @@ internal class FirebaseOrderFirestoreDataSource(
   override suspend fun getMine(uid: String) = whereEqualTo("requesterId", uid)
 
   override suspend fun getForTrip(tripId: String) = whereEqualTo("tripId", tripId)
+
+  override fun observeForTrip(tripId: String, uid: String) =
+      orders.whereEqualTo("tripId", tripId).observeServerDocuments(firestore, uid)
 
   override fun observeMine(uid: String) =
       orders.whereEqualTo("requesterId", uid).observeServerDocuments(firestore, uid)

@@ -25,8 +25,14 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 /**
@@ -88,6 +94,8 @@ class IncomingOrdersViewModel(
   private val mutableState = MutableStateFlow<IncomingOrdersUiState>(IncomingOrdersUiState.Loading)
   /** Current state of the list, read by the screen. */
   val uiState: StateFlow<IncomingOrdersUiState> = mutableState.asStateFlow()
+  private val observationRetries = MutableStateFlow(0L)
+  private val observationsAllowed = MutableStateFlow(true)
   private var loadJob: Job? = null
   private var latestLoad = 0
   private val session = currentUserId?.let(::SessionGuard)
@@ -97,6 +105,7 @@ class IncomingOrdersViewModel(
     viewModelScope.launch {
       sessionChanges.collect { uid ->
         if (session?.hasEnded(uid) == true) {
+          observationsAllowed.value = false
           loadJob?.cancel()
           latestLoad++
           mutableState.value = IncomingOrdersUiState.Error(OrderError.PermissionDenied)
@@ -119,6 +128,11 @@ class IncomingOrdersViewModel(
    * are kept only in this trip's session copy, never in a shared cache.
    */
   fun refresh() {
+    observationRetries.value++
+    load()
+  }
+
+  private fun load() {
     loadJob?.cancel()
     // A repository may still return after cancellation; the counter discards superseded results.
     val load = ++latestLoad
@@ -145,6 +159,54 @@ class IncomingOrdersViewModel(
         }
     loadJob = job
     job.start()
+  }
+
+  /** Visible-route subscription; every replacement invalidates older loads and name lookups. */
+  @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+  internal suspend fun observeOrderUpdates() {
+    combine(observationRetries, observationsAllowed, online ?: flowOf(true)) { _, allowed, connected
+          ->
+          allowed to connected
+        }
+        .flatMapLatest { (allowed, connected) ->
+          if (!allowed) emptyFlow()
+          else if (!connected) flowOf(null)
+          else
+              orderRepository.observeOrdersForTrip(tripId).catch { error ->
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                emit(RepositoryResult.Error(OrderError.Unknown))
+              }
+        }
+        .distinctUntilChanged()
+        .collectLatest { result ->
+          if (session?.hasEnded() == true) return@collectLatest
+          when {
+            online?.value == false || result == null -> {
+              loadJob?.cancel()
+              latestLoad++
+              mutableState.value = cached() ?: IncomingOrdersUiState.OfflineUnavailable
+            }
+            result is RepositoryResult.Error -> {
+              loadJob?.cancel()
+              latestLoad++
+              mutableState.value = remember(IncomingOrdersUiState.Error(result.error))
+            }
+            result is RepositoryResult.Success -> {
+              val current = mutableState.value
+              val unchanged =
+                  when (current) {
+                    is IncomingOrdersUiState.Content ->
+                        current.confirmedAt == null && current.rows.map { it.order } == result.data
+                    IncomingOrdersUiState.Empty -> result.data.isEmpty()
+                    else -> false
+                  }
+              if (!unchanged) {
+                load()
+                loadJob?.join()
+              }
+            }
+          }
+        }
   }
 
   private fun cached(): IncomingOrdersUiState.Content? =

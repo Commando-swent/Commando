@@ -65,6 +65,10 @@ interface OrderRepository {
    */
   suspend fun getOrderById(orderId: String): OrderResult<Order>
 
+  /** Owner-only confirmed incoming orders; null means the snapshot is unconfirmed. */
+  fun observeOrdersForTrip(tripId: String): Flow<OrderResult<List<Order>>?> =
+      kotlinx.coroutines.flow.emptyFlow()
+
   /**
    * Orders of [tripId] for the authenticated owner of that Trip, newest first; equal timestamps are
    * ordered by ID. Requesters and unrelated users are denied, even for orders they placed.

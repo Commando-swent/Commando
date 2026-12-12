@@ -144,7 +144,7 @@ class IncomingOrdersNavigationTest {
         }
       }
   // Each signed-in session gets its own store; only the first one holds bob's order.
-  private val factory: (() -> String?) -> OrderRepository = { userId ->
+  private var factory: (() -> String?) -> OrderRepository = { userId ->
     FakeOrderRepository(
         userId,
         initialOrders = if (sessions++ == 0) listOf(order.copy(status = status)) else emptyList(),
@@ -374,5 +374,39 @@ class IncomingOrdersNavigationTest {
     compose
         .onNodeWithTag(com.commando.app.ui.orders.OrderProblemTestTags.SUBMIT)
         .assertDoesNotExist()
+  }
+
+  @Test
+  fun remoteSubmissionAndCancellationUpdateTheAlreadyOpenIncomingRoute() {
+    var remote = listOf(order)
+    val updates = MutableStateFlow<OrderResult<List<Order>>?>(RepositoryResult.Success(remote))
+    val details = MutableStateFlow<OrderResult<Order>?>(RepositoryResult.Success(order))
+    factory = { identity ->
+      object :
+          OrderRepository by FakeOrderRepository(identity, listOf(order), tripRepository = trips) {
+        override suspend fun getOrdersForTrip(tripId: String): OrderResult<List<Order>> =
+            RepositoryResult.Success(remote)
+
+        override suspend fun getOrderById(orderId: String): OrderResult<Order> =
+            RepositoryResult.Success(remote.single())
+
+        override fun observeOrdersForTrip(tripId: String) = updates
+      }
+    }
+    openIncomingOrders()
+    val newId = "remote-order"
+    compose.runOnIdle {
+      remote = listOf(order.copy(id = newId))
+      updates.value = RepositoryResult.Success(remote)
+    }
+    compose.onNodeWithTag(IncomingOrdersTestTags.ORDER_CARD_PREFIX + newId).assertExists()
+    compose.onNodeWithTag(IncomingOrdersTestTags.ORDER_CARD_PREFIX + order.id).assertDoesNotExist()
+    compose.runOnIdle {
+      remote = listOf(remote.single().copy(status = OrderStatus.CANCELLED))
+      updates.value = RepositoryResult.Success(remote)
+    }
+    compose
+        .onNodeWithTag(IncomingOrdersTestTags.ORDER_CARD_PREFIX + newId)
+        .assert(hasText("CANCELLED"))
   }
 }

@@ -1,0 +1,120 @@
+{
+  "scopeIssue": 717,
+  "baseRevision": "980880e9",
+  "provider": "real Stripe test mode",
+  "firebase": "local Auth/Firestore and production Functions",
+  "validatedAt": "2026-12-11T18:30:57.959Z",
+  "scenario": {
+    "name": "cheaper accepted replacement, partial refund and cancellation of remaining capture",
+    "orderId": "b02a2433-73fe-4aed-8c6b-a74a8f139040",
+    "intentId": "pi_3UlYaiRpiHxPUkbm16XtKMCR",
+    "capturedCents": 1275,
+    "finalAmountCents": 975,
+    "partialRefund": {
+      "operationId": "4d527698-1796-4238-b4d8-f53d0beea9a2",
+      "refundId": "re_3UlYaiRpiHxPUkbm1NSNLVKK",
+      "amountCents": 300,
+      "status": "CONFIRMED"
+    },
+    "cancellationRefund": {
+      "operationId": "80dcf697-85f0-418c-920c-2ee87555aa50",
+      "refundId": "re_3UlYaiRpiHxPUkbm16nMMO7v",
+      "amountCents": 975,
+      "status": "CONFIRMED"
+    },
+    "totalRefundedCents": 1275,
+    "refundCount": 2,
+    "signedWebhookConfirmed": true,
+    "status": "PASSED"
+  },
+  "android": {
+    "applicationId": "com.commando.app.local",
+    "variant": "local",
+    "versionName": "1.0",
+    "versionCode": 1,
+    "apkSha256": "3d64db66a9855448e3d37d41014edeea82ebc151b201b61cff472d624e5e329e",
+    "device": "UX_P4_API34_A, Android 14 / API 34, emulator-5580",
+    "buildFingerprint": "google/sdk_gphone64_arm64/emu64a:14/UE1A.230829.050/12077443:userdebug/dev-keys",
+    "orderId": "73df67a3-6df2-4cf4-84d1-1e2aba1f0d4a",
+    "intentId": "pi_3UlYeORpiHxPUkbm1z0Zrm18",
+    "operationId": "a8024f72-d241-48f1-af48-39861d8e0f9a",
+    "completedAt": "2026-12-11T18:44:57.483Z",
+    "orderStatus": "CANCELLED",
+    "paymentStatus": "CONFIRMED",
+    "capturedCents": 1275,
+    "finalAmountCents": 975,
+    "partialRefundCents": 300,
+    "cancellationRefundCents": 975,
+    "totalRefundedCents": 1275,
+    "refunds": [
+      {
+        "id": "re_3UlYeORpiHxPUkbm1vddf0qo",
+        "amountCents": 975,
+        "status": "succeeded"
+      },
+      {
+        "id": "re_3UlYeORpiHxPUkbm12XjYG9z",
+        "amountCents": 300,
+        "status": "succeeded"
+      }
+    ],
+    "requesterAndOwnerStatesVerified": true,
+    "observation": "First requester-to-owner switch showed a transient trip-read error; cold restart recovered. Reverse account switch succeeded. No payment-state divergence observed; root cause not established.",
+    "screenshots": [
+      "sandbox-android-requester-settlement.png",
+      "sandbox-android-owner-settlement.png",
+      "sandbox-android-owner-cancelled-refund.png",
+      "sandbox-android-requester-cancelled-refund.png"
+    ]
+  },
+  "webhookEvents": [
+    {
+      "id": "evt_3UlYeORpiHxPUkbm1tOJ1VX2",
+      "type": "refund.updated",
+      "objectId": "re_3UlYeORpiHxPUkbm1vddf0qo",
+      "forwardedHttpStatus": 204
+    },
+    {
+      "id": "evt_3UlYeORpiHxPUkbm1NULpFqz",
+      "type": "refund.created",
+      "objectId": "re_3UlYeORpiHxPUkbm1vddf0qo",
+      "forwardedHttpStatus": 204
+    },
+    {
+      "id": "evt_3UlYeORpiHxPUkbm1Nk63Pjg",
+      "type": "refund.updated",
+      "objectId": "re_3UlYeORpiHxPUkbm12XjYG9z",
+      "forwardedHttpStatus": 204
+    },
+    {
+      "id": "evt_3UlYeORpiHxPUkbm148FTeo3",
+      "type": "refund.created",
+      "objectId": "re_3UlYeORpiHxPUkbm12XjYG9z",
+      "forwardedHttpStatus": 204
+    },
+    {
+      "id": "evt_3UlYaiRpiHxPUkbm1TqjRw4l",
+      "type": "refund.updated",
+      "objectId": "re_3UlYaiRpiHxPUkbm16nMMO7v",
+      "forwardedHttpStatus": 204
+    },
+    {
+      "id": "evt_3UlYaiRpiHxPUkbm1rAESKO4",
+      "type": "refund.created",
+      "objectId": "re_3UlYaiRpiHxPUkbm16nMMO7v",
+      "forwardedHttpStatus": 204
+    },
+    {
+      "id": "evt_3UlYaiRpiHxPUkbm1LLUWc7N",
+      "type": "refund.updated",
+      "objectId": "re_3UlYaiRpiHxPUkbm1NSNLVKK",
+      "forwardedHttpStatus": 204
+    },
+    {
+      "id": "evt_3UlYaiRpiHxPUkbm1y109DSG",
+      "type": "refund.created",
+      "objectId": "re_3UlYaiRpiHxPUkbm1NSNLVKK",
+      "forwardedHttpStatus": 204
+    }
+  ]
+}

@@ -53,15 +53,16 @@ class LiveRepositoryFeedTest {
 
   @Test
   fun orderObservationValidatesIdentityDocumentsAndLateOwnerAuthorization() = runTest {
+    val ended = RepositoryResult.Error(OrderError.NotAuthenticated)
     val invalidData = RepositoryResult.Error(OrderError.InvalidData)
     var uid: String? = "owner"
     val source = mockk<OrderFirestoreDataSource>()
     var docs: List<OrderFirestoreDocument>? = null
-    var thrown: Throwable? = null
+    var beforeEmit: () -> Unit = {}
     every { source.observeOrder(any(), any()) } answers
         {
           flow {
-            thrown?.let { throw it }
+            beforeEmit()
             emit(docs)
           }
         }
@@ -69,16 +70,10 @@ class LiveRepositoryFeedTest {
     val repo = OrderRepositoryFirestore(source, { uid })
     for (missing in listOf(null, "", " ")) {
       uid = missing
-      assertEquals(
-          RepositoryResult.Error(OrderError.NotAuthenticated),
-          repo.observeOrder("order").toList().single(),
-      )
+      assertEquals(ended, repo.observeOrder("order").toList().single())
     }
     uid = "owner"
-    assertEquals(
-        invalidData,
-        repo.observeOrder("bad/path").toList().single(),
-    )
+    assertEquals(invalidData, repo.observeOrder("bad/path").toList().single())
     assertNull(repo.observeOrder("order").toList().single())
     docs = emptyList()
     assertEquals(
@@ -93,10 +88,7 @@ class LiveRepositoryFeedTest {
         )
     for (invalid in listOf(document.copy(id = "other"), document.copy(data = emptyMap()))) {
       docs = listOf(invalid)
-      assertEquals(
-          invalidData,
-          repo.observeOrder("order").toList().single(),
-      )
+      assertEquals(invalidData, repo.observeOrder("order").toList().single())
     }
     docs = listOf(document, document)
     assertEquals(invalidData, repo.observeOrder("order").toList().single())
@@ -112,18 +104,19 @@ class LiveRepositoryFeedTest {
           uid = "other"
           mapOf("ownerId" to "owner")
         }
-    assertEquals(
-        RepositoryResult.Error(OrderError.NotAuthenticated),
-        repo.observeOrder("order").toList().single(),
-    )
+    assertEquals(ended, repo.observeOrder("order").toList().single())
     uid = "owner"
-    thrown = IOException("lost server")
+    beforeEmit = { uid = "other" }
+    assertEquals(ended, repo.observeOrder("order").toList().single())
+    beforeEmit = {}
+    uid = "owner"
+    beforeEmit = { throw IOException("lost server") }
     assertEquals(
         RepositoryResult.Error(OrderError.Unknown),
         repo.observeOrder("order").toList().single(),
     )
     for (failure in listOf(CancellationException("cancelled"), AssertionError("fatal"))) {
-      thrown = failure
+      beforeEmit = { throw failure }
       try {
         repo.observeOrder("order").toList().single()
         fail("must propagate")
@@ -135,7 +128,7 @@ class LiveRepositoryFeedTest {
     val observed = mutableListOf<OrderResult<Order>?>()
     val watching = backgroundScope.launch { fake.observeOrder("order").collect { observed += it } }
     runCurrent()
-    assertEquals(RepositoryResult.Error(OrderError.NotAuthenticated), observed.single())
+    assertEquals(ended, observed.single())
     watching.cancel()
     val unsupported =
         object : OrderRepository by fake {

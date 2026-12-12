@@ -66,7 +66,8 @@ class LiveFirestoreQueryTest(private val documentFeed: Boolean) {
     sessions.captured.onAuthStateChanged(auth)
     sendSnapshot(null, null)
     runCurrent()
-    for ((cache, pending) in listOf(true to false, false to true, false to false)) {
+    for ((cache, pending) in
+        listOf(false to false, false to true, false to false, true to false, true to true)) {
       val metadata =
           mockk<SnapshotMetadata> {
             every { isFromCache } returns cache
@@ -80,7 +81,10 @@ class LiveFirestoreQueryTest(private val documentFeed: Boolean) {
       sendSnapshot(snapshot, null)
       runCurrent()
     }
-    assertEquals(listOf(null, null, null, null, emptyList<FirestoreDocument>()), values)
+    val expected = mutableListOf<List<FirestoreDocument>?>(null, null, emptyList())
+    if (!documentFeed) expected.add(null)
+    expected.addAll(listOf(emptyList(), null, null))
+    assertEquals(expected, values)
     job.cancel()
     runCurrent()
     verify(exactly = 1) {

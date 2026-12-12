@@ -504,9 +504,9 @@ internal class FirebaseOrderFirestoreDataSource(
                         )
                     )
                 error != null -> close(error)
-                snapshot == null ||
-                    snapshot.metadata.isFromCache ||
-                    snapshot.metadata.hasPendingWrites() -> trySend(null)
+                snapshot == null || snapshot.metadata.isFromCache -> trySend(null)
+                // Retain the previous confirmation; never emit this client's local write overlay.
+                snapshot.metadata.hasPendingWrites() -> Unit
                 else ->
                     trySend(
                         if (snapshot.exists()) listOf(snapshot.toFirestoreDocument())

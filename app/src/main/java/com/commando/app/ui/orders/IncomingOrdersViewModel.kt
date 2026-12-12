@@ -9,6 +9,7 @@ import com.commando.app.data.cache.SessionCache
 import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.orders.OrderResult
 import com.commando.app.data.repository.profile.PublicProfileRepository
 import com.commando.app.model.Order
 import com.commando.app.model.itemCount
@@ -178,35 +179,37 @@ class IncomingOrdersViewModel(
               }
         }
         .distinctUntilChanged()
-        .collectLatest { result ->
-          if (session?.hasEnded() == true) return@collectLatest
-          when {
-            online?.value == false || result == null -> {
-              loadJob?.cancel()
-              latestLoad++
-              mutableState.value = cached() ?: IncomingOrdersUiState.OfflineUnavailable
+        .collectLatest(::applyObservedOrders)
+  }
+
+  private suspend fun applyObservedOrders(result: OrderResult<List<Order>>?) {
+    if (session?.hasEnded() == true) return
+    when {
+      online?.value == false || result == null -> {
+        loadJob?.cancel()
+        latestLoad++
+        mutableState.value = cached() ?: IncomingOrdersUiState.OfflineUnavailable
+      }
+      result is RepositoryResult.Error -> {
+        loadJob?.cancel()
+        latestLoad++
+        mutableState.value = remember(IncomingOrdersUiState.Error(result.error))
+      }
+      result is RepositoryResult.Success -> {
+        val current = mutableState.value
+        val unchanged =
+            when (current) {
+              is IncomingOrdersUiState.Content ->
+                  current.confirmedAt == null && current.rows.map { it.order } == result.data
+              IncomingOrdersUiState.Empty -> result.data.isEmpty()
+              else -> false
             }
-            result is RepositoryResult.Error -> {
-              loadJob?.cancel()
-              latestLoad++
-              mutableState.value = remember(IncomingOrdersUiState.Error(result.error))
-            }
-            result is RepositoryResult.Success -> {
-              val current = mutableState.value
-              val unchanged =
-                  when (current) {
-                    is IncomingOrdersUiState.Content ->
-                        current.confirmedAt == null && current.rows.map { it.order } == result.data
-                    IncomingOrdersUiState.Empty -> result.data.isEmpty()
-                    else -> false
-                  }
-              if (!unchanged) {
-                load()
-                loadJob?.join()
-              }
-            }
-          }
+        if (!unchanged) {
+          load()
+          loadJob?.join()
         }
+      }
+    }
   }
 
   private fun cached(): IncomingOrdersUiState.Content? =

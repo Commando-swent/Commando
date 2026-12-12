@@ -3,6 +3,7 @@ package com.commando.app.data.repository
 // AI assistance: OpenAI Codex.
 import com.commando.app.data.repository.common.FirestoreDocument
 import com.commando.app.data.repository.common.observeServerDocuments
+import com.commando.app.data.repository.orders.FirebaseOrderFirestoreDataSource
 import com.google.firebase.auth.*
 import com.google.firebase.firestore.*
 import io.mockk.*
@@ -12,10 +13,22 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.*
 import org.junit.*
 import org.junit.Assert.*
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
 
 /** SDK callback contracts: unconfirmed data, quiet logout and cancellation cleanup. */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-class LiveFirestoreQueryTest {
+@RunWith(Parameterized::class)
+class LiveFirestoreQueryTest(private val documentFeed: Boolean) {
+  companion object {
+    @JvmStatic
+    @Parameterized.Parameters(name = "document={0}")
+    fun feeds() = listOf(arrayOf(false), arrayOf(true))
+  }
+
+  private val document = mockk<DocumentReference>()
+  private val documents = slot<EventListener<DocumentSnapshot>>()
+
   private val db = mockk<FirebaseFirestore>()
   private val auth = mockk<FirebaseAuth>()
   private val query = mockk<Query>()
@@ -27,6 +40,12 @@ class LiveFirestoreQueryTest {
   @Before
   fun setup() {
     mockkStatic(FirebaseAuth::class)
+    val collection = mockk<CollectionReference>()
+    every { db.collection("orders") } returns collection
+    every { collection.document("order") } returns document
+    every {
+      document.addSnapshotListener(any<Executor>(), MetadataChanges.INCLUDE, capture(documents))
+    } returns registration
     every { db.app } returns mockk()
     every { FirebaseAuth.getInstance(any()) } returns auth
     every { auth.currentUser } answers { user }
@@ -42,12 +61,10 @@ class LiveFirestoreQueryTest {
   @Test
   fun cacheAndPendingAreUnknownUntilServerConfirmationAndCancellationCleansUp() = runTest {
     val values = mutableListOf<List<FirestoreDocument>?>()
-    val job = backgroundScope.launch {
-      query.observeServerDocuments(db, "viewer").collect { values += it }
-    }
+    val job = backgroundScope.launch { feed().collect { values += it } }
     runCurrent()
     sessions.captured.onAuthStateChanged(auth)
-    snapshots.captured.onEvent(null, null)
+    sendSnapshot(null, null)
     runCurrent()
     for ((cache, pending) in listOf(true to false, false to true, false to false)) {
       val metadata =
@@ -60,7 +77,7 @@ class LiveFirestoreQueryTest {
             every { this@mockk.metadata } returns metadata
             every { documents } returns emptyList()
           }
-      snapshots.captured.onEvent(snapshot, null)
+      sendSnapshot(snapshot, null)
       runCurrent()
     }
     assertEquals(listOf(null, null, null, null, emptyList<FirestoreDocument>()), values)
@@ -75,13 +92,11 @@ class LiveFirestoreQueryTest {
   @Test
   fun sdkFailurePropagatesAndRemovesBothListeners() = runTest {
     var failure: Throwable? = null
-    backgroundScope.launch {
-      query.observeServerDocuments(db, "viewer").catch { failure = it }.collect()
-    }
+    backgroundScope.launch { feed().catch { failure = it }.collect() }
     runCurrent()
     val denied =
         FirebaseFirestoreException("Denied", FirebaseFirestoreException.Code.PERMISSION_DENIED)
-    snapshots.captured.onEvent(null, denied)
+    sendSnapshot(null, denied)
     runCurrent()
     assertSame(denied, failure)
     verify(exactly = 1) {
@@ -96,13 +111,10 @@ class LiveFirestoreQueryTest {
 
   private fun assertLogout(viaSnapshot: Boolean) = runTest {
     var failure: Throwable? = null
-    val job = backgroundScope.launch {
-      query.observeServerDocuments(db, "viewer").catch { failure = it }.collect()
-    }
+    val job = backgroundScope.launch { feed().catch { failure = it }.collect() }
     runCurrent()
     user = null
-    if (viaSnapshot) snapshots.captured.onEvent(null, null)
-    else sessions.captured.onAuthStateChanged(auth)
+    if (viaSnapshot) sendSnapshot(null, null) else sessions.captured.onAuthStateChanged(auth)
     runCurrent()
     assertTrue(job.isCompleted)
     assertEquals(
@@ -113,5 +125,21 @@ class LiveFirestoreQueryTest {
       registration.remove()
       auth.removeAuthStateListener(sessions.captured)
     }
+  }
+
+  private fun feed(): Flow<List<FirestoreDocument>?> =
+      if (documentFeed) FirebaseOrderFirestoreDataSource(db).observeOrder("order", "viewer")
+      else query.observeServerDocuments(db, "viewer")
+
+  private fun sendSnapshot(snapshot: QuerySnapshot?, error: FirebaseFirestoreException?) {
+    if (documentFeed) {
+      val mapped = snapshot?.let { querySnapshot ->
+        mockk<DocumentSnapshot> {
+          every { metadata } returns querySnapshot.metadata
+          every { exists() } returns false
+        }
+      }
+      documents.captured.onEvent(mapped, error)
+    } else snapshots.captured.onEvent(snapshot, error)
   }
 }

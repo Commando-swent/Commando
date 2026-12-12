@@ -181,26 +181,31 @@ internal constructor(
     emitAll(
         source
             .observeOrder(orderId, uid)
-            .map { documents ->
-              if (!sameSession(uid)) failure(OrderError.NotAuthenticated)
-              else if (documents == null) null
-              else if (documents.isEmpty()) failure(OrderError.NotFound)
-              else {
-                val order = documents.singleOrNull()?.toOrder()
-                when {
-                  order == null || order.id != orderId -> failure(OrderError.InvalidData)
-                  order.requesterId != uid && source.getTrip(order.tripId)?.get("ownerId") != uid ->
-                      failure(OrderError.PermissionDenied)
-                  !sameSession(uid) -> failure(OrderError.NotAuthenticated)
-                  else -> RepositoryResult.Success(order)
-                }
-              }
-            }
+            .map { documents -> observedOrder(documents, uid, orderId) }
             .catch { error ->
               if (error is CancellationException || error !is Exception) throw error
               emit(failure(error.toOrderError()))
             }
     )
+  }
+
+  private suspend fun observedOrder(
+      documents: List<OrderFirestoreDocument>?,
+      uid: String,
+      orderId: String,
+  ): OrderResult<Order>? {
+    if (!sameSession(uid)) return failure(OrderError.NotAuthenticated)
+    if (documents == null) return null
+    if (documents.isEmpty()) return failure(OrderError.NotFound)
+    val order = documents.singleOrNull()?.toOrder()
+    if (order == null || order.id != orderId) return failure(OrderError.InvalidData)
+    val participant =
+        order.requesterId == uid || source.getTrip(order.tripId)?.get("ownerId") == uid
+    return when {
+      !sameSession(uid) -> failure(OrderError.NotAuthenticated)
+      !participant -> failure(OrderError.PermissionDenied)
+      else -> RepositoryResult.Success(order)
+    }
   }
 
   override suspend fun editOrder(

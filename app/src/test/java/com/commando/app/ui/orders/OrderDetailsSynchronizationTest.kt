@@ -47,14 +47,20 @@ class OrderDetailsSynchronizationTest {
   private var uid: String? = "requester"
   private val session = MutableStateFlow(uid)
   private val updates = MutableStateFlow<OrderResult<Order>?>(RepositoryResult.Success(order))
+  private var failRead = false
   private var failObservation = false
   private var observers = 0
   private val trips = FakeTripRepository("owner", { now }, listOf(trip))
   private val repository =
       object :
           OrderRepository by FakeOrderRepository({ uid }, listOf(order), tripRepository = trips) {
-        override suspend fun getOrderById(orderId: String): OrderResult<Order> =
-            RepositoryResult.Success(order)
+        override suspend fun getOrderById(orderId: String): OrderResult<Order> {
+          if (failRead) {
+            failRead = false
+            return RepositoryResult.Error(OrderError.Unknown)
+          }
+          return RepositoryResult.Success(order)
+        }
 
         override fun observeOrder(orderId: String) = flow {
           observers++
@@ -88,8 +94,7 @@ class OrderDetailsSynchronizationTest {
   @Test
   fun remoteDecisionsUpdateWithoutRetryOrReopening() = runTest {
     val vm = model()
-    val observer =
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.observeOrderUpdates() }
+    val observer = vm.observeOrderUpdates()
     runCurrent()
     assertEquals(OrderStatus.PENDING, shown(vm))
     for (status in listOf(OrderStatus.ACCEPTED, OrderStatus.REJECTED, OrderStatus.CANCELLED)) {
@@ -106,8 +111,7 @@ class OrderDetailsSynchronizationTest {
   @Test
   fun leavingDisposesListenerAndReturningReadsLatestOrder() = runTest {
     val vm = model()
-    val observer =
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.observeOrderUpdates() }
+    val observer = vm.observeOrderUpdates()
     runCurrent()
     observer.cancelAndJoin()
     assertEquals(0, observers)
@@ -115,8 +119,7 @@ class OrderDetailsSynchronizationTest {
     updates.value = RepositoryResult.Success(order)
     runCurrent()
     assertEquals(OrderStatus.PENDING, shown(vm))
-    val resumed =
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.observeOrderUpdates() }
+    val resumed = vm.observeOrderUpdates()
     runCurrent()
     assertEquals(OrderStatus.CANCELLED, shown(vm))
     resumed.cancelAndJoin()
@@ -126,10 +129,12 @@ class OrderDetailsSynchronizationTest {
   @Test
   fun oldAccountCannotPublishAfterSessionChanges() = runTest {
     val vm = model()
-    val observer =
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.observeOrderUpdates() }
+    val observer = vm.observeOrderUpdates()
     runCurrent()
     uid = "other"
+    updates.value = RepositoryResult.Error(OrderError.NotFound)
+    runCurrent()
+    assertEquals(OrderDetailsUiState.SessionEnded, vm.uiState.value)
     session.value = uid
     runCurrent()
     order = order.copy(status = OrderStatus.ACCEPTED)
@@ -145,8 +150,7 @@ class OrderDetailsSynchronizationTest {
   fun retryRestartsFailedSubscriptionAndLaterRemoteChangesStillArrive() = runTest {
     failObservation = true
     val vm = model()
-    val observer =
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.observeOrderUpdates() }
+    val observer = vm.observeOrderUpdates()
     runCurrent()
     assertEquals(0, observers)
     vm.retry()
@@ -163,15 +167,33 @@ class OrderDetailsSynchronizationTest {
   @Test
   fun deniedObservationHidesPreviouslyVisibleOrder() = runTest {
     val vm = model()
-    val observer =
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.observeOrderUpdates() }
+    val observer = vm.observeOrderUpdates()
     runCurrent()
+    updates.value = null
+    runCurrent()
+    assertEquals(OrderDetailsUiState.OfflineUnavailable, vm.uiState.value)
+    updates.value = RepositoryResult.Error(OrderError.NotFound)
+    runCurrent()
+    assertEquals(OrderDetailsUiState.NotFound, vm.uiState.value)
     updates.value = RepositoryResult.Error(OrderError.PermissionDenied)
     runCurrent()
     assertEquals(
         OrderDetailsUiState.Error.OrderFailure(OrderError.PermissionDenied),
         vm.uiState.value,
     )
+    observer.cancelAndJoin()
+    vm.viewModelScope.cancel()
+  }
+
+  @Test
+  fun confirmedEventRecoversAnInitialReadFailureWithoutManualRetry() = runTest {
+    failRead = true
+    val vm = model()
+    runCurrent()
+    assertTrue(vm.uiState.value is OrderDetailsUiState.Error)
+    val observer = vm.observeOrderUpdates()
+    runCurrent()
+    assertEquals(OrderStatus.PENDING, shown(vm))
     observer.cancelAndJoin()
     vm.viewModelScope.cancel()
   }

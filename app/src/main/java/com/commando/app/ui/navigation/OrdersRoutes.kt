@@ -142,11 +142,9 @@ internal fun NavGraphBuilder.ordersRoutes(
               online = online,
           )
         }
-    val detailsLifecycle = LocalLifecycleOwner.current
-    LaunchedEffect(model, detailsLifecycle) {
-      detailsLifecycle.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-        model.observeOrderUpdates()
-      }
+    LifecycleResumeEffect(model) {
+      val observation = model.observeOrderUpdates()
+      onPauseOrDispose { observation.cancel() }
     }
     RefreshOrderAfterChat(entry, model)
     if (model.usesProvider) RefreshOnResume(model, model::refreshOrderAndPayment)

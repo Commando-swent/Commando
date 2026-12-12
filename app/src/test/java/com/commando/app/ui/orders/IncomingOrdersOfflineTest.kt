@@ -18,6 +18,7 @@ import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -84,6 +85,7 @@ class IncomingOrdersOfflineTest {
   @Test
   fun offlineShowsTheConfirmedListWithItsTimeAndNamesThenReconnectReadsItAgain() = runTest {
     val model = model()
+    val observation = model.observeOrderUpdates()
     advanceUntilIdle()
     assertNull(content(model).confirmedAt)
     val confirmedAt = requireNotNull(cache.get(incomingOrdersKey(trip.id))).confirmedAt
@@ -103,6 +105,7 @@ class IncomingOrdersOfflineTest {
     val live = content(model)
     assertNull(live.confirmedAt)
     assertEquals(OrderStatus.CANCELLED, live.rows.first().order.status)
+    observation.cancelAndJoin()
   }
 
   @Test

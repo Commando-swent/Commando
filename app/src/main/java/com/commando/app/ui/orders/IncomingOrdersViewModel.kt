@@ -26,13 +26,14 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
@@ -138,6 +139,7 @@ class IncomingOrdersViewModel(
     // A repository may still return after cancellation; the counter discards superseded results.
     val load = ++latestLoad
     if (session?.hasEnded() == true) {
+      observationsAllowed.value = false
       mutableState.value = IncomingOrdersUiState.Error(OrderError.PermissionDenied)
       return
     }
@@ -164,7 +166,7 @@ class IncomingOrdersViewModel(
 
   /** Visible-route subscription; every replacement invalidates older loads and name lookups. */
   @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-  internal suspend fun observeOrderUpdates() {
+  internal fun observeOrderUpdates(): Job = viewModelScope.launch {
     combine(observationRetries, observationsAllowed, online ?: flowOf(true)) { _, allowed, connected
           ->
           allowed to connected
@@ -173,9 +175,14 @@ class IncomingOrdersViewModel(
           if (!allowed) emptyFlow()
           else if (!connected) flowOf(null)
           else
-              orderRepository.observeOrdersForTrip(tripId).catch { error ->
-                if (error is kotlinx.coroutines.CancellationException) throw error
-                emit(RepositoryResult.Error(OrderError.Unknown))
+              flow<OrderResult<List<Order>>?> {
+                try {
+                  emitAll(orderRepository.observeOrdersForTrip(tripId))
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                  throw cancelled
+                } catch (_: Exception) {
+                  emit(RepositoryResult.Error(OrderError.Unknown))
+                }
               }
         }
         .distinctUntilChanged()
@@ -183,7 +190,13 @@ class IncomingOrdersViewModel(
   }
 
   private suspend fun applyObservedOrders(result: OrderResult<List<Order>>?) {
-    if (session?.hasEnded() == true) return
+    if (session?.hasEnded() == true) {
+      observationsAllowed.value = false
+      loadJob?.cancel()
+      latestLoad++
+      mutableState.value = IncomingOrdersUiState.Error(OrderError.PermissionDenied)
+      return
+    }
     when {
       online?.value == false || result == null -> {
         loadJob?.cancel()

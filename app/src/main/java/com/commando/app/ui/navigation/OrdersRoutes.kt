@@ -352,11 +352,9 @@ internal fun NavGraphBuilder.ordersRoutes(
           )
         }
     RefreshOnResume(incomingOrdersViewModel, incomingOrdersViewModel::refresh)
-    val incomingLifecycle = LocalLifecycleOwner.current
-    LaunchedEffect(incomingOrdersViewModel, incomingLifecycle) {
-      incomingLifecycle.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-        incomingOrdersViewModel.observeOrderUpdates()
-      }
+    LifecycleResumeEffect(incomingOrdersViewModel) {
+      val observation = incomingOrdersViewModel.observeOrderUpdates()
+      onPauseOrDispose { observation.cancel() }
     }
     IncomingOrdersScreen(
         viewModel = incomingOrdersViewModel,

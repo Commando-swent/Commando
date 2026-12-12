@@ -213,11 +213,11 @@ internal constructor(
         source
             .observeForTrip(tripId, uid)
             .map { documents ->
+              if (!sameSession(uid)) return@map failure(OrderError.NotAuthenticated)
+              val owner = source.getTrip(tripId)?.get("ownerId")
               when {
                 !sameSession(uid) -> failure(OrderError.NotAuthenticated)
-                source.getTrip(tripId)?.get("ownerId") != uid ->
-                    failure(OrderError.PermissionDenied)
-                !sameSession(uid) -> failure(OrderError.NotAuthenticated)
+                owner != uid -> failure(OrderError.PermissionDenied)
                 documents == null -> null
                 else -> {
                   val orders = documents.map { it.toOrder() }

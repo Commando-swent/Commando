@@ -7,7 +7,9 @@ import com.commando.app.data.repository.orders.*
 import com.commando.app.model.*
 import com.google.firebase.Timestamp
 import io.mockk.*
+import java.io.IOException
 import java.time.Instant
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -53,5 +55,69 @@ class IncomingOrderObservationTest {
     updates.value = emptyList()
     runCurrent()
     assertEquals(RepositoryResult.Error(OrderError.NotAuthenticated), seen.last())
+  }
+
+  @Test
+  fun invalidIdentityAndTerminalErrorsDoNotBecomeConfirmedLists() = runTest {
+    var uid: String? = null
+    val source = mockk<OrderFirestoreDataSource>()
+    val repo = OrderRepositoryFirestore(source, { uid })
+    for (missing in listOf(null, "", " ")) {
+      uid = missing
+      assertEquals(
+          RepositoryResult.Error(OrderError.NotAuthenticated),
+          repo.observeOrdersForTrip("trip").toList().single(),
+      )
+    }
+    uid = "owner"
+    assertEquals(
+        RepositoryResult.Error(OrderError.InvalidData),
+        repo.observeOrdersForTrip("bad/path").toList().single(),
+    )
+    coEvery { source.getTrip("trip") } coAnswers
+        {
+          uid = "other"
+          mapOf("ownerId" to "owner")
+        }
+    every { source.observeForTrip("trip", "owner") } returns flowOf(emptyList())
+    assertEquals(
+        RepositoryResult.Error(OrderError.NotAuthenticated),
+        repo.observeOrdersForTrip("trip").toList().single(),
+    )
+    uid = "owner"
+    every { source.observeForTrip("trip", "owner") } returns flow { throw IOException("offline") }
+    assertEquals(
+        RepositoryResult.Error(OrderError.Unknown),
+        repo.observeOrdersForTrip("trip").toList().single(),
+    )
+    for (failure in listOf(CancellationException("cancel"), AssertionError("fatal"))) {
+      every { source.observeForTrip("trip", "owner") } returns flow { throw failure }
+      try {
+        repo.observeOrdersForTrip("trip").toList().single()
+        fail("must propagate")
+      } catch (actual: Throwable) {
+        assertSame(failure, actual)
+      }
+    }
+    val fake = FakeOrderRepository({ null })
+    val observed = mutableListOf<OrderResult<List<Order>>?>()
+    val watching = backgroundScope.launch {
+      fake.observeOrdersForTrip("trip").collect { observed += it }
+    }
+    runCurrent()
+    assertEquals(RepositoryResult.Error(OrderError.NotAuthenticated), observed.single())
+    watching.cancel()
+    val unsupported =
+        object : OrderRepository by fake {
+          override fun observeOrdersForTrip(tripId: String) =
+              super<OrderRepository>.observeOrdersForTrip(tripId)
+        }
+    assertTrue(unsupported.observeOrdersForTrip("trip").toList().isEmpty())
+    val unsupportedSource =
+        object : OrderFirestoreDataSource by source {
+          override fun observeForTrip(id: String, uid: String) =
+              super<OrderFirestoreDataSource>.observeForTrip(id, uid)
+        }
+    assertTrue(unsupportedSource.observeForTrip("id", "owner").toList().isEmpty())
   }
 }

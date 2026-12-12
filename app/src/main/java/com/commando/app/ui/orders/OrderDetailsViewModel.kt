@@ -44,10 +44,15 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -298,6 +303,8 @@ class OrderDetailsViewModel(
   private var ratingOffered = false
   private var ratingUncertain = false
   private val detailsKey = orderDetailsKey(orderId)
+  private val observationRetries = MutableStateFlow(0L)
+  private val observationsAllowed = MutableStateFlow(true)
   private var readJob: Job? = null
   private val isLoading: Boolean
     get() = readJob?.isActive == true
@@ -347,6 +354,7 @@ class OrderDetailsViewModel(
     viewModelScope.launch {
       sessionChanges.collect { userId ->
         if (session.hasEnded(userId)) {
+          observationsAllowed.value = false
           refunds?.endSession()
           invalidateRatingRead()
           invalidatePaymentRead()
@@ -360,10 +368,61 @@ class OrderDetailsViewModel(
     }
     online?.let {
       viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-        it.drop(1).collect { connected -> if (connected) load() else offline() }
+        it.drop(1).collect { connected -> if (connected) retry() else offline() }
       }
     }
     load()
+  }
+
+  /** Collected only by the visible route; cancellation removes the repository listener. */
+  @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+  internal suspend fun observeOrderUpdates() {
+    combine(observationRetries, observationsAllowed, online ?: flowOf(true)) { _, allowed, connected
+          ->
+          allowed to connected
+        }
+        .flatMapLatest { (allowed, connected) ->
+          if (!allowed) emptyFlow()
+          else if (!connected) flowOf(null)
+          else
+              orderRepository.observeOrder(orderId).catch { error ->
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                emit(RepositoryResult.Error(OrderError.Unknown))
+              }
+        }
+        .distinctUntilChanged()
+        .collectLatest(::applyObservedOrder)
+  }
+
+  private suspend fun applyObservedOrder(result: OrderResult<Order>?) {
+    if (endSessionIfChanged()) return
+    if (isOffline || result == null) {
+      offline()
+      return
+    }
+    if (result is RepositoryResult.Error) {
+      readJob?.cancel()
+      invalidateRatingRead()
+      mutableRating.value = RatingDialogState()
+      invalidatePaymentRead()
+      mutableState.value =
+          rememberDetails(
+              if (result.error == OrderError.NotFound) OrderDetailsUiState.NotFound
+              else OrderDetailsUiState.Error.OrderFailure(result.error)
+          )
+      return
+    }
+    // Do not lose a remote update that arrives during the initial read or a local mutation.
+    readJob?.join()
+    uiState.first { (it as? OrderDetailsUiState.Content)?.isSaving != true }
+    ratingState.first { !it.visible }
+    currentCoroutineContext().ensureActive()
+    if (endSessionIfChanged() || isOffline) return
+    val current = mutableState.value as? OrderDetailsUiState.Content
+    if (current?.live != true || current.order != (result as RepositoryResult.Success).data) {
+      load()
+      readJob?.join()
+    }
   }
 
   private fun offline() {
@@ -411,6 +470,7 @@ class OrderDetailsViewModel(
    * Reloads order details and eligible submitted feedback without interrupting the rating dialog.
    */
   fun retry() {
+    observationRetries.value++
     load()
   }
 
@@ -465,6 +525,7 @@ class OrderDetailsViewModel(
 
   private fun endSessionIfChanged(): Boolean {
     if (session.hasEnded()) {
+      observationsAllowed.value = false
       refunds?.endSession()
       invalidateRatingRead()
       invalidatePaymentRead()

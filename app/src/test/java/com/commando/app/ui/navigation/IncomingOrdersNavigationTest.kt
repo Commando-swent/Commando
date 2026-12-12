@@ -144,7 +144,7 @@ class IncomingOrdersNavigationTest {
         }
       }
   // Each signed-in session gets its own store; only the first one holds bob's order.
-  private val factory: (() -> String?) -> OrderRepository = { userId ->
+  private var factory: (() -> String?) -> OrderRepository = { userId ->
     FakeOrderRepository(
         userId,
         initialOrders = if (sessions++ == 0) listOf(order.copy(status = status)) else emptyList(),
@@ -186,6 +186,33 @@ class IncomingOrdersNavigationTest {
     click(AppTestTags.TRIPS_BUTTON)
     click(MyTripsTestTags.TRIP_CARD_PREFIX + trip.id)
     compose.onNodeWithText("View orders").performScrollTo().performClick()
+  }
+
+  @Test
+  fun remoteOrderStatusChangesOnTheAlreadyOpenDetailsRoute() {
+    var remote = listOf(order)
+    val updates = MutableStateFlow<OrderResult<List<Order>>?>(RepositoryResult.Success(remote))
+    val details = MutableStateFlow<OrderResult<Order>?>(RepositoryResult.Success(order))
+    factory = { identity ->
+      object :
+          OrderRepository by FakeOrderRepository(identity, listOf(order), tripRepository = trips) {
+        override suspend fun getOrdersForTrip(tripId: String): OrderResult<List<Order>> =
+            RepositoryResult.Success(remote)
+
+        override suspend fun getOrderById(orderId: String): OrderResult<Order> =
+            RepositoryResult.Success(remote.single())
+
+        override fun observeOrder(orderId: String) = details
+      }
+    }
+    openIncomingOrders()
+    card().performClick()
+    compose.onNodeWithText("PENDING").assertExists()
+    compose.runOnIdle {
+      remote = listOf(order.copy(status = OrderStatus.REJECTED))
+      details.value = RepositoryResult.Success(remote.single())
+    }
+    compose.onNodeWithText("REJECTED").assertExists()
   }
 
   @Test

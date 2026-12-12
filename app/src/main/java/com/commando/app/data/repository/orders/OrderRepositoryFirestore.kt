@@ -50,6 +50,7 @@ import com.google.firebase.functions.FirebaseFunctionsException
 import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -157,6 +158,41 @@ internal constructor(
                       RepositoryResult.Success(
                           orders.filterNotNull().sortedWith(NEWEST_ORDER_FIRST)
                       )
+                }
+              }
+            }
+            .catch { error ->
+              if (error is CancellationException || error !is Exception) throw error
+              emit(failure(error.toOrderError()))
+            }
+    )
+  }
+
+  override fun observeOrder(orderId: String): Flow<OrderResult<Order>?> = flow {
+    val uid = currentUserId()
+    if (uid.isNullOrBlank()) {
+      emit(failure(OrderError.NotAuthenticated))
+      return@flow
+    }
+    if (!orderId.isDocumentId()) {
+      emit(failure(OrderError.InvalidData))
+      return@flow
+    }
+    emitAll(
+        source
+            .observeOrder(orderId, uid)
+            .map { documents ->
+              if (!sameSession(uid)) failure(OrderError.NotAuthenticated)
+              else if (documents == null) null
+              else if (documents.isEmpty()) failure(OrderError.NotFound)
+              else {
+                val order = documents.singleOrNull()?.toOrder()
+                when {
+                  order == null || order.id != orderId -> failure(OrderError.InvalidData)
+                  order.requesterId != uid && source.getTrip(order.tripId)?.get("ownerId") != uid ->
+                      failure(OrderError.PermissionDenied)
+                  !sameSession(uid) -> failure(OrderError.NotAuthenticated)
+                  else -> RepositoryResult.Success(order)
                 }
               }
             }
@@ -353,6 +389,9 @@ internal interface OrderFirestoreDataSource {
     error("Live orders unsupported")
   }
 
+  fun observeOrder(id: String, uid: String): Flow<List<OrderFirestoreDocument>?> =
+      kotlinx.coroutines.flow.emptyFlow()
+
   /** Server trip fields used for creation eligibility and associated-owner authorization. */
   suspend fun getTrip(id: String): Map<String, Any?>?
 
@@ -441,6 +480,50 @@ internal class FirebaseOrderFirestoreDataSource(
 
   override fun observeMine(uid: String) =
       orders.whereEqualTo("requesterId", uid).observeServerDocuments(firestore, uid)
+
+  override fun observeOrder(id: String, uid: String) =
+      kotlinx.coroutines.flow.callbackFlow {
+        trySend(null)
+        val auth = FirebaseAuth.getInstance(firestore.app)
+        val registration =
+            orders.document(id).addSnapshotListener(
+                java.util.concurrent.Executor { it.run() },
+                com.google.firebase.firestore.MetadataChanges.INCLUDE,
+            ) { snapshot, error ->
+              when {
+                auth.currentUser?.uid != uid ->
+                    close(
+                        FirebaseFirestoreException(
+                            "Session ended",
+                            FirebaseFirestoreException.Code.UNAUTHENTICATED,
+                        )
+                    )
+                error != null -> close(error)
+                snapshot == null ||
+                    snapshot.metadata.isFromCache ||
+                    snapshot.metadata.hasPendingWrites() -> trySend(null)
+                else ->
+                    trySend(
+                        if (snapshot.exists()) listOf(snapshot.toFirestoreDocument())
+                        else emptyList()
+                    )
+              }
+            }
+        val session = FirebaseAuth.AuthStateListener {
+          if (it.currentUser?.uid != uid)
+              close(
+                  FirebaseFirestoreException(
+                      "Session ended",
+                      FirebaseFirestoreException.Code.UNAUTHENTICATED,
+                  )
+              )
+        }
+        auth.addAuthStateListener(session)
+        awaitClose {
+          registration.remove()
+          auth.removeAuthStateListener(session)
+        }
+      }
 
   private suspend fun whereEqualTo(field: String, value: String) =
       orders

@@ -172,9 +172,9 @@ Malformed stored snapshots fail decoding. The 5-product schema bound requires sh
 Review creates one order ID per intent and saves it, with the exact items and commission, in the order
 session's saved state before the first attempt (#620). Every retry reuses that ID: the repository first
 looks the ID up on the server and recovers an already-committed order before checking current trip
-eligibility or writing. Network and unknown failures keep the intent because they may follow a commit;
-definitive errors (permission denied, not found, invalid data, signed out) release it and give the basket
-back. Successful confirmation releases it, so a later intentional identical purchase is distinct.
+eligibility or writing. Network and unknown failures, as well as cancellation, keep the intent because
+they may follow a commit; any other returned error releases it and unlocks the current basket.
+Successful confirmation releases it, so a later intentional identical purchase is distinct.
 Submissions are serialized. The intent survives leaving Review and process death; sign-out, a swipe-away,
 force stop and reboot drop it (see `docs/offline-writes.md`).
 

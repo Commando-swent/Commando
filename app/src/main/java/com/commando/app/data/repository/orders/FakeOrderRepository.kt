@@ -59,6 +59,17 @@ class FakeOrderRepository(
     )
   }
 
+  override fun observeOrder(orderId: String) = flow {
+    val uid = currentUserId()
+    emitAll(
+        changes.map {
+          if (uid == null || currentUserId() != uid)
+              RepositoryResult.Error(OrderError.NotAuthenticated)
+          else getOrderById(orderId)
+        }
+    )
+  }
+
   private val mutex = Mutex()
   private val orders = linkedMapOf<String, Order>()
 

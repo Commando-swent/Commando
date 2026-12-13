@@ -27,6 +27,7 @@ import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.trips.discoveryTrip
 import com.google.firebase.Timestamp
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import java.io.IOException
@@ -49,6 +50,165 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class LiveRepositoryFeedTest {
   private val now = Instant.parse("2026-11-10T10:00:00Z")
+
+  @Test
+  fun cancellingAnOwnerLookupPropagatesWithoutAnErrorEvent() = runTest {
+    val source = mockk<OrderFirestoreDataSource>()
+    val document =
+        FirestoreDocument(
+            "order",
+            OrderDraft("trip", listOf(OrderItem("milk", "Milk", 200, 1)))
+                .firestoreFields("requester") + ("createdAt" to Timestamp(now)),
+        )
+    every { source.observeOrder("order", "owner") } returns
+        kotlinx.coroutines.flow.flowOf(listOf(document))
+    val cancelled = CancellationException("owner lookup cancelled")
+    io.mockk.coEvery { source.getTrip("trip") } throws cancelled
+    try {
+      OrderRepositoryFirestore(source, { "owner" }).observeOrder("order").toList()
+      fail("cancellation must propagate")
+    } catch (actual: CancellationException) {
+      assertSame(cancelled, actual)
+    }
+  }
+
+  @Test
+  fun accountChangeDuringFailedOwnerLookupCannotPublishAnOldSessionError() = runTest {
+    var uid = "owner"
+    val source = mockk<OrderFirestoreDataSource>()
+    val document =
+        FirestoreDocument(
+            "order",
+            OrderDraft("trip", listOf(OrderItem("milk", "Milk", 200, 1)))
+                .firestoreFields("requester") + ("createdAt" to Timestamp(now)),
+        )
+    every { source.observeOrder("order", "owner") } returns
+        kotlinx.coroutines.flow.flowOf(listOf(document))
+    io.mockk.coEvery { source.getTrip("trip") } coAnswers
+        {
+          uid = "other"
+          throw IOException("offline")
+        }
+    assertEquals(
+        RepositoryResult.Error(OrderError.NotAuthenticated),
+        OrderRepositoryFirestore(source, { uid }).observeOrder("order").toList().single(),
+    )
+  }
+
+  @Test
+  fun ownerObservationContinuesAfterOneTripReadFails() = runTest {
+    val source = mockk<OrderFirestoreDataSource>()
+    val document =
+        FirestoreDocument(
+            "order",
+            OrderDraft("trip", listOf(OrderItem("milk", "Milk", 200, 1)))
+                .firestoreFields("requester") + ("createdAt" to Timestamp(now)),
+        )
+    every { source.observeOrder("order", "owner") } returns
+        kotlinx.coroutines.flow.flowOf(listOf(document), listOf(document))
+    var attempts = 0
+    io.mockk.coEvery { source.getTrip("trip") } coAnswers
+        {
+          if (attempts++ == 0) throw IOException("transient")
+          mapOf("ownerId" to "owner")
+        }
+    val results = OrderRepositoryFirestore(source, { "owner" }).observeOrder("order").toList()
+    assertEquals(2, results.size)
+    assertEquals(RepositoryResult.Error(OrderError.Unknown), results.first())
+    assertEquals("order", (results.last() as RepositoryResult.Success).data.id)
+  }
+
+  @Test
+  fun orderObservationValidatesIdentityDocumentsAndLateOwnerAuthorization() = runTest {
+    val ended = RepositoryResult.Error(OrderError.NotAuthenticated)
+    val invalidData = RepositoryResult.Error(OrderError.InvalidData)
+    var uid: String? = "owner"
+    val source = mockk<OrderFirestoreDataSource>()
+    var docs: List<OrderFirestoreDocument>? = null
+    var beforeEmit: () -> Unit = {}
+    every { source.observeOrder(any(), any()) } answers
+        {
+          flow {
+            beforeEmit()
+            emit(docs)
+          }
+        }
+    coEvery { source.getTrip("trip") } returns mapOf("ownerId" to "owner")
+    val repo = OrderRepositoryFirestore(source, { uid })
+    for (missing in listOf(null, "", " ")) {
+      uid = missing
+      assertEquals(ended, repo.observeOrder("order").toList().single())
+    }
+    uid = "owner"
+    assertEquals(invalidData, repo.observeOrder("bad/path").toList().single())
+    assertNull(repo.observeOrder("order").toList().single())
+    docs = emptyList()
+    assertEquals(
+        RepositoryResult.Error(OrderError.NotFound),
+        repo.observeOrder("order").toList().single(),
+    )
+    val document =
+        FirestoreDocument(
+            "order",
+            OrderDraft("trip", listOf(OrderItem("milk", "Milk", 200, 1)))
+                .firestoreFields("requester") + ("createdAt" to Timestamp(now)),
+        )
+    for (invalid in listOf(document.copy(id = "other"), document.copy(data = emptyMap()))) {
+      docs = listOf(invalid)
+      assertEquals(invalidData, repo.observeOrder("order").toList().single())
+    }
+    docs = listOf(document, document)
+    assertEquals(invalidData, repo.observeOrder("order").toList().single())
+    docs = listOf(document)
+    assertTrue(repo.observeOrder("order").toList().single() is RepositoryResult.Success)
+    coEvery { source.getTrip("trip") } returns null
+    assertEquals(
+        RepositoryResult.Error(OrderError.PermissionDenied),
+        repo.observeOrder("order").toList().single(),
+    )
+    coEvery { source.getTrip("trip") } coAnswers
+        {
+          uid = "other"
+          mapOf("ownerId" to "owner")
+        }
+    assertEquals(ended, repo.observeOrder("order").toList().single())
+    uid = "owner"
+    beforeEmit = { uid = "other" }
+    assertEquals(ended, repo.observeOrder("order").toList().single())
+    beforeEmit = {}
+    uid = "owner"
+    beforeEmit = { throw IOException("lost server") }
+    assertEquals(
+        RepositoryResult.Error(OrderError.Unknown),
+        repo.observeOrder("order").toList().single(),
+    )
+    for (failure in listOf(CancellationException("cancelled"), AssertionError("fatal"))) {
+      beforeEmit = { throw failure }
+      try {
+        repo.observeOrder("order").toList().single()
+        fail("must propagate")
+      } catch (actual: Throwable) {
+        assertSame(failure, actual)
+      }
+    }
+    val fake = FakeOrderRepository({ null })
+    val observed = mutableListOf<OrderResult<Order>?>()
+    val watching = backgroundScope.launch { fake.observeOrder("order").collect { observed += it } }
+    runCurrent()
+    assertEquals(ended, observed.single())
+    watching.cancel()
+    val unsupported =
+        object : OrderRepository by fake {
+          override fun observeOrder(orderId: String) = super<OrderRepository>.observeOrder(orderId)
+        }
+    assertTrue(unsupported.observeOrder("order").toList().isEmpty())
+    val unsupportedSource =
+        object : OrderFirestoreDataSource by source {
+          override fun observeOrder(id: String, uid: String) =
+              super<OrderFirestoreDataSource>.observeOrder(id, uid)
+        }
+    assertTrue(unsupportedSource.observeOrder("id", "owner").toList().isEmpty())
+  }
 
   @Test
   fun confirmedOrderFeedRejectsInvalidForeignAndPreviousSessionSnapshots() = runTest {

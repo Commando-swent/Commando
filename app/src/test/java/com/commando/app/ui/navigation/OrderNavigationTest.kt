@@ -457,6 +457,9 @@ class OrderNavigationTest {
       object : OrderRepository by delegate {
         override suspend fun getOrderById(orderId: String) = RepositoryResult.Success(ready)
 
+        // The scripted point read and live feed must describe the same confirmed order.
+        override fun observeOrder(orderId: String) = flow { emit(getOrderById(orderId)) }
+
         override suspend fun confirmReceipt(orderId: String): OrderResult<Order> {
           confirmedIds += orderId
           return RepositoryResult.Success(ready.copy(status = OrderStatus.DELIVERED))
@@ -511,6 +514,9 @@ class OrderNavigationTest {
     decorate = { delegate ->
       object : OrderRepository by delegate {
         override suspend fun getOrderById(orderId: String) = RepositoryResult.Success(accepted)
+
+        // The scripted point read and live feed must describe the same confirmed order.
+        override fun observeOrder(orderId: String) = flow { emit(getOrderById(orderId)) }
       }
     }
     val substitutions = mockk<SubstitutionRepository>()

@@ -142,6 +142,10 @@ internal fun NavGraphBuilder.ordersRoutes(
               online = online,
           )
         }
+    LifecycleResumeEffect(model) {
+      val observation = model.observeOrderUpdates()
+      onPauseOrDispose { observation.cancel() }
+    }
     RefreshOrderAfterChat(entry, model)
     if (model.usesProvider) RefreshOnResume(model, model::refreshOrderAndPayment)
     val negotiationModel: OrderNegotiationViewModel? = negotiation?.let { integration ->

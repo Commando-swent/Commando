@@ -18,6 +18,7 @@ import com.commando.app.model.OrderItem
 import com.commando.app.model.Product
 import com.commando.app.model.ProductPage
 import com.commando.app.model.Trip
+import com.commando.app.model.isValidOrderItemSizeText
 import com.commando.app.ui.common.runUiOperation
 import com.commando.app.ui.orders.OrderDraftState
 import com.commando.app.ui.trips.tripDetailsKey
@@ -399,7 +400,15 @@ class CatalogueViewModel(
             (state.favourites as? FavouritesContent.Loaded)?.products.orEmpty()
         else state.products
     val product = shown.find { it.id == productId } ?: return
-    draft.addItem(OrderItem(product.id, product.name, product.priceCents, quantity = 1))
+    draft.addItem(
+        OrderItem(
+            product.id,
+            product.name,
+            product.priceCents,
+            quantity = 1,
+            sizeText = product.sizeText?.takeIf(String::isValidOrderItemSizeText),
+        )
+    )
   }
 
   fun increment(productId: String) {

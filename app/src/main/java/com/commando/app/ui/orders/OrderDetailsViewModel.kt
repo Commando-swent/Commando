@@ -45,9 +45,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -306,6 +312,8 @@ class OrderDetailsViewModel(
   private var ratingOffered = false
   private var ratingUncertain = false
   private val detailsKey = orderDetailsKey(orderId)
+  private val observationRetries = MutableStateFlow(0L)
+  private val observationsAllowed = MutableStateFlow(true)
   private var readJob: Job? = null
   private val isLoading: Boolean
     get() = readJob?.isActive == true
@@ -355,6 +363,7 @@ class OrderDetailsViewModel(
     viewModelScope.launch {
       sessionChanges.collect { userId ->
         if (session.hasEnded(userId)) {
+          observationsAllowed.value = false
           refunds?.endSession()
           invalidateRatingRead()
           invalidatePaymentRead()
@@ -372,6 +381,90 @@ class OrderDetailsViewModel(
       }
     }
     load()
+  }
+
+  /** Collected only by the visible route; cancellation removes the repository listener. */
+  @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+  internal fun observeOrderUpdates(): Job = viewModelScope.launch {
+    combine(observationRetries, observationsAllowed, online ?: flowOf(true)) { _, allowed, connected
+          ->
+          allowed to connected
+        }
+        .flatMapLatest { (allowed, connected) ->
+          if (!allowed) emptyFlow()
+          else if (!connected) flowOf(null)
+          else
+              flow<OrderResult<Order>?> {
+                try {
+                  emitAll(orderRepository.observeOrder(orderId))
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                  throw cancelled
+                } catch (_: Exception) {
+                  emit(RepositoryResult.Error(OrderError.Unknown))
+                }
+              }
+        }
+        .distinctUntilChanged()
+        .collectLatest(::applyObservedOrder)
+  }
+
+  private suspend fun applyObservedOrder(result: OrderResult<Order>?) {
+    if (endSessionIfChanged()) return
+    if (isOffline || result == null) {
+      offline()
+      return
+    }
+    if (result is RepositoryResult.Error) {
+      readJob?.cancel()
+      invalidateRatingRead()
+      mutableRating.value = RatingDialogState()
+      invalidatePaymentRead()
+      mutableState.value =
+          rememberDetails(
+              if (result.error == OrderError.NotFound) OrderDetailsUiState.NotFound
+              else OrderDetailsUiState.Error.OrderFailure(result.error)
+          )
+      return
+    }
+    // A snapshot captured before a pending read/mutation completes may already be superseded.
+    val deferred =
+        readJob?.isActive == true ||
+            (mutableState.value as? OrderDetailsUiState.Content)?.isSaving == true
+    readJob?.join()
+    uiState.first { (it as? OrderDetailsUiState.Content)?.isSaving != true }
+    ratingState.first { !it.visible }
+    currentCoroutineContext().ensureActive()
+    if (endSessionIfChanged() || isOffline) return
+    val current = mutableState.value as? OrderDetailsUiState.Content
+    val observed = (result as RepositoryResult.Success).data
+    if (current == null || current.order.tripId != observed.tripId) {
+      load()
+      readJob?.join()
+      return
+    }
+    if (current.order == observed && current.live) return
+    val confirmed =
+        current.copy(
+            order = observed,
+            live = true,
+            cachedAt = null,
+            mutation = OrderMutationState.Idle,
+            submittedRating = null,
+            payment = null,
+            refund = RefundUiState.Hidden,
+            paymentRefreshError = null,
+            deadlinePassed = observed.paymentDueAt?.let { Instant.now() >= it } == true,
+        )
+    if (deferred) {
+      load(current to confirmed)
+      readJob?.join()
+      return
+    }
+    invalidateRatingRead()
+    invalidatePaymentRead()
+    mutableState.value = rememberDetails(confirmed)
+    loadPayment()
+    loadSubmittedRating()
   }
 
   private fun offline() {
@@ -420,6 +513,7 @@ class OrderDetailsViewModel(
    * Reloads order details and eligible submitted feedback without interrupting the rating dialog.
    */
   fun retry() {
+    observationRetries.value++
     load()
   }
 
@@ -429,7 +523,9 @@ class OrderDetailsViewModel(
     if (content?.order?.paymentDueAt != null) load() else refreshProviderPayment()
   }
 
-  private fun load() {
+  private fun load(
+      confirmedFallback: Pair<OrderDetailsUiState.Content, OrderDetailsUiState.Content>? = null
+  ) {
     if (isOffline) {
       offline()
       return
@@ -449,7 +545,7 @@ class OrderDetailsViewModel(
     mutableState.value = OrderDetailsUiState.Loading
     val job =
         viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
-          val state = fetchOrder()
+          val state = fetchOrder().withConfirmedFallback(confirmedFallback)
           currentCoroutineContext().ensureActive()
           if (endSessionIfChanged()) return@launch
           val refreshed =
@@ -472,8 +568,22 @@ class OrderDetailsViewModel(
     job.start()
   }
 
+  private fun OrderDetailsUiState.withConfirmedFallback(
+      confirmed: Pair<OrderDetailsUiState.Content, OrderDetailsUiState.Content>?
+  ): OrderDetailsUiState =
+      if (confirmed != null && isTransientReadFailure())
+          reconcileOrderConfirmations(confirmed.first, confirmed.second)
+      else this
+
+  private fun OrderDetailsUiState.isTransientReadFailure(): Boolean =
+      this == OrderDetailsUiState.Error.OrderFailure(OrderError.Unknown) ||
+          this == OrderDetailsUiState.Error.OrderFailure(OrderError.NetworkError) ||
+          this == OrderDetailsUiState.Error.TripFailure(TripError.Unknown) ||
+          this == OrderDetailsUiState.Error.TripFailure(TripError.NetworkError)
+
   private fun endSessionIfChanged(): Boolean {
     if (session.hasEnded()) {
+      observationsAllowed.value = false
       refunds?.endSession()
       invalidateRatingRead()
       invalidatePaymentRead()

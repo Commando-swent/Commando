@@ -133,12 +133,9 @@ class EditOrderNavigationTest {
     compose.onNodeWithTag(MyOrdersTestTags.ORDER_CARD_PREFIX + order.id).performClick()
     compose.onNodeWithTag(OrderDetailsTestTags.EDIT).assertExists()
     runBlocking { repo.cancelOrder(order.id) }
-    click(OrderDetailsTestTags.EDIT)
-    compose
-        .onNodeWithText(
-            "This order can no longer be edited. Only pending orders on open trips can be changed."
-        )
-        .assertIsDisplayed()
+    // The live order now removes the obsolete action before a stale edit can be opened.
+    compose.onNodeWithTag(OrderDetailsTestTags.EDIT).assertDoesNotExist()
+    compose.onNodeWithText("CANCELLED").assertExists()
     compose.onNodeWithTag(CatalogueTestTags.CONTINUE).assertDoesNotExist()
   }
 

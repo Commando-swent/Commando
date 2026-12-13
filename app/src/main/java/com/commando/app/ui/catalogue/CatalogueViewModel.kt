@@ -12,13 +12,13 @@ import com.commando.app.data.repository.catalogue.ProductResult
 import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.trips.TripError
 import com.commando.app.data.repository.trips.TripRepository
-import com.commando.app.model.MAX_ORDER_ITEM_SIZE_TEXT_LENGTH
 import com.commando.app.model.MAX_ORDER_PRODUCTS
 import com.commando.app.model.OrderDraft
 import com.commando.app.model.OrderItem
 import com.commando.app.model.Product
 import com.commando.app.model.ProductPage
 import com.commando.app.model.Trip
+import com.commando.app.model.isValidOrderItemSizeText
 import com.commando.app.ui.common.runUiOperation
 import com.commando.app.ui.orders.OrderDraftState
 import com.commando.app.ui.trips.tripDetailsKey
@@ -406,10 +406,7 @@ class CatalogueViewModel(
             product.name,
             product.priceCents,
             quantity = 1,
-            sizeText =
-                product.sizeText?.takeIf {
-                  it.isNotBlank() && it.length <= MAX_ORDER_ITEM_SIZE_TEXT_LENGTH
-                },
+            sizeText = product.sizeText?.takeIf(String::isValidOrderItemSizeText),
         )
     )
   }

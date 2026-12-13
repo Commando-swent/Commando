@@ -642,7 +642,8 @@ class OrderFirestoreSecurityRulesEmulatorTest {
       val uid = requester.auth.currentUser!!.uid
       val repository =
           OrderRepositoryFirestore({ requester.auth.currentUser?.uid }, requester.firestore)
-      val draft = OrderDraft(trip, listOf(OrderItem("milk", "Milk", 220, 2, sizeText = "1 l")), 150)
+      val draft =
+          OrderDraft(trip, listOf(OrderItem("milk", "Milk", 220, 2, sizeText = "6 × 1,5 l")), 150)
       val saved = (repository.createOrder(draft) as RepositoryResult.Success).data
       assertEquals(draft.items, saved.items)
       assertEquals(150, saved.commissionCents)
@@ -739,6 +740,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
       val invalidItems =
           listOf(
               listOf("malformed"),
+              listOf(item, null),
               listOf(item - "name"),
               listOf(item + ("extra" to true)),
               listOf(item + ("sizeText" to null)),

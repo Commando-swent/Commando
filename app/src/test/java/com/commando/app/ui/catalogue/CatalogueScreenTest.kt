@@ -451,7 +451,7 @@ class CatalogueScreenTest {
       assertEquals(
           listOf(
               OrderItem(oat.id, "Oat drink", 210, 1),
-              OrderItem(avocado.id, "Bio Avocado", 195, 2),
+              OrderItem(avocado.id, "Bio Avocado", 195, 2, sizeText = avocado.sizeText),
           ),
           draft.draft.value.items,
       )

@@ -258,13 +258,14 @@ private fun ChecklistRow(
   val syncingText = stringResource(R.string.shopping_checklist_syncing)
   // The status is part of the row's description, so screen readers announce it with the item.
   // A row with only proposals has nothing to buy: its proposals say what to do.
+  val productLabel = orderProductLabel(item.name, item.sizeText)
   val itemDescription =
-      if (item.lines.isEmpty()) item.name
+      if (item.lines.isEmpty()) productLabel
       else
           pluralStringResource(
               R.plurals.shopping_checklist_item_description,
               item.purchasedQuantity.toInt(),
-              item.name,
+              productLabel,
               item.requiredQuantity,
               money(item.unitPriceCents),
               item.purchasedQuantity,
@@ -319,6 +320,13 @@ private fun ChecklistRowContent(
           maxLines = ITEM_NAME_MAX_LINES,
           overflow = TextOverflow.Ellipsis,
       )
+      item.sizeText?.let { sizeText ->
+        Text(
+            sizeText,
+            color = colors.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+      }
       if (checkable) {
         Text(
             stringResource(
@@ -339,7 +347,11 @@ private fun ChecklistRowContent(
       }
     }
     onUnavailable?.let {
-      val unavailable = stringResource(R.string.replacement_unavailable_description, item.name)
+      val unavailable =
+          stringResource(
+              R.string.replacement_unavailable_description,
+              orderProductLabel(item.name, item.sizeText),
+          )
       TextButton(
           it,
           Modifier.testTag(ShoppingChecklistTestTags.UNAVAILABLE_PREFIX + item.key).semantics {

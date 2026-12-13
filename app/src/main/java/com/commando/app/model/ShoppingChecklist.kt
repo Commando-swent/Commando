@@ -1,7 +1,8 @@
 package com.commando.app.model
 
-// AI assistance: Claude Code; OpenAI Codex (#593 paid, store-grouped checklist); Claude Code
-// (proposed replacements kept on their row and confirmed skips, #655).
+// AI assistance: Claude Code; OpenAI Codex (#593 paid, store-grouped checklist);
+// Claude Code (proposed replacements kept on their row and confirmed skips, #655).
+// AI assistance: OpenAI Codex (package-size grouping, #677).
 import java.time.Instant
 
 /** Order statuses whose products the trip owner still has to buy. */
@@ -47,7 +48,7 @@ data class ShoppingChecklistProposal(
 
 /**
  * One checkable product or accepted replacement inside a store section: the paid lines of the same
- * product, name and unit price, so an accepted replacement gets its own row.
+ * product, name, unit price and package size. An accepted replacement has its own product label.
  *
  * @property key stable row identity, also used for pending offline changes.
  * @property storeId the store of [productId], its prefix before `:`.
@@ -69,6 +70,7 @@ data class ShoppingChecklistItem(
     val lines: List<ShoppingChecklistLine>,
     val proposals: List<ShoppingChecklistProposal> = emptyList(),
     val skipped: List<ShoppingChecklistSkip> = emptyList(),
+    val sizeText: String? = null,
 ) {
   /**
    * True when every line is purchased. A line paid after the row was ticked unchecks it while the
@@ -141,8 +143,12 @@ fun buildShoppingChecklist(
               EffectiveLine(
                   paid.order.id,
                   item,
-                  accepted?.name ?: item.name,
-                  accepted?.unitPriceCents ?: item.unitPriceCents,
+                  ChecklistProduct(
+                      item.productId,
+                      accepted?.name ?: item.name,
+                      accepted?.unitPriceCents ?: item.unitPriceCents,
+                      item.sizeText.takeIf { accepted == null },
+                  ),
                   stored?.copy(quantity = item.quantity)
                       ?: ShoppingChecklistLine(paid.order.id, item.quantity),
                   proposal,
@@ -150,16 +156,17 @@ fun buildShoppingChecklist(
               )
             }
           }
-          .groupBy { Triple(it.item.productId, it.name, it.unitPriceCents) }
+          .groupBy { it.product }
           .map { (identity, all) ->
             val (notBought, lines) = all.partition { it.proposal != null || it.skip != null }
             val orderedLines = lines.sortedBy { it.orderId }
             ShoppingChecklistItem(
-                key = listOf(identity.first, identity.second, identity.third).joinToString("|"),
-                storeId = identity.first.substringBefore(':'),
-                productId = identity.first,
-                name = identity.second,
-                unitPriceCents = identity.third,
+                key = identity.key,
+                storeId = identity.productId.substringBefore(':'),
+                productId = identity.productId,
+                name = identity.name,
+                unitPriceCents = identity.unitPriceCents,
+                sizeText = identity.sizeText,
                 requiredQuantity = orderedLines.sumOf { it.item.quantity.toLong() },
                 purchasedQuantity =
                     orderedLines
@@ -183,11 +190,24 @@ fun buildShoppingChecklist(
   )
 }
 
+/** Display identity only; persisted progress remains keyed by order and product ID. */
+private data class ChecklistProduct(
+    val productId: String,
+    val name: String,
+    val unitPriceCents: Int,
+    val sizeText: String?,
+) {
+  val key: String
+    get() =
+        listOfNotNull(productId, name, unitPriceCents.toString(), sizeText).joinToString("|") {
+          it.replace("%", "%25").replace("|", "%7C")
+        }
+}
+
 private data class EffectiveLine(
     val orderId: String,
     val item: OrderItem,
-    val name: String,
-    val unitPriceCents: Int,
+    val product: ChecklistProduct,
     val progress: ShoppingChecklistLine,
     val proposal: ShoppingChecklistProposal?,
     val skip: ShoppingChecklistSkip?,

@@ -219,18 +219,7 @@ internal constructor(
                 !sameSession(uid) -> failure(OrderError.NotAuthenticated)
                 owner != uid -> failure(OrderError.PermissionDenied)
                 documents == null -> null
-                else -> {
-                  val orders = documents.map { it.toOrder() }
-                  when {
-                    null in orders -> failure(OrderError.InvalidData)
-                    orders.filterNotNull().any { it.tripId != tripId } ->
-                        failure(OrderError.PermissionDenied)
-                    else ->
-                        RepositoryResult.Success(
-                            orders.filterNotNull().sortedWith(NEWEST_ORDER_FIRST)
-                        )
-                  }
-                }
+                else -> decodeObservedTripOrders(documents, tripId)
               }
             }
             .catch { error ->
@@ -238,6 +227,15 @@ internal constructor(
               emit(failure(error.toOrderError()))
             }
     )
+  }
+
+  private fun decodeObservedTripOrders(
+      documents: List<OrderFirestoreDocument>,
+      tripId: String,
+  ): OrderResult<List<Order>> {
+    val orders = documents.map { it.toOrder() ?: return failure(OrderError.InvalidData) }
+    if (orders.any { it.tripId != tripId }) return failure(OrderError.PermissionDenied)
+    return RepositoryResult.Success(orders.sortedWith(NEWEST_ORDER_FIRST))
   }
 
   /** Checks trip ownership, then reads the trip's orders from the server; see the interface. */

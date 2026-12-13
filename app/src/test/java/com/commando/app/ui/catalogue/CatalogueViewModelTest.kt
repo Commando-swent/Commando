@@ -213,6 +213,23 @@ class CatalogueViewModelTest {
   }
 
   @Test
+  fun catalogueKeepsProductsWithInvalidPackageLabelsButOmitsThoseLabelsFromTheBasket() = runTest {
+    val blank = milk.copy(sizeText = " ")
+    val oversized = bread.copy(sizeText = "x".repeat(101))
+    products.result = RepositoryResult.Success(listOf(blank, oversized))
+    val vm = viewModel()
+    advanceUntilIdle()
+
+    vm.add(blank.id)
+    vm.add(oversized.id)
+    advanceUntilIdle()
+
+    val items = vm.uiState.value.items
+    assertEquals(listOf(blank.id, oversized.id), items.map { it.productId })
+    assertTrue(items.all { it.sizeText == null })
+  }
+
+  @Test
   fun malformedProductsAreFilteredFromBothTabsAndCannotEnterTheBasket() = runTest {
     val invalid =
         listOf(

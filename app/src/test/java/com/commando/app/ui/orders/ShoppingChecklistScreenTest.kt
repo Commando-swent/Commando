@@ -93,6 +93,18 @@ class ShoppingChecklistScreenTest {
   }
 
   @Test
+  fun packageSizeIsVisibleAndAnnouncedForOtherwiseIdenticalRows() {
+    val small = milk.copy(key = "small", sizeText = "500 ml")
+    val large = milk.copy(key = "large", sizeText = "1 l")
+    show(ShoppingChecklistUiState.Content(listOf(small, large), 600))
+
+    row(small)
+        .assert(hasText("500 ml"))
+        .assertContentDescriptionEquals("Milk · 500 ml, quantity 2, CHF 1.50 each, 0 purchased")
+    row(large).assert(hasText("1 l"))
+  }
+
+  @Test
   fun saveErrorIsShown() {
     show(ShoppingChecklistUiState.Content(listOf(milk), 300, OrderError.Unknown))
     tag(ShoppingChecklistTestTags.SAVE_ERROR)

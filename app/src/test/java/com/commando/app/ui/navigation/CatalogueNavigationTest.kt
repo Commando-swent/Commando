@@ -266,7 +266,9 @@ class CatalogueNavigationTest {
     val drinks = "Boissons, café & thé"
     val bakery = "Boulangerie, pâtisserie & petit déjeuner"
     products.result =
-        RepositoryResult.Success(listOf(oat.copy(category = drinks), bread.copy(category = bakery)))
+        RepositoryResult.Success(
+            listOf(oat.copy(category = drinks, sizeText = "1 l"), bread.copy(category = bakery))
+        )
     products.categories = RepositoryResult.Success(listOf(drinks, bakery))
     show()
     openCatalogue(migrosTrip)
@@ -306,6 +308,8 @@ class CatalogueNavigationTest {
         StubProductRepository.Request("migros", "oat", null, 50, null),
         products.requests.last(),
     )
+    click(CatalogueTestTags.CONTINUE)
+    compose.onNodeWithText("1 l", substring = true).performScrollTo().assertIsDisplayed()
   }
 
   @Test

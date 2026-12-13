@@ -397,6 +397,27 @@ class OrderDetailsScreenTest {
   }
 
   @Test
+  fun requesterAndCommandoSeeSavedPackageSizeAndCanReadLegacyRows() {
+    val sizedItem = order.items.first().copy(sizeText = "1 l")
+    val legacyItem = order.items.last()
+    val sizedOrder = order.copy(items = listOf(sizedItem, legacyItem))
+    val content = OrderDetailsUiState.Content(sizedOrder, trip, viewerId = sizedOrder.requesterId)
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val product =
+        context.getString(R.string.order_product_with_size, sizedItem.name, sizedItem.sizeText)
+    val sizedRow = context.getString(R.string.order_details_item, sizedItem.quantity, product)
+    val legacyRow =
+        context.getString(R.string.order_details_item, legacyItem.quantity, legacyItem.name)
+
+    show(content)
+    compose.onNodeWithText(sizedRow).performScrollTo().assertIsDisplayed()
+    compose.onNodeWithText(legacyRow).performScrollTo().assertIsDisplayed()
+    compose.runOnIdle { state.value = content.copy(viewerId = trip.ownerId) }
+    compose.onNodeWithText(sizedRow).performScrollTo().assertIsDisplayed()
+    compose.onNodeWithText(legacyRow).performScrollTo().assertIsDisplayed()
+  }
+
+  @Test
   fun cancellationRequiresConfirmationAndCanBeDismissed() {
     show(OrderDetailsUiState.Content(order, trip, viewerId = order.requesterId))
     compose.onNodeWithTag(OrderDetailsTestTags.CANCEL).performScrollTo().performClick()

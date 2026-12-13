@@ -193,6 +193,43 @@ class CatalogueViewModelTest {
       StubProductRepository.Request(store, query, cursor, 50)
 
   @Test
+  fun basketKeepsPackageSizesForSameNamedProductsWhenQuantitiesChange() = runTest {
+    val small = milk.copy(sizeText = "500 ml")
+    val large = milk.copy(id = "migros:large", sizeText = "1 l")
+    products.result = RepositoryResult.Success(listOf(small, large))
+    val vm = viewModel()
+    advanceUntilIdle()
+
+    vm.add(small.id)
+    vm.add(large.id)
+    vm.increment(small.id)
+    advanceUntilIdle()
+
+    val items = vm.uiState.value.items.associateBy { it.productId }
+    assertEquals("500 ml", items.getValue(small.id).sizeText)
+    assertEquals("1 l", items.getValue(large.id).sizeText)
+    assertEquals(2, items.getValue(small.id).quantity)
+    assertEquals(milk.priceCents, items.getValue(small.id).unitPriceCents)
+  }
+
+  @Test
+  fun catalogueKeepsProductsWithInvalidPackageLabelsButOmitsThoseLabelsFromTheBasket() = runTest {
+    val blank = milk.copy(sizeText = " ")
+    val oversized = bread.copy(sizeText = "x".repeat(101))
+    products.result = RepositoryResult.Success(listOf(blank, oversized))
+    val vm = viewModel()
+    advanceUntilIdle()
+
+    vm.add(blank.id)
+    vm.add(oversized.id)
+    advanceUntilIdle()
+
+    val items = vm.uiState.value.items
+    assertEquals(listOf(blank.id, oversized.id), items.map { it.productId })
+    assertTrue(items.all { it.sizeText == null })
+  }
+
+  @Test
   fun malformedProductsAreFilteredFromBothTabsAndCannotEnterTheBasket() = runTest {
     val invalid =
         listOf(

@@ -361,7 +361,7 @@ private fun ProductRow(
   ) {
     OrderIcon(R.drawable.order_bag, 24)
     Column(Modifier.weight(1f)) {
-      Label(item.name, 15, true)
+      Label(orderProductLabel(item.name, item.sizeText), 15, true)
       store?.let { Label(it, 12, color = c.onSurfaceVariant) }
       Label(stringResource(R.string.order_each, money(item.unitPriceCents)), 12, true, c.primary)
     }
@@ -386,7 +386,10 @@ private fun QuantityButton(
   val c = MaterialTheme.colorScheme
   val action = if (delta < 0) "decrease" else "increase"
   val label =
-      stringResource(if (delta < 0) R.string.order_decrease else R.string.order_increase, item.name)
+      stringResource(
+          if (delta < 0) R.string.order_decrease else R.string.order_increase,
+          orderProductLabel(item.name, item.sizeText),
+      )
   IconButton(
       { onQuantity(item.productId, delta) },
       enabled = enabled,

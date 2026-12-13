@@ -2,6 +2,7 @@ package com.commando.app.ui.orders
 
 // AI assistance: Claude Code (#621); per-line progress and operation IDs (#593); proposals on a
 // row (#655); late paid lines on a pending change (#674).
+// AI assistance: OpenAI Codex; landed tick with a late paid line review regression (#674).
 import com.commando.app.MainDispatcherRule
 import com.commando.app.data.cache.SessionCache
 import com.commando.app.data.repository.common.RepositoryResult
@@ -191,6 +192,24 @@ class ShoppingChecklistOfflineTest {
     assertTrue(viewModel.row(bread).purchased)
     assertEquals(4L, viewModel.row(milk).requiredQuantity)
     assertEquals(0L, viewModel.row(milk).purchasedQuantity)
+  }
+
+  @Test
+  fun aLandedTickIsNotResentWhenTheRowGainsALateUnboughtLine() = runTest {
+    val viewModel = model()
+    goOffline()
+    val milkRow = viewModel.row(milk)
+    viewModel.setPurchased(milkRow, true)
+    // The original line's save landed without a reply, then a later paid line arrived unbought.
+    server.setPurchased(trip.id, milkRow, true, "landed")
+    orders.decideOrder("p", OrderDecision.ACCEPT, expectedRevision = 0)
+    online.value = true
+    advanceUntilIdle()
+    assertTrue(sent.isEmpty())
+    assertEquals(emptySet<String>(), viewModel.content().overridden)
+    assertEquals(emptySet<String>(), viewModel.content().syncing)
+    assertEquals(4L, viewModel.row(milk).requiredQuantity)
+    assertEquals(2L, viewModel.row(milk).purchasedQuantity)
   }
 
   @Test

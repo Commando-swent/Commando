@@ -25,6 +25,16 @@ class OrderDraftStateTest {
   }
 
   @Test
+  fun corruptedPackageSizeDiscardsTheSavedDraft() {
+    val draft = OrderDraftState("trip-1").apply { addItem(milk.copy(sizeText = "1 l")) }.draft.value
+    val saved = draft.toSavedState("requester", "intent")
+
+    for (invalid in listOf(" ", "x".repeat(101))) {
+      assertNull((saved.dropLast(1) + invalid).toSavedDraft("requester"))
+    }
+  }
+
+  @Test
   fun legacySavedDraftRestoresWithoutPackageSize() {
     val saved = listOf("requester", "intent", "trip-1", "0", "migros:milk", "Milk", "220", "2")
 

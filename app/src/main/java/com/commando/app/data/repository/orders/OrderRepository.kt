@@ -15,6 +15,9 @@ interface OrderRepository {
   /** Observe confirmed requester orders; null means unconfirmed, never an empty list. */
   fun observeMyOrders(): Flow<OrderResult<List<Order>>?> = flow { error("Live orders unsupported") }
 
+  /** Participant-only confirmed order updates; null invalidates unconfirmed cached state. */
+  fun observeOrder(orderId: String): Flow<OrderResult<Order>?> = kotlinx.coroutines.flow.emptyFlow()
+
   /**
    * Derives requester identity from the session; never clears the caller's draft. Returns
    * [OrderError.OwnTrip] when the persisted trip belongs to that requester; backend ownership

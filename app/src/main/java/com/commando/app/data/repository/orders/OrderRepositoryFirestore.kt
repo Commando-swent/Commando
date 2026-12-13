@@ -222,16 +222,16 @@ internal constructor(
                 else -> decodeObservedTripOrders(documents, tripId)
               }
             }
-            .catch { error ->
-              if (error is CancellationException || error !is Exception) throw error
-              val failure = error.toFirestoreFailure()
-              emit(
-                  failure(
-                      if (failure == FirestoreFailure.NETWORK_UNAVAILABLE) OrderError.NetworkError
-                      else failure.toOrderError()
-                  )
-              )
-            }
+            .catch { error -> emit(tripObservationFailure(error)) }
+    )
+  }
+
+  private fun tripObservationFailure(error: Throwable): OrderResult<Nothing> {
+    if (error is CancellationException || error !is Exception) throw error
+    val category = error.toFirestoreFailure()
+    return failure(
+        if (category == FirestoreFailure.NETWORK_UNAVAILABLE) OrderError.NetworkError
+        else category.toOrderError()
     )
   }
 

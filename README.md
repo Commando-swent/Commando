@@ -128,6 +128,10 @@ The Stripe functions have their own setup in [`functions/README.md`](functions/R
 
 ## Development notes
 
+Gradle verifies dependency checksums in local builds and CI. See
+[dependency verification](docs/dependency-verification.md) before updating dependency versions or
+responding to a checksum failure.
+
 ### Password reset (#397)
 
 "Forgot password?" on the login form asks Firebase (`sendPasswordResetEmail`) to email a reset

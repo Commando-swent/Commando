@@ -1,6 +1,7 @@
 package com.commando.app.ui.orders
 
-// AI assistance: Claude Code (saved draft format, #620).
+// AI assistance: Claude Code (saved draft format, #620; durable intents, #728).
+import android.content.SharedPreferences
 import androidx.lifecycle.SavedStateHandle
 import com.commando.app.model.OrderDraft
 import com.commando.app.model.OrderItem
@@ -8,6 +9,8 @@ import java.util.Collections
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import org.json.JSONArray
+import org.json.JSONException
 
 private const val SAVED_HEADER = 4
 private const val SAVED_ITEM_FIELDS = 4
@@ -18,8 +21,30 @@ internal fun orderIntentKey(tripId: String) = "reviewOrderIntent/$tripId"
 /**
  * [owner]'s new-order intents, one per trip, kept in [savedState] across process death. Another
  * account's, another trip's or a malformed intent is never returned; a null [owner] keeps nothing.
+ *
+ * With [durable], each intent is also written synchronously to this account's private preferences
+ * before it is returned to the caller, so it survives force stop, swipe-away and reboot (#728); a
+ * new process loads them back into [savedState] here, where Catalogue and Review watch them.
  */
-class OrderIntents(private val savedState: SavedStateHandle, private val owner: String?) {
+class OrderIntents(
+    private val savedState: SavedStateHandle,
+    private val owner: String?,
+    private val durable: SharedPreferences? = null,
+) {
+  init {
+    val prefix = owner?.let { "$it/" }
+    if (prefix != null && durable != null) {
+      for ((key, value) in durable.all) {
+        if (!key.startsWith(prefix) || value !is String) continue
+        val tripKey = orderIntentKey(key.removePrefix(prefix))
+        if (savedState.get<ArrayList<String>>(tripKey) == null) {
+          // toSavedDraft still checks the owner, trip and every field on read.
+          value.toStoredRow()?.let { savedState[tripKey] = it }
+        }
+      }
+    }
+  }
+
   operator fun get(tripId: String): Pair<String, OrderDraft>? =
       owner
           ?.let { savedState.get<ArrayList<String>>(orderIntentKey(tripId))?.toSavedDraft(it) }
@@ -27,11 +52,36 @@ class OrderIntents(private val savedState: SavedStateHandle, private val owner: 
 
   /** Saves the intent ID and its exact data, or removes the trip's intent for null. */
   fun set(tripId: String, intent: Pair<String, OrderDraft>?) {
-    savedState[orderIntentKey(tripId)] = owner?.let { o ->
-      intent?.let { (id, draft) -> draft.toSavedState(o, id) }
-    }
+    val row = owner?.let { o -> intent?.let { (id, draft) -> draft.toSavedState(o, id) } }
+    savedState[orderIntentKey(tripId)] = row
+    if (owner == null || durable == null) return
+    val key = "$owner/$tripId"
+    // commit, not apply: the intent must be on disk before the first attempt is sent. A failed
+    // write leaves the #620 saved-state behaviour, which is no worse than before.
+    durable
+        .edit()
+        .apply { if (row == null) remove(key) else putString(key, JSONArray(row).toString()) }
+        .commit()
+  }
+
+  /** Forgets this account's stored intents; called once its sign-out has succeeded. */
+  fun clearStored() {
+    val prefix = owner?.let { "$it/" } ?: return
+    val prefs = durable ?: return
+    prefs
+        .edit()
+        .apply { prefs.all.keys.filter { it.startsWith(prefix) }.forEach(::remove) }
+        .commit()
   }
 }
+
+private fun String.toStoredRow(): ArrayList<String>? =
+    try {
+      val array = JSONArray(this)
+      ArrayList<String>().apply { for (i in 0 until array.length()) add(array.getString(i)) }
+    } catch (_: JSONException) {
+      null
+    }
 
 /** Flattens [owner], an intent [id] and this draft for a `SavedStateHandle` (#620). */
 internal fun OrderDraft.toSavedState(owner: String, id: String = "") =

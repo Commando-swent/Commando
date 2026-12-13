@@ -3,6 +3,7 @@ package com.commando.app.ui.navigation
 // AI assistance: Claude Code moved the session dependency wiring out of CommandoApp (#322) and
 // added the session cache (#428) and the session-bound trips (#463).
 // AI assistance: Claude Code (#546); OpenAI Codex (review fixes).
+import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
@@ -47,6 +48,9 @@ internal class SessionDependencies(
     val usualLocation: UsualDeliveryLocationRepository,
 )
 
+/** Private preferences holding each account's unsettled order intents (#728). */
+private const val ORDER_INTENTS = "orderIntents"
+
 /**
  * Creates the signed-in account's repositories in the calling App entry, which is keyed by account,
  * so they are discarded on sign-out or account change. Trips, orders and positions are held by
@@ -68,7 +72,10 @@ internal fun rememberSessionDependencies(
 ): SessionDependencies {
   val context = LocalContext.current
   val orders: SessionOrderViewModel = viewModel {
-    SessionOrderViewModel(userId, authRepository, createSavedStateHandle()) { currentUserId ->
+    val intentStore =
+        context.applicationContext.getSharedPreferences(ORDER_INTENTS, Context.MODE_PRIVATE)
+    SessionOrderViewModel(userId, authRepository, createSavedStateHandle(), intentStore) {
+        currentUserId ->
       orderRepositoryFactory?.invoke(currentUserId) ?: OrderRepositoryFirestore(currentUserId)
     }
   }

@@ -1,7 +1,8 @@
 package com.commando.app.ui.orders
 
 // AI assistance: OpenAI Codex. Claude Code: session ended before sign-out (#464); basket saved for
-// this account across process death (#620).
+// this account across process death (#620); order intents across force stop (#728).
+import android.content.SharedPreferences
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -20,6 +21,8 @@ class SessionOrderViewModel(
     private val auth: AuthRepository,
     /** Survives process death; only this class and [intents] read or write it. */
     private val savedState: SavedStateHandle,
+    /** This device's private store for order intents across force stop and reboot (#728). */
+    intentStore: SharedPreferences? = null,
     createRepository: (() -> String?) -> OrderRepository,
 ) : ViewModel() {
   private var active = true
@@ -35,7 +38,7 @@ class SessionOrderViewModel(
       auth.observeAuthState().map { it?.uid?.takeIf { id -> active && id == userId } }
 
   /** Review's new-order intents for this account, kept beyond its own navigation entry. */
-  val intents = OrderIntents(savedState, userId)
+  val intents = OrderIntents(savedState, userId, intentStore)
 
   /**
    * Review's committed substitution choices by trip, so a retried intent still saves them. They

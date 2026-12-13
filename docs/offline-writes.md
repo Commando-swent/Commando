@@ -34,7 +34,7 @@ other writes do not yet (see Limits).
 |---|---|---|
 | Chat message | `OrderChatViewModel` (saved state) | `OrderChatRepositoryFirestore.writeOnce` |
 | Trip publication | `CreateTripViewModel` (saved state, same account only) | `FirebaseTripFirestoreDataSource.createTripIfAbsent` |
-| Order creation | `ReviewOrderViewModel` (order session saved state, same account and trip only) | `FirebaseOrderFirestoreDataSource.create` (transaction) |
+| Order creation | `ReviewOrderViewModel` (order session saved state and private device store, same account and trip only) | `FirebaseOrderFirestoreDataSource.create` (transaction) |
 
 ## Shopping checklist (#621)
 
@@ -53,8 +53,12 @@ other writes do not yet (see Limits).
 ## Limits
 
 - Leaving the trip form drops its pending intent; process death keeps it (#429).
-- An order intent is kept per trip in the order session's saved state: leaving Review and process
-  death keep it; sign-out, a swipe-away, force stop or reboot drop it (#620).
+- An order intent is kept per trip in the order session's saved state and, written synchronously
+  before the first attempt, in private per-account preferences (`orderIntents`). Leaving Review,
+  process death, a swipe-away, force stop and reboot keep it; the next session of the same account
+  restores it, keeps the basket locked and reconciles it by ID on Retry (#620, #728). A completed
+  sign-out drops it; another account never reads it. The basket itself still lives in saved state
+  only, so force stop or reboot lose an unsent basket that has no intent yet.
 - An uncertain order locks the basket: the only action is Retry, which resends the same ID and data.
   Send is disabled offline and nothing is sent on reconnection (#620).
 - Profile photo writes can still be queued offline, as can the two position writes below that are

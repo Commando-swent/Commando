@@ -320,8 +320,11 @@ service cloud.firestore {
       let name = item.name;
       let price = item.unitPriceCents;
       let quantity = item.quantity;
+      let sizeText = item.get("sizeText", "");
       // Missing fields or wrong map/string types fail closed during evaluation.
-      return item.keys().hasOnly(["productId", "name", "unitPriceCents", "quantity"])
+      return item.keys().hasOnly(["productId", "name", "unitPriceCents", "quantity", "sizeText"])
+        && (!("sizeText" in item) || (sizeText is string && sizeText.size() <= 100
+          && sizeText.matches('(?s).*[^\\s\\p{Z}\\x{001c}-\\x{001f}].*')))
         && id.matches('(?s).*[^\\s\\p{Z}\\x{001c}-\\x{001f}].*') && name.matches('(?s).*[^\\s\\p{Z}\\x{001c}-\\x{001f}].*')
         && price is int && price >= 0 && price <= 2147483647
         && quantity is int && quantity > 0 && quantity <= 2147483647

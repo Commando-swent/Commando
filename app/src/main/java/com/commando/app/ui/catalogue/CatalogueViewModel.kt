@@ -12,6 +12,7 @@ import com.commando.app.data.repository.catalogue.ProductResult
 import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.trips.TripError
 import com.commando.app.data.repository.trips.TripRepository
+import com.commando.app.model.MAX_ORDER_ITEM_SIZE_TEXT_LENGTH
 import com.commando.app.model.MAX_ORDER_PRODUCTS
 import com.commando.app.model.OrderDraft
 import com.commando.app.model.OrderItem
@@ -399,7 +400,18 @@ class CatalogueViewModel(
             (state.favourites as? FavouritesContent.Loaded)?.products.orEmpty()
         else state.products
     val product = shown.find { it.id == productId } ?: return
-    draft.addItem(OrderItem(product.id, product.name, product.priceCents, quantity = 1))
+    draft.addItem(
+        OrderItem(
+            product.id,
+            product.name,
+            product.priceCents,
+            quantity = 1,
+            sizeText =
+                product.sizeText?.takeIf {
+                  it.isNotBlank() && it.length <= MAX_ORDER_ITEM_SIZE_TEXT_LENGTH
+                },
+        )
+    )
   }
 
   fun increment(productId: String) {

@@ -2,6 +2,7 @@ package com.commando.app.data.repository.orders
 
 // AI assistance: Claude Code (resolved order intent, #620).
 
+import com.commando.app.model.MAX_ORDER_ITEM_SIZE_TEXT_LENGTH
 import com.commando.app.model.MAX_ORDER_PRODUCTS
 import com.commando.app.model.Order
 import com.commando.app.model.OrderDraft
@@ -17,7 +18,13 @@ internal fun OrderDraft.isValid(): Boolean {
       return false
   if (
       items.any {
-        it.productId.isBlank() || it.name.isBlank() || it.quantity <= 0 || it.unitPriceCents < 0
+        it.productId.isBlank() ||
+            it.name.isBlank() ||
+            it.quantity <= 0 ||
+            it.unitPriceCents < 0 ||
+            it.sizeText?.let { size ->
+              size.isBlank() || size.length > MAX_ORDER_ITEM_SIZE_TEXT_LENGTH
+            } == true
       }
   )
       return false

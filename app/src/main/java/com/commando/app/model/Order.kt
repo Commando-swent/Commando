@@ -2,11 +2,14 @@ package com.commando.app.model
 
 // AI assistance: OpenAI Codex (requester cancellation).
 // AI assistance: Claude Code for the shared item count and total, and the CANCELLED KDoc (#401).
-// AI assistance: OpenAI Codex for the payment deadline (#603).
+// AI assistance: OpenAI Codex for the payment deadline (#603) and package sizes (#676).
 import java.time.Instant
 
 /** Maximum distinct products per order; mirrored by the production Firestore rules. */
 const val MAX_ORDER_PRODUCTS = 5
+
+/** Maximum length for optional package text; mirrored by the production Firestore rules. */
+internal const val MAX_ORDER_ITEM_SIZE_TEXT_LENGTH = 100
 
 /** Product snapshot; CHF prices use integer cents, never floating point. */
 data class OrderItem(
@@ -14,6 +17,8 @@ data class OrderItem(
     val name: String,
     val unitPriceCents: Int,
     val quantity: Int,
+    /** Store-provided package size at selection time; absent on older or unsized products. */
+    val sizeText: String? = null,
 )
 
 /** Shared Catalogue/Review payload. The flow must own a single instance of draft state. */

@@ -1,6 +1,6 @@
 package com.commando.app.ui.orders
 
-// AI assistance: Claude Code (saved draft format, #620).
+// AI assistance: Claude Code (saved draft format, #620); OpenAI Codex (package sizes, #676).
 import androidx.lifecycle.SavedStateHandle
 import com.commando.app.model.OrderDraft
 import com.commando.app.model.OrderItem
@@ -10,7 +10,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 private const val SAVED_HEADER = 4
-private const val SAVED_ITEM_FIELDS = 4
+private const val LEGACY_ITEM_FIELDS = 4
+private const val SAVED_ITEM_FIELDS = 5
+// Version marker on the commission field, which was a plain integer in the original format.
+private const val SIZED_DRAFT_PREFIX = "v2:"
 
 /** Where Review keeps a new order's intent for [tripId]; the Catalogue watches the same key. */
 internal fun orderIntentKey(tripId: String) = "reviewOrderIntent/$tripId"
@@ -35,22 +38,34 @@ class OrderIntents(private val savedState: SavedStateHandle, private val owner: 
 
 /** Flattens [owner], an intent [id] and this draft for a `SavedStateHandle` (#620). */
 internal fun OrderDraft.toSavedState(owner: String, id: String = "") =
-    arrayListOf(owner, id, tripId, commissionCents.toString()).apply {
+    arrayListOf(owner, id, tripId, SIZED_DRAFT_PREFIX + commissionCents).apply {
       items.forEach {
-        addAll(listOf(it.productId, it.name, it.unitPriceCents.toString(), it.quantity.toString()))
+        addAll(
+            listOf(
+                it.productId,
+                it.name,
+                it.unitPriceCents.toString(),
+                it.quantity.toString(),
+                it.sizeText.orEmpty(),
+            )
+        )
       }
     }
 
 /** Reads [toSavedState] back; another account's or a malformed entry gives null. */
 internal fun List<String>.toSavedDraft(owner: String): Pair<String, OrderDraft>? {
-  if (size < SAVED_HEADER || (size - SAVED_HEADER) % SAVED_ITEM_FIELDS != 0) return null
-  if (this[0] != owner) return null
+  if (size < SAVED_HEADER || this[0] != owner) return null
+  val commission = this[3]
+  val itemFields =
+      if (commission.startsWith(SIZED_DRAFT_PREFIX)) SAVED_ITEM_FIELDS else LEGACY_ITEM_FIELDS
+  if ((size - SAVED_HEADER) % itemFields != 0) return null
   val draft = runCatching {
     val items =
-        drop(SAVED_HEADER).chunked(SAVED_ITEM_FIELDS).map { (product, name, price, count) ->
-          OrderItem(product, name, price.toInt(), count.toInt())
+        drop(SAVED_HEADER).chunked(itemFields).map { row ->
+          val (product, name, price, count) = row
+          OrderItem(product, name, price.toInt(), count.toInt(), row.getOrNull(4)?.ifEmpty { null })
         }
-    OrderDraft(this[2], items, this[3].toInt())
+    OrderDraft(this[2], items, commission.removePrefix(SIZED_DRAFT_PREFIX).toInt())
   }
       .getOrNull()
   // Only well-formed rows: a basket over the product limit still comes back for Review to flag.

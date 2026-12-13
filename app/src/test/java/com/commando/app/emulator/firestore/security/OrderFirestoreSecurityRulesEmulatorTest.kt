@@ -417,7 +417,10 @@ class OrderFirestoreSecurityRulesEmulatorTest {
         assertPermissionDenied { ref.update(mapOf(field to value, "revision" to 1)).await() }
       }
       val edited =
-          draft.copy(items = listOf(OrderItem("bread", "Bread", 300, 2)), commissionCents = 150)
+          draft.copy(
+              items = listOf(OrderItem("bread", "Bread", 300, 2, sizeText = "400 g")),
+              commissionCents = 150,
+          )
       val expected = saved.copy(items = edited.items, commissionCents = 150, revision = 1)
       assertEquals(
           RepositoryResult.Success(expected),
@@ -639,7 +642,7 @@ class OrderFirestoreSecurityRulesEmulatorTest {
       val uid = requester.auth.currentUser!!.uid
       val repository =
           OrderRepositoryFirestore({ requester.auth.currentUser?.uid }, requester.firestore)
-      val draft = OrderDraft(trip, listOf(OrderItem("milk", "Milk", 220, 2)), 150)
+      val draft = OrderDraft(trip, listOf(OrderItem("milk", "Milk", 220, 2, sizeText = "1 l")), 150)
       val saved = (repository.createOrder(draft) as RepositoryResult.Success).data
       assertEquals(draft.items, saved.items)
       assertEquals(150, saved.commissionCents)
@@ -732,12 +735,16 @@ class OrderFirestoreSecurityRulesEmulatorTest {
               "createdAt" to FieldValue.serverTimestamp(),
           )
       val item = (data.getValue("items") as List<*>).single() as Map<*, *>
-      val five = List(5) { item + ("productId" to "product-$it") }
+      val five = List(5) { item + mapOf("productId" to "product-$it", "sizeText" to "250 g") }
       val invalidItems =
           listOf(
               listOf("malformed"),
               listOf(item - "name"),
               listOf(item + ("extra" to true)),
+              listOf(item + ("sizeText" to null)),
+              listOf(item + ("sizeText" to 1)),
+              listOf(item + ("sizeText" to "\u00a0\u2003")),
+              listOf(item + ("sizeText" to "x".repeat(101))),
               listOf(item + ("productId" to " ")),
               listOf(item + ("name" to " ")),
               listOf(item + ("name" to "\u00a0\u2003")),

@@ -194,6 +194,21 @@ class ShoppingChecklistOfflineTest {
   }
 
   @Test
+  fun anOfflineTickOnARowThatIsGoneIsReportedAsOverriddenAndNotSent() = runTest {
+    val viewModel = model()
+    goOffline()
+    val breadRow = viewModel.row(bread)
+    viewModel.setPurchased(breadRow, true)
+    // Order a, the only one with bread, is cancelled meanwhile: its row is gone.
+    orders.cancelAcceptedOrder("a")
+    online.value = true
+    advanceUntilIdle()
+    assertTrue(sent.isEmpty())
+    assertEquals(setOf(breadRow.key), viewModel.content().overridden)
+    assertTrue(viewModel.content().items.none { it.key == breadRow.key })
+  }
+
+  @Test
   fun anOfflineUntickOnARowThatGainedALatePaidLineIsReportedAsOverridden() = runTest {
     val viewModel = model()
     viewModel.setPurchased(viewModel.row(milk), true)

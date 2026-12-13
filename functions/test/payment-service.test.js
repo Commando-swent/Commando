@@ -1,5 +1,5 @@
 // AI assistance: OpenAI Codex. Exercise the real Firestore transaction boundary with a fake Stripe.
-// AI assistance: Claude Code; skipped items (#655).
+// AI assistance: Claude Code; skipped items (#655); answer window (#675).
 const assert = require("node:assert/strict");
 const { randomUUID, createHash } = require("node:crypto");
 const { after, before, test } = require("node:test");
@@ -1124,6 +1124,20 @@ test("pending replacement blocks handoff; a cheaper answer refunds the differenc
   f.provider.refundStatus = "succeeded";
   assert.deepEqual(await f.service.startRefund(f.owner, f.orderId), { status: "CONFIRMED" });
   assert.equal((await f.refund.get()).data().amountCents, 975);
+});
+
+// #675: the same five minutes as REPLACEMENT_ANSWER_WINDOW_MINUTES and the rules deadline.
+test("a pending replacement blocks handoff only within the requester's answer window", async () => {
+  const window = 5 * 60 * 1000, margin = 30_000;
+  const f = await capturedRefundFixture();
+  const proposal = f.order.collection("replacementProposals").doc(createHash("sha256").update("apple").digest("hex"));
+  await proposal.set({ productId: "apple", unitPriceCents: 350, response: "PENDING",
+    proposedAt: Timestamp.fromMillis(Date.now() - window + margin) });
+  await assert.rejects(f.service.prepareHandoff(f.owner, f.orderId), { code: "failed-precondition",
+    details: { reason: "REPLACEMENT_PENDING" } });
+  await proposal.update({ proposedAt: Timestamp.fromMillis(Date.now() - window - margin) });
+  assert.deepEqual(await f.service.prepareHandoff(f.owner, f.orderId), { status: "CONFIRMED" });
+  assert.equal((await db.doc("orderSettlements/" + f.orderId).get()).data().finalAmountCents, 275);
 });
 
 for (const response of ["DECLINED", "PENDING"]) test(`all items skipped by ${response} publish the final fee and refund`, async () => {

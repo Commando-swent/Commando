@@ -1,7 +1,7 @@
 package com.commando.app.model
 
 // AI assistance: OpenAI Codex. #593 paid, multi-store and item-outcome regressions.
-// AI assistance: Claude Code; confirmed skips (#655).
+// AI assistance: Claude Code; confirmed skips (#655); failed payments (#674).
 import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -85,6 +85,7 @@ class ShoppingChecklistTest {
             paid(order("simulated", milk), provider = null),
             paid(order("pending", milk), status = PaymentStatus.PENDING),
             paid(order("uncertain", milk), status = PaymentStatus.UNCERTAIN),
+            paid(order("failed", milk), status = PaymentStatus.FAILED),
             paid(order("closed", milk, status = OrderStatus.CANCELLED)),
             paid(order("otherTrip", milk).copy(tripId = "trip-2")),
             paid(order("foreignPayment", milk)).let {

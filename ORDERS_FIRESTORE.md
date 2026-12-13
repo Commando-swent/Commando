@@ -169,12 +169,14 @@ prices/quantities, line and overall Int totals including commission, unique prod
 initial status and immutability. Snapshots are requester-supplied estimates, not certified catalogue prices.
 Malformed stored snapshots fail decoding. The 5-product schema bound requires shared-contract review.
 
-Within the session repository, an unchanged draft retries with the same document ID until confirmation.
-A server lookup recovers an already-committed order before checking current trip eligibility or writing.
-Failed writes/reads and cancellation retain that ID; successful confirmation releases it so a later
-intentional identical purchase is distinct. Submissions are serialized and keyed by requester + snapshot;
-an edited draft is a new submission. Pending IDs live in memory: process death/repository replacement
-requires a future durable submission token if recovery across restarts is needed.
+Review creates one order ID per intent and saves it, with the exact items and commission, in the order
+session's saved state before the first attempt (#620). Every retry reuses that ID: the repository first
+looks the ID up on the server and recovers an already-committed order before checking current trip
+eligibility or writing. Network and unknown failures keep the intent because they may follow a commit;
+definitive errors (permission denied, not found, invalid data, signed out) release it and give the basket
+back. Successful confirmation releases it, so a later intentional identical purchase is distinct.
+Submissions are serialized. The intent survives leaving Review and process death; sign-out, a swipe-away,
+force stop and reboot drop it (see `docs/offline-writes.md`).
 
 Run `./gradlew check assembleDebug` and `bash scripts/ci/run-firebase-emulator-tests.sh`.
 The Orders security profile tests the real SDK/adapter with production rules and explicit SERVER reads.

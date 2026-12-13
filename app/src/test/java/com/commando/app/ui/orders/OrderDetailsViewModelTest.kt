@@ -38,9 +38,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -97,7 +99,7 @@ class OrderDetailsViewModelTest {
   private val trips = RecordingTrips()
 
   @Test
-  fun replacedDeadlineCancelsStaleTimerAndScopeCancellationStopsUpdates() = runTest {
+  fun replacedDeadlineCancelsStaleTimer() = runTest {
     val state = kotlinx.coroutines.flow.MutableStateFlow<Instant?>(Instant.EPOCH.plusMillis(100))
     val reached = mutableListOf<Instant?>()
     val timer = launch {
@@ -115,11 +117,201 @@ class OrderDetailsViewModelTest {
     testScheduler.advanceTimeBy(100)
     runCurrent()
     assertEquals(listOf(Instant.EPOCH.plusMillis(200)), reached)
-    state.value = Instant.EPOCH.plusMillis(300)
-    runCurrent()
     timer.cancel()
+  }
+
+  private fun TestScope.deadlineViewModel(stored: Order): OrderDetailsViewModel {
+    orders.lookup = { RepositoryResult.Success(stored) }
+    return OrderDetailsViewModel(
+        stored.id,
+        orders,
+        trips,
+        { trip.ownerId },
+        now = { now.plusMillis(testScheduler.currentTime) },
+    )
+  }
+
+  // Capture before the deadline coroutine can correct an incorrectly initialized snapshot.
+  private suspend fun TestScope.firstContent(
+      vm: OrderDetailsViewModel
+  ): OrderDetailsUiState.Content {
+    val first =
+        backgroundScope.async(UnconfinedTestDispatcher(testScheduler)) {
+          vm.uiState.first { it is OrderDetailsUiState.Content } as OrderDetailsUiState.Content
+        }
+    runCurrent()
+    return first.await()
+  }
+
+  private fun OrderDetailsViewModel.content() = uiState.value as OrderDetailsUiState.Content
+
+  @Test
+  fun initialDeadlineBeforeCutoffUsesInjectedTime() = runTest {
+    val vm = deadlineViewModel(accepted.copy(paymentDueAt = now.plusMillis(100)))
+    assertFalse(firstContent(vm).deadlinePassed)
+    vm.viewModelScope.cancel()
+  }
+
+  @Test
+  fun initialDeadlineAtCutoffIsElapsed() = runTest {
+    val vm = deadlineViewModel(accepted.copy(paymentDueAt = now))
+    assertTrue(firstContent(vm).deadlinePassed)
+    vm.viewModelScope.cancel()
+  }
+
+  @Test
+  fun initialDeadlineAfterCutoffIsElapsed() = runTest {
+    val vm = deadlineViewModel(accepted.copy(paymentDueAt = now.minusMillis(1)))
+    assertTrue(firstContent(vm).deadlinePassed)
+    vm.viewModelScope.cancel()
+  }
+
+  @Test
+  fun deadlineWaitPublishesExactlyAtTheInjectedCutoff() = runTest {
+    val vm = deadlineViewModel(accepted.copy(paymentDueAt = now.plusMillis(100)))
+    runCurrent()
+    testScheduler.advanceTimeBy(99)
+    runCurrent()
+    assertFalse(vm.content().deadlinePassed)
+    testScheduler.advanceTimeBy(1)
+    runCurrent()
+    assertTrue(vm.content().deadlinePassed)
+    vm.viewModelScope.cancel()
+  }
+
+  @Test
+  fun refreshingAfterCutoffKeepsDeadlineElapsed() = runTest {
+    val vm = deadlineViewModel(accepted.copy(paymentDueAt = now.plusMillis(100)))
+    runCurrent()
+    testScheduler.advanceTimeBy(101)
+    runCurrent()
+    vm.retry()
+    assertTrue(firstContent(vm).deadlinePassed)
+    vm.viewModelScope.cancel()
+  }
+
+  @Test
+  fun refreshedDeadlineCancelsThePreviousWait() = runTest {
+    val vm = deadlineViewModel(accepted.copy(paymentDueAt = now.plusMillis(100)))
+    runCurrent()
+    orders.lookup = { RepositoryResult.Success(accepted.copy(paymentDueAt = now.plusMillis(200))) }
+    vm.retry()
+    runCurrent()
+    testScheduler.advanceTimeBy(100)
+    runCurrent()
+    assertFalse(vm.content().deadlinePassed)
+    testScheduler.advanceTimeBy(100)
+    runCurrent()
+    assertTrue(vm.content().deadlinePassed)
+    vm.viewModelScope.cancel()
+  }
+
+  @Test
+  fun removingDeadlineCancelsThePreviousWait() = runTest {
+    val vm = deadlineViewModel(accepted.copy(paymentDueAt = now.plusMillis(100)))
+    runCurrent()
+    orders.lookup = { RepositoryResult.Success(accepted.copy(paymentDueAt = null)) }
+    vm.retry()
+    runCurrent()
+    testScheduler.advanceTimeBy(100)
+    runCurrent()
+    assertFalse(vm.content().deadlinePassed)
+    assertNull(vm.content().order.paymentDueAt)
+    vm.viewModelScope.cancel()
+  }
+
+  @Test
+  fun historicalOrderWithoutDeadlineStaysUndated() = runTest {
+    val vm = deadlineViewModel(accepted.copy(paymentDueAt = null))
     advanceUntilIdle()
-    assertEquals(1, reached.size)
+    assertFalse(vm.content().deadlinePassed)
+    vm.viewModelScope.cancel()
+  }
+
+  @Test
+  fun cachedDeadlineUsesInjectedTime() = runTest {
+    val cache = com.commando.app.data.cache.SessionCache { trip.ownerId }
+    cache.put(
+        orderDetailsKey(order.id),
+        accepted.copy(paymentDueAt = now.plusMillis(100)) to trip,
+        now,
+    )
+    val vm =
+        OrderDetailsViewModel(
+            order.id,
+            orders,
+            trips,
+            { trip.ownerId },
+            cache = cache,
+            online = kotlinx.coroutines.flow.MutableStateFlow(false),
+            now = { now.plusMillis(testScheduler.currentTime) },
+        )
+    runCurrent()
+    assertFalse(vm.content().live)
+    assertFalse(vm.content().deadlinePassed)
+    vm.viewModelScope.cancel()
+  }
+
+  @Test
+  fun successfulDecisionRecomputesDeadlineForPersistedOrder() = runTest {
+    val vm = deadlineViewModel(order.copy(paymentDueAt = now.minusMillis(1)))
+    runCurrent()
+    orders.decision = {
+      RepositoryResult.Success(accepted.copy(paymentDueAt = now.plusMillis(100)))
+    }
+    vm.decide(OrderDecision.ACCEPT)
+    runCurrent()
+    assertFalse(vm.content().deadlinePassed)
+    assertEquals(OrderMutationState.Saved, vm.content().mutation)
+    vm.viewModelScope.cancel()
+  }
+
+  @Test
+  fun staleDecisionRecomputesDeadlineForPersistedOrder() = runTest {
+    val vm = deadlineViewModel(order.copy(paymentDueAt = now.minusMillis(1)))
+    runCurrent()
+    orders.decision = {
+      RepositoryResult.Error(
+          OrderError.AlreadyDecided(accepted.copy(paymentDueAt = now.plusMillis(100)))
+      )
+    }
+    vm.decide(OrderDecision.ACCEPT)
+    runCurrent()
+    assertFalse(vm.content().deadlinePassed)
+    assertTrue(vm.content().mutation is OrderMutationState.Failed)
+    vm.viewModelScope.cancel()
+  }
+
+  @Test
+  fun scopeCancellationStopsDeadlineUpdates() = runTest {
+    val vm = deadlineViewModel(accepted.copy(paymentDueAt = now.plusMillis(100)))
+    runCurrent()
+    vm.viewModelScope.cancel()
+    testScheduler.advanceTimeBy(100)
+    runCurrent()
+    assertFalse(vm.content().deadlinePassed)
+  }
+
+  @Test
+  fun sessionEndCannotBeOverwrittenByDeadlineWait() = runTest {
+    val session = kotlinx.coroutines.flow.MutableStateFlow<String?>(trip.ownerId)
+    orders.lookup = { RepositoryResult.Success(accepted.copy(paymentDueAt = now.plusMillis(100))) }
+    val vm =
+        OrderDetailsViewModel(
+            order.id,
+            orders,
+            trips,
+            { session.value },
+            session,
+            now = { now.plusMillis(testScheduler.currentTime) },
+        )
+    runCurrent()
+    session.value = "another-account"
+    runCurrent()
+    testScheduler.advanceTimeBy(100)
+    runCurrent()
+    assertEquals(OrderDetailsUiState.SessionEnded, vm.uiState.value)
+    vm.viewModelScope.cancel()
   }
 
   @Test
@@ -244,21 +436,14 @@ class OrderDetailsViewModelTest {
 
   @Test
   fun elapsedDeadlineDoesNotAuthorizeExpiryWithoutPaymentEvidence() = runTest {
-    val dated = accepted.copy(paymentDueAt = Instant.now().plusSeconds(60))
-    orders.lookup = { RepositoryResult.Success(dated) }
-    val vm = OrderDetailsViewModel(order.id, orders, trips, { trip.ownerId })
-    vm.refreshOrderAndPayment()
-    runCurrent()
-    assertFalse((vm.uiState.value as OrderDetailsUiState.Content).deadlinePassed)
+    val vm = deadlineViewModel(accepted.copy(paymentDueAt = now.plusMillis(100)))
     advanceUntilIdle()
     val expired = vm.uiState.value as OrderDetailsUiState.Content
     assertTrue(expired.deadlinePassed)
     vm.expireUnpaidOrder()
     advanceUntilIdle()
     assertEquals(expired, vm.uiState.value)
-    vm.refreshOrderAndPayment()
-    runCurrent()
-    assertFalse((vm.uiState.value as OrderDetailsUiState.Content).deadlinePassed)
+    vm.viewModelScope.cancel()
   }
 
   @Test

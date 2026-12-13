@@ -448,7 +448,7 @@ class OrderDetailsViewModel(
             deadlinePassed = observed.paymentDueAt?.let { Instant.now() >= it } == true,
         )
     if (deferred) {
-      load(current.takeIf { it.live } ?: confirmed)
+      load(current to confirmed)
       readJob?.join()
       return
     }
@@ -514,7 +514,9 @@ class OrderDetailsViewModel(
     if (content?.order?.paymentDueAt != null) load() else refreshProviderPayment()
   }
 
-  private fun load(confirmedFallback: OrderDetailsUiState.Content? = null) {
+  private fun load(
+      confirmedFallback: Pair<OrderDetailsUiState.Content, OrderDetailsUiState.Content>? = null
+  ) {
     if (isOffline) {
       offline()
       return
@@ -558,8 +560,11 @@ class OrderDetailsViewModel(
   }
 
   private fun OrderDetailsUiState.withConfirmedFallback(
-      confirmed: OrderDetailsUiState.Content?
-  ): OrderDetailsUiState = if (confirmed != null && isTransientReadFailure()) confirmed else this
+      confirmed: Pair<OrderDetailsUiState.Content, OrderDetailsUiState.Content>?
+  ): OrderDetailsUiState =
+      if (confirmed != null && isTransientReadFailure())
+          reconcileOrderConfirmations(confirmed.first, confirmed.second)
+      else this
 
   private fun OrderDetailsUiState.isTransientReadFailure(): Boolean =
       this == OrderDetailsUiState.Error.OrderFailure(OrderError.Unknown) ||

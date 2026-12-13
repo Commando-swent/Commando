@@ -389,4 +389,40 @@ class OrderDetailsSynchronizationTest {
     observer.cancelAndJoin()
     vm.viewModelScope.cancel()
   }
+
+  @Test
+  fun rejectedObservationSurvivesOlderPendingReadAndFailedReconciliation() = runTest {
+    pendingRead = CompletableDeferred()
+    val vm = model()
+    val observer = vm.observeOrderUpdates()
+    runCurrent()
+    updates.value = RepositoryResult.Success(order.copy(status = OrderStatus.REJECTED))
+    runCurrent()
+    failRead = true
+    pendingRead!!.complete(order)
+    runCurrent()
+    assertEquals(OrderStatus.REJECTED, shown(vm))
+    observer.cancelAndJoin()
+    vm.viewModelScope.cancel()
+  }
+
+  @Test
+  fun reconciliationPermissionFailureDoesNotRestoreEitherConfirmation() = runTest {
+    pendingRead = CompletableDeferred()
+    val vm = model()
+    val observer = vm.observeOrderUpdates()
+    runCurrent()
+    updates.value = RepositoryResult.Success(order.copy(status = OrderStatus.REJECTED))
+    runCurrent()
+    readError = OrderError.PermissionDenied
+    failRead = true
+    pendingRead!!.complete(order)
+    runCurrent()
+    assertEquals(
+        OrderDetailsUiState.Error.OrderFailure(OrderError.PermissionDenied),
+        vm.uiState.value,
+    )
+    observer.cancelAndJoin()
+    vm.viewModelScope.cancel()
+  }
 }

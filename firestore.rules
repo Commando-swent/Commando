@@ -315,7 +315,11 @@ service cloud.firestore {
     }
 
     // Bounded lists allow exhaustive item, uniqueness and Int-total validation without loops.
-    function checkedTotal(item) {
+    function checkedTotal(items, index) {
+      return items.size() <= index ? 0 : checkedLineTotal(items[index]);
+    }
+
+    function checkedPaddedLineTotal(item) {
       return item == null ? 0 : checkedLineTotal(item);
     }
 
@@ -354,8 +358,8 @@ service cloud.firestore {
       let third = lines[2];
       let fourth = lines[3];
       let fifth = lines[4];
-      return fee + checkedTotal(first) + checkedTotal(second) + checkedTotal(third)
-          + checkedTotal(fourth) + checkedTotal(fifth) <= 2147483647
+      return fee + checkedPaddedLineTotal(first) + checkedPaddedLineTotal(second) + checkedPaddedLineTotal(third)
+          + checkedPaddedLineTotal(fourth) + checkedPaddedLineTotal(fifth) <= 2147483647
         && [orderItemId(first), orderItemId(second), orderItemId(third),
           orderItemId(fourth), orderItemId(fifth)].removeAll([null]).toSet().size() == items.size();
     }

@@ -20,3 +20,7 @@ No Firestore rules, schema, server mutations or dependencies change. Emulator ev
 - Under local Auth/Firestore emulators: `./gradlew :app:testDebugUnitTest -PfirebaseEmulatorProfile=firestoreSecurity --tests '*ObservationSecurityRulesEmulatorTest'` (the branch-specific test).
 
 The emulator profile enforces zero skipped tests. No `connectedCheck` or manual final-APK journey is claimed.
+
+## Review follow-up — 13 December 2026
+
+Observation failures classified as network unavailable now preserve the confirmed session rows, names and timestamp. Permission and invalid-data errors still invalidate that copy. Repository failure cases are split into focused tests. Targeted repository, Incoming Orders and navigation checks passed: 63 tests, zero failures/errors/skips; ktfmtCheck passed. Manual final-APK two-device submission/cancellation validation remains pending and is not replaced by these automated results.

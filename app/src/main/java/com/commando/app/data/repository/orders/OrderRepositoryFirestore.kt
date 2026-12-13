@@ -224,7 +224,13 @@ internal constructor(
             }
             .catch { error ->
               if (error is CancellationException || error !is Exception) throw error
-              emit(failure(error.toOrderError()))
+              val failure = error.toFirestoreFailure()
+              emit(
+                  failure(
+                      if (failure == FirestoreFailure.NETWORK_UNAVAILABLE) OrderError.NetworkError
+                      else failure.toOrderError()
+                  )
+              )
             }
     )
   }

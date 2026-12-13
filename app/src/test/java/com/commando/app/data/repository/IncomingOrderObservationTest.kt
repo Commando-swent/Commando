@@ -57,11 +57,12 @@ class IncomingOrderObservationTest {
     assertEquals(RepositoryResult.Error(OrderError.NotAuthenticated), seen.last())
   }
 
+  private var uid: String? = "owner"
+  private val source = mockk<OrderFirestoreDataSource>()
+  private val repo = OrderRepositoryFirestore(source, { uid })
+
   @Test
-  fun invalidIdentityAndTerminalErrorsDoNotBecomeConfirmedLists() = runTest {
-    var uid: String? = null
-    val source = mockk<OrderFirestoreDataSource>()
-    val repo = OrderRepositoryFirestore(source, { uid })
+  fun missingIdentityCannotObserve() = runTest {
     for (missing in listOf(null, "", " ")) {
       uid = missing
       assertEquals(
@@ -69,11 +70,18 @@ class IncomingOrderObservationTest {
           repo.observeOrdersForTrip("trip").toList().single(),
       )
     }
-    uid = "owner"
+  }
+
+  @Test
+  fun invalidTripCannotObserve() = runTest {
     assertEquals(
         RepositoryResult.Error(OrderError.InvalidData),
         repo.observeOrdersForTrip("bad/path").toList().single(),
     )
+  }
+
+  @Test
+  fun accountChangeDuringOwnershipReadCannotPublish() = runTest {
     coEvery { source.getTrip("trip") } coAnswers
         {
           uid = "other"
@@ -84,40 +92,66 @@ class IncomingOrderObservationTest {
         RepositoryResult.Error(OrderError.NotAuthenticated),
         repo.observeOrdersForTrip("trip").toList().single(),
     )
-    uid = "owner"
-    every { source.observeForTrip("trip", "owner") } returns flow { throw IOException("offline") }
-    assertEquals(
-        RepositoryResult.Error(OrderError.Unknown),
-        repo.observeOrdersForTrip("trip").toList().single(),
-    )
+  }
+
+  @Test
+  fun networkFailuresKeepTheirOfflineClassification() = runTest {
+    val failures =
+        listOf(
+            IOException("offline"),
+            com.google.firebase.firestore.FirebaseFirestoreException(
+                "offline",
+                com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAVAILABLE,
+            ),
+            com.google.firebase.firestore.FirebaseFirestoreException(
+                "deadline",
+                com.google.firebase.firestore.FirebaseFirestoreException.Code.DEADLINE_EXCEEDED,
+            ),
+        )
+    for (error in failures) {
+      every { source.observeForTrip("trip", "owner") } returns flow { throw error }
+      assertEquals(
+          RepositoryResult.Error(OrderError.NetworkError),
+          repo.observeOrdersForTrip("trip").toList().single(),
+      )
+    }
+  }
+
+  @Test
+  fun cancellationAndFatalErrorsPropagate() = runTest {
     for (failure in listOf(CancellationException("cancel"), AssertionError("fatal"))) {
       every { source.observeForTrip("trip", "owner") } returns flow { throw failure }
       try {
-        repo.observeOrdersForTrip("trip").toList().single()
+        repo.observeOrdersForTrip("trip").toList()
         fail("must propagate")
       } catch (actual: Throwable) {
         assertSame(failure, actual)
       }
     }
+  }
+
+  @Test
+  fun fakeRejectsAnAbsentSession() = runTest {
     val fake = FakeOrderRepository({ null })
-    val observed = mutableListOf<OrderResult<List<Order>>?>()
-    val watching = backgroundScope.launch {
-      fake.observeOrdersForTrip("trip").collect { observed += it }
-    }
-    runCurrent()
-    assertEquals(RepositoryResult.Error(OrderError.NotAuthenticated), observed.single())
-    watching.cancel()
+    assertEquals(
+        RepositoryResult.Error(OrderError.NotAuthenticated),
+        fake.observeOrdersForTrip("trip").first(),
+    )
+  }
+
+  @Test
+  fun defaultObservationsAreUnsupportedEmptyFlows() = runTest {
     val unsupported =
-        object : OrderRepository by fake {
+        object : OrderRepository by FakeOrderRepository({ null }) {
           override fun observeOrdersForTrip(tripId: String) =
               super<OrderRepository>.observeOrdersForTrip(tripId)
         }
     assertTrue(unsupported.observeOrdersForTrip("trip").toList().isEmpty())
     val unsupportedSource =
         object : OrderFirestoreDataSource by source {
-          override fun observeForTrip(id: String, uid: String) =
-              super<OrderFirestoreDataSource>.observeForTrip(id, uid)
+          override fun observeForTrip(tripId: String, uid: String) =
+              super<OrderFirestoreDataSource>.observeForTrip(tripId, uid)
         }
-    assertTrue(unsupportedSource.observeForTrip("id", "owner").toList().isEmpty())
+    assertTrue(unsupportedSource.observeForTrip("trip", "owner").toList().isEmpty())
   }
 }

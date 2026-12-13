@@ -132,6 +132,29 @@ class IncomingOrdersOfflineTest {
   }
 
   @Test
+  fun observationNetworkFailurePreservesRowsNamesAndConfirmationTime() = runTest {
+    val updates =
+        MutableStateFlow<com.commando.app.data.repository.orders.OrderResult<List<Order>>?>(null)
+    val repository =
+        object : OrderRepository by orders {
+          override fun observeOrdersForTrip(tripId: String) = updates
+        }
+    val vm = model(repository)
+    advanceUntilIdle()
+    val confirmed = requireNotNull(cache.get(incomingOrdersKey(trip.id)))
+    val observer = vm.observeOrderUpdates()
+    runCurrent()
+    updates.value = RepositoryResult.Error(OrderError.NetworkError)
+    runCurrent()
+    assertEquals(confirmed.value, content(vm).rows)
+    assertEquals(confirmed.confirmedAt, content(vm).confirmedAt)
+    updates.value = RepositoryResult.Error(OrderError.PermissionDenied)
+    runCurrent()
+    assertNull(cache.get(incomingOrdersKey(trip.id)))
+    observer.cancel()
+  }
+
+  @Test
   fun coldOfflineHasNoCopyAndReadsNothing() = runTest {
     online.value = false
     val model = model()

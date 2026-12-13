@@ -520,9 +520,7 @@ class OrderDetailsHandoffPaymentScreenTest {
                 mutation = OrderMutationState.Failed(OrderError.HandoffRefundPending),
             )
         )
-    compose.setContent {
-      CommandoTheme { OrderDetailsScreen(current.value, {}, {}) }
-    }
+    compose.setContent { CommandoTheme { OrderDetailsScreen(current.value, {}, {}) } }
     compose
         .onNodeWithText(text(R.string.handoff_refund_pending))
         .performScrollTo()

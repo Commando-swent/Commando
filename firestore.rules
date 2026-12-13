@@ -315,34 +315,53 @@ service cloud.firestore {
     }
 
     // Bounded lists allow exhaustive item, uniqueness and Int-total validation without loops.
-    function validOrderItem(item) {
+    function checkedTotal(items, index) {
+      return items.size() <= index ? 0 : checkedLineTotal(items[index]);
+    }
+
+    function checkedPaddedLineTotal(item) {
+      return item == null ? 0 : checkedLineTotal(item);
+    }
+
+    function checkedLineTotal(item) {
       let id = item.productId;
       let name = item.name;
       let price = item.unitPriceCents;
       let quantity = item.quantity;
+      // A valid default keeps legacy items readable; a present value must match the same limits.
+      let sizeText = item.get("sizeText", "-");
+      let total = price * quantity;
       // Missing fields or wrong map/string types fail closed during evaluation.
-      return item.keys().hasOnly(["productId", "name", "unitPriceCents", "quantity"])
-        && id.matches('(?s).*[^\\s\\p{Z}\\x{001c}-\\x{001f}].*') && name.matches('(?s).*[^\\s\\p{Z}\\x{001c}-\\x{001f}].*')
+      return item.keys().hasOnly(["productId", "name", "unitPriceCents", "quantity", "sizeText"])
+        && id.matches('(?s).*[^\\s\\p{Z}\\x{001c}-\\x{001f}].*')
+        && name.matches('(?s).*[^\\s\\p{Z}\\x{001c}-\\x{001f}].*')
+        && sizeText.size() <= 100 && sizeText.matches('(?s).*[^\\s\\p{Z}\\x{001c}-\\x{001f}].*')
         && price is int && price >= 0 && price <= 2147483647
         && quantity is int && quantity > 0 && quantity <= 2147483647
-        && price * quantity <= 2147483647;
-    }
-
-    function checkedTotal(items, index) {
-      let item = items.size() > index ? items[index] : null;
-      return items.size() <= index ? 0 : validOrderItem(item)
-        ? item.unitPriceCents * item.quantity : 2147483648;
+        && total <= 2147483647 ? total : 2147483648;
     }
 
     function productAt(items, index) {
       return items.size() <= index ? null : items[index].productId;
     }
 
+    function orderItemId(item) {
+      return item == null ? null : item.productId;
+    }
+
     function validOrderItems(items, fee) {
-      return fee + checkedTotal(items, 0) + checkedTotal(items, 1) + checkedTotal(items, 2)
-          + checkedTotal(items, 3) + checkedTotal(items, 4) <= 2147483647
-        && [productAt(items, 0), productAt(items, 1), productAt(items, 2),
-          productAt(items, 3), productAt(items, 4)].removeAll([null]).toSet().size() == items.size();
+      // Pad once to avoid rechecking length at each index. The distinct ID count also rejects
+      // null entries in the original list. Keep the five-line write within the rules budget.
+      let lines = items.concat([null, null, null, null]);
+      let first = lines[0];
+      let second = lines[1];
+      let third = lines[2];
+      let fourth = lines[3];
+      let fifth = lines[4];
+      return fee + checkedPaddedLineTotal(first) + checkedPaddedLineTotal(second) + checkedPaddedLineTotal(third)
+          + checkedPaddedLineTotal(fourth) + checkedPaddedLineTotal(fifth) <= 2147483647
+        && [orderItemId(first), orderItemId(second), orderItemId(third),
+          orderItemId(fourth), orderItemId(fifth)].removeAll([null]).toSet().size() == items.size();
     }
 
     function confirmedPaymentIdentity(orderId, payment, order) {

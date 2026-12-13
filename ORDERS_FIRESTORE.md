@@ -2,7 +2,7 @@
 
 AI assistance: OpenAI Codex; #147 trip-owner query and #193 checklist: Claude Code. Shared-contract choices below remain subject to teammate review.
 
-`orders/{id}` stores `tripId`, `requesterId`, `items` (productId/name/unitPriceCents/quantity),
+`orders/{id}` stores `tripId`, `requesterId`, `items` (productId/name/unitPriceCents/quantity and optional sizeText),
 `commissionCents`, `status` and `createdAt`. The document ID is the Order ID.
 Money uses integer CHF cents; Kotlin and rules reject duplicate products, invalid quantities and Int
 overflow. Orders contain 1–5 distinct products (MAX_ORDER_PRODUCTS), permitting exhaustive rules
@@ -167,6 +167,11 @@ their results are withheld from ended sessions. Server reads intentionally fail 
 Rules enforce identity, eligible trip, exact order/item fields, nonblank product IDs/names, integer
 prices/quantities, line and overall Int totals including commission, unique products, timestamp,
 initial status and immutability. Snapshots are requester-supplied estimates, not certified catalogue prices.
+The optional `items[].sizeText` captures the store's package label at selection time. Omit it
+when unknown. Rules accept a nonblank string of at most 100 characters. Older orders remain
+readable, and totals continue to use the stored unit price and quantity. Release the compatible
+Firestore rules before an app build that writes the new field. Older app versions can read new
+orders, but a pending-order edit from an older build can omit the label when replacing the item list.
 Malformed stored snapshots fail decoding. The 5-product schema bound requires shared-contract review.
 
 Within the session repository, an unchanged draft retries with the same document ID until confirmation.

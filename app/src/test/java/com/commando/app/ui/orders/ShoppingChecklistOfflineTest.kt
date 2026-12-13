@@ -1,7 +1,7 @@
 package com.commando.app.ui.orders
 
 // AI assistance: Claude Code (#621); per-line progress and operation IDs (#593); proposals on a
-// row (#655).
+// row (#655); late paid lines on a pending change (#674).
 import com.commando.app.MainDispatcherRule
 import com.commando.app.data.cache.SessionCache
 import com.commando.app.data.repository.common.RepositoryResult
@@ -191,6 +191,25 @@ class ShoppingChecklistOfflineTest {
     assertTrue(viewModel.row(bread).purchased)
     assertEquals(4L, viewModel.row(milk).requiredQuantity)
     assertEquals(0L, viewModel.row(milk).purchasedQuantity)
+  }
+
+  @Test
+  fun anOfflineUntickOnARowThatGainedALatePaidLineIsReportedAsOverridden() = runTest {
+    val viewModel = model()
+    viewModel.setPurchased(viewModel.row(milk), true)
+    advanceUntilIdle()
+    goOffline()
+    val milkRow = viewModel.row(milk)
+    viewModel.setPurchased(milkRow, false)
+    // A later order with milk is paid: its new, unbought line leaves the row unticked.
+    orders.decideOrder("p", OrderDecision.ACCEPT, expectedRevision = 0)
+    online.value = true
+    advanceUntilIdle()
+    assertEquals(listOf(milk.productId to true), sent)
+    assertEquals(setOf(milkRow.key), viewModel.content().overridden)
+    assertEquals(emptySet<String>(), viewModel.content().syncing)
+    assertEquals(4L, viewModel.row(milk).requiredQuantity)
+    assertEquals(2L, viewModel.row(milk).purchasedQuantity)
   }
 
   @Test

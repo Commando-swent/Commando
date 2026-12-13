@@ -1,6 +1,7 @@
 package com.commando.app.ui.orders
 
-// AI assistance: Claude Code; offline copy and pending ticks (#621); proposal answers (#655).
+// AI assistance: Claude Code; offline copy and pending ticks (#621); proposal answers (#655);
+// late paid lines on a pending change (#674).
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.commando.app.data.cache.SessionCache
@@ -327,8 +328,11 @@ class ShoppingChecklistViewModel(
       val current = items.firstOrNull { it.key == key }
       // Removed before sending, so a change is never sent twice.
       setPending(pending() - key)
-      // Already on the server, e.g. a save that landed after a timeout.
-      if (current?.purchased == tick.purchased) continue
+      // Already on the server, e.g. a save that landed after a timeout. Only the lines the change
+      // was made on count: a line paid later is unbought, which would look like a landed untick.
+      if (current != null && tick.base.lines.all { current.hasLine(it.orderId, tick.purchased) }) {
+        continue
+      }
       // Only what the save sends counts: a proposal or a skip on another line of the row (e.g. a
       // proposal that expired meanwhile) does not change this tick.
       if (current == null || current.tickData() != tick.base.tickData()) {
@@ -445,6 +449,11 @@ private fun ShoppingChecklistItem.tickData() =
         skipped = emptyList(),
         lines = lines.map { it.copy(updatedAt = null) },
     )
+
+/** True when this row has the line of order [orderId] and it is [purchased]. */
+private fun ShoppingChecklistItem.hasLine(orderId: String, purchased: Boolean) = lines.any {
+  it.orderId == orderId && it.purchased == purchased
+}
 
 /** This row with every line [purchased], and the [versions] the server returned, if any. */
 private fun ShoppingChecklistItem.withPurchased(

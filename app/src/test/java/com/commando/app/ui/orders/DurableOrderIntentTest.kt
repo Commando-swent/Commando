@@ -82,16 +82,35 @@ class DurableOrderIntentTest {
     Dispatchers.resetMain()
   }
 
+  /** A store whose writes fail without persisting while [failing], as `commit()` may. */
+  private class FlakyStore(val real: SharedPreferences) : SharedPreferences by real {
+    var failing = false
+
+    override fun edit(): SharedPreferences.Editor {
+      val editor = real.edit()
+      return if (!failing) editor
+      else
+          object : SharedPreferences.Editor by editor {
+            override fun commit() = false
+          }
+    }
+  }
+
   /** A fresh process: new saved state, same device store. */
-  private fun session(user: String = "alice") =
-      SessionOrderViewModel(user, FakeAuthRepository(AuthUser(user)), SavedStateHandle(), prefs) {
+  private fun session(user: String = "alice", store: SharedPreferences = prefs) =
+      SessionOrderViewModel(user, FakeAuthRepository(AuthUser(user)), SavedStateHandle(), store) {
             repository
           }
           .also { vms.put("session-${++models}", it as ViewModel) }
 
-  private fun review(session: SessionOrderViewModel, basket: OrderDraftState) =
-      ReviewOrderViewModel(repository, basket, null, session.intents, online) { "intent-1" }
-          .also { vms.put("review-${++models}", it as ViewModel) }
+  private fun review(
+      session: SessionOrderViewModel,
+      basket: OrderDraftState,
+      newId: () -> String = { "intent-1" },
+  ) =
+      ReviewOrderViewModel(repository, basket, null, session.intents, online, newId).also {
+        vms.put("review-${++models}", it as ViewModel)
+      }
 
   private fun basket() =
       OrderDraftState("trip-1").apply {
@@ -180,5 +199,55 @@ class DurableOrderIntentTest {
 
     assertNull(alice.intents["trip-1"])
     assertNull(alice.intents["trip-2"])
+  }
+
+  @Test
+  fun aFailedDurableWriteSendsNothingAndTheNextAttemptKeepsItsId() = runTest {
+    val store = FlakyStore(prefs).apply { failing = true }
+    val ids = ArrayDeque(listOf("intent-1", "intent-2"))
+    val vm = review(session(store = store), basket()) { ids.removeFirst() }
+
+    vm.submit()
+    advanceUntilIdle()
+    assertTrue(repository.ids.isEmpty())
+    assertFalse(prefs.contains("alice/trip-1"))
+    assertFalse(vm.uiState.value.uncertain)
+    assertEquals(OrderError.Unknown, vm.uiState.value.error)
+
+    store.failing = false
+    vm.submit()
+    advanceUntilIdle()
+
+    assertEquals(listOf<String?>("intent-1"), repository.ids)
+    assertEquals("intent-1", myOrders().single().id)
+  }
+
+  @Test
+  fun aNewerStoredIntentWinsOverAnOlderSavedStateSnapshot() {
+    val older = SavedStateHandle()
+    OrderIntents(older, "alice", prefs).set("trip-1", "old-intent" to original)
+    OrderIntents(SavedStateHandle(), "alice", prefs).set("trip-1", "new-intent" to original)
+
+    assertEquals("new-intent" to original, OrderIntents(older, "alice", prefs)["trip-1"])
+  }
+
+  @Test
+  fun aClearedIntentIsNotBroughtBackByAnOlderSavedStateSnapshot() {
+    val older = SavedStateHandle()
+    OrderIntents(older, "alice", prefs).set("trip-1", "old-intent" to original)
+    OrderIntents(SavedStateHandle(), "alice", prefs).set("trip-1", null)
+
+    assertNull(OrderIntents(older, "alice", prefs)["trip-1"])
+  }
+
+  @Test
+  fun anIntentSavedBeforeTheStoreExistedIsKept() {
+    val legacy =
+        SavedStateHandle(
+            mapOf(orderIntentKey("trip-1") to original.toSavedState("alice", "legacy-intent"))
+        )
+
+    assertEquals("legacy-intent" to original, OrderIntents(legacy, "alice", prefs)["trip-1"])
+    assertTrue(prefs.contains("alice/trip-1"))
   }
 }

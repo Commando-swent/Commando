@@ -27,9 +27,10 @@ internal fun orderIntentKey(tripId: String) = "reviewOrderIntent/$tripId"
  * [owner]'s new-order intents, one per trip, kept in [savedState] across process death. Another
  * account's, another trip's or a malformed intent is never returned; a null [owner] keeps nothing.
  *
- * With [durable], each intent is also written synchronously to this account's private preferences
- * before it is returned to the caller, so it survives force stop, swipe-away and reboot (#728); a
- * new process loads them back into [savedState] here, where Catalogue and Review watch them.
+ * With [durable], this account's private preferences are the record (#728): [set] writes them
+ * synchronously first and reports failure, so nothing is sent before the exact intent is on disk. A
+ * new process loads them into [savedState], where Catalogue and Review watch them; an older
+ * saved-state snapshot never overrides them nor brings back an intent they no longer hold.
  */
 class OrderIntents(
     private val savedState: SavedStateHandle,
@@ -37,16 +38,47 @@ class OrderIntents(
     private val durable: SharedPreferences? = null,
 ) {
   init {
-    val prefix = owner?.let { "$it/" }
-    if (prefix != null && durable != null) {
-      for ((key, value) in durable.all) {
-        if (!key.startsWith(prefix) || value !is String) continue
-        val tripKey = orderIntentKey(key.removePrefix(prefix))
-        if (savedState.get<ArrayList<String>>(tripKey) == null) {
-          // toSavedDraft still checks the owner, trip and every field on read.
-          value.toStoredRow()?.let { savedState[tripKey] = it }
+    if (owner != null && durable != null) reconcile(owner, durable)
+  }
+
+  private fun reconcile(owner: String, durable: SharedPreferences) {
+    val prefix = "$owner/"
+    val stored =
+        durable.all.mapNotNull { (key, value) ->
+          if (key.startsWith(prefix) && value is String) key.removePrefix(prefix) to value else null
         }
-      }
+    val saved =
+        savedState
+            .keys()
+            .filter { it.startsWith(orderIntentKey("")) }
+            .map { it.removePrefix(orderIntentKey("")) }
+            .filter { this[it] != null }
+    val tracked = durable.contains("$owner$TRACKED_SUFFIX")
+    durable
+        .edit()
+        .apply {
+          // First run with the store: an intent saved only in saved state (#620) is migrated.
+          if (!tracked) {
+            saved
+                .filter { trip -> stored.none { it.first == trip } }
+                .forEach { trip ->
+                  putString(
+                      prefix + trip,
+                      JSONArray(savedState.get<ArrayList<String>>(orderIntentKey(trip))).toString(),
+                  )
+                }
+          }
+          putBoolean("$owner$TRACKED_SUFFIX", true)
+        }
+        .commit()
+    // The store is the record: drop saved-state intents it does not hold, then load its rows.
+    if (tracked)
+        saved
+            .filter { trip -> stored.none { it.first == trip } }
+            .forEach { savedState[orderIntentKey(it)] = null }
+    // toSavedDraft still checks the owner, trip and every field on read.
+    stored.forEach { (trip, value) ->
+      value.toStoredRow()?.let { savedState[orderIntentKey(trip)] = it }
     }
   }
 
@@ -55,18 +87,25 @@ class OrderIntents(
           ?.let { savedState.get<ArrayList<String>>(orderIntentKey(tripId))?.toSavedDraft(it) }
           ?.takeIf { it.second.tripId == tripId }
 
-  /** Saves the intent ID and its exact data, or removes the trip's intent for null. */
-  fun set(tripId: String, intent: Pair<String, OrderDraft>?) {
+  /**
+   * Saves the intent ID and its exact data, or removes the trip's intent for null. With [durable],
+   * the disk write comes first: false means it failed and nothing changed, so the caller must not
+   * send this intent yet.
+   */
+  fun set(tripId: String, intent: Pair<String, OrderDraft>?): Boolean {
     val row = owner?.let { o -> intent?.let { (id, draft) -> draft.toSavedState(o, id) } }
+    if (owner != null && durable != null) {
+      val key = "$owner/$tripId"
+      // commit, not apply: the intent must be on disk before the first attempt is sent.
+      val written =
+          durable
+              .edit()
+              .apply { if (row == null) remove(key) else putString(key, JSONArray(row).toString()) }
+              .commit()
+      if (!written && row != null) return false
+    }
     savedState[orderIntentKey(tripId)] = row
-    if (owner == null || durable == null) return
-    val key = "$owner/$tripId"
-    // commit, not apply: the intent must be on disk before the first attempt is sent. A failed
-    // write leaves the #620 saved-state behaviour, which is no worse than before.
-    durable
-        .edit()
-        .apply { if (row == null) remove(key) else putString(key, JSONArray(row).toString()) }
-        .commit()
+    return true
   }
 
   /** Forgets this account's stored intents; called once its sign-out has succeeded. */
@@ -77,6 +116,11 @@ class OrderIntents(
         .edit()
         .apply { prefs.all.keys.filter { it.startsWith(prefix) }.forEach(::remove) }
         .commit()
+  }
+
+  private companion object {
+    /** Marks that the store is this account's record; not a trip key, which uses "/". */
+    const val TRACKED_SUFFIX = "#tracked"
   }
 }
 

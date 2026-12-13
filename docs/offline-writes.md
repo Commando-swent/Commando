@@ -56,7 +56,9 @@ other writes do not yet (see Limits).
 - An order intent is kept per trip in the order session's saved state and, written synchronously
   before the first attempt, in private per-account preferences (`orderIntents`). Leaving Review,
   process death, a swipe-away, force stop and reboot keep it; the next session of the same account
-  restores it, keeps the basket locked and reconciles it by ID on Retry (#620, #728). A completed
+  restores it, keeps the basket locked and reconciles it by ID on Retry (#620, #728). If that write
+  fails, nothing is sent and the next attempt keeps the same ID. The device store is the record: an
+  older saved-state snapshot never overrides it nor brings back a cleared intent. A completed
   sign-out drops it; another account never reads it. The basket itself still lives in saved state
   only, so force stop or reboot lose an unsent basket that has no intent yet.
 - An uncertain order locks the basket: the only action is Retry, which resends the same ID and data.

@@ -23,12 +23,19 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.credentials.Credential
 import com.commando.app.R
 import com.commando.app.model.authentication.AuthUser
 import com.commando.app.ui.theme.CommandoTheme
+
+// Minimum sizes: controls grow with the system font scale instead of cutting off wrapped labels.
+private val TAB_MIN_HEIGHT: Dp = 48.dp
+private val TAB_LABEL_PADDING: Dp = 8.dp
+internal val AUTH_ACTION_MIN_HEIGHT: Dp = 56.dp
 
 /** Stable selectors for the authentication form. */
 object AuthTestTags {
@@ -158,7 +165,8 @@ private fun AuthModeTabs(mode: AuthMode, enabled: Boolean, onModeChange: (AuthMo
   val colors = MaterialTheme.colorScheme
   Row(
       Modifier.fillMaxWidth()
-          .height(48.dp)
+          .heightIn(min = TAB_MIN_HEIGHT)
+          .height(IntrinsicSize.Min)
           .background(colors.surface, RoundedCornerShape(100.dp))
           .padding(4.dp)
           .selectableGroup(),
@@ -188,6 +196,8 @@ private fun AuthModeTabs(mode: AuthMode, enabled: Boolean, onModeChange: (AuthMo
             stringResource(
                 if (option == AuthMode.LOGIN) R.string.auth_login else R.string.auth_signup
             ),
+            Modifier.padding(vertical = TAB_LABEL_PADDING),
+            textAlign = TextAlign.Center,
             style = MaterialTheme.typography.labelMedium,
         )
       }
@@ -277,7 +287,10 @@ private fun AuthForm(
     Button(
         onClick = submit,
         enabled = enabled,
-        modifier = Modifier.fillMaxWidth().height(56.dp).testTag(AuthTestTags.SUBMIT),
+        modifier =
+            Modifier.fillMaxWidth()
+                .heightIn(min = AUTH_ACTION_MIN_HEIGHT)
+                .testTag(AuthTestTags.SUBMIT),
     ) {
       when {
         state.isLoading -> {
@@ -312,7 +325,10 @@ private fun AuthAlternativeActions(signup: Boolean, enabled: Boolean, actions: A
   OutlinedButton(
       onClick = actions.onGoogle,
       enabled = enabled,
-      modifier = Modifier.fillMaxWidth().height(56.dp).testTag(AuthTestTags.GOOGLE),
+      modifier =
+          Modifier.fillMaxWidth()
+              .heightIn(min = AUTH_ACTION_MIN_HEIGHT)
+              .testTag(AuthTestTags.GOOGLE),
       colors =
           ButtonDefaults.outlinedButtonColors(
               containerColor = colors.surface,

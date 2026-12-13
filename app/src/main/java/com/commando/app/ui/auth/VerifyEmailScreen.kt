@@ -27,7 +27,7 @@ fun VerifyEmailScreen(viewModel: VerifyEmailViewModel, onSignedOut: () -> Unit) 
   val state by viewModel.uiState.collectAsState()
   val colors = MaterialTheme.colorScheme
   val enabled = !state.isLoading
-  val wide = Modifier.fillMaxWidth().height(56.dp)
+  val wide = Modifier.fillMaxWidth().heightIn(min = AUTH_ACTION_MIN_HEIGHT)
   Column(
       Modifier.fillMaxSize()
           .background(colors.background)

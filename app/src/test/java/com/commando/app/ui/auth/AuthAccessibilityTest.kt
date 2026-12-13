@@ -3,23 +3,25 @@ package com.commando.app.ui.auth
 // AI assistance: Claude Code (#680).
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.height
 import com.commando.app.model.authentication.AuthRepository
 import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.theme.CommandoTheme
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** Registration regressions for the EPFL hint, enlarged fonts, small screens and TalkBack. */
 @RunWith(RobolectricTestRunner::class)
@@ -75,14 +77,20 @@ class AuthAccessibilityTest {
   }
 
   @Test
+  // Native graphics measures real glyph widths, so enlarged labels wrap as they do on a phone.
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
   @Config(qualifiers = "fr-rFR-w320dp-h480dp-mdpi")
   fun frenchCreateAccountStaysReachableAndUnclippedOnSmallScreenWithLargeFont() {
     fake.signUpWithEmailResult = Result.success(user)
     show(fontScale = 2f)
     fillSignup()
-    listOf(AuthTestTags.TAB_LOGIN, AuthTestTags.TAB_SIGNUP, AuthTestTags.GOOGLE).forEach {
-      assertLabelFits(it)
-    }
+    listOf(
+            AuthTestTags.TAB_LOGIN,
+            AuthTestTags.TAB_SIGNUP,
+            AuthTestTags.GOOGLE,
+            AuthTestTags.SWITCH,
+        )
+        .forEach { assertLabelFits(it) }
     val submit = node(AuthTestTags.SUBMIT).performScrollTo().assertIsDisplayed()
     submit.assertTextEquals("Créer un compte")
     assertLabelFits(AuthTestTags.SUBMIT)
@@ -90,15 +98,17 @@ class AuthAccessibilityTest {
     compose.runOnIdle { assertEquals(user, fake.currentUser) }
   }
 
-  /** The enlarged label of [tag] must stay inside its control instead of being clipped. */
+  /** Every enlarged label inside [tag] must be laid out fully instead of being cut off. */
   private fun assertLabelFits(tag: String) {
-    val control = node(tag).performScrollTo().getUnclippedBoundsInRoot()
+    node(tag).performScrollTo()
     compose
         .onAllNodes(hasAnyAncestor(hasTestTag(tag)) and hasText("", substring = true), true)
         .fetchSemanticsNodes()
         .forEach { label ->
-          val bounds = with(compose.density) { label.boundsInRoot.height.toDp() }
-          assertTrue("$tag label is clipped", bounds <= control.height)
+          val layouts = mutableListOf<TextLayoutResult>()
+          label.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+          val l = layouts.single()
+          assertFalse("$tag label is clipped", l.didOverflowHeight)
         }
   }
 

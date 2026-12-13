@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -106,7 +107,9 @@ fun PasswordResetScreen(viewModel: PasswordResetViewModel, onBack: () -> Unit) {
         )
         Button(
             onBack,
-            Modifier.fillMaxWidth().height(56.dp).testTag(PasswordResetTestTags.BACK_TO_LOGIN),
+            Modifier.fillMaxWidth()
+                .heightIn(min = AUTH_ACTION_MIN_HEIGHT)
+                .testTag(PasswordResetTestTags.BACK_TO_LOGIN),
         ) {
           Text(stringResource(R.string.auth_reset_back_to_login))
         }
@@ -122,7 +125,10 @@ fun PasswordResetScreen(viewModel: PasswordResetViewModel, onBack: () -> Unit) {
           else -> ForwardLabel(stringResource(R.string.auth_reset_send))
         }
       }
-      val modifier = Modifier.fillMaxWidth().height(56.dp).testTag(PasswordResetTestTags.SUBMIT)
+      val modifier =
+          Modifier.fillMaxWidth()
+              .heightIn(min = AUTH_ACTION_MIN_HEIGHT)
+              .testTag(PasswordResetTestTags.SUBMIT)
       if (sentTo == null) {
         Button(submit, modifier, !state.isLoading, content = content)
         Text(

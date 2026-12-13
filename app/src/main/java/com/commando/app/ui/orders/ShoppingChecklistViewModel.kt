@@ -330,9 +330,7 @@ class ShoppingChecklistViewModel(
       setPending(pending() - key)
       // Already on the server, e.g. a save that landed after a timeout. Only the lines the change
       // was made on count: a line paid later is unbought, which would look like a landed untick.
-      if (current != null && tick.base.lines.all { current.hasLine(it.orderId, tick.purchased) }) {
-        continue
-      }
+      if (tick.landedOn(current)) continue
       // Only what the save sends counts: a proposal or a skip on another line of the row (e.g. a
       // proposal that expired meanwhile) does not change this tick.
       if (current == null || current.tickData() != tick.base.tickData()) {
@@ -450,10 +448,14 @@ private fun ShoppingChecklistItem.tickData() =
         lines = lines.map { it.copy(updatedAt = null) },
     )
 
-/** True when this row has the line of order [orderId] and it is [purchased]. */
-private fun ShoppingChecklistItem.hasLine(orderId: String, purchased: Boolean) = lines.any {
-  it.orderId == orderId && it.purchased == purchased
-}
+/**
+ * True when every line this change was made on is in [current], already [PendingTick.purchased].
+ */
+private fun PendingTick.landedOn(current: ShoppingChecklistItem?) =
+    current != null &&
+        base.lines.all { line ->
+          current.lines.any { it.orderId == line.orderId && it.purchased == purchased }
+        }
 
 /** This row with every line [purchased], and the [versions] the server returned, if any. */
 private fun ShoppingChecklistItem.withPurchased(

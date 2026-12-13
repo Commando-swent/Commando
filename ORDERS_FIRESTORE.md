@@ -175,13 +175,15 @@ orders, but a pending-order edit from an older build can omit the label when rep
 Malformed stored snapshots fail decoding. The 5-product schema bound requires shared-contract review.
 
 Review creates one order ID per intent and saves it, with the exact items and commission, in the order
-session's saved state before the first attempt (#620). Every retry reuses that ID: the repository first
+session's saved state and in private per-account device preferences before the first attempt (#620,
+#728). Every retry reuses that ID: the repository first
 looks the ID up on the server and recovers an already-committed order before checking current trip
 eligibility or writing. Network and unknown failures, as well as cancellation, keep the intent because
 they may follow a commit; any other returned error releases it and unlocks the current basket.
 Successful confirmation releases it, so a later intentional identical purchase is distinct.
-Submissions are serialized. The intent survives leaving Review and process death; sign-out, a swipe-away,
-force stop and reboot drop it (see `docs/offline-writes.md`).
+Submissions are serialized. The intent survives leaving Review, process death, a swipe-away, force stop
+and reboot: the account's next session restores it, keeps the basket locked and reconciles it by ID on
+Retry. A completed sign-out drops it, and another account never reads it (see `docs/offline-writes.md`).
 
 Run `./gradlew check assembleDebug` and `bash scripts/ci/run-firebase-emulator-tests.sh`.
 The Orders security profile tests the real SDK/adapter with production rules and explicit SERVER reads.

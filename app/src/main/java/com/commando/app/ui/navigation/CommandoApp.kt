@@ -269,6 +269,8 @@ fun CommandoApp(
                     {
                       signOutClosing(session.cache, sessionViewModel::signOut).also {
                         session.orders.signingOut = it
+                        // Only a completed sign-out forgets this account's stored intents (#728).
+                        if (it) session.orders.intents.clearStored()
                       }
                     },
                 ) {

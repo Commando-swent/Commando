@@ -52,6 +52,29 @@ class LiveRepositoryFeedTest {
   private val now = Instant.parse("2026-11-10T10:00:00Z")
 
   @Test
+  fun ownerObservationContinuesAfterOneTripReadFails() = runTest {
+    val source = mockk<OrderFirestoreDataSource>()
+    val document =
+        FirestoreDocument(
+            "order",
+            OrderDraft("trip", listOf(OrderItem("milk", "Milk", 200, 1)))
+                .firestoreFields("requester") + ("createdAt" to Timestamp(now)),
+        )
+    every { source.observeOrder("order", "owner") } returns
+        kotlinx.coroutines.flow.flowOf(listOf(document), listOf(document))
+    var attempts = 0
+    io.mockk.coEvery { source.getTrip("trip") } coAnswers
+        {
+          if (attempts++ == 0) throw IOException("transient")
+          mapOf("ownerId" to "owner")
+        }
+    val results = OrderRepositoryFirestore(source, { "owner" }).observeOrder("order").toList()
+    assertEquals(2, results.size)
+    assertEquals(RepositoryResult.Error(OrderError.Unknown), results.first())
+    assertEquals("order", (results.last() as RepositoryResult.Success).data.id)
+  }
+
+  @Test
   fun orderObservationValidatesIdentityDocumentsAndLateOwnerAuthorization() = runTest {
     val ended = RepositoryResult.Error(OrderError.NotAuthenticated)
     val invalidData = RepositoryResult.Error(OrderError.InvalidData)

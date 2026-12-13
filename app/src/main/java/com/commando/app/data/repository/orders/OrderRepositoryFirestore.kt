@@ -181,7 +181,16 @@ internal constructor(
     emitAll(
         source
             .observeOrder(orderId, uid)
-            .map { documents -> observedOrder(documents, uid, orderId) }
+            .map { documents ->
+              try {
+                observedOrder(documents, uid, orderId)
+              } catch (cancelled: CancellationException) {
+                throw cancelled
+              } catch (error: Exception) {
+                if (!sameSession(uid)) failure(OrderError.NotAuthenticated)
+                else failure(error.toOrderError())
+              }
+            }
             .catch { error ->
               if (error is CancellationException || error !is Exception) throw error
               emit(failure(error.toOrderError()))

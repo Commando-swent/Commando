@@ -47,9 +47,11 @@ class OrderDetailsSynchronizationTest {
   private var uid: String? = "requester"
   private val session = MutableStateFlow(uid)
   private val updates = MutableStateFlow<OrderResult<Order>?>(RepositoryResult.Success(order))
+  private var pendingRead: CompletableDeferred<Order>? = null
   private var failRead = false
   private var failObservation = false
   private var observers = 0
+  private var createdObservers = 0
   private val trips = FakeTripRepository("owner", { now }, listOf(trip))
   private val repository =
       object :
@@ -59,11 +61,12 @@ class OrderDetailsSynchronizationTest {
             failRead = false
             return RepositoryResult.Error(OrderError.Unknown)
           }
-          return RepositoryResult.Success(order)
+          return RepositoryResult.Success(pendingRead?.await() ?: order)
         }
 
         override fun observeOrder(orderId: String) = flow {
           observers++
+          createdObservers++
           try {
             if (failObservation) {
               failObservation = false
@@ -194,6 +197,82 @@ class OrderDetailsSynchronizationTest {
     val observer = vm.observeOrderUpdates()
     runCurrent()
     assertEquals(OrderStatus.PENDING, shown(vm))
+    observer.cancelAndJoin()
+    vm.viewModelScope.cancel()
+  }
+
+  @Test
+  fun confirmedRemoteUpdateSurvivesFailingOrderRead() = runTest {
+    val vm = model()
+    val observer = vm.observeOrderUpdates()
+    runCurrent()
+    failRead = true
+    order = order.copy(status = OrderStatus.REJECTED)
+    updates.value = RepositoryResult.Success(order)
+    runCurrent()
+    assertEquals(OrderStatus.REJECTED, shown(vm))
+    assertTrue(failRead) // The confirmed document must not require a second point read.
+    observer.cancelAndJoin()
+    vm.viewModelScope.cancel()
+  }
+
+  @Test
+  fun confirmedRemoteUpdateSurvivesFailingTripRead() = runTest {
+    val vm = model()
+    val observer = vm.observeOrderUpdates()
+    runCurrent()
+    trips.forcedError = com.commando.app.data.repository.trips.TripError.NetworkError
+    order = order.copy(status = OrderStatus.CANCELLED)
+    updates.value = RepositoryResult.Success(order)
+    runCurrent()
+    assertEquals(OrderStatus.CANCELLED, shown(vm))
+    observer.cancelAndJoin()
+    vm.viewModelScope.cancel()
+  }
+
+  @Test
+  fun reconnectCreatesOneReplacementSubscription() = runTest {
+    val online = MutableStateFlow(true)
+    val vm = OrderDetailsViewModel(order.id, repository, trips, { uid }, session, online = online)
+    val observer = vm.observeOrderUpdates()
+    runCurrent()
+    assertEquals(1, createdObservers)
+    online.value = false
+    runCurrent()
+    assertEquals(0, observers)
+    online.value = true
+    runCurrent()
+    assertEquals(1, observers)
+    assertEquals(2, createdObservers)
+    observer.cancelAndJoin()
+    vm.viewModelScope.cancel()
+  }
+
+  @Test
+  fun initialSnapshotCannotOverwriteANewerCompletedRead() = runTest {
+    pendingRead = CompletableDeferred()
+    val vm = model()
+    val observer = vm.observeOrderUpdates()
+    runCurrent()
+    order = order.copy(status = OrderStatus.ACCEPTED)
+    pendingRead!!.complete(order)
+    runCurrent()
+    assertEquals(OrderStatus.ACCEPTED, shown(vm))
+    observer.cancelAndJoin()
+    vm.viewModelScope.cancel()
+  }
+
+  @Test
+  fun deferredSnapshotCannotRollbackNewerReadWhenRefreshFails() = runTest {
+    pendingRead = CompletableDeferred()
+    val vm = model()
+    val observer = vm.observeOrderUpdates()
+    runCurrent()
+    order = order.copy(status = OrderStatus.ACCEPTED)
+    failRead = true
+    pendingRead!!.complete(order)
+    runCurrent()
+    assertEquals(OrderStatus.ACCEPTED, shown(vm))
     observer.cancelAndJoin()
     vm.viewModelScope.cancel()
   }

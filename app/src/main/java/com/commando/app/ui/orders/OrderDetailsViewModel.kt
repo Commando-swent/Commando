@@ -369,7 +369,7 @@ class OrderDetailsViewModel(
     }
     online?.let {
       viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-        it.drop(1).collect { connected -> if (connected) retry() else offline() }
+        it.drop(1).collect { connected -> if (connected) load() else offline() }
       }
     }
     load()
@@ -418,17 +418,45 @@ class OrderDetailsViewModel(
           )
       return
     }
-    // Do not lose a remote update that arrives during the initial read or a local mutation.
+    // A snapshot captured before a pending read/mutation completes may already be superseded.
+    val deferred =
+        readJob?.isActive == true ||
+            (mutableState.value as? OrderDetailsUiState.Content)?.isSaving == true
     readJob?.join()
     uiState.first { (it as? OrderDetailsUiState.Content)?.isSaving != true }
     ratingState.first { !it.visible }
     currentCoroutineContext().ensureActive()
     if (endSessionIfChanged() || isOffline) return
     val current = mutableState.value as? OrderDetailsUiState.Content
-    if (current?.live != true || current.order != (result as RepositoryResult.Success).data) {
+    val observed = (result as RepositoryResult.Success).data
+    if (current == null || current.order.tripId != observed.tripId) {
       load()
       readJob?.join()
+      return
     }
+    if (current.order == observed && current.live) return
+    val confirmed =
+        current.copy(
+            order = observed,
+            live = true,
+            cachedAt = null,
+            mutation = OrderMutationState.Idle,
+            submittedRating = null,
+            payment = null,
+            refund = RefundUiState.Hidden,
+            paymentRefreshError = null,
+            deadlinePassed = observed.paymentDueAt?.let { Instant.now() >= it } == true,
+        )
+    if (deferred) {
+      load(current.takeIf { it.live } ?: confirmed)
+      readJob?.join()
+      return
+    }
+    invalidateRatingRead()
+    invalidatePaymentRead()
+    mutableState.value = rememberDetails(confirmed)
+    loadPayment()
+    loadSubmittedRating()
   }
 
   private fun offline() {
@@ -486,7 +514,7 @@ class OrderDetailsViewModel(
     if (content?.order?.paymentDueAt != null) load() else refreshProviderPayment()
   }
 
-  private fun load() {
+  private fun load(confirmedFallback: OrderDetailsUiState.Content? = null) {
     if (isOffline) {
       offline()
       return
@@ -506,7 +534,7 @@ class OrderDetailsViewModel(
     mutableState.value = OrderDetailsUiState.Loading
     val job =
         viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
-          val state = fetchOrder()
+          val state = fetchOrder().withConfirmedFallback(confirmedFallback)
           currentCoroutineContext().ensureActive()
           if (endSessionIfChanged()) return@launch
           val refreshed =
@@ -528,6 +556,16 @@ class OrderDetailsViewModel(
     readJob = job
     job.start()
   }
+
+  private fun OrderDetailsUiState.withConfirmedFallback(
+      confirmed: OrderDetailsUiState.Content?
+  ): OrderDetailsUiState = if (confirmed != null && isTransientReadFailure()) confirmed else this
+
+  private fun OrderDetailsUiState.isTransientReadFailure(): Boolean =
+      this == OrderDetailsUiState.Error.OrderFailure(OrderError.Unknown) ||
+          this == OrderDetailsUiState.Error.OrderFailure(OrderError.NetworkError) ||
+          this == OrderDetailsUiState.Error.TripFailure(TripError.Unknown) ||
+          this == OrderDetailsUiState.Error.TripFailure(TripError.NetworkError)
 
   private fun endSessionIfChanged(): Boolean {
     if (session.hasEnded()) {

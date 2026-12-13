@@ -38,20 +38,17 @@ class OrderIntents(private val savedState: SavedStateHandle, private val owner: 
 }
 
 /** Flattens [owner], an intent [id] and this draft for a `SavedStateHandle` (#620). */
-internal fun OrderDraft.toSavedState(owner: String, id: String = "") =
-    arrayListOf(owner, id, tripId, SIZED_DRAFT_PREFIX + commissionCents).apply {
-      items.forEach {
-        addAll(
-            listOf(
-                it.productId,
-                it.name,
-                it.unitPriceCents.toString(),
-                it.quantity.toString(),
-                it.sizeText.orEmpty(),
-            )
-        )
-      }
+internal fun OrderDraft.toSavedState(owner: String, id: String = ""): ArrayList<String> {
+  val hasPackageSizes = items.any { it.sizeText != null }
+  val commission =
+      if (hasPackageSizes) SIZED_DRAFT_PREFIX + commissionCents else commissionCents.toString()
+  return arrayListOf(owner, id, tripId, commission).apply {
+    items.forEach {
+      addAll(listOf(it.productId, it.name, it.unitPriceCents.toString(), it.quantity.toString()))
+      if (hasPackageSizes) add(it.sizeText.orEmpty())
     }
+  }
+}
 
 /** Reads [toSavedState] back; another account's or a malformed entry gives null. */
 internal fun List<String>.toSavedDraft(owner: String): Pair<String, OrderDraft>? {

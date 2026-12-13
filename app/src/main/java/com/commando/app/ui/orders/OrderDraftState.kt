@@ -3,6 +3,7 @@ package com.commando.app.ui.orders
 // AI assistance: Claude Code (saved draft format, #620; durable intents, #728); OpenAI Codex
 // (package sizes, #676).
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import androidx.lifecycle.SavedStateHandle
 import com.commando.app.model.OrderDraft
 import com.commando.app.model.OrderItem
@@ -54,23 +55,21 @@ class OrderIntents(
             .map { it.removePrefix(orderIntentKey("")) }
             .filter { this[it] != null }
     val tracked = durable.contains("$owner$TRACKED_SUFFIX")
-    durable
-        .edit()
-        .apply {
-          // First run with the store: an intent saved only in saved state (#620) is migrated.
-          if (!tracked) {
-            saved
-                .filter { trip -> stored.none { it.first == trip } }
-                .forEach { trip ->
-                  putString(
-                      prefix + trip,
-                      JSONArray(savedState.get<ArrayList<String>>(orderIntentKey(trip))).toString(),
-                  )
-                }
-          }
-          putBoolean("$owner$TRACKED_SUFFIX", true)
-        }
-        .commit()
+    // commit = true: the marker and any migrated row are on disk before Review can send.
+    durable.edit(commit = true) {
+      // First run with the store: an intent saved only in saved state (#620) is migrated.
+      if (!tracked) {
+        saved
+            .filter { trip -> stored.none { it.first == trip } }
+            .forEach { trip ->
+              putString(
+                  prefix + trip,
+                  JSONArray(savedState.get<ArrayList<String>>(orderIntentKey(trip))).toString(),
+              )
+            }
+      }
+      putBoolean("$owner$TRACKED_SUFFIX", true)
+    }
     // The store is the record: drop saved-state intents it does not hold, then load its rows.
     if (tracked)
         saved
@@ -112,10 +111,7 @@ class OrderIntents(
   fun clearStored() {
     val prefix = owner?.let { "$it/" } ?: return
     val prefs = durable ?: return
-    prefs
-        .edit()
-        .apply { prefs.all.keys.filter { it.startsWith(prefix) }.forEach(::remove) }
-        .commit()
+    prefs.edit(commit = true) { prefs.all.keys.filter { it.startsWith(prefix) }.forEach(::remove) }
   }
 
   private companion object {

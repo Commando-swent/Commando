@@ -6,6 +6,7 @@ import android.content.Context
 import androidx.annotation.StringRes
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
@@ -55,6 +56,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -168,13 +170,47 @@ class OrderDetailsHandoffPaymentTest {
     assertEquals(listOf("recover-settlement", "read-payment"), events)
     assertEquals(RepositoryResult.Success(stored), vm.content().payment)
     assertEquals(cancellationRefund, vm.content().refund)
+    assertEquals(OrderMutationState.Idle, vm.content().mutation)
+    assertNull(vm.content().paymentRefreshError)
+    assertTrue(vm.content().canMarkReadyForHandoff)
     assertEquals(OrderStatus.ACCEPTED, vm.content().order.status)
+    assertEquals(RepositoryResult.Success(order), orders.getOrderById(order.id))
     // Reconciliation alone does not hand over the order; preparation is still authoritative.
+    events.clear()
     vm.markReadyForHandoff()
     advanceUntilIdle()
+    // Successful handoff reloads payment/refund feedback only after provider preparation.
+    assertEquals(listOf("prepare-handoff", "read-payment", "recover-settlement"), events)
     assertEquals(OrderMutationState.Saved, vm.content().mutation)
     assertEquals(OrderStatus.READY_FOR_HANDOFF, vm.content().order.status)
     assertEquals(RepositoryResult.Success(vm.content().order), orders.getOrderById(order.id))
+  }
+
+  @Test
+  fun confirmedSettlementRefreshPreservesAnUnrelatedHandoffFailure() = runTest {
+    stored =
+        payment(PaymentStatus.CONFIRMED)
+            .copy(
+                provider = "stripe",
+                settlement = FinalSettlement(700, 140, RefundStatus.CONFIRMED),
+            )
+    val provider = settlementProvider(mutableListOf())
+    val blocked =
+        object : PaymentRepository by provider, ProviderCheckout by provider {
+          override suspend fun prepareHandoff(orderId: String): OrderResult<Unit> =
+              RepositoryResult.Error(OrderError.HandoffReplacementPending)
+        }
+    val vm = viewModel(blocked)
+    vm.markReadyForHandoff()
+    advanceUntilIdle()
+    val failure = OrderMutationState.Failed(OrderError.HandoffReplacementPending)
+    assertEquals(failure, vm.content().mutation)
+
+    vm.refreshProviderPayment()
+    advanceUntilIdle()
+
+    assertEquals(failure, vm.content().mutation)
+    assertEquals(OrderStatus.ACCEPTED, vm.content().order.status)
   }
 
   private suspend fun TestScope.assertSettlementRefreshStaysUnresolved(
@@ -470,6 +506,50 @@ class OrderDetailsHandoffPaymentScreenTest {
     compose.onNodeWithTag(OrderRefundTestTags.REFRESH).performScrollTo().performClick()
 
     assertEquals(listOf("refresh"), events)
+  }
+
+  @Test
+  fun confirmedSettlementRecoveryShowsRefundWithoutObsoletePendingFeedback() {
+    val pending = FinalSettlement(700, 0, RefundStatus.PENDING)
+    val paid = payment(PaymentStatus.CONFIRMED).copy(provider = "stripe", settlement = pending)
+    val current =
+        mutableStateOf(
+            ownerAwaitingPayment.copy(
+                providerCheckout = true,
+                payment = RepositoryResult.Success(paid),
+                mutation = OrderMutationState.Failed(OrderError.HandoffRefundPending),
+            )
+        )
+    compose.setContent {
+      CommandoTheme { OrderDetailsScreen(current.value, {}, {}) }
+    }
+    compose
+        .onNodeWithText(text(R.string.handoff_refund_pending))
+        .performScrollTo()
+        .assertIsDisplayed()
+
+    compose.runOnIdle {
+      current.value =
+          current.value.copy(
+              payment =
+                  RepositoryResult.Success(
+                      paid.copy(
+                          settlement =
+                              pending.copy(refundedCents = 140, status = RefundStatus.CONFIRMED)
+                      )
+                  ),
+              mutation = OrderMutationState.Idle,
+          )
+    }
+
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    compose
+        .onNodeWithText(context.getString(R.string.payment_partial_refunded, "CHF 1.40"))
+        .performScrollTo()
+        .assertIsDisplayed()
+    compose.onNodeWithText(text(R.string.handoff_refund_pending)).assertDoesNotExist()
+    compose.onNodeWithText(text(R.string.order_decision_saved)).assertDoesNotExist()
+    ready().performScrollTo().assertIsEnabled()
   }
 
   @Test

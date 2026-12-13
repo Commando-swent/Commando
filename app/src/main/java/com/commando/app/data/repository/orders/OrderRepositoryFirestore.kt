@@ -181,22 +181,27 @@ internal constructor(
     emitAll(
         source
             .observeOrder(orderId, uid)
-            .map { documents ->
-              try {
-                observedOrder(documents, uid, orderId)
-              } catch (cancelled: CancellationException) {
-                throw cancelled
-              } catch (error: Exception) {
-                if (!sameSession(uid)) failure(OrderError.NotAuthenticated)
-                else failure(error.toOrderError())
-              }
-            }
+            .map { documents -> recoverObservedOrder(documents, uid, orderId) }
             .catch { error ->
               if (error is CancellationException || error !is Exception) throw error
               emit(failure(error.toOrderError()))
             }
     )
   }
+
+  private suspend fun recoverObservedOrder(
+      documents: List<OrderFirestoreDocument>?,
+      uid: String,
+      orderId: String,
+  ): OrderResult<Order>? =
+      try {
+        observedOrder(documents, uid, orderId)
+      } catch (cancelled: CancellationException) {
+        throw cancelled
+      } catch (error: Exception) {
+        if (!sameSession(uid)) failure(OrderError.NotAuthenticated)
+        else failure(error.toOrderError())
+      }
 
   private suspend fun observedOrder(
       documents: List<OrderFirestoreDocument>?,

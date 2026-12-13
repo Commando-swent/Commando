@@ -47,7 +47,9 @@ class OrderDetailsSynchronizationTest {
   private var uid: String? = "requester"
   private val session = MutableStateFlow(uid)
   private val updates = MutableStateFlow<OrderResult<Order>?>(RepositoryResult.Success(order))
+  private val cancellation = CompletableDeferred<OrderResult<Order>>()
   private var pendingRead: CompletableDeferred<Order>? = null
+  private var readError: OrderError = OrderError.Unknown
   private var failRead = false
   private var failObservation = false
   private var observers = 0
@@ -59,10 +61,12 @@ class OrderDetailsSynchronizationTest {
         override suspend fun getOrderById(orderId: String): OrderResult<Order> {
           if (failRead) {
             failRead = false
-            return RepositoryResult.Error(OrderError.Unknown)
+            return RepositoryResult.Error(readError)
           }
           return RepositoryResult.Success(pendingRead?.await() ?: order)
         }
+
+        override suspend fun cancelOrder(orderId: String) = cancellation.await()
 
         override fun observeOrder(orderId: String) = flow {
           observers++
@@ -273,6 +277,115 @@ class OrderDetailsSynchronizationTest {
     pendingRead!!.complete(order)
     runCurrent()
     assertEquals(OrderStatus.ACCEPTED, shown(vm))
+    observer.cancelAndJoin()
+    vm.viewModelScope.cancel()
+  }
+
+  @Test
+  fun observedDeadlineChangesRecalculateExpiredAndFutureStates() = runTest {
+    val vm = model()
+    val observer = vm.observeOrderUpdates()
+    runCurrent()
+    for (expired in listOf(false, true)) {
+      order = order.copy(paymentDueAt = Instant.now().plusSeconds(if (expired) -3600 else 3600))
+      updates.value = RepositoryResult.Success(order)
+      runCurrent()
+      assertEquals(expired, (vm.uiState.value as OrderDetailsUiState.Content).deadlinePassed)
+    }
+    observer.cancelAndJoin()
+    vm.viewModelScope.cancel()
+  }
+
+  @Test
+  fun confirmedFeedRestoresLiveDetailsAfterCachedOfflineState() = runTest {
+    val online = MutableStateFlow(true)
+    val cache = com.commando.app.data.cache.SessionCache { uid }
+    val vm =
+        OrderDetailsViewModel(
+            order.id,
+            repository,
+            trips,
+            { uid },
+            session,
+            cache = cache,
+            online = online,
+        )
+    val observer = vm.observeOrderUpdates()
+    runCurrent()
+    online.value = false
+    runCurrent()
+    assertFalse((vm.uiState.value as OrderDetailsUiState.Content).live)
+    failRead = true
+    online.value = true
+    runCurrent()
+    assertTrue((vm.uiState.value as OrderDetailsUiState.Content).live)
+    observer.cancelAndJoin()
+    vm.viewModelScope.cancel()
+  }
+
+  @Test
+  fun deferredRefreshNetworkFailureKeepsNewerConfirmation() = runTest {
+    pendingRead = CompletableDeferred()
+    val vm = model()
+    val observer = vm.observeOrderUpdates()
+    runCurrent()
+    order = order.copy(status = OrderStatus.ACCEPTED)
+    readError = OrderError.NetworkError
+    failRead = true
+    pendingRead!!.complete(order)
+    runCurrent()
+    assertEquals(OrderStatus.ACCEPTED, shown(vm))
+    observer.cancelAndJoin()
+    vm.viewModelScope.cancel()
+  }
+
+  @Test
+  fun deferredTripNetworkFailureKeepsNewerConfirmation() =
+      assertDeferredTripFailure(com.commando.app.data.repository.trips.TripError.NetworkError)
+
+  @Test
+  fun deferredTripUnknownFailureKeepsNewerConfirmation() =
+      assertDeferredTripFailure(com.commando.app.data.repository.trips.TripError.Unknown)
+
+  private fun assertDeferredTripFailure(error: com.commando.app.data.repository.trips.TripError) =
+      runTest {
+        var reads = 0
+        val tripReads =
+            object : com.commando.app.data.repository.trips.TripRepository by trips {
+              override suspend fun getTripById(
+                  tripId: String
+              ): com.commando.app.data.repository.trips.TripResult<Trip> =
+                  if (reads++ == 0) RepositoryResult.Success(trip)
+                  else RepositoryResult.Error(error)
+            }
+        pendingRead = CompletableDeferred()
+        val vm = OrderDetailsViewModel(order.id, repository, tripReads, { uid }, session)
+        val observer = vm.observeOrderUpdates()
+        runCurrent()
+        order = order.copy(status = OrderStatus.ACCEPTED)
+        pendingRead!!.complete(order)
+        runCurrent()
+        assertEquals(OrderStatus.ACCEPTED, shown(vm))
+        assertEquals(2, reads)
+        observer.cancelAndJoin()
+        vm.viewModelScope.cancel()
+      }
+
+  @Test
+  fun snapshotDuringCancellationCannotOverwriteTheCommittedDecision() = runTest {
+    val vm = model()
+    val observer = vm.observeOrderUpdates()
+    runCurrent()
+    vm.cancel()
+    runCurrent()
+    assertTrue((vm.uiState.value as OrderDetailsUiState.Content).isSaving)
+    updates.value = RepositoryResult.Success(order.copy(status = OrderStatus.REJECTED))
+    runCurrent()
+    assertTrue((vm.uiState.value as OrderDetailsUiState.Content).isSaving)
+    order = order.copy(status = OrderStatus.CANCELLED)
+    cancellation.complete(RepositoryResult.Success(order))
+    runCurrent()
+    assertEquals(OrderStatus.CANCELLED, shown(vm))
     observer.cancelAndJoin()
     vm.viewModelScope.cancel()
   }

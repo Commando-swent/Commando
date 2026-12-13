@@ -52,6 +52,50 @@ class LiveRepositoryFeedTest {
   private val now = Instant.parse("2026-11-10T10:00:00Z")
 
   @Test
+  fun cancellingAnOwnerLookupPropagatesWithoutAnErrorEvent() = runTest {
+    val source = mockk<OrderFirestoreDataSource>()
+    val document =
+        FirestoreDocument(
+            "order",
+            OrderDraft("trip", listOf(OrderItem("milk", "Milk", 200, 1)))
+                .firestoreFields("requester") + ("createdAt" to Timestamp(now)),
+        )
+    every { source.observeOrder("order", "owner") } returns
+        kotlinx.coroutines.flow.flowOf(listOf(document))
+    val cancelled = CancellationException("owner lookup cancelled")
+    io.mockk.coEvery { source.getTrip("trip") } throws cancelled
+    try {
+      OrderRepositoryFirestore(source, { "owner" }).observeOrder("order").toList()
+      fail("cancellation must propagate")
+    } catch (actual: CancellationException) {
+      assertSame(cancelled, actual)
+    }
+  }
+
+  @Test
+  fun accountChangeDuringFailedOwnerLookupCannotPublishAnOldSessionError() = runTest {
+    var uid = "owner"
+    val source = mockk<OrderFirestoreDataSource>()
+    val document =
+        FirestoreDocument(
+            "order",
+            OrderDraft("trip", listOf(OrderItem("milk", "Milk", 200, 1)))
+                .firestoreFields("requester") + ("createdAt" to Timestamp(now)),
+        )
+    every { source.observeOrder("order", "owner") } returns
+        kotlinx.coroutines.flow.flowOf(listOf(document))
+    io.mockk.coEvery { source.getTrip("trip") } coAnswers
+        {
+          uid = "other"
+          throw IOException("offline")
+        }
+    assertEquals(
+        RepositoryResult.Error(OrderError.NotAuthenticated),
+        OrderRepositoryFirestore(source, { uid }).observeOrder("order").toList().single(),
+    )
+  }
+
+  @Test
   fun ownerObservationContinuesAfterOneTripReadFails() = runTest {
     val source = mockk<OrderFirestoreDataSource>()
     val document =

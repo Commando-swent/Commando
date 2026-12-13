@@ -140,8 +140,15 @@ class PersistentOrderJourneyTest {
           .onNodeWithText(instrumentation.targetContext.getString(R.string.trip_details_add_items))
           .performScrollTo()
           .performClick()
+      val productRow = hasTestTag(CatalogueTestTags.row(milk.id))
       compose.waitUntil(ORDER_JOURNEY_WAIT_MILLIS) {
-        compose.onAllNodesWithTag(CatalogueTestTags.add(milk.id)).fetchSemanticsNodes().isNotEmpty()
+        // In landscape the header can occupy the full catalogue viewport.
+        try {
+          compose.onNodeWithTag(CatalogueTestTags.PRODUCT_LIST).performScrollToNode(productRow)
+          compose.onNode(productRow).isDisplayed()
+        } catch (_: AssertionError) {
+          false
+        }
       }
       compose.onNodeWithText(packageSize, substring = true).assertIsDisplayed()
       compose.onNodeWithTag(CatalogueTestTags.add(milk.id)).performClick()

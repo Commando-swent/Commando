@@ -1,6 +1,6 @@
 package com.commando.app.ui.auth
 
-// AI assistance: Claude Code (#397).
+// AI assistance: Claude Code (#397, #680).
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -115,16 +115,12 @@ fun PasswordResetScreen(viewModel: PasswordResetViewModel, onBack: () -> Unit) {
       val content: @Composable RowScope.() -> Unit = {
         if (state.isLoading)
             CircularProgressIndicator(Modifier.size(20.dp).padding(end = 4.dp), strokeWidth = 2.dp)
-        Text(
-            stringResource(
-                when {
-                  state.isLoading -> R.string.auth_reset_sending
-                  sentTo != null -> R.string.auth_reset_send_again
-                  state.error != null -> R.string.auth_reset_retry
-                  else -> R.string.auth_reset_send
-                }
-            )
-        )
+        when {
+          state.isLoading -> Text(stringResource(R.string.auth_reset_sending))
+          sentTo != null -> Text(stringResource(R.string.auth_reset_send_again))
+          state.error != null -> ForwardLabel(stringResource(R.string.auth_reset_retry))
+          else -> ForwardLabel(stringResource(R.string.auth_reset_send))
+        }
       }
       val modifier = Modifier.fillMaxWidth().height(56.dp).testTag(PasswordResetTestTags.SUBMIT)
       if (sentTo == null) {

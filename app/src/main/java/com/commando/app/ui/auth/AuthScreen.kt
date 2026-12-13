@@ -1,12 +1,14 @@
 package com.commando.app.ui.auth
 
-// AI assistance: Claude Code for the forgot-password entry (#397).
+// AI assistance: Claude Code for the forgot-password entry (#397) and the accessibility and
+// EPFL-email fixes (#680).
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -137,13 +139,17 @@ internal fun AuthHeader(title: String, subtitle: String, enabled: Boolean, onBac
       modifier = Modifier.testTag(AuthTestTags.BACK),
       contentPadding = PaddingValues(0.dp),
   ) {
-    Text(
+    BackLabel(
         stringResource(R.string.auth_back),
-        color = colors.onSurfaceVariant,
-        style = MaterialTheme.typography.labelMedium,
+        colors.onSurfaceVariant,
+        MaterialTheme.typography.labelMedium,
     )
   }
-  Text(title, style = MaterialTheme.typography.headlineLarge)
+  Text(
+      title,
+      Modifier.semantics { heading() },
+      style = MaterialTheme.typography.headlineLarge,
+  )
   Text(subtitle, color = colors.onSurfaceVariant)
 }
 
@@ -154,7 +160,8 @@ private fun AuthModeTabs(mode: AuthMode, enabled: Boolean, onModeChange: (AuthMo
       Modifier.fillMaxWidth()
           .height(48.dp)
           .background(colors.surface, RoundedCornerShape(100.dp))
-          .padding(4.dp),
+          .padding(4.dp)
+          .selectableGroup(),
       horizontalArrangement = Arrangement.spacedBy(4.dp),
   ) {
     AuthMode.entries.forEach { option ->
@@ -226,6 +233,7 @@ private fun AuthForm(
         password = false,
         done = false,
         onSubmit = submit,
+        supportingText = if (signup) R.string.auth_campus_email_required else null,
     )
     AuthField(
         state.password,
@@ -271,16 +279,17 @@ private fun AuthForm(
         enabled = enabled,
         modifier = Modifier.fillMaxWidth().height(56.dp).testTag(AuthTestTags.SUBMIT),
     ) {
-      if (state.isLoading) {
-        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-        Spacer(Modifier.width(12.dp))
+      when {
+        state.isLoading -> {
+          CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+          Spacer(Modifier.width(12.dp))
+          Text(stringResource(if (signup) R.string.auth_creating else R.string.auth_loading))
+        }
+        else ->
+            ForwardLabel(
+                stringResource(if (signup) R.string.auth_create else R.string.auth_login_action)
+            )
       }
-      Text(
-          stringResource(
-              if (state.isLoading) R.string.auth_loading
-              else if (signup) R.string.auth_create else R.string.auth_login_action
-          )
-      )
     }
   }
 }
@@ -311,7 +320,8 @@ private fun AuthAlternativeActions(signup: Boolean, enabled: Boolean, actions: A
           ),
       border = androidx.compose.foundation.BorderStroke(1.dp, colors.outline),
   ) {
-    Text("G")
+    // The letter mark is decorative: TalkBack reads only "Continue with Google".
+    Text("G", Modifier.clearAndSetSemantics {})
     Spacer(Modifier.width(12.dp))
     Text(stringResource(R.string.auth_google))
   }

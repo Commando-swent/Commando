@@ -9,7 +9,11 @@ import java.time.Instant
 const val MAX_ORDER_PRODUCTS = 5
 
 /** Maximum length for optional package text; mirrored by the production Firestore rules. */
-internal const val MAX_ORDER_ITEM_SIZE_TEXT_LENGTH = 100
+private const val MAX_ORDER_ITEM_SIZE_TEXT_LENGTH = 100
+
+/** Whether a store package label fits the order snapshot schema. */
+internal fun String.isValidOrderItemSizeText(): Boolean =
+    isNotBlank() && length <= MAX_ORDER_ITEM_SIZE_TEXT_LENGTH
 
 /** Product snapshot; CHF prices use integer cents, never floating point. */
 data class OrderItem(

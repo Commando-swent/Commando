@@ -170,7 +170,8 @@ initial status and immutability. Snapshots are requester-supplied estimates, not
 The optional `items[].sizeText` captures the store's package label at selection time. Omit it
 when unknown. Rules accept a nonblank string of at most 100 characters. Older orders remain
 readable, and totals continue to use the stored unit price and quantity. Release the compatible
-Firestore rules before an app build that writes the new field.
+Firestore rules before an app build that writes the new field. Older app versions can read new
+orders, but a pending-order edit from an older build can omit the label when replacing the item list.
 Malformed stored snapshots fail decoding. The 5-product schema bound requires shared-contract review.
 
 Within the session repository, an unchanged draft retries with the same document ID until confirmation.

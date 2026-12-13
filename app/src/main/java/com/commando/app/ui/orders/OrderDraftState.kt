@@ -4,6 +4,7 @@ package com.commando.app.ui.orders
 import androidx.lifecycle.SavedStateHandle
 import com.commando.app.model.OrderDraft
 import com.commando.app.model.OrderItem
+import com.commando.app.model.isValidOrderItemSizeText
 import java.util.Collections
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -78,7 +79,8 @@ internal fun List<String>.toSavedDraft(owner: String): Pair<String, OrderDraft>?
             it.productId.isNotBlank() &&
                 it.name.isNotBlank() &&
                 it.unitPriceCents >= 0 &&
-                it.quantity > 0
+                it.quantity > 0 &&
+                it.sizeText?.isValidOrderItemSizeText() != false
           }
   return if (wellFormed) this[1] to draft else null
 }

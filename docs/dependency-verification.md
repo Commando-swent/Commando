@@ -16,6 +16,12 @@ artifact hashes were checked against the baseline. Selected executable plugins a
 Google Services, KTFmt, Kotlin, JaCoCo and Sonar), plus Stripe, were independently downloaded from
 Google Maven, Maven Central or the Gradle Plugin Portal and compared with the recorded hashes.
 Windows and Linux AAPT2 artifacts and their POM were also checked against Google Maven.
+The Kotlin Android and Compose 2.3.0 plugin-marker POMs differ between Maven Central and the Gradle
+Plugin Portal. Both repository versions were downloaded and compared: their coordinates, POM
+packaging and single implementation dependency match, with no additional resolution directives.
+Each of these two exact POM artifacts pins both reviewed hashes using `also-trust`; other artifacts
+retain one checksum. This supports caches populated from either configured repository without
+trusting an entire group, repository or artifact pattern.
 These comparisons establish agreement with the repositories at baseline review time; they are
 not a signature-based audit of every publisher or a vulnerability assessment.
 

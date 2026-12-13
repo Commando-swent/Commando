@@ -198,7 +198,11 @@ private fun ColumnScope.PaymentForm(
       PaymentCard {
         state.order.items.forEach { item ->
           AmountRow(
-              stringResource(R.string.payment_item_row, item.quantity, item.name),
+              stringResource(
+                  R.string.payment_item_row,
+                  item.quantity,
+                  orderProductLabel(item.name, item.sizeText),
+              ),
               money(item.unitPriceCents.toLong() * item.quantity),
           )
         }

@@ -69,7 +69,8 @@ class PersistentOrderJourneyTest {
                   as RepositoryResult.Success)
               .data
       assertNotEquals(uid, trip.ownerId)
-      val milk = Product("milk", "migros", "Milk", 220)
+      val milk = Product("milk", "migros", "Milk", 220, sizeText = "1 l")
+      val packageSize = requireNotNull(milk.sizeText)
       val products =
           object : ProductRepository {
             override suspend fun getProducts(storeId: String, limit: Int) =
@@ -142,9 +143,11 @@ class PersistentOrderJourneyTest {
       compose.waitUntil(ORDER_JOURNEY_WAIT_MILLIS) {
         compose.onAllNodesWithTag(CatalogueTestTags.add(milk.id)).fetchSemanticsNodes().isNotEmpty()
       }
+      compose.onNodeWithText(packageSize, substring = true).assertIsDisplayed()
       compose.onNodeWithTag(CatalogueTestTags.add(milk.id)).performClick()
       compose.onNodeWithTag(CatalogueTestTags.CONTINUE).performClick()
       awaitText(instrumentation.targetContext.getString(R.string.order_review))
+      compose.onNodeWithText(packageSize, substring = true).performScrollTo().assertIsDisplayed()
       compose.onNodeWithTag(ReviewOrderTags.SUBMIT).performClick()
       awaitText(instrumentation.targetContext.getString(R.string.order_sent))
       compose
@@ -163,8 +166,14 @@ class PersistentOrderJourneyTest {
       }
       compose.onNodeWithTag(MyOrdersTestTags.ORDER_CARD_PREFIX + saved.id).performClick()
       awaitText(instrumentation.targetContext.getString(R.string.order_details_title))
-      awaitText(milk.name, substring = true)
-      compose.onNodeWithText(milk.name, substring = true).assertExists()
+      awaitText(packageSize, substring = true)
+      compose.onNodeWithText(packageSize, substring = true).performScrollTo().assertIsDisplayed()
+      assertEquals(packageSize, saved.items.single().sizeText)
+      assertEquals(
+          RepositoryResult.Success(saved),
+          OrderRepositoryFirestore({ owner.auth.currentUser?.uid }, owner.firestore)
+              .getOrderById(saved.id),
+      )
       instrumentation.uiAutomation.takeScreenshot()?.let { bitmap ->
         File(instrumentation.targetContext.cacheDir, "persistent-order.png").outputStream().use {
           bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)

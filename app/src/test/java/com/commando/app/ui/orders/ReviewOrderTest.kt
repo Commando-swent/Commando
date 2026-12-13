@@ -35,8 +35,12 @@ class ReviewOrderTest {
   private val time = Instant.parse("2030-01-01T12:00:00Z")
   private val trip = Trip("trip-1", "owner", store, time, spot, TripStatus.PUBLISHED, time, time)
 
-  private fun show(repository: OrderRepository = fake, displayedTrip: Trip = trip) {
-    shared.addItem(OrderItem("milk", "Milk", 220, 2))
+  private fun show(
+      repository: OrderRepository = fake,
+      displayedTrip: Trip = trip,
+      item: OrderItem = OrderItem("milk", "Milk", 220, 2),
+  ) {
+    shared.addItem(item)
     shared.updateCommission(150)
     vm = ReviewOrderViewModel(repository, shared, intents = OrderIntents(SavedStateHandle(), null))
     compose.setContent {
@@ -56,6 +60,22 @@ class ReviewOrderTest {
         )
       }
     }
+  }
+
+  @Test
+  @Config(qualifiers = "fr-rCH-w412dp-h917dp-mdpi")
+  fun frenchReviewDisplaysTheStoredPackageSize() {
+    val milk = OrderItem("milk", "Lait", 220, 2, sizeText = "1,5 l")
+    show(item = milk)
+
+    val resources = org.robolectric.RuntimeEnvironment.getApplication().resources
+    val label =
+        resources.getString(
+            com.commando.app.R.string.order_product_with_size,
+            milk.name,
+            milk.sizeText,
+        )
+    compose.onNodeWithText(label).performScrollTo().assertIsDisplayed()
   }
 
   private fun captureOwnTripError(locale: String) {

@@ -98,4 +98,6 @@
     <string name="earnings_notification_body">Your earnings for this order were sent to your Stripe account.</string>
     <string name="earnings_activity">Order activity</string>
     <string name="earnings_total_pending">Pending transfers: %1$s</string>
+    <string name="trip_map_zoom_in">Zoom in</string>
+    <string name="trip_map_zoom_out">Zoom out</string>
 </resources>

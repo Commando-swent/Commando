@@ -688,4 +688,6 @@
     <string name="earnings_notification_body">Les gains de cette commande ont été envoyés sur ton compte Stripe.</string>
     <string name="earnings_activity">Historique des commandes</string>
     <string name="earnings_total_pending">Versements en attente : %1$s</string>
+    <string name="trip_map_zoom_in">Zoom avant</string>
+    <string name="trip_map_zoom_out">Zoom arrière</string>
 </resources>

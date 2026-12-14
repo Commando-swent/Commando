@@ -182,7 +182,7 @@ class OrderChatViewModel(
           return
         }
         val context = mutableState.value.context ?: return
-        val confirmed = result.data.copy(messages = result.data.messages.toList())
+        val confirmed = result.data.copy(messages = result.data.messages.toMutableList())
         val confirmedAt = clock.instant()
         if (!cache.put(cacheKey, Conversation(context, confirmed), confirmedAt)) {
           endSession()

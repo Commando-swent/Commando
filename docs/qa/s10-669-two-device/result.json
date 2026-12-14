@@ -1,0 +1,29 @@
+{
+  "date": "2026-12-14",
+  "order_id": "f0974103-7538-4a03-b15c-6bbb594d671b",
+  "ui_driver": "Agent operated native UI with adb input; no instrumentation/stub repository",
+  "owner_route": "Incoming orders remained open and resumed for both remote writes; no owner input, refresh, navigation or restart after empty-state capture",
+  "submission": {
+    "requester": "emulator-5558",
+    "via": "Catalogue -> Review -> Place order",
+    "owner_status": "PENDING",
+    "owner_row_count": 1,
+    "firestore_document_count": 1,
+    "timestamp": "2026-12-14T13:47:31.368501Z"
+  },
+  "cancellation": {
+    "requester": "emulator-5558",
+    "via": "Order Details -> Cancel order -> confirm",
+    "owner_status": "CANCELLED",
+    "owner_row_count": 1,
+    "firestore_document_count": 1,
+    "same_order_id": true,
+    "timestamp": "2026-12-14T13:48:38.467983Z"
+  },
+  "limits": [
+    "Two independent Android emulators, not physical handsets",
+    "Local APK variant built from exact application head52ab58ac",
+    "Firebase demo Auth/Firestore with checked-in production rules; no deployed Firebase or production account used",
+    "No claim of release-signing/Google OAuth validation"
+  ]
+}

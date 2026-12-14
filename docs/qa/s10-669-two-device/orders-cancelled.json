@@ -1,0 +1,50 @@
+{
+  "documents": [
+    {
+      "name": "projects/demo-commando/databases/(default)/documents/orders/f0974103-7538-4a03-b15c-6bbb594d671b",
+      "fields": {
+        "requesterId": {
+          "stringValue": "lWiX4O2Rk5y2mMAREdPLbYAZk8gd"
+        },
+        "tripId": {
+          "stringValue": "qa669-two-device"
+        },
+        "items": {
+          "arrayValue": {
+            "values": [
+              {
+                "mapValue": {
+                  "fields": {
+                    "quantity": {
+                      "integerValue": "1"
+                    },
+                    "productId": {
+                      "stringValue": "migros:qa669-milk"
+                    },
+                    "unitPriceCents": {
+                      "integerValue": "200"
+                    },
+                    "name": {
+                      "stringValue": "QA Milk"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "commissionCents": {
+          "integerValue": "0"
+        },
+        "createdAt": {
+          "timestampValue": "2026-12-14T13:47:31.295Z"
+        },
+        "status": {
+          "stringValue": "CANCELLED"
+        }
+      },
+      "createTime": "2026-12-14T13:47:31.368501Z",
+      "updateTime": "2026-12-14T13:48:38.467983Z"
+    }
+  ]
+}

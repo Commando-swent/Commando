@@ -1,6 +1,6 @@
 <resources>
     <string name="auth_brand">Command’o</string>
-    <string name="auth_back">←  Back</string>
+    <string name="auth_back">Back</string>
     <string name="auth_login_title">Welcome back.</string>
     <string name="auth_signup_title">Join your campus.</string>
     <string name="auth_login_subtitle">Your next grocery run starts here.</string>
@@ -10,14 +10,18 @@
     <string name="auth_full_name">Full name</string>
     <string name="auth_full_name_hint">Your full name</string>
     <string name="auth_email">Email</string>
-    <string name="auth_email_hint">Your university email</string>
+    <string name="auth_email_hint">Your EPFL email</string>
     <string name="auth_password">Password</string>
     <string name="auth_password_hint">Enter your password</string>
     <string name="auth_confirmation">Confirm password</string>
     <string name="auth_confirmation_hint">Enter your password again</string>
-    <string name="auth_create">Create account  →</string>
-    <string name="auth_login_action">Log in  →</string>
+    <string name="auth_create">Create account</string>
+    <string name="auth_login_action">Log in</string>
     <string name="auth_loading">Signing in…</string>
+    <string name="auth_creating">Creating account…</string>
+    <!-- Decorative arrows drawn beside button labels and hidden from TalkBack. -->
+    <string name="auth_arrow_back" translatable="false">←</string>
+    <string name="auth_arrow_forward" translatable="false">→</string>
     <string name="auth_or">or continue with</string>
     <string name="auth_google">Continue with Google</string>
     <string name="auth_signup_footer">New to Command’o? Create an account.</string>
@@ -37,9 +41,9 @@
     <string name="auth_forgot_password">Forgot password?</string>
     <string name="auth_reset_title">Forgot your password?</string>
     <string name="auth_reset_subtitle">No worries. We’ll send you a reset link.</string>
-    <string name="auth_reset_send">Send reset link  →</string>
+    <string name="auth_reset_send">Send reset link</string>
     <string name="auth_reset_sending">Sending…</string>
-    <string name="auth_reset_retry">Try again  →</string>
+    <string name="auth_reset_retry">Try again</string>
     <string name="auth_reset_help">Use the email linked to your account.</string>
     <string name="auth_reset_sent_title">Check your inbox.</string>
     <string name="auth_reset_sent_subtitle">If an account exists for %1$s, we’ve sent it a reset link.</string>

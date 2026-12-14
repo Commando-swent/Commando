@@ -327,6 +327,10 @@ class CommandoPositionListenerTest {
     runCurrent()
     assertNull(seen.last())
     assertTrue(observation.isActive)
+    consentSnapshots.captured.onEvent(consentSnapshot(), null)
+    runCurrent()
+    verify(exactly = 1) { registration.remove() }
+    assertNull(seen.last())
     // A new server revision must restart the revoked coordinate listener even when opt-out
     // coalesces.
     consentSnapshots.captured.onEvent(consentSnapshot(revision = now.plusSeconds(1)), null)

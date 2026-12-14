@@ -922,7 +922,7 @@ class CommandoAppTest {
       compose.onNodeWithText(secondTrip.store.name).assertDoesNotExist()
     }
     assertFiltered()
-    compose.onNodeWithTag(NavigationTestTags.OPEN_MAP).performScrollTo().performClick()
+    compose.onNodeWithTag(NavigationTestTags.OPEN_MAP).assertIsDisplayed().performClick()
     compose
         .onNodeWithTag(TripMapTestTags.CLEAR_FILTER)
         .assert(hasText("CE building", substring = true))
@@ -1001,11 +1001,6 @@ class CommandoAppTest {
       compose.onTripCard(coop.id).assertDoesNotExist()
     }
     assertMigrosOnly()
-    // The expanded filter panel can scroll the list's first item (the map button) out of
-    // composition, so scroll the list itself back to it.
-    compose
-        .onNode(hasScrollToNodeAction())
-        .performScrollToNode(hasTestTag(NavigationTestTags.OPEN_MAP))
     compose.onNodeWithTag(NavigationTestTags.OPEN_MAP).performClick()
     compose.onNodeWithTag(LiveMapTags.SUMMARY).assertIsDisplayed()
     compose.onNodeWithTag(MapTestTags.MARKER_PREFIX + coop.id).assertDoesNotExist()
@@ -1027,7 +1022,7 @@ class CommandoAppTest {
   fun mapKeepsSharedChromeAndSwitchesToCommandoTrips() {
     show(FakeAuthRepository(alice), twoTrips(alice.uid))
     click(HomeTestTags.TRIP_ACTION)
-    compose.onNodeWithTag(NavigationTestTags.OPEN_MAP).performScrollTo().performClick()
+    compose.onNodeWithTag(NavigationTestTags.OPEN_MAP).assertIsDisplayed().performClick()
     compose.onNodeWithTag(AppTestTags.TOP_BAR).assertIsDisplayed()
     compose.onNodeWithTag(AppTestTags.BOTTOM_BAR).assertIsDisplayed()
     click(AppTestTags.COMMANDO_MODE)
@@ -1042,7 +1037,7 @@ class CommandoAppTest {
   fun privateMapKeepsTripDetailsInTheListAndRefreshesOnReturn() {
     show(FakeAuthRepository(alice), twoTrips(alice.uid))
     click(HomeTestTags.TRIP_ACTION)
-    compose.onNodeWithTag(NavigationTestTags.OPEN_MAP).performScrollTo().performClick()
+    compose.onNodeWithTag(NavigationTestTags.OPEN_MAP).assertIsDisplayed().performClick()
     compose.onNodeWithTag(LiveMapTags.SUMMARY).assertIsDisplayed()
     compose.onNodeWithTag(LiveMapTags.TRIP + secondTrip.id).assertDoesNotExist()
     compose.onNodeWithTag(TripMapTestTags.REFRESH).assertIsEnabled()

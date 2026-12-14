@@ -133,6 +133,7 @@ class AndroidDeviceLocationProviderTest {
     val fixes = mutableListOf<DeviceLocationResult>()
     val subscription = launch { provider.locationUpdates().collect { fixes.add(it) } }
     runCurrent()
+    listener.captured.onLocationChanged(Location(LocationManager.NETWORK_PROVIDER))
     listener.captured.onLocationChanged(
         Location(LocationManager.NETWORK_PROVIDER).apply {
           latitude = 46.52

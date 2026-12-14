@@ -163,7 +163,8 @@ class PositionSharingViewModel(
         val updates = provider.locationUpdates().conflate().produceIn(this)
         var lastCaptureMillis: Long? = null
         var update: DeviceLocationResult? = null
-        while (isActive) {
+        while (true) {
+          currentCoroutineContext().ensureActive()
           val result = trips.getMyTrips()
           if (result == RepositoryResult.Error(TripError.NetworkError)) {
             pinnedTripId = pinnedTripId ?: lastTripId
@@ -247,30 +248,9 @@ class PositionSharingViewModel(
       lastCaptureMillis: Long?,
       fromUpdate: Boolean,
   ): Long? {
-    if (result == DeviceLocationResult.PermissionDenied)
-        throw SharingFailure(SharingFailureReason.PERMISSION)
-    if (result == DeviceLocationResult.ServicesDisabled || result == DeviceLocationResult.Failure)
-        throw SharingFailure(SharingFailureReason.LOCATION)
-    val fix = (result as? DeviceLocationResult.Available)?.location
     val now = elapsedMillis()
-    if (
-        fix == null ||
-            !fix.isUsable(now) ||
-            now - fix.elapsedRealtimeMillis >= DeviceLocation.MAX_AGE_MILLIS
-    ) {
-      // A quiet provider can recover on its next fix. A position from a different trip must go.
-      if (dirty && sharedTripId != null && trip.id != sharedTripId)
-          throw SharingFailure(SharingFailureReason.LOCATION)
-      mutableState.value = PositionSharingState.WaitingForLocation
-      return null
-    }
-    if (
-        lastCaptureMillis != null &&
-            (fix.elapsedRealtimeMillis < lastCaptureMillis ||
-                (fromUpdate &&
-                    fix.elapsedRealtimeMillis == lastCaptureMillis &&
-                    trip.id == sharedTripId))
-    )
+    val fix = usableFix(result, now) ?: return waitForLocation(trip.id)
+    if (isOldOrRepeatedFix(fix.elapsedRealtimeMillis, lastCaptureMillis, fromUpdate, trip.id))
         return null
     currentCoroutineContext().ensureActive()
     if (session.hasEnded()) throw CancellationException("Sharing session ended")
@@ -300,6 +280,39 @@ class PositionSharingViewModel(
     currentCoroutineContext().ensureActive()
     mutableState.value = PositionSharingState.Live
     return fix.elapsedRealtimeMillis
+  }
+
+  private fun usableFix(result: DeviceLocationResult?, now: Long): DeviceLocation? =
+      when (result) {
+        DeviceLocationResult.PermissionDenied ->
+            throw SharingFailure(SharingFailureReason.PERMISSION)
+        DeviceLocationResult.ServicesDisabled,
+        DeviceLocationResult.Failure -> throw SharingFailure(SharingFailureReason.LOCATION)
+        is DeviceLocationResult.Available ->
+            result.location.takeIf {
+              it.isUsable(now) && now - it.elapsedRealtimeMillis < DeviceLocation.MAX_AGE_MILLIS
+            }
+        else -> null
+      }
+
+  private fun waitForLocation(tripId: String): Nothing? {
+    // A quiet provider can recover on the next fix. A position from a different trip must go.
+    val shared = sharedTripId
+    if (dirty && shared != null && tripId != shared)
+        throw SharingFailure(SharingFailureReason.LOCATION)
+    mutableState.value = PositionSharingState.WaitingForLocation
+    return null
+  }
+
+  private fun isOldOrRepeatedFix(
+      captureMillis: Long,
+      lastCaptureMillis: Long?,
+      fromUpdate: Boolean,
+      tripId: String,
+  ): Boolean {
+    if (lastCaptureMillis == null) return false
+    if (captureMillis < lastCaptureMillis) return true
+    return fromUpdate && captureMillis == lastCaptureMillis && tripId == sharedTripId
   }
 
   private suspend fun cleanup(): Boolean {

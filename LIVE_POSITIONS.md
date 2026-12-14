@@ -52,8 +52,10 @@ shutdown; rotation retains consent. Normal sign-out awaits cleanup and failed de
 retryable. Returning from background requires a new explicit opt-in.
 
 The publisher checks owned trips each cycle and prioritizes IN_PROGRESS over future PUBLISHED.
-It waits 10 seconds between acquisition/publication cycles; network and acquisition time add to
-the interval. A network failure (trip fetch or position write) skips that cycle and the next one
+Foreground Android location callbacks trigger publication as soon as a fresh fix is available.
+The Android subscription requests updates at one-second intervals, subject to platform delivery.
+A 10-second fallback still checks eligibility and requests a fix when the source is quiet.
+A network failure (trip fetch or position write) skips that cycle and the next one
 retries; any other fetch failure stops sharing until explicit retry, rather than treating cached
 or unknown eligibility as authorization. Rules independently reject ineligible publication.
 
@@ -91,7 +93,8 @@ Discovery uses **separate consent on every publication**: `publishForDiscovery` 
 the existing single position and `commandoPositions/{uid}/discovery/consent` atomically.
 The latter contains `enabled`/`tripId` and a server `updatedAt` revision, readable by
 authenticated users. Each publication advances that revision so rapid opt-out/opt-in
-can restart a permission-revoked listener even if intermediate snapshots coalesce. Coordinate
+can restart a permission-revoked listener even if intermediate snapshots coalesce. A healthy
+listener stays attached across renewals for the same trip. Coordinate
 reads require enabled consent for the exact shared trip, still PUBLISHED and future.
 Ordinary `publish` atomically disables discovery; stopping deletes both documents.
 Rules require both position and consent to carry the same owned trip and the current

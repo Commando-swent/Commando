@@ -124,6 +124,37 @@ class PositionSharingViewModelTest {
   }
 
   @Test
+  fun foregroundUpdatesPublishBeforeTheFallbackAndStopCancelsTheSubscription() = modelTest {
+    val updates = MutableSharedFlow<DeviceLocationResult>()
+    val source =
+        object : DeviceLocationProvider {
+          override suspend fun currentLocation() = result
+
+          override fun locationUpdates() = updates
+        }
+    val model = model(source)
+    model.start(true)
+    runCurrent()
+    val next = DeviceLocationResult.Available(DeviceLocation(46.523, 6.567, 12f, 1400L))
+    updates.emit(next)
+    runCurrent()
+    assertEquals(0L, testScheduler.currentTime)
+    assertEquals(
+        listOf(now.minusMillis(500), now.minusMillis(100)),
+        positions.writes.map { it.capturedAt },
+    )
+
+    updates.emit(result)
+    runCurrent()
+    updates.emit(next)
+    runCurrent()
+    assertEquals(2, positions.writes.size)
+    assertTrue(model.stop().await())
+    assertEquals(0, updates.subscriptionCount.value)
+    assertNull(positions.current)
+  }
+
+  @Test
   fun lifecycleStopRequestDeletesTheActivePosition() = modelTest {
     val model = model()
     model.start(true)
@@ -295,8 +326,42 @@ class PositionSharingViewModelTest {
     val model = model()
     model.start(true)
     runCurrent()
-    assertEquals(PositionSharingState.Failed(SharingFailureReason.LOCATION), model.uiState.value)
+    assertEquals(PositionSharingState.WaitingForLocation, model.uiState.value)
     assertTrue(positions.writes.isEmpty())
+  }
+
+  @Test
+  fun disabledOrFailedProviderStopsWithALocationError() = modelTest {
+    for (failure in listOf(DeviceLocationResult.ServicesDisabled, DeviceLocationResult.Failure)) {
+      result = failure
+      val vm = model()
+      vm.start(true)
+      runCurrent()
+      assertEquals(PositionSharingState.Failed(SharingFailureReason.LOCATION), vm.uiState.value)
+      assertNull(positions.current)
+    }
+  }
+
+  @Test
+  fun switchingTripsWithoutAUsableFixClearsThePreviousPublication() = modelTest {
+    val updates = MutableSharedFlow<DeviceLocationResult>()
+    val source =
+        object : DeviceLocationProvider {
+          override suspend fun currentLocation() = result
+
+          override fun locationUpdates() = updates
+        }
+    val vm = model(source)
+    vm.start(true)
+    runCurrent()
+    assertEquals("trip", positions.tripId)
+
+    owned.value = RepositoryResult.Success(listOf(trip.copy(id = "next-trip")))
+    updates.emit(DeviceLocationResult.Unavailable)
+    runCurrent()
+
+    assertEquals(PositionSharingState.Failed(SharingFailureReason.LOCATION), vm.uiState.value)
+    assertNull(positions.current)
   }
 
   @Test
@@ -306,8 +371,47 @@ class PositionSharingViewModelTest {
     runCurrent()
     advanceTimeBy(MapLocationViewModel.REQUEST_TIMEOUT_MILLIS)
     runCurrent()
-    assertEquals(PositionSharingState.Failed(SharingFailureReason.LOCATION), model.uiState.value)
+    assertEquals(PositionSharingState.WaitingForLocation, model.uiState.value)
     assertTrue(positions.writes.isEmpty())
+  }
+
+  @Test
+  fun aMissingFirstFixDoesNotCancelSharingAndTheNextLocationPublishes() = modelTest {
+    val updates = MutableSharedFlow<DeviceLocationResult>()
+    val source =
+        object : DeviceLocationProvider {
+          override suspend fun currentLocation() = DeviceLocationResult.Unavailable
+
+          override fun locationUpdates() = updates
+        }
+    val model = model(source)
+    model.start(true)
+    runCurrent()
+    assertEquals(PositionSharingState.WaitingForLocation, model.uiState.value)
+    assertTrue(positions.writes.isEmpty())
+    updates.emit(result)
+    runCurrent()
+    assertEquals(PositionSharingState.Live, model.uiState.value)
+    assertEquals(1, positions.writes.size)
+  }
+
+  @Test
+  fun aStreamingFixPublishesWhileTheFirstRequestIsStillPending() = modelTest {
+    val updates = MutableSharedFlow<DeviceLocationResult>()
+    val source =
+        object : DeviceLocationProvider {
+          override suspend fun currentLocation(): DeviceLocationResult = awaitCancellation()
+
+          override fun locationUpdates() = updates
+        }
+    val model = model(source)
+    model.start(true)
+    runCurrent()
+    updates.emit(result)
+    runCurrent()
+    assertEquals(0L, testScheduler.currentTime)
+    assertEquals(PositionSharingState.Live, model.uiState.value)
+    assertEquals(1, positions.writes.size)
   }
 
   @Test

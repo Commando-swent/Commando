@@ -107,6 +107,41 @@ class LiveMapScreenTest {
   }
 
   @Test
+  fun trackingShowsLastKnownFixAndKeepsOrdersWithIncompleteTripDataReachable() {
+    val pickupOnly = order("pickup-only").copy(items = emptyList())
+    val itemOnly = order("item-only").copy(tripId = "missing")
+    val detailsOnly = pickupOnly.copy(id = "details-only", tripId = "missing")
+    state =
+        LiveMapState.Content(
+            LiveMapMode.TRACKING,
+            listOf(
+                LiveCommando(
+                    "alice",
+                    listOf(trip),
+                    listOf(pickupOnly, itemOnly, detailsOnly),
+                    fix.copy(capturedAt = now.minusSeconds(45)),
+                )
+            ),
+        )
+    show()
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    compose
+        .onNodeWithTag(LiveMapTags.POSITION_STATUS + "alice")
+        .assertTextEquals(context.getString(R.string.position_status_last_known))
+    compose
+        .onNodeWithTag(LiveMapTags.ORDER + pickupOnly.id)
+        .assertTextContains(trip.store.name, substring = true)
+    compose
+        .onNodeWithTag(LiveMapTags.ORDER + itemOnly.id)
+        .assertTextContains("Milk", substring = true)
+    compose.onNodeWithTag(LiveMapTags.ORDER + detailsOnly.id).performScrollTo().performClick()
+    compose.runOnIdle { assertEquals(detailsOnly.id, selected) }
+
+    compose.runOnIdle { state = LiveMapState.Content(LiveMapMode.TRACKING, emptyList()) }
+    compose.onNodeWithText(context.getString(R.string.live_map_tracking_empty)).assertExists()
+  }
+
+  @Test
   fun markersSelectACommandoWhileEveryOrderSurvivesMissingAndOffMapFixes() {
     val first = LiveCommando("alice", listOf(trip), listOf(order("one % 雪"), order("two?#")), fix)
     val second =

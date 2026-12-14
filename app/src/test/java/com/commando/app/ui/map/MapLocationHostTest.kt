@@ -123,6 +123,31 @@ class MapLocationHostTest {
   }
 
   @Test
+  fun resumeKeepsAnExistingFixAndDoesNotDuplicateAnInFlightPermissionRequest() {
+    show(showOnOpen = true)
+    compose.onNodeWithTag(HostTestTags.LOCATE).performClick()
+    compose.runOnIdle {
+      owner.registry.currentState = Lifecycle.State.STARTED
+      shadowOf(ApplicationProvider.getApplicationContext<Application>())
+          .grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION)
+      owner.registry.currentState = Lifecycle.State.RESUMED
+    }
+    compose.waitForIdle()
+    assertEquals(0, calls)
+    assertEquals(1, permissions.size)
+    compose.runOnIdle { registry.dispatchResult(pendingPermissionCode, true) }
+    compose.waitForIdle()
+    assertEquals(1, calls)
+
+    compose.runOnIdle {
+      owner.registry.currentState = Lifecycle.State.STARTED
+      owner.registry.currentState = Lifecycle.State.RESUMED
+    }
+    compose.waitForIdle()
+    assertEquals(1, calls)
+  }
+
+  @Test
   fun entryDoesNotAskPermissionAndDenialDoesNotReadProvider() {
     show()
     assertEquals(0, calls)

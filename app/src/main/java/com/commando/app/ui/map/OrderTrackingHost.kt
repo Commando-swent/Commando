@@ -6,17 +6,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 
-/** Starts only while resumed; leaving the map cancels observation and clears coordinates. */
-@Composable
-internal fun OrderTrackingHost(
-    model: OrderTrackingViewModel,
-    content: @Composable (OrderTrackingState, () -> Unit) -> Unit,
-) {
-  val state = rememberResumedOrderTracking(model)
-  val lifecycle = LocalLifecycleOwner.current.lifecycle
-  content(state) { if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) model.start() }
-}
-
+/** Observes the selected order while the screen is resumed and clears its fix when it pauses. */
 @Composable
 internal fun rememberResumedOrderTracking(model: OrderTrackingViewModel): OrderTrackingState {
   val lifecycle = LocalLifecycleOwner.current.lifecycle

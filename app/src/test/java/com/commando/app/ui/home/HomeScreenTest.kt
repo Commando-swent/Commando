@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -20,8 +21,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.commando.app.R
 import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.model.CommandoPosition
 import com.commando.app.model.Order
 import com.commando.app.model.OrderStatus
+import com.commando.app.model.TripLocations
 import com.commando.app.ui.navigation.AppMode
 import com.commando.app.ui.navigation.AppScaffold
 import com.commando.app.ui.navigation.AppTestTags
@@ -153,6 +156,42 @@ class HomeScreenTest {
       assertEquals(ready.id, opened)
       assertEquals(1, openedAll)
     }
+  }
+
+  @Test
+  fun previewShowsTheLastKnownCampusPosition() {
+    compose.setContent {
+      CommandoTheme {
+        HomeOrderMapPreview(
+            handoff = TripLocations.handoffPoints.first(),
+            position = CommandoPosition(46.523, 6.566, 20.0, Instant.now().minusSeconds(45)),
+            showArrow = true,
+        )
+      }
+    }
+
+    text(R.string.position_status_last_known).assertIsDisplayed()
+    compose
+        .onNodeWithContentDescription(compose.activity.getString(R.string.order_tracking_marker))
+        .assertIsDisplayed()
+  }
+
+  @Test
+  fun previewUsesHandoffWhenTheSharedPositionIsOutsideCampus() {
+    compose.setContent {
+      CommandoTheme {
+        HomeOrderMapPreview(
+            handoff = TripLocations.handoffPoints.first(),
+            position = CommandoPosition(45.0, 6.0, 20.0, Instant.now()),
+            showArrow = false,
+        )
+      }
+    }
+
+    text(R.string.home_trip_handoff).assertIsDisplayed()
+    compose
+        .onNodeWithContentDescription(compose.activity.getString(R.string.order_tracking_marker))
+        .assertDoesNotExist()
   }
 
   @Test

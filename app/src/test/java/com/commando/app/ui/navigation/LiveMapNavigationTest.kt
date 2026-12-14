@@ -4,6 +4,7 @@ package com.commando.app.ui.navigation
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.lifecycle.Lifecycle
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
 import com.commando.app.data.repository.*
 import com.commando.app.data.repository.common.RepositoryResult
@@ -131,6 +132,20 @@ class LiveMapNavigationTest {
     compose.onNodeWithTag(LiveMapTags.ORDER + all.last().id).assertDoesNotExist()
     back()
     compose.onNodeWithTag(HomeTestTags.TRACK_ORDER).assertExists()
+  }
+
+  @Test
+  fun requesterHomeStopsLocationObservationWhilePausedAndResumesIt() {
+    showApp()
+    compose.waitUntil(5_000) { coordinates.subscriptionCount.value == 1 }
+
+    compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+    compose.waitUntil(5_000) { coordinates.subscriptionCount.value == 0 }
+    compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+    compose.waitUntil(5_000) { coordinates.subscriptionCount.value == 1 }
+
+    compose.onNodeWithTag(AppTestTags.TRIPS_BUTTON).performClick()
+    compose.waitUntil(5_000) { coordinates.subscriptionCount.value == 0 }
   }
 
   @Test

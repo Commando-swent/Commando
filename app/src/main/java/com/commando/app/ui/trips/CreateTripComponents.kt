@@ -314,23 +314,25 @@ internal fun TripDatePickerDialog(
   }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Lets the user scroll to a time, starting from [initialTime] or noon. */
 @Composable
 internal fun TripTimePickerDialog(
     initialTime: LocalTime?,
     onDismiss: () -> Unit,
     onTimePicked: (LocalTime) -> Unit,
 ) {
-  val state =
-      rememberTimePickerState(
-          initialHour = initialTime?.hour ?: 12,
-          initialMinute = initialTime?.minute ?: 0,
-          is24Hour = DateFormat.is24HourFormat(LocalContext.current),
-      )
+  var time by rememberSaveable { mutableStateOf(initialTime ?: LocalTime.NOON) }
   AlertDialog(
       onDismissRequest = onDismiss,
-      text = { TimePicker(state = state) },
-      confirmButton = { OkButton { onTimePicked(LocalTime.of(state.hour, state.minute)) } },
+      text = {
+        TimeWheelPicker(
+            time = time,
+            is24Hour = DateFormat.is24HourFormat(LocalContext.current),
+            onTimeChange = { time = it },
+            modifier = Modifier.fillMaxWidth(),
+        )
+      },
+      confirmButton = { OkButton { onTimePicked(time) } },
       dismissButton = { CancelButton(onDismiss) },
   )
 }

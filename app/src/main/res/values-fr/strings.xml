@@ -184,6 +184,9 @@
     <string name="create_trip_error_handoff_required">Choisissez le lieu de remise des courses.</string>
     <string name="create_trip_dialog_ok">OK</string>
     <string name="create_trip_dialog_cancel">Annuler</string>
+    <string name="create_trip_time_hour">Heure</string>
+    <string name="create_trip_time_minute">Minute</string>
+    <string name="create_trip_time_period">Matin ou après-midi</string>
     <string name="create_trip_publish">Publier le trajet</string>
     <string name="create_trip_publishing">Publication…</string>
     <string name="create_trip_retry">Réessayer</string>

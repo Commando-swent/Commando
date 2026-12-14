@@ -28,6 +28,9 @@
 
     <string name="create_trip_dialog_ok">OK</string>
     <string name="create_trip_dialog_cancel">Cancel</string>
+    <string name="create_trip_time_hour">Hour</string>
+    <string name="create_trip_time_minute">Minute</string>
+    <string name="create_trip_time_period">AM or PM</string>
     <string name="create_trip_publish">Publish trip</string>
     <string name="create_trip_publishing">Publishing…</string>
     <string name="create_trip_retry">Try again</string>

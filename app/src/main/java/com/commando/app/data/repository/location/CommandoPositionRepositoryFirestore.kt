@@ -21,17 +21,23 @@ import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.MetadataChanges
 import java.time.Clock
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.tasks.await
 
 /** Server-confirmed positions. Firestore rules independently validate every eligibility witness. */
@@ -94,25 +100,44 @@ class CommandoPositionRepositoryFirestore(
   override fun observeDiscovery(ownerId: String, tripId: String): Flow<CommandoPosition?> = flow {
     val uid = user()
     require(ownerId.isDocumentId() && tripId.isDocumentId())
-    emitAll(
-        documents(consent(ownerId), uid)
-            .flatMapLatest { metadata ->
-              if (metadata?.get("enabled") == true && metadata.get("tripId") == tripId)
-                  documents(positions.document(ownerId), uid)
-                      .map { it?.toCommandoPosition() }
-                      .catch { error ->
-                        if (
-                            error is FirebaseFirestoreException &&
-                                error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
-                        ) {
-                          emit(null)
-                        } else throw error
-                      }
-              else flowOf(null)
-            }
-            .freshPositions(clock)
-    )
+    coroutineScope {
+      val consents =
+          documents(consent(ownerId), uid).shareIn(this, SharingStarted.Eagerly, replay = 1)
+      emitAll(
+          consents
+              .map { it.allowsDiscovery(tripId) }
+              .distinctUntilChanged()
+              .flatMapLatest { allowed ->
+                if (allowed) readDiscoverablePosition(ownerId, tripId, uid, consents)
+                else flowOf(null)
+              }
+              .freshPositions(clock)
+      )
+    }
   }
+
+  /** Reads through ordinary renewals and uses a new consent revision to retry a denied listener. */
+  private fun readDiscoverablePosition(
+      ownerId: String,
+      tripId: String,
+      uid: String,
+      consents: SharedFlow<DocumentSnapshot?>,
+  ): Flow<CommandoPosition?> = flow {
+    while (currentCoroutineContext().isActive) {
+      val revision = consents.first { it.allowsDiscovery(tripId) }?.get("updatedAt")
+      try {
+        emitAll(documents(positions.document(ownerId), uid).map { it?.toCommandoPosition() })
+        return@flow
+      } catch (error: FirebaseFirestoreException) {
+        if (error.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) throw error
+        emit(null)
+        consents.first { it.allowsDiscovery(tripId) && it?.get("updatedAt") != revision }
+      }
+    }
+  }
+
+  private fun DocumentSnapshot?.allowsDiscovery(tripId: String): Boolean =
+      this?.get("enabled") == true && get("tripId") == tripId
 
   override suspend fun stopSharing() {
     val uid = user()

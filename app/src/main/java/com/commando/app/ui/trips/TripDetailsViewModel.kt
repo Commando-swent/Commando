@@ -48,6 +48,7 @@ sealed class TripDetailsUiState {
 /**
  * Loads the supplied trip ID and displays repository results unchanged. The owner can also close or
  * complete the trip; the repository and the rules check ownership and the stored status again.
+ * Navigation may defer the first load to its resume callback with [loadImmediately].
  */
 class TripDetailsViewModel(
     private val repository: TripRepository,
@@ -57,6 +58,7 @@ class TripDetailsViewModel(
     sessionChanges: Flow<String?> = emptyFlow(),
     private val cache: SessionCache? = null,
     private val online: StateFlow<Boolean>? = null,
+    loadImmediately: Boolean = true,
 ) : ViewModel() {
   private val mutableState = MutableStateFlow<TripDetailsUiState>(TripDetailsUiState.Loading)
   val uiState: StateFlow<TripDetailsUiState> = mutableState.asStateFlow()
@@ -85,7 +87,7 @@ class TripDetailsViewModel(
         it.drop(1).collect { loadTrip() }
       }
     }
-    loadTrip()
+    if (loadImmediately) loadTrip()
   }
 
   /**

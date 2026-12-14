@@ -60,7 +60,7 @@ class OrderAccountNavigationTest {
         )
     val bobOrder = aliceOrder.copy(id = "bob-order", requesterId = bob.uid)
     val trips = FakeTripRepository("owner", now = { now }, initialTrips = listOf(trip))
-    var failNextBobRead = true
+    var bobServerUnavailable = true
     val connectivity = FakeConnectivityMonitor()
     val credentials =
         object : GoogleCredentialClient {
@@ -79,8 +79,7 @@ class OrderAccountNavigationTest {
               val stored = FakeOrderRepository(identity, listOf(aliceOrder, bobOrder))
               object : OrderRepository by stored {
                 override suspend fun getMyOrders(): OrderResult<List<Order>> =
-                    if (account == bob.uid && failNextBobRead) {
-                      failNextBobRead = false
+                    if (account == bob.uid && bobServerUnavailable) {
                       RepositoryResult.Error(OrderError.NetworkError)
                     } else stored.getMyOrders()
               }
@@ -101,6 +100,8 @@ class OrderAccountNavigationTest {
     }
     compose.onNodeWithTag(AppTestTags.ORDERS_BUTTON).performClick()
     compose.onNodeWithTag(MyOrdersTestTags.ORDER_CARD_PREFIX + aliceOrder.id).assertDoesNotExist()
+    compose.onNodeWithTag(MyOrdersTestTags.RETRY).assertExists()
+    compose.runOnIdle { bobServerUnavailable = false }
     compose.onNodeWithTag(MyOrdersTestTags.RETRY).performClick()
     compose.onNodeWithTag(MyOrdersTestTags.ORDER_CARD_PREFIX + bobOrder.id).assertExists()
     compose.onNodeWithTag(MyOrdersTestTags.ORDER_CARD_PREFIX + aliceOrder.id).assertDoesNotExist()

@@ -52,6 +52,18 @@ class TripDetailsViewModelTest {
   @get:Rule val mainDispatcherRule = MainDispatcherRule()
 
   @Test
+  fun navigationCanDeferTheInitialReadUntilResume() = runTest {
+    val vm = TripDetailsViewModel(repository, trip.id, loadImmediately = false)
+    advanceUntilIdle()
+    assertTrue(repository.requestedIds.isEmpty())
+    assertEquals(TripDetailsUiState.Loading, vm.uiState.value)
+    vm.retry()
+    advanceUntilIdle()
+    assertEquals(listOf(trip.id), repository.requestedIds)
+    assertEquals(trip, content(vm).trip)
+  }
+
+  @Test
   fun confirmedOwnerTransitionReplacesSavedTripAfterDisconnect() = runTest {
     val online = MutableStateFlow(true)
     val cache = SessionCache { "owner" }

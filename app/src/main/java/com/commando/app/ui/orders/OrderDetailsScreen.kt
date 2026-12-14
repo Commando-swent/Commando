@@ -198,7 +198,18 @@ fun OrderDetailsScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
       if (state is OrderDetailsUiState.Content && state.canTrack) {
-        OutlinedButton(onTrack, Modifier.fillMaxWidth().testTag(OrderDetailsTestTags.TRACK)) {
+        FilledTonalButton(
+            onClick = onTrack,
+            modifier = Modifier.fillMaxWidth().testTag(OrderDetailsTestTags.TRACK),
+            shape = RoundedCornerShape(14.dp),
+            colors =
+                ButtonDefaults.filledTonalButtonColors(
+                    containerColor = colors.primaryContainer,
+                    contentColor = colors.onPrimaryContainer,
+                ),
+        ) {
+          Icon(painterResource(R.drawable.ic_campus_map), null, Modifier.size(19.dp))
+          Spacer(Modifier.width(8.dp))
           Text(stringResource(R.string.order_tracking_title))
         }
       }

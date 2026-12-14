@@ -391,8 +391,7 @@ private fun AuthenticatedApp(
         if (
             mode != appUiState.mode &&
                 (currentScreen == CommandoScreens.AvailableTrips ||
-                    currentScreen == CommandoScreens.MyTrips ||
-                    currentScreen == CommandoScreens.TripMap)
+                    currentScreen == CommandoScreens.MyTrips)
         ) {
           navController.navigate(mode.tripsScreen().name) {
             popUpTo(CommandoScreens.Home.name)
@@ -410,6 +409,7 @@ private fun AuthenticatedApp(
       onBack = { navController.popBackStack() },
       snackbarHost = { ProfilePhotoSnackbarHost(photoSnackbarHost) },
       onTrips = { navController.openScreen(appUiState.mode.tripsScreen()) },
+      onMap = navController::openCampusMap,
       onOrders =
           if (appUiState.mode == AppMode.Requester) {
             { navController.openScreen(CommandoScreens.MyOrders) }
@@ -519,6 +519,7 @@ private fun AuthenticatedApp(
           positions = positions,
           locationFilter = locationFilter,
           userId = userId,
+          locationProvider = locationProvider,
       )
       composable(
           route = CommandoScreens.OrderChat.route,

@@ -16,11 +16,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -157,22 +160,64 @@ internal fun LocationPickerField(
     tag: String,
     errorTag: String,
     helperArgs: List<Any> = emptyList(),
+    compact: Boolean = false,
 ) {
   var expanded by rememberSaveable { mutableStateOf(false) }
   Box {
-    PickerField(
-        label = label,
-        icon = icon,
-        value = selected?.let { localizedPlaceName(it) },
-        placeholder = placeholder,
-        helper = helper,
-        error = error,
-        enabled = enabled,
-        onClick = { expanded = true },
-        tag = tag,
-        errorTag = errorTag,
-        helperArgs = helperArgs,
-    )
+    if (compact) {
+      val colors = MaterialTheme.colorScheme
+      val fieldLabel = stringResource(label)
+      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Surface(
+            onClick = { expanded = true },
+            modifier =
+                Modifier.fillMaxWidth().testTag(tag).semantics { contentDescription = fieldLabel },
+            enabled = enabled,
+            shape = FieldShape,
+            color = colors.surfaceContainer,
+            border = BorderStroke(1.dp, colors.outlineVariant),
+        ) {
+          Row(
+              Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Icon(painterResource(icon), null, Modifier.size(19.dp), tint = colors.primary)
+            Text(
+                selected?.let { localizedPlaceName(it) } ?: stringResource(placeholder),
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.labelLarge,
+            )
+            Icon(
+                painterResource(R.drawable.substitution_chevron),
+                null,
+                Modifier.size(17.dp).rotate(90f),
+                tint = colors.primary,
+            )
+          }
+        }
+        if (selected != null) {
+          Text(
+              stringResource(helper, *helperArgs.toTypedArray()),
+              style = MaterialTheme.typography.bodySmall,
+              color = colors.onSurfaceVariant,
+          )
+        }
+      }
+    } else
+        PickerField(
+            label = label,
+            icon = icon,
+            value = selected?.let { localizedPlaceName(it) },
+            placeholder = placeholder,
+            helper = helper,
+            error = error,
+            enabled = enabled,
+            onClick = { expanded = true },
+            tag = tag,
+            errorTag = errorTag,
+            helperArgs = helperArgs,
+        )
     DropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
       options.forEach { location ->
         DropdownMenuItem(

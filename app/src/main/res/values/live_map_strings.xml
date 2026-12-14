@@ -24,6 +24,4 @@
     <string name="live_map_handoff">Handoff · %1$s</string>
     <string name="live_map_departure">Departure · %1$s</string>
     <string name="live_map_handoff_trips">Trips at this handoff point</string>
-    <string name="live_map_all">Show all commandos</string>
-    <string name="live_map_order">Order %1$s</string>
 </resources>

@@ -21,6 +21,7 @@ import com.commando.app.model.Location
 import com.commando.app.model.StoreFilter
 import com.commando.app.model.TripSearchCriteria
 import com.commando.app.model.TripSort
+import com.commando.app.ui.navigation.NavigationTestTags
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -297,12 +298,43 @@ class AvailableTripsScreenTest {
   }
 
   @Test
+  fun floatingMapStaysInPlaceWhenScrollingAndLeavesTheLastTripClickable() {
+    var openedMap = 0
+    var openedTrip: String? = null
+    val trips = List(18) { index -> trip.copy(id = "trip-$index") }
+    compose.setContent {
+      MaterialTheme {
+        AvailableTripsScreen(
+            state = AvailableTripsUiState.Content(trips),
+            onRetry = {},
+            onTripSelected = { openedTrip = it },
+            onOpenMap = { openedMap++ },
+        )
+      }
+    }
+    val map = compose.onNodeWithTag(NavigationTestTags.OPEN_MAP).assertIsDisplayed()
+    val initialBounds = map.fetchSemanticsNode().boundsInRoot
+    val last = trips.last()
+    compose.onNode(hasScrollToIndexAction()).performScrollToIndex(trips.lastIndex + 1)
+    val lastCard = compose.onNodeWithTag(AvailableTripsScreenTestTags.tripCard(last.id))
+    lastCard.assertIsDisplayed()
+    assertEquals(initialBounds, map.fetchSemanticsNode().boundsInRoot)
+    assertTrue(lastCard.fetchSemanticsNode().boundsInRoot.bottom <= initialBounds.top)
+    lastCard.performClick()
+    map.performClick()
+    compose.runOnIdle {
+      assertEquals(last.id, openedTrip)
+      assertEquals(1, openedMap)
+    }
+  }
+
+  @Test
   fun locationFieldShowsPlaceholderAndPickingReportsExactPoint() {
     val picked = mutableListOf<Location>()
     showFilter(AvailableTripsUiState.Content(listOf(trip)), null, onSelect = { picked.add(it) })
     val helper = string(R.string.trips_location_helper, HANDOFF_RADIUS_METERS.toInt())
     compose.onNodeWithText(helper).assertDoesNotExist()
-    compose.onNodeWithText(string(R.string.trips_location_choose)).assertIsDisplayed()
+    compose.onNodeWithText(string(R.string.trips_location_choose)).assertDoesNotExist()
     compose
         .onNodeWithTag(AvailableTripsScreenTestTags.LOCATION_FIELD)
         .assert(hasText(string(R.string.trips_location_placeholder)))

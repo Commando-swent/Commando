@@ -20,6 +20,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -27,9 +29,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.commando.app.R
@@ -132,130 +136,139 @@ fun AvailableTripsScreen(
     presets: (@Composable () -> Unit)? = null,
     today: LocalDate = LocalDate.now(),
 ) {
-  // One scrolling container, so every state stays reachable on small screens with large fonts.
-  LazyColumn(
-      modifier.fillMaxSize().background(runsBackground),
-      contentPadding = PaddingValues(20.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
-  ) {
-    onOpenMap?.let {
+  var mapButtonHeight by remember { mutableIntStateOf(0) }
+  val mapClearance =
+      if (onOpenMap == null) 0.dp
+      else with(LocalDensity.current) { mapButtonHeight.toDp().coerceAtLeast(56.dp) + 20.dp }
+  Box(modifier.fillMaxSize().background(runsBackground)) {
+    LazyColumn(
+        Modifier.fillMaxSize().padding(bottom = mapClearance),
+        contentPadding = PaddingValues(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
       item {
-        TextButton(onClick = it, modifier = Modifier.testTag(NavigationTestTags.OPEN_MAP)) {
-          Text(stringResource(R.string.nav_map))
-        }
-      }
-    }
-    item {
-      Text(
-          stringResource(R.string.trips_title),
-          color = runsText,
-          style = MaterialTheme.typography.headlineSmall,
-      )
-    }
-    item {
-      Text(
-          stringResource(R.string.trips_subtitle),
-          color = runsMuted,
-          style = MaterialTheme.typography.bodySmall,
-      )
-    }
-    if (points.isNotEmpty()) {
-      item {
-        LocationPickerField(
-            label = R.string.trips_location_label,
-            icon = R.drawable.ic_trip_map_pin,
-            selected = selectedPoint,
-            options = points,
-            placeholder = R.string.trips_location_placeholder,
-            helper =
-                if (selectedPoint == null) R.string.trips_location_choose
-                else R.string.trips_location_helper,
-            helperArgs =
-                if (selectedPoint == null) emptyList() else listOf(HANDOFF_RADIUS_METERS.toInt()),
-            error = null,
-            enabled = true,
-            onSelected = onSelectPoint,
-            tag = AvailableTripsScreenTestTags.LOCATION_FIELD,
-            errorTag = "",
+        Text(
+            stringResource(R.string.trips_title),
+            modifier = Modifier.semantics { heading() },
+            color = runsText,
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
         )
       }
-      if (selectedPoint != null) {
+      if (points.isNotEmpty()) {
         item {
-          Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-            TextButton(
-                onClick = onClearPoint,
-                modifier = Modifier.testTag(AvailableTripsScreenTestTags.CLEAR_LOCATION),
-            ) {
-              Text(stringResource(R.string.trips_location_clear), color = runsAccent)
-            }
-          }
+          LocationPickerField(
+              label = R.string.trips_location_label,
+              icon = R.drawable.ic_trip_map_pin,
+              selected = selectedPoint,
+              options = points,
+              placeholder = R.string.trips_location_placeholder,
+              helper = R.string.trips_location_helper,
+              helperArgs =
+                  if (selectedPoint == null) emptyList() else listOf(HANDOFF_RADIUS_METERS.toInt()),
+              error = null,
+              enabled = true,
+              onSelected = onSelectPoint,
+              tag = AvailableTripsScreenTestTags.LOCATION_FIELD,
+              errorTag = "",
+              compact = true,
+          )
         }
-      }
-    }
-    criteria?.let {
-      item {
-        TripSearchControls(
-            criteria = it,
-            onCriteriaChange = onCriteriaChange,
-            onClear = onClearCriteria,
-            distanceAvailable = selectedPoint != null,
-            today = today,
-            labelColor = runsMuted,
-            presets = presets,
-        )
-      }
-    }
-    when (state) {
-      AvailableTripsUiState.Loading ->
+        if (selectedPoint != null) {
           item {
-            val loading = stringResource(R.string.trips_loading)
-            Column(
-                Modifier.testTag(AvailableTripsScreenTestTags.LOADING).semantics {
-                  contentDescription = loading
-                },
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-              repeat(4) {
-                Card(
-                    modifier = Modifier.fillMaxWidth().height(104.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = runsSurfaceContainer),
-                    border = BorderStroke(1.dp, runsOutlineVariant),
-                ) {}
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+              TextButton(
+                  onClick = onClearPoint,
+                  modifier = Modifier.testTag(AvailableTripsScreenTestTags.CLEAR_LOCATION),
+              ) {
+                Text(stringResource(R.string.trips_location_clear), color = runsAccent)
               }
             }
           }
-      is AvailableTripsUiState.Content ->
-          items(state.trips, key = Trip::id) { trip -> TripCard(trip) { onTripSelected(trip.id) } }
-      AvailableTripsUiState.Empty ->
-          item {
-            TripStatusCard(
-                stringResource(R.string.trips_empty),
-                Modifier.testTag(AvailableTripsScreenTestTags.EMPTY),
-            )
-          }
-      is AvailableTripsUiState.NoMatches ->
-          item {
-            TripStatusCard(
-                noMatchesMessage(state.location),
-                modifier = Modifier.testTag(AvailableTripsScreenTestTags.NO_MATCHES),
-            )
-          }
-      is AvailableTripsUiState.InvalidCriteria ->
-          item {
-            TripStatusCard(
-                criteriaProblemMessage(state.problem),
-                Modifier.testTag(AvailableTripsScreenTestTags.INVALID_CRITERIA),
-            )
-          }
-      is AvailableTripsUiState.Error ->
-          item {
-            TripStatusCard(
-                stringResource(R.string.trips_error),
-                Modifier.testTag(AvailableTripsScreenTestTags.ERROR),
-                onRetry = onRetry,
-            )
-          }
+        }
+      }
+      criteria?.let {
+        item {
+          TripSearchControls(
+              criteria = it,
+              onCriteriaChange = onCriteriaChange,
+              onClear = onClearCriteria,
+              distanceAvailable = selectedPoint != null,
+              today = today,
+              labelColor = runsMuted,
+              presets = presets,
+          )
+        }
+      }
+      when (state) {
+        AvailableTripsUiState.Loading ->
+            item {
+              val loading = stringResource(R.string.trips_loading)
+              Column(
+                  Modifier.testTag(AvailableTripsScreenTestTags.LOADING).semantics {
+                    contentDescription = loading
+                  },
+                  verticalArrangement = Arrangement.spacedBy(12.dp),
+              ) {
+                repeat(4) {
+                  Card(
+                      modifier = Modifier.fillMaxWidth().height(104.dp),
+                      shape = RoundedCornerShape(16.dp),
+                      colors = CardDefaults.cardColors(containerColor = runsSurfaceContainer),
+                      border = BorderStroke(1.dp, runsOutlineVariant),
+                  ) {}
+                }
+              }
+            }
+        is AvailableTripsUiState.Content ->
+            items(state.trips, key = Trip::id) { trip ->
+              TripCard(trip) { onTripSelected(trip.id) }
+            }
+        AvailableTripsUiState.Empty ->
+            item {
+              TripStatusCard(
+                  stringResource(R.string.trips_empty),
+                  Modifier.testTag(AvailableTripsScreenTestTags.EMPTY),
+              )
+            }
+        is AvailableTripsUiState.NoMatches ->
+            item {
+              TripStatusCard(
+                  noMatchesMessage(state.location),
+                  modifier = Modifier.testTag(AvailableTripsScreenTestTags.NO_MATCHES),
+              )
+            }
+        is AvailableTripsUiState.InvalidCriteria ->
+            item {
+              TripStatusCard(
+                  criteriaProblemMessage(state.problem),
+                  Modifier.testTag(AvailableTripsScreenTestTags.INVALID_CRITERIA),
+              )
+            }
+        is AvailableTripsUiState.Error ->
+            item {
+              TripStatusCard(
+                  stringResource(R.string.trips_error),
+                  Modifier.testTag(AvailableTripsScreenTestTags.ERROR),
+                  onRetry = onRetry,
+              )
+            }
+      }
+    }
+    if (onOpenMap != null) {
+      ExtendedFloatingActionButton(
+          onClick = onOpenMap,
+          icon = { Icon(painterResource(R.drawable.ic_campus_map), null, Modifier.size(20.dp)) },
+          text = { Text(stringResource(R.string.nav_map)) },
+          modifier =
+              Modifier.align(Alignment.BottomEnd)
+                  .padding(end = 20.dp, bottom = 20.dp)
+                  .onSizeChanged { mapButtonHeight = it.height }
+                  .testTag(NavigationTestTags.OPEN_MAP),
+          shape = CircleShape,
+          containerColor = MaterialTheme.colorScheme.primary,
+          contentColor = MaterialTheme.colorScheme.onPrimary,
+      )
     }
   }
 }

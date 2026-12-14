@@ -635,10 +635,26 @@ class OrderDetailsViewModel(
   private fun OrderDetailsUiState.Content.withPaymentRead(
       result: PaymentResult<Payment?>,
       retainSettlement: Boolean,
-  ): OrderDetailsUiState.Content =
-      if (retainSettlement && result is RepositoryResult.Error)
-          copy(paymentRefreshError = result.error)
-      else copy(payment = result, paymentRefreshError = null)
+  ): OrderDetailsUiState.Content {
+    if (retainSettlement && result is RepositoryResult.Error)
+        return copy(paymentRefreshError = result.error)
+    val confirmedSettlement =
+        usesProvider &&
+            (result as? RepositoryResult.Success)?.data?.let {
+              it.status == PaymentStatus.CONFIRMED &&
+                  it.settlement?.status == RefundStatus.CONFIRMED
+            } == true
+    val obsoleteHandoffRefund =
+        (mutation as? OrderMutationState.Failed)?.error.let {
+          it == OrderError.HandoffRefundPending || it == OrderError.HandoffRefundFailed
+        }
+    return copy(
+        payment = result,
+        paymentRefreshError = null,
+        mutation =
+            if (confirmedSettlement && obsoleteHandoffRefund) OrderMutationState.Idle else mutation,
+    )
+  }
 
   /** Stops the payment read if recovery fails or its session is no longer current. */
   private suspend fun recoverSettlement(repository: PaymentRepository): Boolean {

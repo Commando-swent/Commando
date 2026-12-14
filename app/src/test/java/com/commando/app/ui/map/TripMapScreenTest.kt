@@ -113,9 +113,7 @@ class TripMapScreenTest {
           before[it, before.height / 2] != after[it, after.height / 2]
         }
     )
-    surface.performTouchInput {
-      doubleClick(Offset(center.x, center.y - 60))
-    }
+    surface.performTouchInput { doubleClick(Offset(center.x, center.y - 60)) }
     zoomOut.performClick().assertIsEnabled()
   }
 

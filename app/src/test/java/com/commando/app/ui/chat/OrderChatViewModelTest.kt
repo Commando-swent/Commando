@@ -190,6 +190,7 @@ class OrderChatViewModelTest {
 
   @Test
   fun expiryWhileTheChatIsOpenShowsAsExpired() = runTest {
+    assertFalse(OrderChatUiState().expiredUnpaid)
     withModel { model ->
       assertFalse(model.uiState.value.expiredUnpaid)
       history.value =

@@ -163,6 +163,9 @@ class LiveMapNavigationTest {
       compose.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.center
     }
     assertTrue(positions.zipWithNext().all { (left, right) -> left.x < right.x })
+    compose.onNodeWithTag(TripMapTestTags.ZOOM_OUT).performClick().assertIsNotEnabled()
+    compose.onNodeWithTag(TripMapTestTags.ZOOM_IN).performClick()
+    compose.onNodeWithTag(TripMapTestTags.ZOOM_OUT).assertIsEnabled()
     compose.onNodeWithTag(TripMapTestTags.RELIEF).performClick().assertIsOn()
     compose.onNodeWithTag(TripMapTestTags.NEARBY_MODE).performClick().assertIsSelected()
   }

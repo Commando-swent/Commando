@@ -689,6 +689,7 @@ class CommandoAppTest {
     compose.runOnIdle { assertTrue(ratingIds.isEmpty()) }
     compose.onTripCard(secondTrip.id).performClick()
     assertTripDetails(secondTrip)
+    compose.runOnIdle { assertEquals(listOf(secondTrip.id), requestedIds) }
     compose.runOnIdle { assertEquals(listOf(secondTrip.ownerId), ratingIds) }
     compose.onNodeWithText(firstTrip.store.name).assertDoesNotExist()
     compose.onNodeWithText(firstTrip.handoffLocation.name).assertDoesNotExist()
@@ -703,14 +704,14 @@ class CommandoAppTest {
         .assertIsEnabled()
         .performClick()
     assertCatalogue()
+    compose.runOnIdle { assertEquals(List(2) { secondTrip.id }, requestedIds) }
     compose.runOnIdle { assertEquals(listOf(secondTrip.ownerId), ratingIds) }
     click(CatalogueTestTags.BACK)
     assertTripDetails(secondTrip)
     compose.runOnIdle { assertEquals(List(2) { secondTrip.ownerId }, ratingIds) }
     compose.onNodeWithText("Add items").assertDoesNotExist()
-    // Returning must preserve the Details ViewModel rather than loading another entry; the
-    // Catalogue loads the same trip once for its own header.
-    compose.runOnIdle { assertEquals(listOf(secondTrip.id, secondTrip.id), requestedIds) }
+    // The retained Details model refreshes on resume; Catalogue owns its separate header read.
+    compose.runOnIdle { assertEquals(List(3) { secondTrip.id }, requestedIds) }
     compose
         .onNodeWithText("Add items to this run")
         .performScrollTo()
@@ -720,8 +721,8 @@ class CommandoAppTest {
     pressBack()
     assertTripDetails(secondTrip)
     compose.onNodeWithText("Add items").assertDoesNotExist()
-    // Reopening the Catalogue creates a new entry, which loads the same trip once more.
-    compose.runOnIdle { assertEquals(List(3) { secondTrip.id }, requestedIds) }
+    // Reopening Catalogue reads its header once, then returning refreshes the same trip again.
+    compose.runOnIdle { assertEquals(List(5) { secondTrip.id }, requestedIds) }
     click(AppTestTags.BACK_BUTTON)
     assertAvailableTripsRestored()
 

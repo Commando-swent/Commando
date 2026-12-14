@@ -4,7 +4,10 @@ package com.commando.app.ui.map
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -173,6 +176,56 @@ class LiveMapScreenTest {
     compose.onNodeWithTag(LiveMapTags.TRIP + trip.id).assertIsDisplayed()
     compose.onNodeWithTag(LiveMapTags.TRIP + other.id).performScrollTo().performClick()
     compose.runOnIdle { assertEquals(other.id, selected) }
+  }
+
+  @Test
+  fun mainMapGlidesBetweenFixesAndClearsTheMarkerWhenSharingIsLost() {
+    val person = LiveCommando("alice", listOf(trip), position = fix)
+    state = LiveMapState.Content(LiveMapMode.DISCOVERY, listOf(person))
+    show()
+    val marker = compose.onNodeWithTag(LiveMapTags.MARKER + "alice")
+    fun markerX() = marker.fetchSemanticsNode().boundsInRoot.center.x
+    val pixels = marker.captureToImage().toPixelMap()
+    assertTrue(
+        (0 until pixels.height).any { y ->
+          (0 until pixels.width).any { x ->
+            pixels[x, y].toArgb() == com.commando.app.ui.theme.MapCommandoNeonGreen.toArgb()
+          }
+        }
+    )
+    val initialX = markerX()
+    compose.mainClock.autoAdvance = false
+    compose.runOnIdle {
+      state =
+          LiveMapState.Content(
+              LiveMapMode.DISCOVERY,
+              listOf(
+                  person.copy(
+                      position = fix.copy(longitude = 6.569),
+                  )
+              ),
+          )
+      Snapshot.sendApplyNotifications()
+    }
+    compose.mainClock.advanceTimeByFrame()
+    compose.waitForIdle()
+    repeat(8) {
+      compose.mainClock.advanceTimeByFrame()
+      compose.waitForIdle()
+    }
+    val midwayX = markerX()
+    compose.mainClock.advanceTimeBy(700)
+    val targetX = markerX()
+    assertTrue("Expected glide from $initialX through $midwayX to $targetX", midwayX > initialX)
+    assertTrue("Expected glide from $initialX through $midwayX to $targetX", midwayX < targetX)
+    assertEquals(initialX + 412f * (0.003f / 0.014f), targetX, 2f)
+
+    compose.runOnIdle {
+      state = LiveMapState.Content(LiveMapMode.DISCOVERY, listOf(person.copy(position = null)))
+      Snapshot.sendApplyNotifications()
+    }
+    compose.mainClock.advanceTimeByFrame()
+    marker.assertDoesNotExist()
   }
 
   @Test

@@ -27,7 +27,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -51,7 +50,6 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Geographic extent shared by the bundled drawing and the marker projection. */
@@ -60,7 +58,6 @@ internal val CAMPUS_MAP_PROJECTION = CampusMapProjection(46.516, 46.526, 6.559, 
 private val DEVICE_POSITION_DIAMETER = 24.dp
 private val DEVICE_POSITION_INSET = 5.dp
 private const val DEVICE_POSITION_HALO_ALPHA = 0.25f
-private const val TRACKING_FEEDBACK_INTERVAL_MILLIS = 1_000L
 
 /** Full-viewport map with the Figma header, list/map switch and floating trip/state cards. */
 @Composable
@@ -411,7 +408,6 @@ fun TripMapScreen(
               liveState,
               selectedOwner,
               { selectedOwner = null },
-              onTripDetails,
               onOrderDetails,
               onRefresh,
               Modifier.fillMaxWidth().heightIn(max = (cardLimit - 96.dp).coerceAtLeast(0.dp)),
@@ -475,13 +471,7 @@ private fun CenterTrackingPosition(fix: CommandoPosition?, onCenter: (MapPositio
 @Composable
 private fun rememberTrackingPresentation(state: OrderTrackingState?): OrderTrackingPresentation? {
   if (state == null) return null
-  val now by
-      produceState(Instant.now(), state) {
-        while (true) {
-          value = Instant.now()
-          delay(TRACKING_FEEDBACK_INTERVAL_MILLIS)
-        }
-      }
+  val now by positionStatusTime((state as? OrderTrackingState.Position)?.fix)
   return orderTrackingPresentation(state, now)
 }
 
@@ -638,23 +628,26 @@ private fun MapTripCanvas(
               translationY = ((.5 - camera.center.y) * camera.zoom * size.height).toFloat()
             }
         )
-    LiveCommandoMarkers(liveCommandos, viewport, onSelectCommando, showHandoffMarkers)
-    trackedPosition?.let { fix ->
-      CAMPUS_MAP_PROJECTION.project(Location("", fix.latitude, fix.longitude))?.let { point ->
-        val projected = viewport.project(point)
-        if (projected.inViewport) {
-          Icon(
-              painterResource(R.drawable.ic_live_commando),
-              stringResource(R.string.order_tracking_live),
-              Modifier.offset(
-                      maxWidth * projected.x.toFloat() - DEVICE_POSITION_DIAMETER / 2,
-                      maxHeight * projected.y.toFloat() - DEVICE_POSITION_DIAMETER / 2,
-                  )
-                  .size(DEVICE_POSITION_DIAMETER)
-                  .testTag(OrderTrackingTestTags.MARKER),
-              tint = MaterialTheme.colorScheme.tertiary,
-          )
-        }
+    LiveCommandoMarkers(
+        liveCommandos,
+        viewport,
+        onSelectCommando,
+        showHandoffs = showHandoffMarkers,
+    )
+    trackedPosition?.campusPosition()?.let { point ->
+      val animatedPoint by animatedCampusPosition(point)
+      val projected = viewport.project(animatedPoint)
+      if (projected.inViewport) {
+        MapPositionPuck(
+            stringResource(R.string.order_tracking_marker),
+            Modifier.offset(
+                    maxWidth * projected.x.toFloat() - MAP_POSITION_TARGET / 2,
+                    maxHeight * projected.y.toFloat() - MAP_POSITION_TARGET / 2,
+                )
+                .testTag(OrderTrackingTestTags.MARKER),
+            style = MapPositionPuckStyle.COMMANDO,
+            selected = true,
+        )
       }
     }
     devicePosition?.campusPosition()?.let { point ->
@@ -670,6 +663,7 @@ private fun MapTripCanvas(
                   maxHeight * projected.y.toFloat() - MAP_POSITION_TARGET / 2,
               )
               .testTag(MapLocationTestTags.POSITION),
+          style = MapPositionPuckStyle.DEVICE,
       )
     }
     groups.forEach { group ->

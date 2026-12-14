@@ -13,20 +13,33 @@ class OrderTrackingPresentationTest {
   private val fix = CommandoPosition(46.521, 6.566, 30.2, now.minusSeconds(15))
 
   @Test
-  fun freshCampusFixShowsAgeConservativeAccuracyAndRecenter() {
+  fun freshCampusFixShowsLiveStatusConservativeAccuracyAndRecenter() {
     val shown = orderTrackingPresentation(OrderTrackingState.Position(fix), now)
-    assertEquals(R.string.order_tracking_live, shown.message)
-    assertEquals(15, shown.ageSeconds)
+    assertEquals(R.string.position_status_live, shown.message)
     assertEquals(31, shown.accuracyMeters)
     assertTrue(shown.canRecenter)
     assertFalse(shown.canRetry)
   }
 
   @Test
-  fun unchangedFixAgesWithoutARepositoryUpdate() {
+  fun liveStatusStaysStableBeforeChangingToLastKnown() {
     val state = OrderTrackingState.Position(fix)
-    assertEquals(16, orderTrackingPresentation(state, now.plusSeconds(1)).ageSeconds)
-    assertEquals(119, orderTrackingPresentation(state, fix.capturedAt.plusSeconds(119)).ageSeconds)
+    assertEquals(
+        R.string.position_status_live,
+        orderTrackingPresentation(state, now.plusSeconds(1)).message,
+    )
+    assertEquals(
+        R.string.position_status_live,
+        orderTrackingPresentation(state, fix.capturedAt.plusSeconds(29)).message,
+    )
+    assertEquals(
+        R.string.position_status_last_known,
+        orderTrackingPresentation(state, fix.capturedAt.plusSeconds(30)).message,
+    )
+    assertEquals(
+        R.string.position_status_last_known,
+        orderTrackingPresentation(state, fix.capturedAt.plusSeconds(119)).message,
+    )
   }
 
   @Test
@@ -35,7 +48,6 @@ class OrderTrackingPresentationTest {
         orderTrackingPresentation(OrderTrackingState.Position(fix), fix.capturedAt.plusSeconds(120))
     assertEquals(R.string.order_tracking_unavailable, shown.message)
     assertNull(shown.fix)
-    assertNull(shown.ageSeconds)
     assertNull(shown.accuracyMeters)
     assertFalse(shown.canRecenter)
     assertTrue(shown.canRetry)
@@ -56,7 +68,6 @@ class OrderTrackingPresentationTest {
     val shown =
         orderTrackingPresentation(OrderTrackingState.Position(fix.copy(latitude = 0.0)), now)
     assertEquals(R.string.order_tracking_off_map, shown.message)
-    assertEquals(15, shown.ageSeconds)
     assertNotNull(shown.fix)
     assertFalse(shown.canRecenter)
   }

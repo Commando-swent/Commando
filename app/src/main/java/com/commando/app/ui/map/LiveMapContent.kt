@@ -7,6 +7,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -19,12 +21,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.commando.app.R
 import com.commando.app.model.CommandoPosition
-import com.commando.app.model.Location
+import com.commando.app.model.Order
 import com.commando.app.model.Trip
+import com.commando.app.ui.orders.orderStatusLabel
 import com.commando.app.ui.trips.formatTripDeparture
 import com.commando.app.ui.trips.localizedPlaceName
-
-private val LIVE_MARKER_SIZE = 48.dp
 
 /** Live people share the existing campus drawing, projection and pan/zoom camera. */
 @Composable
@@ -32,29 +33,26 @@ internal fun LiveCommandoMarkers(
     people: List<LiveCommando>,
     viewport: CampusMapViewport,
     onSelect: (List<String>) -> Unit,
-    showHandoffs: Boolean,
+    showHandoffs: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
   BoxWithConstraints(modifier.fillMaxSize()) {
     people.forEachIndexed { index, person ->
-      person.position?.let { fix ->
-        CAMPUS_MAP_PROJECTION.project(Location("", fix.latitude, fix.longitude))?.let {
-          val point = viewport.project(it)
+      person.position?.campusPosition()?.let { target ->
+        key(person.ownerId) {
+          val animatedPoint by animatedCampusPosition(target)
+          val point = viewport.project(animatedPoint)
           if (point.inViewport) {
-            FilledIconButton(
-                { onSelect(listOf(person.ownerId)) },
+            MapPositionPuck(
+                stringResource(R.string.live_map_commando, index + 1),
                 Modifier.offset(
-                        maxWidth * point.x.toFloat() - LIVE_MARKER_SIZE / 2,
-                        maxHeight * point.y.toFloat() - LIVE_MARKER_SIZE / 2,
+                        maxWidth * point.x.toFloat() - MAP_POSITION_TARGET / 2,
+                        maxHeight * point.y.toFloat() - MAP_POSITION_TARGET / 2,
                     )
-                    .size(LIVE_MARKER_SIZE)
                     .testTag(LiveMapTags.MARKER + person.ownerId),
-            ) {
-              Icon(
-                  painterResource(R.drawable.ic_live_commando),
-                  stringResource(R.string.live_map_commando, index + 1),
-              )
-            }
+                style = MapPositionPuckStyle.COMMANDO,
+                onClick = { onSelect(listOf(person.ownerId)) },
+            )
           }
         }
       }
@@ -71,10 +69,10 @@ internal fun LiveCommandoMarkers(
                   onClick = { onSelect(group.map { it.ownerId }) },
                   modifier =
                       Modifier.offset(
-                              maxWidth * point.x.toFloat() - LIVE_MARKER_SIZE / 2,
-                              maxHeight * point.y.toFloat() - LIVE_MARKER_SIZE / 2,
+                              maxWidth * point.x.toFloat() - MAP_POSITION_TARGET / 2,
+                              maxHeight * point.y.toFloat() - MAP_POSITION_TARGET / 2,
                           )
-                          .size(LIVE_MARKER_SIZE)
+                          .size(MAP_POSITION_TARGET)
                           .testTag(LiveMapTags.HANDOFF + first.ownerId),
                   colors =
                       IconButtonDefaults.filledIconButtonColors(
@@ -151,6 +149,99 @@ internal fun DiscoveryTripsDialog(
   }
 }
 
+/** Keeps every tracking order reachable, even when no coordinate can be projected. */
+@Composable
+internal fun LiveMapSummary(
+    state: LiveMapState,
+    selectedOwner: String?,
+    onClearSelection: () -> Unit,
+    onOrderDetails: (String) -> Unit,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+  val mode = (state as? LiveMapState.Content)?.mode
+  val scroll = key(mode, selectedOwner) { rememberScrollState() }
+  MapFloatingSurface(modifier.testTag(LiveMapTags.SUMMARY)) {
+    Column(
+        Modifier.verticalScroll(scroll)
+            .padding(
+                horizontal = 16.dp,
+                vertical = 16.dp,
+            ),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      when (state) {
+        LiveMapState.Loading -> {
+          Text(stringResource(R.string.live_map_loading))
+          LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        LiveMapState.Unavailable -> {
+          Text(stringResource(R.string.live_map_error))
+          TextButton(onRetry, Modifier.testTag(LiveMapTags.RETRY)) {
+            Text(stringResource(R.string.live_map_retry))
+          }
+        }
+        is LiveMapState.Content -> {
+          if (state.criteriaProblem != null) Text(stringResource(R.string.live_map_filters))
+          else if (state.commandos.isEmpty()) {
+            val empty =
+                if (state.mode == LiveMapMode.TRACKING) R.string.live_map_tracking_empty
+                else R.string.live_map_empty
+            Text(stringResource(empty))
+          }
+          if (selectedOwner != null && state.commandos.size > 1)
+              TextButton(onClearSelection, Modifier.testTag(LiveMapTags.ALL)) {
+                Text(stringResource(R.string.live_map_all_orders))
+              }
+          state.commandos.forEachIndexed { index, person ->
+            if (selectedOwner == null || selectedOwner == person.ownerId) {
+              Column(Modifier.fillMaxWidth().testTag(LiveMapTags.GROUP + person.ownerId)) {
+                Text(
+                    stringResource(R.string.live_map_commando, index + 1),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                if (state.mode == LiveMapMode.TRACKING) {
+                  LivePositionStatus(
+                      person.position,
+                      Modifier.testTag(LiveMapTags.POSITION_STATUS + person.ownerId),
+                  )
+                }
+                if (state.mode == LiveMapMode.TRACKING)
+                    person.orders.forEach { order ->
+                      TrackingOrderButton(
+                          order,
+                          person.trips.firstOrNull { it.id == order.tripId },
+                          { onOrderDetails(order.id) },
+                      )
+                    }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+/** The regular order action uses the same store and pickup place as the order details. */
+@Composable
+private fun TrackingOrderButton(order: Order, trip: Trip?, onClick: () -> Unit) {
+  val item = order.items.singleOrNull()?.name
+  val pickup = if (trip != null) localizedPlaceName(trip.handoffLocation) else null
+  val subtitle =
+      when {
+        pickup != null && item != null -> stringResource(R.string.live_map_trip, pickup, item)
+        else -> pickup
+      }
+  MapSummaryAction(
+      trip?.store?.name ?: item ?: stringResource(R.string.live_map_order_details),
+      subtitle,
+      stringResource(orderStatusLabel(order.status)),
+      onClick,
+      Modifier.testTag(LiveMapTags.ORDER + order.id),
+  )
+}
+
 @Composable
 private fun MapSummaryAction(
     title: String,
@@ -192,112 +283,41 @@ private fun MapSummaryAction(
   }
 }
 
-/** Keeps every tracking order reachable, even when no coordinate can be projected. */
 @Composable
-internal fun LiveMapSummary(
-    state: LiveMapState,
-    selectedOwner: String?,
-    onClearSelection: () -> Unit,
-    onTripDetails: (String) -> Unit,
-    onOrderDetails: (String) -> Unit,
-    onRetry: () -> Unit,
+private fun LivePositionStatus(
+    position: CommandoPosition?,
     modifier: Modifier = Modifier,
 ) {
-  MapFloatingSurface(modifier.testTag(LiveMapTags.SUMMARY)) {
-    Column(
-        Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      when (state) {
-        LiveMapState.Loading -> {
-          Text(stringResource(R.string.live_map_loading))
-          LinearProgressIndicator(Modifier.fillMaxWidth())
-        }
-        LiveMapState.Unavailable -> {
-          Text(stringResource(R.string.live_map_error))
-          TextButton(onRetry, Modifier.testTag(LiveMapTags.RETRY)) {
-            Text(stringResource(R.string.live_map_retry))
-          }
-        }
-        is LiveMapState.Content -> {
-          Text(
-              stringResource(
-                  if (state.mode == LiveMapMode.TRACKING) R.string.live_map_tracking
-                  else R.string.live_map_discovery
-              ),
-              style = MaterialTheme.typography.titleMedium,
-          )
-          if (state.criteriaProblem != null) Text(stringResource(R.string.live_map_filters))
-          else if (state.commandos.isEmpty()) Text(stringResource(R.string.live_map_empty))
-          if (selectedOwner != null)
-              TextButton(onClearSelection, Modifier.testTag(LiveMapTags.ALL)) {
-                Text(stringResource(R.string.live_map_all))
-              }
-          state.commandos.forEachIndexed { index, person ->
-            if (selectedOwner == null || selectedOwner == person.ownerId) {
-              Column(Modifier.fillMaxWidth().testTag(LiveMapTags.GROUP + person.ownerId)) {
-                Text(
-                    stringResource(R.string.live_map_commando, index + 1),
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                Text(
-                    stringResource(
-                        when {
-                          person.position == null -> R.string.live_map_position_missing
-                          CAMPUS_MAP_PROJECTION.project(
-                              Location("", person.position.latitude, person.position.longitude)
-                          ) == null -> R.string.order_tracking_off_map
-                          else -> R.string.order_tracking_live
-                        }
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                if (state.mode == LiveMapMode.TRACKING)
-                    person.orders.forEach { order ->
-                      TextButton(
-                          { onOrderDetails(order.id) },
-                          Modifier.testTag(LiveMapTags.ORDER + order.id),
-                      ) {
-                        Text(stringResource(R.string.live_map_order, order.id.take(8)))
-                      }
-                    }
-                else
-                    person.trips.forEach { trip ->
-                      TextButton(
-                          { onTripDetails(trip.id) },
-                          Modifier.testTag(LiveMapTags.TRIP + trip.id),
-                      ) {
-                        Text(
-                            stringResource(
-                                R.string.live_map_trip,
-                                trip.store.name,
-                                localizedPlaceName(trip.handoffLocation),
-                            )
-                        )
-                      }
-                    }
-              }
-            }
-          }
-        }
+  val now by positionStatusTime(position)
+  val fresh = position?.takeIf { it.isFresh(now) }
+  val message =
+      when {
+        fresh == null -> R.string.live_map_position_missing
+        fresh.campusPosition() == null -> R.string.order_tracking_off_map
+        fresh.isLive(now) -> R.string.position_status_live
+        else -> R.string.position_status_last_known
       }
-    }
-  }
+  Text(
+      stringResource(message),
+      modifier,
+      style = MaterialTheme.typography.bodySmall,
+      color =
+          if (message == R.string.position_status_live) MaterialTheme.colorScheme.primary
+          else MaterialTheme.colorScheme.onSurfaceVariant,
+  )
 }
 
 /** Stable selectors; full IDs stay in callbacks and semantics, never shortened for navigation. */
 object LiveMapTags {
-  const val HANDOFF = "live_map_handoff_"
-  const val TRIP_DIALOG = "live_map_trip_dialog"
-  const val CLOSE_TRIP_DIALOG = "live_map_close_trip_dialog"
   const val SUMMARY = "live_map_summary"
+  const val POSITION_STATUS = "live_map_position_status_"
   const val MARKER = "live_map_marker_"
+  const val HANDOFF = "live_map_handoff_"
   const val GROUP = "live_map_group_"
   const val ORDER = "live_map_order_"
+  const val TRIP_DIALOG = "live_map_trip_dialog"
+  const val CLOSE_TRIP_DIALOG = "live_map_close_trip_dialog"
   const val TRIP = "live_map_trip_"
   const val RETRY = "live_map_retry"
   const val ALL = "live_map_all"
 }
-
-private fun CommandoPosition.campusPosition() =
-    CAMPUS_MAP_PROJECTION.project(Location("", latitude, longitude))

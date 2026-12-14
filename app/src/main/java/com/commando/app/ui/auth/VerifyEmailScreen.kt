@@ -1,6 +1,6 @@
 package com.commando.app.ui.auth
 
-// AI assistance: Claude Code (#529).
+// AI assistance: Claude Code (#529, #680).
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -27,7 +27,7 @@ fun VerifyEmailScreen(viewModel: VerifyEmailViewModel, onSignedOut: () -> Unit) 
   val state by viewModel.uiState.collectAsState()
   val colors = MaterialTheme.colorScheme
   val enabled = !state.isLoading
-  val wide = Modifier.fillMaxWidth().height(56.dp)
+  val wide = Modifier.fillMaxWidth().heightIn(min = AUTH_ACTION_MIN_HEIGHT)
   Column(
       Modifier.fillMaxSize()
           .background(colors.background)
@@ -39,6 +39,7 @@ fun VerifyEmailScreen(viewModel: VerifyEmailViewModel, onSignedOut: () -> Unit) 
   ) {
     Text(
         stringResource(R.string.verify_email_title),
+        Modifier.semantics { heading() },
         style = MaterialTheme.typography.headlineLarge,
     )
     Text(stringResource(R.string.verify_email_subtitle), color = colors.onSurfaceVariant)

@@ -1809,7 +1809,7 @@ class CommandoAppTest {
     click(NavigationTestTags.SIGN_OUT_BUTTON)
     assertScreen(com.commando.app.ui.auth.WelcomeTestTags.SCREEN)
     compose.onNodeWithTag(WelcomeTestTags.LOGIN).performScrollTo().performClick()
-    compose.onNodeWithTag("auth_email").assertTextEquals("", "Your university email")
+    compose.onNodeWithTag("auth_email").assertTextEquals("", "Your EPFL email")
     pressBack()
     assertScreen(WelcomeTestTags.SCREEN)
     pressBack()
@@ -1888,13 +1888,14 @@ class CommandoAppTest {
     val picker = Picker()
     show(repository, picker)
     click("auth_tab_signup")
-    click("auth_google")
+    // The sign-up form shows the EPFL hint, so Google sits below the fold on this screen.
+    compose.onNodeWithTag("auth_google").performScrollTo().performClick()
     assertScreen(NavigationTestTags.SIGN_UP_SCREEN)
     compose.runOnIdle {
       assertNull(repository.currentUser)
       picker.credential = CustomCredential("google", Bundle())
     }
-    click("auth_google")
+    compose.onNodeWithTag("auth_google").performScrollTo().performClick()
     assertScreen(NavigationTestTags.HOME_SCREEN)
   }
 

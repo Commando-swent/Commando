@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
+import com.commando.app.R
 import com.commando.app.data.location.*
 import com.commando.app.data.repository.*
 import com.commando.app.data.repository.location.FakeCommandoPositionRepository
@@ -27,6 +28,7 @@ import com.commando.app.ui.theme.CommandoTheme
 import java.io.File
 import java.time.Instant
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
@@ -52,16 +54,19 @@ class PositionSharingIntegrationTest {
     val identity = MutableStateFlow<String?>("owner")
     val storage = MutableStateFlow<Map<String, CommandoPosition>>(emptyMap())
     val repository = FakeCommandoPositionRepository(identity, positions = storage)
+    val location = MutableStateFlow<DeviceLocationResult>(DeviceLocationResult.Unavailable)
     var reads = 0
     val model =
         PositionSharingViewModel(
             { repository },
             FakeTripRepository("owner", initialTrips = listOf(trip)),
-            DeviceLocationProvider {
-              reads++
-              DeviceLocationResult.Available(
-                  DeviceLocation(46.521, 6.566, 100f, SystemClock.elapsedRealtime())
-              )
+            object : DeviceLocationProvider {
+              override suspend fun currentLocation(): DeviceLocationResult {
+                reads++
+                return location.value
+              }
+
+              override fun locationUpdates() = location.drop(1)
             },
             { identity.value },
             identity,
@@ -91,6 +96,15 @@ class PositionSharingIntegrationTest {
     compose.onNodeWithTag(PositionSharingTestTags.SHARING_TOGGLE).assertIsOff()
     assertEquals(0, reads)
     compose.onNodeWithTag(PositionSharingTestTags.SHARING_TOGGLE).performScrollTo().performClick()
+    compose.waitUntil(WAIT_MILLIS) {
+      model.uiState.value == PositionSharingState.WaitingForLocation
+    }
+    compose.onNodeWithTag(PositionSharingTestTags.SHARING_TOGGLE).assertIsOn()
+    assertTrue(storage.value.isEmpty())
+    location.value =
+        DeviceLocationResult.Available(
+            DeviceLocation(46.521, 6.566, 100f, SystemClock.elapsedRealtime())
+        )
     compose.waitUntil(WAIT_MILLIS) { storage.value.containsKey("owner") }
     compose.onNodeWithTag(PositionSharingTestTags.SHARING_TOGGLE).assertIsOn()
     screenshot("position-sharing-active.png")
@@ -138,12 +152,16 @@ class PositionSharingIntegrationTest {
     compose.onNodeWithTag(OrderDetailsTestTags.TRACK).performClick()
     compose.onNodeWithTag(OrderTrackingTestTags.MARKER).assertIsDisplayed()
     compose.onNodeWithTag(OrderTrackingStatusTags.CARD).assertIsDisplayed()
-    compose.onNodeWithTag(OrderTrackingStatusTags.AGE).assertIsDisplayed()
+    compose
+        .onNodeWithText(compose.activity.getString(R.string.position_status_live))
+        .assertIsDisplayed()
     screenshot("selected-order-tracking.png")
     runBlocking { owner.stopSharing() }
     compose.waitForIdle()
     compose.onNodeWithTag(OrderTrackingTestTags.MARKER).assertDoesNotExist()
-    compose.onNodeWithTag(OrderTrackingStatusTags.AGE).assertDoesNotExist()
+    compose
+        .onNodeWithText(compose.activity.getString(R.string.position_status_live))
+        .assertDoesNotExist()
     compose.onNodeWithTag(OrderTrackingStatusTags.RETRY).assertIsDisplayed()
     assertTrue(storage.value.isEmpty())
   }

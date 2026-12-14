@@ -12,5 +12,5 @@
     </plurals>
     <string name="map_location_distance">≈ %1$d m · à vol d’oiseau</string>
     <string name="map_location_nearby_distance">Proche · ≈ %1$d m à vol d’oiseau</string>
-    <string name="map_location_position">Position approximative · précision ± %1$d m</string>
+    <string name="map_location_position">Votre position · précision ± %1$d m</string>
 </resources>

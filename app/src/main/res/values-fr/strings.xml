@@ -688,4 +688,12 @@
     <string name="earnings_notification_body">Les gains de cette commande ont été envoyés sur ton compte Stripe.</string>
     <string name="earnings_activity">Historique des commandes</string>
     <string name="earnings_total_pending">Versements en attente : %1$s</string>
+    <string name="trip_map_zoom_in">Zoom avant</string>
+    <string name="trip_map_zoom_out">Zoom arrière</string>
+    <string name="trip_map_3d">3D</string>
+    <string name="trip_map_2d">2D</string>
+    <string name="position_sharing_waiting_for_location">Recherche de votre position… Le partage démarre dès qu’elle est disponible.</string>
+    <string name="position_status_live">Position en direct</string>
+    <string name="position_status_last_known">Dernière position connue</string>
+    <string name="order_tracking_marker">Position du commando</string>
 </resources>

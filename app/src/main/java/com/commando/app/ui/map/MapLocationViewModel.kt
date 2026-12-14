@@ -26,13 +26,14 @@ sealed interface MapLocationUiState {
 
   data object Loading : MapLocationUiState
 
-  data class Resolved(val result: DeviceLocationResult) : MapLocationUiState
+  data class Resolved(val result: DeviceLocationResult, val recenter: Boolean = true) :
+      MapLocationUiState
 }
 
 /**
  * Owns a user-triggered request and expires its fix. The host calls [stop] when really leaving the
  * foreground or ending the session, but not during a configuration change: this ViewModel survives
- * rotation and keeps its state. Call [request] only from an explicit user action.
+ * rotation and keeps its state. The host can load a fix on entry if permission is already granted.
  */
 class MapLocationViewModel(
     private val provider: DeviceLocationProvider,
@@ -43,7 +44,7 @@ class MapLocationViewModel(
   private var requestJob: Job? = null
 
   /** Replaces any previous request; a denied permission never touches the location provider. */
-  fun request(permissionGranted: Boolean) {
+  fun request(permissionGranted: Boolean, recenter: Boolean = true) {
     stop()
     if (!permissionGranted) {
       mutableState.value = MapLocationUiState.Resolved(DeviceLocationResult.PermissionDenied)
@@ -57,19 +58,19 @@ class MapLocationViewModel(
                 ?: DeviceLocationResult.Unavailable
           }
       currentCoroutineContext().ensureActive()
-      if (result is DeviceLocationResult.Available) showUntilExpired(result)
-      else mutableState.value = MapLocationUiState.Resolved(result)
+      if (result is DeviceLocationResult.Available) showUntilExpired(result, recenter)
+      else mutableState.value = MapLocationUiState.Resolved(result, recenter)
     }
   }
 
   /** Publishes a fresh fix, then hides it when it reaches [DeviceLocation.MAX_AGE_MILLIS]. */
-  private suspend fun showUntilExpired(fix: DeviceLocationResult.Available) {
+  private suspend fun showUntilExpired(fix: DeviceLocationResult.Available, recenter: Boolean) {
     val now = nowElapsedMillis()
     if (!fix.location.isUsable(now)) {
       mutableState.value = MapLocationUiState.Resolved(DeviceLocationResult.Unavailable)
       return
     }
-    mutableState.value = MapLocationUiState.Resolved(fix)
+    mutableState.value = MapLocationUiState.Resolved(fix, recenter)
     delay(fix.location.elapsedRealtimeMillis + DeviceLocation.MAX_AGE_MILLIS - now)
     mutableState.value = MapLocationUiState.Idle
   }

@@ -5,24 +5,64 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationListener
 import android.location.LocationManager
 import android.os.CancellationSignal
+import android.os.Looper
 import androidx.annotation.RequiresPermission
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
 import com.commando.app.model.DeviceLocation
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 
-/** Approximate one-shot location through Android's network provider, without a new SDK. */
+/** Approximate one-shot and foreground updates through Android's network provider. */
 class AndroidDeviceLocationProvider(context: Context) : DeviceLocationProvider {
   private val application = context.applicationContext
 
-  @SuppressLint(
-      "MissingPermission"
-  ) // Checked immediately before requesting; revocation is handled.
-  override suspend fun currentLocation(): DeviceLocationResult {
+  @SuppressLint("MissingPermission") // The provider checks permission before registration.
+  override suspend fun currentLocation(): DeviceLocationResult =
+      checkNotNull(withNetworkProvider { read(it) })
+
+  @SuppressLint("MissingPermission") // The provider checks permission before registration.
+  override fun locationUpdates(): Flow<DeviceLocationResult> = callbackFlow {
+    val failure = withNetworkProvider { manager ->
+      val listener =
+          object : LocationListener {
+            override fun onLocationChanged(location: Location) {
+              val fix = location.toResult()
+              if (fix is DeviceLocationResult.Available) trySend(fix)
+            }
+
+            override fun onProviderDisabled(provider: String) {
+              trySend(DeviceLocationResult.ServicesDisabled)
+              close()
+            }
+          }
+      manager.requestLocationUpdates(
+          LocationManager.NETWORK_PROVIDER,
+          MIN_UPDATE_INTERVAL_MILLIS,
+          0f,
+          listener,
+          Looper.getMainLooper(),
+      )
+      awaitClose { manager.removeUpdates(listener) }
+      null
+    }
+    if (failure != null) {
+      trySend(failure)
+      close()
+    }
+  }
+
+  private inline fun withNetworkProvider(
+      request: (LocationManager) -> DeviceLocationResult?
+  ): DeviceLocationResult? {
     if (
         ContextCompat.checkSelfPermission(
             application,
@@ -38,7 +78,7 @@ class AndroidDeviceLocationProvider(context: Context) : DeviceLocationProvider {
         !manager.isLocationEnabled -> DeviceLocationResult.ServicesDisabled
         !manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) ->
             DeviceLocationResult.Unavailable
-        else -> read(manager)
+        else -> request(manager)
       }
     } catch (cancelled: CancellationException) {
       throw cancelled
@@ -63,23 +103,25 @@ class AndroidDeviceLocationProvider(context: Context) : DeviceLocationProvider {
             ContextCompat.getMainExecutor(application),
         ) { fix ->
           if (continuation.isActive) {
-            val result =
-                if (fix == null || !fix.hasAccuracy()) DeviceLocationResult.Unavailable
-                else
-                    DeviceLocationResult.Available(
-                        DeviceLocation(
-                            fix.latitude,
-                            fix.longitude,
-                            fix.accuracy,
-                            fix.elapsedRealtimeNanos / NANOS_PER_MILLISECOND,
-                        )
-                    )
-            continuation.resume(result)
+            continuation.resume(fix.toResult())
           }
         }
       }
 
+  private fun Location?.toResult(): DeviceLocationResult =
+      if (this == null || !hasAccuracy()) DeviceLocationResult.Unavailable
+      else
+          DeviceLocationResult.Available(
+              DeviceLocation(
+                  latitude,
+                  longitude,
+                  accuracy,
+                  elapsedRealtimeNanos / NANOS_PER_MILLISECOND,
+              )
+          )
+
   private companion object {
+    const val MIN_UPDATE_INTERVAL_MILLIS = 1_000L
     const val NANOS_PER_MILLISECOND = 1_000_000L
   }
 }

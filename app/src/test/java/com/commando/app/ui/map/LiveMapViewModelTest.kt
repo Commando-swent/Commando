@@ -198,12 +198,46 @@ class LiveMapViewModelTest {
     point.value = null
     fixes.value = fixes.value!!.copy(latitude = 0.0)
     runCurrent()
-    assertTrue(content(vm).commandos.isEmpty())
+    assertNull(content(vm).commandos.single().position)
+    assertEquals(listOf(a), content(vm).commandos.single().trips)
     fixes.value = CommandoPosition(46.521, 6.566, 20.0, now)
     runCurrent()
     feed.value = RepositoryResult.Success(listOf(a.copy(ownerId = "viewer")))
     runCurrent()
     assertTrue(content(vm).commandos.isEmpty())
+  }
+
+  @Test
+  fun discoveryKeepsPublicNearbyHandoffsAndExcludesTripsWithNoCapacity() = modelTest {
+    val full = a.copy(id = "full", ownerId = "full-owner", capacity = 1, acceptedOrderCount = 1)
+    val far = a.copy(id = "far", ownerId = "far-owner", handoffLocation = Location("Far", 0.0, 0.0))
+    fixes.value = null
+    feed.value = RepositoryResult.Success(listOf(full, a, far))
+    val vm = model()
+    runCurrent()
+    val entry = content(vm).commandos.single()
+    assertEquals(listOf(a), entry.trips)
+    assertNull(entry.position)
+  }
+
+  @Test
+  fun incomingFixIsVisibleBeforeTheNextRefreshTick() = modelTest {
+    val clock =
+        object : Clock() {
+          override fun getZone() = ZoneOffset.UTC
+
+          override fun withZone(zone: ZoneId) = this
+
+          override fun instant() = now.plusMillis(testScheduler.currentTime)
+        }
+    val vm = model(clock)
+    runCurrent()
+    assertNotNull(content(vm).commandos.single().position)
+    advanceTimeBy(400)
+    val next = fixes.value!!.copy(longitude = 6.568, capturedAt = clock.instant().minusMillis(100))
+    fixes.value = next
+    runCurrent()
+    assertEquals(next, content(vm).commandos.single().position)
   }
 
   @Test
@@ -343,7 +377,8 @@ class LiveMapViewModelTest {
     val vm = model()
     runCurrent()
     assertEquals(LiveMapMode.DISCOVERY, content(vm).mode)
-    assertTrue(content(vm).commandos.isEmpty())
+    assertNull(content(vm).commandos.single().position)
+    assertEquals(listOf(a), content(vm).commandos.single().trips)
     failPosition = false
     vm.start()
     runCurrent()

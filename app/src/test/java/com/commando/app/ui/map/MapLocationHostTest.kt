@@ -75,7 +75,7 @@ class MapLocationHostTest {
     owner.registry.currentState = Lifecycle.State.RESUMED
   }
 
-  private fun show(granted: Boolean = false) {
+  private fun show(granted: Boolean = false, showOnOpen: Boolean = false) {
     if (granted)
         shadowOf(ApplicationProvider.getApplicationContext<Application>())
             .grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION)
@@ -89,12 +89,37 @@ class MapLocationHostTest {
           LocalActivityResultRegistryOwner provides permissionOwner,
       ) {
         if (visible)
-            MapLocationHost(ended, provider) { state, locate ->
+            MapLocationHost(ended, provider, showOnOpen) { state, locate ->
               SideEffect { observed = state }
               TextButton(locate, Modifier.testTag(HostTestTags.LOCATE)) { Text("Locate") }
             }
       }
     }
+  }
+
+  @Test
+  fun campusMapUsesExistingPermissionWithoutRecenteringThenRecentersOnRequest() {
+    show(granted = true, showOnOpen = true)
+    compose.waitForIdle()
+    assertEquals(1, calls)
+    assertEquals(
+        MapLocationUiState.Resolved(DeviceLocationResult.ServicesDisabled, recenter = false),
+        observed,
+    )
+    assertTrue(permissions.isEmpty())
+
+    compose.onNodeWithTag(HostTestTags.LOCATE).performClick()
+    compose.waitForIdle()
+    assertEquals(2, calls)
+    assertEquals(MapLocationUiState.Resolved(DeviceLocationResult.ServicesDisabled), observed)
+  }
+
+  @Test
+  fun campusMapDoesNotPromptOnEntryWithoutPermission() {
+    show(showOnOpen = true)
+    compose.waitForIdle()
+    assertEquals(0, calls)
+    assertTrue(permissions.isEmpty())
   }
 
   @Test

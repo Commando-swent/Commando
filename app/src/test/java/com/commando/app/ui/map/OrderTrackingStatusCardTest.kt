@@ -31,7 +31,7 @@ class OrderTrackingStatusCardTest {
     get() = InstrumentationRegistry.getInstrumentation().targetContext
 
   @Test
-  fun liveCardShowsAgeAndAccuracyAndInvokesOnlyRecenter() {
+  fun liveCardShowsStatusAndAccuracyAndInvokesOnlyRecenter() {
     var centers = 0
     var retries = 0
     compose.setContent {
@@ -44,11 +44,15 @@ class OrderTrackingStatusCardTest {
       }
     }
     compose
-        .onNodeWithTag(OrderTrackingStatusTags.AGE)
-        .assertTextEquals(context.resources.getQuantityString(R.plurals.order_tracking_age, 15, 15))
+        .onNodeWithTag(OrderTrackingStatusTags.POSITION_STATUS)
+        .assertTextEquals(context.getString(R.string.position_status_live))
     compose.onNodeWithText(context.getString(R.string.order_tracking_accuracy, 30)).assertExists()
     compose.onNodeWithTag(OrderTrackingStatusTags.RETRY).assertDoesNotExist()
-    compose.onNodeWithTag(TripMapTestTags.LOCATE).performClick()
+    compose
+        .onNodeWithTag(TripMapTestTags.LOCATE)
+        .assertContentDescriptionEquals(context.getString(R.string.order_tracking_recenter))
+        .assertHeightIsEqualTo(48.dp)
+        .performClick()
     compose.runOnIdle {
       assertEquals(1, centers)
       assertEquals(0, retries)
@@ -69,7 +73,7 @@ class OrderTrackingStatusCardTest {
       }
     }
     compose.runOnIdle { state = OrderTrackingState.Unavailable }
-    compose.onNodeWithTag(OrderTrackingStatusTags.AGE).assertDoesNotExist()
+    compose.onNodeWithText(context.getString(R.string.position_status_live)).assertDoesNotExist()
     compose.onNodeWithTag(TripMapTestTags.LOCATE).assertDoesNotExist()
     compose.onNodeWithTag(OrderTrackingStatusTags.RETRY).performClick()
     compose.runOnIdle { assertEquals(1, retries) }
@@ -82,7 +86,7 @@ class OrderTrackingStatusCardTest {
         OrderTrackingStatusCard(orderTrackingPresentation(OrderTrackingState.Loading, now), {}, {})
       }
     }
-    compose.onNodeWithTag(OrderTrackingStatusTags.AGE).assertDoesNotExist()
+    compose.onNodeWithText(context.getString(R.string.position_status_live)).assertDoesNotExist()
     compose.onNodeWithTag(OrderTrackingStatusTags.RETRY).assertDoesNotExist()
     compose.onNodeWithTag(TripMapTestTags.LOCATE).assertDoesNotExist()
   }

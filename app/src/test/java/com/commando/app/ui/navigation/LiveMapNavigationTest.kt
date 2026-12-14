@@ -144,6 +144,7 @@ class LiveMapNavigationTest {
       feed.value = RepositoryResult.Success(all.map { it.copy(status = OrderStatus.DELIVERED) })
     }
     compose.onNodeWithTag(LiveMapTags.MARKER + "alice").assertDoesNotExist()
+    compose.onNodeWithTag(LiveMapTags.MARKER + "bob").performClick()
     compose.onNodeWithTag(LiveMapTags.TRIP + other.id).performScrollTo().performClick()
     compose.onNodeWithText(other.store.name).assertExists()
     back()

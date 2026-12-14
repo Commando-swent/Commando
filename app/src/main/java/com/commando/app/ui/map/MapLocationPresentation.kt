@@ -6,11 +6,12 @@ import com.commando.app.model.DeviceLocation
 import com.commando.app.model.Location
 
 internal const val LOCATION_CAMERA_ZOOM = 2f
-private const val MAX_CAMERA_ZOOM = 3f
-private const val MIN_CAMERA_ZOOM = 1f
+internal const val MAX_CAMERA_ZOOM = 6f
+internal const val MIN_CAMERA_ZOOM = 1f
+internal const val INITIAL_CAMPUS_ZOOM = 1.22f
 private const val VIEWPORT_CENTER = 0.5
 
-/** Camera transform shared by the static background, trip pins and device position. */
+/** Camera transform shared by the vector ground, trip pins and device position. */
 @ConsistentCopyVisibility
 internal data class MapCamera
 private constructor(
@@ -24,29 +25,48 @@ private constructor(
     val Saver =
         listSaver<MapCamera, Double>(
             save = { listOf(it.center.x, it.center.y, it.zoom.toDouble()) },
-            restore = { centeredAt(MapPosition(it[0], it[1]), it[2].toFloat()) },
+            restore = { MapCamera(MapPosition(it[0], it[1]), it[2].toFloat()) },
         )
 
     /** Keeps the drawing covering the viewport, including when recentering near campus edges. */
-    fun centeredAt(center: MapPosition, zoom: Float): MapCamera {
+    fun centeredAt(
+        center: MapPosition,
+        zoom: Float,
+        horizontalScale: Double = 1.0,
+        verticalScale: Double = 1.0,
+    ): MapCamera {
       val boundedZoom = zoom.coerceIn(MIN_CAMERA_ZOOM, MAX_CAMERA_ZOOM)
-      val margin = VIEWPORT_CENTER / boundedZoom
+      val horizontalMargin = VIEWPORT_CENTER / (boundedZoom * horizontalScale)
+      val verticalMargin = VIEWPORT_CENTER / (boundedZoom * verticalScale)
       return MapCamera(
-          MapPosition(center.x.coerceIn(margin, 1 - margin), center.y.coerceIn(margin, 1 - margin)),
+          MapPosition(
+              center.x.coerceIn(horizontalMargin, 1 - horizontalMargin),
+              center.y.coerceIn(verticalMargin, 1 - verticalMargin),
+          ),
           boundedZoom,
       )
     }
   }
 
-  /** Applies a viewport-relative drag, bounding the center using the resulting zoom. */
-  fun moved(horizontalPanFraction: Double, verticalPanFraction: Double, zoomFactor: Float) =
-      centeredAt(
-          MapPosition(
-              center.x - horizontalPanFraction / zoom,
-              center.y - verticalPanFraction / zoom,
-          ),
-          zoom * zoomFactor,
-      )
+  /** Keeps the geographic point under the start of a gesture under the end of that gesture. */
+  fun gesture(
+      from: MapPosition,
+      to: MapPosition,
+      zoomFactor: Float,
+      horizontalScale: Double = 1.0,
+      verticalScale: Double = 1.0,
+  ): MapCamera {
+    val nextZoom = (zoom * zoomFactor).coerceIn(MIN_CAMERA_ZOOM, MAX_CAMERA_ZOOM)
+    return centeredAt(
+        MapPosition(
+            center.x + (from.x - VIEWPORT_CENTER) / zoom - (to.x - VIEWPORT_CENTER) / nextZoom,
+            center.y + (from.y - VIEWPORT_CENTER) / zoom - (to.y - VIEWPORT_CENTER) / nextZoom,
+        ),
+        nextZoom,
+        horizontalScale,
+        verticalScale,
+    )
+  }
 
   /** Projects geographic fractions into the visible camera without scaling labels. */
   fun project(point: MapPosition) =

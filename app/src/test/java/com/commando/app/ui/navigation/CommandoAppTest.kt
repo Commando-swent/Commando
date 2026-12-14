@@ -736,8 +736,8 @@ class CommandoAppTest {
     pressBack()
     assertAvailableTripsRestored()
     compose.runOnIdle {
-      // The first three are the Details and the two Catalogue lookups of the opaque trip.
-      assertEquals(List(3) { secondTrip.id } + listOf(firstTrip.id, secondTrip.id), requestedIds)
+      // Five reads cover Details, both Catalogue headers and both resumed Details refreshes.
+      assertEquals(List(5) { secondTrip.id } + listOf(firstTrip.id, secondTrip.id), requestedIds)
       // The list reloads on every resume: one load on entry plus one per return from Details.
       assertEquals(List(5) { secondTrip.ownerId }, ratingIds)
       assertEquals(4, trips.upcomingLoads)

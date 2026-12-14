@@ -2,7 +2,8 @@
 
 AI assistance: OpenAI Codex prepared the investigation, fix and regression tests.
 
-Base: `f00cd255`; implementation PR: [#756](https://github.com/Commando-swent/Commando/pull/756).
+Investigation baseline: `f00cd255`; integration base: `d36889cc` (merged #720).
+Implementation PR: [#756](https://github.com/Commando-swent/Commando/pull/756).
 The PR records the exact final revision, CI run and observed test results. No personal time is
 inferred from automated execution.
 

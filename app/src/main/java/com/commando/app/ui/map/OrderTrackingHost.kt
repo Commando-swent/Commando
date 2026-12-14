@@ -8,7 +8,17 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 
 /** Starts only while resumed; leaving the map cancels observation and clears coordinates. */
 @Composable
-internal fun OrderTrackingHost(model: OrderTrackingViewModel, onBack: () -> Unit) {
+internal fun OrderTrackingHost(
+    model: OrderTrackingViewModel,
+    content: @Composable (OrderTrackingState, () -> Unit) -> Unit,
+) {
+  val state = rememberResumedOrderTracking(model)
+  val lifecycle = LocalLifecycleOwner.current.lifecycle
+  content(state) { if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) model.start() }
+}
+
+@Composable
+internal fun rememberResumedOrderTracking(model: OrderTrackingViewModel): OrderTrackingState {
   val lifecycle = LocalLifecycleOwner.current.lifecycle
   DisposableEffect(model, lifecycle) {
     val observer = LifecycleEventObserver { _, event ->
@@ -21,16 +31,7 @@ internal fun OrderTrackingHost(model: OrderTrackingViewModel, onBack: () -> Unit
       model.stop()
     }
   }
-  val state by model.uiState.collectAsState()
-  TripMapScreen(
-      TripMapUiState.Content(emptyList()),
-      model::start,
-      {},
-      {},
-      {},
-      onBack,
-      tracking = state,
-  )
+  return model.uiState.collectAsState().value
 }
 
 /** Stable selectors for the selected-order map. */

@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="home_current_order">Commande en cours</string>
+    <string name="home_current_order">Suivre ma commande</string>
+    <string name="home_open_order">Ouvrir la commande</string>
+    <string name="home_find_another_trip">Trouver un autre trajet</string>
+    <string name="home_order_step_confirmation">Confirmation</string>
+    <string name="home_order_step_shopping">Courses</string>
+    <string name="home_order_step_handoff">Remise</string>
+    <string name="home_order_step_current">Étape actuelle</string>
+    <string name="home_order_step_complete">Étape terminée</string>
 </resources>

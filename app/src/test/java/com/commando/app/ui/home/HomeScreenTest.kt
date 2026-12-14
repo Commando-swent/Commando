@@ -6,6 +6,9 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
@@ -21,6 +24,7 @@ import com.commando.app.model.Order
 import com.commando.app.model.OrderStatus
 import com.commando.app.ui.navigation.AppMode
 import com.commando.app.ui.navigation.AppScaffold
+import com.commando.app.ui.navigation.AppTestTags
 import com.commando.app.ui.navigation.CommandoScreens
 import com.commando.app.ui.orders.MyOrderRow
 import com.commando.app.ui.orders.MyOrdersUiState
@@ -94,7 +98,7 @@ class HomeScreenTest {
   }
 
   @Test
-  fun requesterCanOpenTheReadyOrderAndSeeOtherActiveOrders() {
+  fun requesterCanOpenTheReadyOrderAndReachTheOrderListFromNavigation() {
     val order =
         Order("pending", "trip", "requester", emptyList(), 0, OrderStatus.PENDING, Instant.EPOCH)
     val ready = order.copy(id = "ready", status = OrderStatus.READY_FOR_HANDOFF)
@@ -114,7 +118,7 @@ class HomeScreenTest {
             {},
             {},
             {},
-            onOrders = {},
+            onOrders = { openedAll++ },
         ) { padding ->
           HomeScreen(
               AppMode.Requester,
@@ -125,7 +129,6 @@ class HomeScreenTest {
                       listOf(order, delivered, ready).map { MyOrderRow(it, null) }
                   ),
               onViewOrder = { opened = it },
-              onViewAllOrders = { openedAll++ },
           )
         }
       }
@@ -133,8 +136,19 @@ class HomeScreenTest {
     text(R.string.home_current_order).assertIsDisplayed()
     saveScreenshot("requester-current-order")
     text(R.string.order_details_ready_for_handoff).assertIsDisplayed()
-    text(R.string.notifications_view_order).performClick()
-    text(R.string.my_orders_title).performClick()
+    text(R.string.home_order_step_confirmation).assertIsDisplayed()
+    text(R.string.home_order_step_shopping).assertIsDisplayed()
+    text(R.string.home_order_step_handoff)
+        .assertIsDisplayed()
+        .assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.StateDescription,
+                compose.activity.getString(R.string.home_order_step_current),
+            )
+        )
+    text(R.string.home_find_another_trip).assertIsDisplayed()
+    text(R.string.home_open_order).performClick()
+    compose.onNodeWithTag(AppTestTags.ORDERS_BUTTON).performClick()
     compose.runOnIdle {
       assertEquals(ready.id, opened)
       assertEquals(1, openedAll)

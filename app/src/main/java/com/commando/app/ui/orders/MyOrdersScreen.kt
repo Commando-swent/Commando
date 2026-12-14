@@ -219,7 +219,7 @@ private fun OrderCard(row: MyOrderRow, onClick: () -> Unit) {
 
 /** Localizes the stored status without deriving or inventing a new status. */
 @Composable
-private fun StatusBadge(status: OrderStatus) {
+internal fun StatusBadge(status: OrderStatus) {
   val colors = MaterialTheme.colorScheme
   Text(
       stringResource(orderStatusLabel(status)),

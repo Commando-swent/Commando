@@ -120,6 +120,20 @@ class LiveMapNavigationTest {
   }
 
   @Test
+  fun requesterHomeOpensTheSelectedOrdersTrackingMap() {
+    showApp()
+    compose.onNodeWithTag(HomeTestTags.TRACK_ORDER).performScrollTo().performClick()
+    compose.onNodeWithTag(AppTestTags.MAP_BUTTON).assertIsSelected()
+    compose.onNodeWithTag(LiveMapTags.MARKER + "alice").assertExists()
+    compose.onNodeWithTag(TripMapTestTags.DELIVERIES_MODE).assertIsSelected()
+    compose.onNodeWithTag(TripMapTestTags.NEARBY_MODE).assertExists()
+    compose.onNodeWithTag(LiveMapTags.ORDER + all.first().id).assertExists()
+    compose.onNodeWithTag(LiveMapTags.ORDER + all.last().id).assertDoesNotExist()
+    back()
+    compose.onNodeWithTag(HomeTestTags.TRACK_ORDER).assertExists()
+  }
+
+  @Test
   fun mapTabOpensBothModesAndOrderFocusReturnsToTheSameMap() {
     show(fromTrips = false)
     compose.onNodeWithTag(AppTestTags.MAP_BUTTON).assertIsSelected()

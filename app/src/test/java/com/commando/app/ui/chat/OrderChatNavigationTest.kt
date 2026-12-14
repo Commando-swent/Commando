@@ -11,6 +11,7 @@ import com.commando.app.data.connectivity.FakeConnectivityMonitor
 import com.commando.app.data.repository.*
 import com.commando.app.data.repository.chat.OrderChatRepository
 import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.location.FakeCommandoPositionRepository
 import com.commando.app.data.repository.orders.FakeOrderRepository
 import com.commando.app.data.repository.orders.OrderResult
 import com.commando.app.data.repository.ratings.FakeRatingRepository
@@ -61,6 +62,7 @@ class OrderChatNavigationTest {
             trips,
             credentials,
             connectivityMonitor = network,
+            positionRepositoryFactory = { FakeCommandoPositionRepository(MutableStateFlow(it())) },
             orderRepositoryFactory = { uid ->
               FakeOrderRepository(uid, initialOrders = listOf(order), tripRepository = trips)
             },

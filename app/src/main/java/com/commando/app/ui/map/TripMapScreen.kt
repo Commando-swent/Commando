@@ -81,9 +81,7 @@ fun TripMapScreen(
   val liveContent = liveState as? LiveMapState.Content
   val discoveryPeople =
       liveContent
-          ?.takeIf {
-            it.mode == LiveMapMode.DISCOVERY && it.criteriaProblem == null
-          }
+          ?.takeIf { it.mode == LiveMapMode.DISCOVERY && it.criteriaProblem == null }
           ?.commandos
           .orEmpty()
   var discoverySelection by rememberSaveable { mutableStateOf(arrayListOf<String>()) }

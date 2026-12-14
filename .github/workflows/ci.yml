@@ -24,6 +24,33 @@ concurrency:
 # The build and the three test suites are independent, so they run as parallel jobs. The coverage
 # job then merges the Android JaCoCo data and sends it with the Functions LCOV report to SonarCloud.
 jobs:
+  macos-strict-build:
+    # AI assistance: OpenAI Codex added native macOS verification for #601 / review #723.
+    name: macOS strict build
+    runs-on: macos-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Setup JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: Gradle cache
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Assemble debug and instrumentation APKs with strict verification
+        run: |
+          chmod +x ./gradlew
+          ./gradlew help :app:assembleDebug :app:assembleDebugAndroidTest --dependency-verification strict
+
   build:
     name: Build
     runs-on: ubuntu-latest

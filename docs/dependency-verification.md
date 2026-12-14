@@ -15,7 +15,13 @@ SHA-256 entries, with metadata verification enabled and no trusted-artifact exce
 artifact hashes were checked against the baseline. Selected executable plugins and tools (AGP,
 Google Services, KTFmt, Kotlin, JaCoCo and Sonar), plus Stripe, were independently downloaded from
 Google Maven, Maven Central or the Gradle Plugin Portal and compared with the recorded hashes.
-Windows and Linux AAPT2 artifacts and their POM were also checked against Google Maven.
+Windows, Linux and macOS AAPT2 artifacts and their POM were also checked against Google Maven.
+The macOS `aapt2-9.3.0-15703166-osx.jar` was independently downloaded from
+[Google Maven](https://dl.google.com/dl/android/maven2/com/android/tools/build/aapt2/9.3.0-15703166/aapt2-9.3.0-15703166-osx.jar)
+on 14 December 2026. Its computed SHA-256
+`1e35bc2ce18c3aae840be2a29659ce50d6043e907a44d98ee1cf375d044fa29c` matches the
+repository's published `.sha256` file. The macOS CI job assembles both debug APKs in strict mode
+without generating verification metadata, so native platform tools are exercised.
 The Kotlin Android and Compose 2.3.0 plugin-marker POMs differ between Maven Central and the Gradle
 Plugin Portal. Both repository versions were downloaded and compared: their coordinates, POM
 packaging and single implementation dependency match, with no additional resolution directives.
@@ -43,8 +49,8 @@ not a signature-based audit of every publisher or a vulnerability assessment.
    ```
 
    Include the normal Firebase/device test tasks when those dependencies change. Generate and
-   review platform-specific entries on Windows and Linux; macOS contributors may also need to
-   supply their tool checksums. A successful `help` alone does not establish build completeness.
+   review platform-specific entries on Windows, Linux and macOS, including each AAPT2 classifier.
+   A successful `help` alone does not establish build completeness.
    Android Studio sync and source/Javadoc downloads can resolve additional detached dependencies.
    Validate IDE sync too; if it reports missing source artifacts, review and add checksums for
    those exact artifacts using the same process, rather than trusting every `*-sources.jar`.
@@ -54,7 +60,8 @@ not a signature-based audit of every publisher or a vulnerability assessment.
    Independently verify important plugin/tool artifacts from their publishers before accepting
    the initial baseline or a replacement checksum. Preserve `<verify-metadata>true</verify-metadata>`.
 5. Re-run the affected commands **without** `--write-verification-metadata` and with
-   `--dependency-verification strict`. Run the existing Linux CI workflow before requesting review.
+   `--dependency-verification strict`. Run the existing Linux and macOS CI jobs before requesting
+   review.
    Commit the reviewed metadata together with the version change and explain its provenance.
 
 For a candidate that does not overwrite the baseline, append `--dry-run`; Gradle writes

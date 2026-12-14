@@ -107,6 +107,48 @@ class LiveMapScreenTest {
   }
 
   @Test
+  fun selectionIsExposedForCommandoMarkersAndDevicePositionStaysPassive() {
+    var selectedMarker = false
+    compose.setContent {
+      CommandoTheme {
+        androidx.compose.foundation.layout.Row {
+          MapPositionPuck(
+              "Commando",
+              style = MapPositionPuckStyle.COMMANDO,
+              selected = true,
+              onClick = { selectedMarker = true },
+          )
+          MapPositionPuck("Requester", style = MapPositionPuckStyle.DEVICE)
+        }
+      }
+    }
+    compose.onNodeWithContentDescription("Commando").assertIsSelected().performClick()
+    compose.onNodeWithContentDescription("Requester").assertHasNoClickAction()
+    compose.onRoot().captureToImage()
+    compose.runOnIdle { assertTrue(selectedMarker) }
+  }
+
+  @Test
+  fun discoverySummaryDoesNotExposeTrackingActionsForASingleSelectedCommando() {
+    val commando = LiveCommando("alice", listOf(trip), listOf(order("private")), fix)
+    compose.setContent {
+      CommandoTheme {
+        LiveMapSummary(
+            state = LiveMapState.Content(LiveMapMode.DISCOVERY, listOf(commando)),
+            selectedOwner = commando.ownerId,
+            onClearSelection = {},
+            onOrderDetails = { error("Unexpected private order") },
+            onRetry = {},
+        )
+      }
+    }
+    compose.onNodeWithTag(LiveMapTags.GROUP + commando.ownerId).assertExists()
+    compose.onNodeWithTag(LiveMapTags.ALL).assertDoesNotExist()
+    compose.onNodeWithTag(LiveMapTags.ORDER + "private").assertDoesNotExist()
+    compose.onNodeWithTag(LiveMapTags.POSITION_STATUS + commando.ownerId).assertDoesNotExist()
+  }
+
+  @Test
   fun trackingShowsLastKnownFixAndKeepsOrdersWithIncompleteTripDataReachable() {
     val pickupOnly = order("pickup-only").copy(items = emptyList())
     val itemOnly = order("item-only").copy(tripId = "missing")

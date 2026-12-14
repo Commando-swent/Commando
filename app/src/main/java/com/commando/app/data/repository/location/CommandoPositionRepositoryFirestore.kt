@@ -31,13 +31,13 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.tasks.await
 
 /** Server-confirmed positions. Firestore rules independently validate every eligibility witness. */
@@ -123,15 +123,18 @@ class CommandoPositionRepositoryFirestore(
       uid: String,
       consents: SharedFlow<DocumentSnapshot?>,
   ): Flow<CommandoPosition?> = flow {
-    while (currentCoroutineContext().isActive) {
-      val revision = consents.first { it.allowsDiscovery(tripId) }?.get("updatedAt")
+    while (true) {
+      currentCoroutineContext().ensureActive()
+      val revision = consents.filterNotNull().first { it.allowsDiscovery(tripId) }.get("updatedAt")
       try {
         emitAll(documents(positions.document(ownerId), uid).map { it?.toCommandoPosition() })
         return@flow
       } catch (error: FirebaseFirestoreException) {
         if (error.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) throw error
         emit(null)
-        consents.first { it.allowsDiscovery(tripId) && it?.get("updatedAt") != revision }
+        consents.filterNotNull().first {
+          it.allowsDiscovery(tripId) && it.get("updatedAt") != revision
+        }
       }
     }
   }

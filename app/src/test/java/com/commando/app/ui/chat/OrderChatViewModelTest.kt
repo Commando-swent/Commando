@@ -189,6 +189,15 @@ class OrderChatViewModelTest {
   }
 
   @Test
+  fun expiredUnpaidFollowsTheLoadedOrderOnly() {
+    assertFalse(OrderChatUiState().expiredUnpaid)
+    val context = ChatContext(order, trip, trip.ownerId)
+    assertFalse(OrderChatUiState(context = context).expiredUnpaid)
+    val expired = context.copy(order = order.copy(expiredUnpaid = true))
+    assertTrue(OrderChatUiState(context = expired).expiredUnpaid)
+  }
+
+  @Test
   fun delayRequiresBothAnAuthorizedContextAndAnAvailableConversation() {
     val context = ChatContext(order, trip, trip.ownerId)
     val ready =

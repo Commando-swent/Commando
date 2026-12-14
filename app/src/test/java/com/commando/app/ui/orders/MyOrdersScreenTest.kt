@@ -185,6 +185,15 @@ class MyOrdersScreenTest {
   }
 
   @Test
+  fun unpaidExpiredOrderMatchesOrderDetails() {
+    val expired = aliceMigros.copy(status = OrderStatus.CANCELLED, expiredUnpaid = true)
+    show(MyOrdersUiState.Content(listOf(MyOrderRow(expired, migrosTrip))))
+    compose
+        .onNodeWithTag(MyOrdersTestTags.ORDER_CARD_PREFIX + expired.id)
+        .assert(hasText("Order expired"))
+  }
+
+  @Test
   @Config(qualifiers = "fr-rFR-w320dp-h640dp-mdpi")
   fun cancelledOrderUsesFrenchLabelOnNarrowScreen() {
     assertCancelledHistoryRow("ANNULÉE", "3 articles")

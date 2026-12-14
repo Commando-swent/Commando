@@ -6,7 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -31,8 +30,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -108,9 +105,8 @@ fun TripMapScreen(
   val snackbar = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
   val locationMessage = stringResource(R.string.trip_map_location_unavailable)
-  val fix =
-      ((locationState as? MapLocationUiState.Resolved)?.result as? DeviceLocationResult.Available)
-          ?.location
+  val resolvedLocation = locationState as? MapLocationUiState.Resolved
+  val fix = (resolvedLocation?.result as? DeviceLocationResult.Available)?.location
   BoxWithConstraints(modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
     var camera by
         rememberSaveable(stateSaver = MapCamera.Saver) {
@@ -131,10 +127,13 @@ fun TripMapScreen(
         } else CampusMapViewport(camera, false)
     CenterTrackingPosition(trackedFix) { camera = viewport.centeredAt(it, LOCATION_CAMERA_ZOOM) }
     var lastCenteredFixTimestamp by rememberSaveable { mutableStateOf<Long?>(null) }
-    LaunchedEffect(fix) {
+    LaunchedEffect(fix, resolvedLocation?.recenter) {
       if (fix == null) lastCenteredFixTimestamp = null
-      else if (lastCenteredFixTimestamp != fix.elapsedRealtimeMillis) {
-        fix.campusPosition()?.let { camera = viewport.centeredAt(it, LOCATION_CAMERA_ZOOM) }
+      else if (
+          resolvedLocation?.recenter == true &&
+              lastCenteredFixTimestamp != fix.elapsedRealtimeMillis
+      ) {
+        fix.campusPosition()?.let { camera = viewport.centeredAt(it, camera.zoom) }
         lastCenteredFixTimestamp = fix.elapsedRealtimeMillis
       }
     }
@@ -245,6 +244,7 @@ fun TripMapScreen(
           TextButton(
               onClick = { camera = viewport.gesture(center, center, 1.5f) },
               enabled = camera.zoom < MAX_CAMERA_ZOOM,
+              modifier = Modifier.testTag("trackingZoomIn"),
           ) {
             Text(stringResource(R.string.trip_map_zoom_in))
           }
@@ -660,22 +660,16 @@ private fun MapTripCanvas(
     devicePosition?.campusPosition()?.let { point ->
       val projected = viewport.project(point)
       if (!projected.inViewport) return@let
-      val description =
-          stringResource(R.string.map_location_position, devicePosition.accuracyMeters.roundToInt())
-      Box(
+      MapPositionPuck(
+          stringResource(
+              R.string.map_location_position,
+              devicePosition.accuracyMeters.roundToInt(),
+          ),
           Modifier.offset(
-                  maxWidth * projected.x.toFloat() - DEVICE_POSITION_DIAMETER / 2,
-                  maxHeight * projected.y.toFloat() - DEVICE_POSITION_DIAMETER / 2,
+                  maxWidth * projected.x.toFloat() - MAP_POSITION_TARGET / 2,
+                  maxHeight * projected.y.toFloat() - MAP_POSITION_TARGET / 2,
               )
-              .size(DEVICE_POSITION_DIAMETER)
-              .background(
-                  MaterialTheme.colorScheme.primary.copy(alpha = DEVICE_POSITION_HALO_ALPHA),
-                  CircleShape,
-              )
-              .padding(DEVICE_POSITION_INSET)
-              .background(MaterialTheme.colorScheme.primary, CircleShape)
-              .testTag(MapLocationTestTags.POSITION)
-              .semantics { contentDescription = description }
+              .testTag(MapLocationTestTags.POSITION),
       )
     }
     groups.forEach { group ->

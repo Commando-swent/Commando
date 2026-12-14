@@ -61,7 +61,8 @@ internal fun NavGraphBuilder.mapRoutes(
         }
     val selectedPoint by locationFilter.selected.collectAsState()
     LiveMapHost(map) { state, retry ->
-      MapLocationHost(orders.currentUserId() != userId) { locationState, locate ->
+      MapLocationHost(orders.currentUserId() != userId, showOnOpen = true) { locationState, locate
+        ->
         TripMapScreen(
             TripMapUiState.Content(emptyList()),
             retry,

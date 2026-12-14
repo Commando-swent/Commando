@@ -77,6 +77,40 @@ class ShoppingChecklistTest {
   }
 
   @Test
+  fun packageSizesKeepSameNamedRowsAndProgressDistinct() {
+    val small = milk.copy(sizeText = "500 ml")
+    val large = milk.copy(sizeText = "1 l")
+    val result =
+        build(
+            paid(order("bought", small)),
+            paid(order("large", large)),
+            paid(order("old", milk)),
+            progress =
+                mapOf(
+                    milk.productId to
+                        mapOf(
+                            lineIdentity("bought", milk.productId) to
+                                ShoppingChecklistLine("bought", small.quantity, purchased = true)
+                        )
+                ),
+        )
+
+    assertEquals(3, result.items.map { it.key }.distinct().size)
+    val bySize = result.items.associateBy { it.sizeText }
+    assertTrue(bySize.getValue("500 ml").purchased)
+    assertFalse(bySize.getValue("1 l").purchased)
+    assertEquals(listOf("old"), bySize.getValue(null).lines.map { it.orderId })
+  }
+
+  @Test
+  fun acceptedReplacementDoesNotInheritTheOriginalPackageSize() {
+    val paid = swapped("swap", ReplacementResponse.ACCEPTED)
+    val sized = paid.copy(order = paid.order.copy(items = listOf(milk.copy(sizeText = "1 l"))))
+
+    assertEquals(null, build(sized).items.single().sizeText)
+  }
+
+  @Test
   fun excludesUnpaidSimulatedPendingAndUncertainOrders() {
     val confirmed = order("confirmed", milk)
     val result =

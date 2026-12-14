@@ -2,7 +2,7 @@
 
 AI assistance: OpenAI Codex; #147 trip-owner query and #193 checklist: Claude Code. Shared-contract choices below remain subject to teammate review.
 
-`orders/{id}` stores `tripId`, `requesterId`, `items` (productId/name/unitPriceCents/quantity),
+`orders/{id}` stores `tripId`, `requesterId`, `items` (productId/name/unitPriceCents/quantity and optional sizeText),
 `commissionCents`, `status` and `createdAt`. The document ID is the Order ID.
 Money uses integer CHF cents; Kotlin and rules reject duplicate products, invalid quantities and Int
 overflow. Orders contain 1–5 distinct products (MAX_ORDER_PRODUCTS), permitting exhaustive rules
@@ -167,14 +167,23 @@ their results are withheld from ended sessions. Server reads intentionally fail 
 Rules enforce identity, eligible trip, exact order/item fields, nonblank product IDs/names, integer
 prices/quantities, line and overall Int totals including commission, unique products, timestamp,
 initial status and immutability. Snapshots are requester-supplied estimates, not certified catalogue prices.
+The optional `items[].sizeText` captures the store's package label at selection time. Omit it
+when unknown. Rules accept a nonblank string of at most 100 characters. Older orders remain
+readable, and totals continue to use the stored unit price and quantity. Release the compatible
+Firestore rules before an app build that writes the new field. Older app versions can read new
+orders, but a pending-order edit from an older build can omit the label when replacing the item list.
 Malformed stored snapshots fail decoding. The 5-product schema bound requires shared-contract review.
 
-Within the session repository, an unchanged draft retries with the same document ID until confirmation.
-A server lookup recovers an already-committed order before checking current trip eligibility or writing.
-Failed writes/reads and cancellation retain that ID; successful confirmation releases it so a later
-intentional identical purchase is distinct. Submissions are serialized and keyed by requester + snapshot;
-an edited draft is a new submission. Pending IDs live in memory: process death/repository replacement
-requires a future durable submission token if recovery across restarts is needed.
+Review creates one order ID per intent and saves it, with the exact items and commission, in the order
+session's saved state and in private per-account device preferences before the first attempt (#620,
+#728). Every retry reuses that ID: the repository first
+looks the ID up on the server and recovers an already-committed order before checking current trip
+eligibility or writing. Network and unknown failures, as well as cancellation, keep the intent because
+they may follow a commit; any other returned error releases it and unlocks the current basket.
+Successful confirmation releases it, so a later intentional identical purchase is distinct.
+Submissions are serialized. The intent survives leaving Review, process death, a swipe-away, force stop
+and reboot: the account's next session restores it, keeps the basket locked and reconciles it by ID on
+Retry. A completed sign-out drops it, and another account never reads it (see `docs/offline-writes.md`).
 
 Run `./gradlew check assembleDebug` and `bash scripts/ci/run-firebase-emulator-tests.sh`.
 The Orders security profile tests the real SDK/adapter with production rules and explicit SERVER reads.

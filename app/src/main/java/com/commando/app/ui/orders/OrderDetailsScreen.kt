@@ -485,7 +485,11 @@ private fun OrderDetailsContent(
           contentAlignment = Alignment.CenterStart,
       ) {
         Text(
-            stringResource(R.string.order_details_item, item.quantity, item.name),
+            stringResource(
+                R.string.order_details_item,
+                item.quantity,
+                orderProductLabel(item.name, item.sizeText),
+            ),
             Modifier.fillMaxWidth(),
             style =
                 MaterialTheme.typography.bodyLarge.copy(

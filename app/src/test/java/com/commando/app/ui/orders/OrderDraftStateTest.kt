@@ -12,6 +12,36 @@ class OrderDraftStateTest {
   private val milk = OrderItem("migros:milk", "Milk", 220, 2)
 
   @Test
+  fun savedBasketAndIntentPreservePackageSizesAndAccountIsolation() {
+    val shared = OrderDraftState("trip-1")
+    shared.addItem(milk.copy(sizeText = "1 l"))
+    shared.addItem(OrderItem("coop:bag", "Bag", 10, 1))
+    shared.updateQuantity(milk.productId, 3)
+    val draft = shared.draft.value
+    val saved = draft.toSavedState("requester", "intent")
+
+    assertEquals("intent" to draft, saved.toSavedDraft("requester"))
+    assertNull(saved.toSavedDraft("other"))
+  }
+
+  @Test
+  fun corruptedPackageSizeDiscardsTheSavedDraft() {
+    val draft = OrderDraftState("trip-1").apply { addItem(milk.copy(sizeText = "1 l")) }.draft.value
+    val saved = draft.toSavedState("requester", "intent")
+
+    for (invalid in listOf(" ", "x".repeat(101))) {
+      assertNull((saved.dropLast(1) + invalid).toSavedDraft("requester"))
+    }
+  }
+
+  @Test
+  fun legacySavedDraftRestoresWithoutPackageSize() {
+    val saved = listOf("requester", "intent", "trip-1", "0", "migros:milk", "Milk", "220", "2")
+
+    assertEquals(listOf(milk), saved.toSavedDraft("requester")?.second?.items)
+  }
+
+  @Test
   fun bothConsumersObserveQuantityChangesWithoutDuplicatingRows() {
     val shared = OrderDraftState("trip-1")
     val catalogue = shared.draft

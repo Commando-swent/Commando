@@ -152,6 +152,10 @@ class OrderNegotiationNavigationTest {
             object : OrderRepository by orders {
               override suspend fun getOrderById(orderId: String) =
                   RepositoryResult.Success(stored.order)
+
+              // Reopening the route observes the same scripted snapshot as its point read.
+              override fun observeOrder(orderId: String) =
+                  kotlinx.coroutines.flow.flow { emit(getOrderById(orderId)) }
             }
           },
           positionRepositoryFactory = {

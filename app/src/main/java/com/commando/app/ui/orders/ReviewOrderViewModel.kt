@@ -102,11 +102,15 @@ class ReviewOrderViewModel(
   private val tripId = initial.tripId
   /** One intent per trip, so an uncertain order is still there when its trip is reopened. */
   private var intent: Pair<String, OrderDraft>? = if (editOrderId == null) intents[tripId] else null
-    set(value) {
-      field = value
-      // An edit never owns this key: it must not erase the trip's uncertain new order.
-      if (editOrderId == null) intents.set(tripId, value)
-    }
+
+  /** An ID whose intent could not be stored, so nothing was sent; the next attempt reuses it. */
+  private var unsavedId: String? = null
+
+  private fun release() {
+    intent = null
+    // An edit never owns this key: it must not erase the trip's uncertain new order.
+    if (editOrderId == null) intents.set(tripId, null)
+  }
 
   private val form =
       MutableStateFlow(
@@ -158,7 +162,16 @@ class ReviewOrderViewModel(
     val (id, input) = intent ?: newAttempt(state) ?: return
     // The repository never queues an order offline either; this only avoids a doomed attempt.
     if (!online.value) return
-    if (editOrderId == null) intent = id to input
+    if (editOrderId == null) {
+      // #728: nothing is sent until the exact intent is stored; a later attempt keeps this ID.
+      if (!intents.set(tripId, id to input)) {
+        unsavedId = id
+        form.update { it.copy(error = OrderError.Unknown) }
+        return
+      }
+      unsavedId = null
+      intent = id to input
+    }
     form.value = state.copy(saving = true, error = null)
     viewModelScope.launch { send(id, input) }
   }
@@ -168,7 +181,7 @@ class ReviewOrderViewModel(
     if (!editable()) return null
     val current = state.copy(draft = shared.draft.value)
     if (!current.canSubmit) return null
-    return (if (editOrderId == null) newIntentId() else "") to
+    return (if (editOrderId == null) unsavedId ?: newIntentId() else "") to
         current.draft.copy(commissionCents = checkNotNull(current.commissionCents))
   }
 
@@ -180,7 +193,7 @@ class ReviewOrderViewModel(
               else repository.editOrder(editOrderId, input, checkNotNull(expectedRevision))
       ) {
         is RepositoryResult.Success -> {
-          intent = null
+          release()
           if (shared.draft.value == input) shared.clear()
           form.update { it.copy(order = result.data, draft = input, uncertain = false) }
         }
@@ -200,7 +213,7 @@ class ReviewOrderViewModel(
     val released = intent
     val uncertain =
         released != null && (error == OrderError.Unknown || error == OrderError.NetworkError)
-    if (!uncertain) intent = null
+    if (!uncertain) release()
     // Another trip may have emptied the basket meanwhile: give the released items back, never over
     // a basket built since.
     val basket = shared.draft.value

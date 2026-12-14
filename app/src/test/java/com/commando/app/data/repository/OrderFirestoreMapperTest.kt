@@ -57,6 +57,36 @@ class OrderFirestoreMapperTest {
   }
 
   @Test
+  fun optionalPackageSizeSurvivesCreateAndEditMappingWithoutChangingTheTotal() {
+    val sized = item.copy(sizeText = "6 × 1,5 l")
+    val sizedDraft = draft.copy(items = listOf(sized))
+    val created = sizedDraft.firestoreFields("requester") + ("createdAt" to Timestamp(now))
+    val edited = data + sizedDraft.firestoreEditFields(1)
+
+    for (fields in listOf(created, edited)) {
+      val decoded = requireNotNull(document.copy(data = fields).toOrder())
+      assertEquals(listOf(sized), decoded.items)
+      assertEquals(expected.totalCents, decoded.totalCents)
+    }
+  }
+
+  @Test
+  fun storedPackageSizeMustBeANonblankStringWithinTheSchemaLimit() {
+    val stored = draft.items.firestoreItems().single()
+    for (invalid in listOf(null, 42, " ", "x".repeat(101))) {
+      assertNull(
+          document
+              .copy(data = data + ("items" to listOf(stored + ("sizeText" to invalid))))
+              .toOrder()
+      )
+    }
+
+    val atLimit = "x".repeat(100)
+    val sizedData = data + ("items" to listOf(stored + ("sizeText" to atLimit)))
+    assertEquals(atLimit, document.copy(data = sizedData).toOrder()?.items?.single()?.sizeText)
+  }
+
+  @Test
   fun expiryMarkerWithoutDeadlineIsRejected() {
     assertNull(document.copy(data = data + ("expiredUnpaid" to true)).toOrder())
   }

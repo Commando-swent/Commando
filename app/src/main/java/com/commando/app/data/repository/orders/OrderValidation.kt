@@ -6,6 +6,7 @@ import com.commando.app.model.MAX_ORDER_PRODUCTS
 import com.commando.app.model.Order
 import com.commando.app.model.OrderDraft
 import com.commando.app.model.OrderStatus
+import com.commando.app.model.isValidOrderItemSizeText
 
 /** Shared input and decoded-snapshot validation; CHF arithmetic must fit in Int cents. */
 internal fun OrderDraft.isValid(): Boolean {
@@ -17,7 +18,11 @@ internal fun OrderDraft.isValid(): Boolean {
       return false
   if (
       items.any {
-        it.productId.isBlank() || it.name.isBlank() || it.quantity <= 0 || it.unitPriceCents < 0
+        it.productId.isBlank() ||
+            it.name.isBlank() ||
+            it.quantity <= 0 ||
+            it.unitPriceCents < 0 ||
+            it.sizeText?.isValidOrderItemSizeText() == false
       }
   )
       return false

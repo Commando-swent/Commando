@@ -1,6 +1,6 @@
 package com.commando.app.data.repository.orders
 
-// AI assistance: OpenAI Codex (#325, #603).
+// AI assistance: OpenAI Codex (#325, #603, #676).
 import com.commando.app.data.repository.common.isDocumentId
 import com.commando.app.model.*
 import com.google.firebase.Timestamp
@@ -31,12 +31,13 @@ internal fun OrderFirestoreDocument.revisionOrNull(): Int? =
 
 /** Reuses the stored product-snapshot schema for creation and edits. */
 internal fun List<OrderItem>.firestoreItems(): List<Map<String, Any>> = map {
-  mapOf(
-      "productId" to it.productId,
-      "name" to it.name,
-      "unitPriceCents" to it.unitPriceCents,
-      "quantity" to it.quantity,
-  )
+  buildMap {
+    put("productId", it.productId)
+    put("name", it.name)
+    put("unitPriceCents", it.unitPriceCents)
+    put("quantity", it.quantity)
+    it.sizeText?.let { sizeText -> put("sizeText", sizeText) }
+  }
 }
 
 private fun Any?.toNonNegativeIntOrNull(): Int? =
@@ -78,6 +79,7 @@ internal fun OrderFirestoreDocument.toOrder(): Order? {
             item["name"] as? String ?: return null,
             item["unitPriceCents"].toNonNegativeIntOrNull() ?: return null,
             item["quantity"].toNonNegativeIntOrNull() ?: return null,
+            sizeText = if ("sizeText" in item) item["sizeText"] as? String ?: return null else null,
         )
       } ?: return null
   if (

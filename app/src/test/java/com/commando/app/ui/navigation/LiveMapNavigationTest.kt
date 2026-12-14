@@ -120,6 +120,25 @@ class LiveMapNavigationTest {
   }
 
   @Test
+  @Config(qualifiers = "en-rUS-w915dp-h412dp-land-mdpi")
+  fun landscapePlacesTheMapControlsInAReachableRow() {
+    show(fromTrips = false)
+    val controls =
+        listOf(
+            TripMapTestTags.RELIEF,
+            TripMapTestTags.ZOOM_OUT,
+            TripMapTestTags.ZOOM_IN,
+            TripMapTestTags.LOCATE,
+        )
+    val positions = controls.map { tag ->
+      compose.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.center
+    }
+    assertTrue(positions.zipWithNext().all { (left, right) -> left.x < right.x })
+    compose.onNodeWithTag(TripMapTestTags.RELIEF).performClick().assertIsOn()
+    compose.onNodeWithTag(TripMapTestTags.NEARBY_MODE).performClick().assertIsSelected()
+  }
+
+  @Test
   fun mapTabOpensBothModesAndOrderFocusReturnsToTheSameMap() {
     show(fromTrips = false)
     compose.onNodeWithTag(AppTestTags.MAP_BUTTON).assertIsSelected()

@@ -12,7 +12,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -29,7 +28,6 @@ import com.commando.app.ui.map.LiveMapMode
 import com.commando.app.ui.map.LiveMapState
 import com.commando.app.ui.map.LiveMapViewModel
 import com.commando.app.ui.map.MapLocationHost
-import com.commando.app.ui.map.OrderTrackingViewModel
 import com.commando.app.ui.map.PositionSharingState
 import com.commando.app.ui.map.PositionSharingViewModel
 import com.commando.app.ui.map.TripMapScreen
@@ -114,26 +112,6 @@ internal fun NavGraphBuilder.mapRoutes(
     }
   }
 }
-
-/** The home preview and focused map perform the same requester and order checks. */
-@Composable
-internal fun orderTrackingModel(
-    entry: NavBackStackEntry,
-    orderId: String,
-    orders: SessionOrderViewModel,
-    tripRepository: TripRepository,
-    positions: Lazy<CommandoPositionRepository>,
-): OrderTrackingViewModel =
-    viewModel(viewModelStoreOwner = entry, key = orderId) {
-      OrderTrackingViewModel(
-          orderId,
-          orders.repository,
-          tripRepository,
-          positions.value,
-          orders::currentUserId,
-          orders.sessionChanges,
-      )
-    }
 
 /** Home's sharing card state and toggle, and a sign-out that runs only once sharing stopped. */
 internal class PositionSharingWiring(

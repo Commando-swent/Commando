@@ -313,7 +313,7 @@ fun TripMapScreen(
               Modifier.fillMaxWidth(),
               tracking = tracking != null,
               titleRes = liveState?.let { R.string.trip_map_title },
-              backToPrevious = tracking != null || onMapModeChange != null,
+              backToPrevious = tracking != null,
               showRefresh = trackingPresentation?.canRetry != true,
           )
       if (onMapModeChange != null) {

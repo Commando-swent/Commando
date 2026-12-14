@@ -1,14 +1,19 @@
 package com.commando.app.ui.auth
 
 // AI assistance: Claude Code (#680).
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Button
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.commando.app.model.authentication.AuthRepository
 import com.commando.app.model.authentication.AuthUser
 import com.commando.app.model.authentication.FakeAuthRepository
@@ -16,6 +21,7 @@ import com.commando.app.ui.theme.CommandoTheme
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -110,6 +116,20 @@ class AuthAccessibilityTest {
           val l = layouts.single()
           assertFalse("$tag label is clipped", l.didOverflowHeight)
         }
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun wrappedButtonLabelLeavesRoomForTheArrow() {
+    val label = "Créer un compte pour le campus"
+    compose.setContent {
+      CommandoTheme { Button({}, Modifier.width(160.dp).testTag("button")) { ForwardLabel(label) } }
+    }
+    val button = node("button").fetchSemanticsNode().boundsInRoot
+    val text = compose.onNodeWithText(label, useUnmergedTree = true).fetchSemanticsNode()
+    // The button's end padding and the gap before the arrow come after the label.
+    val reserved = with(compose.density) { (24.dp + 8.dp).toPx() }
+    assertTrue("no room left for the arrow", button.right - text.boundsInRoot.right > reserved)
   }
 
   @Test

@@ -129,10 +129,13 @@ internal fun AuthError(message: String) {
   )
 }
 
-/** Button label followed by a decorative forward arrow that TalkBack does not read aloud. */
+/**
+ * Button label followed by a decorative forward arrow that TalkBack does not read aloud. The label
+ * may shrink so that a wrapped label still leaves room for the arrow.
+ */
 @Composable
-internal fun ForwardLabel(text: String) {
-  Text(text)
+internal fun RowScope.ForwardLabel(text: String) {
+  Text(text, Modifier.weight(1f, fill = false))
   Spacer(Modifier.width(ARROW_GAP))
   Text(stringResource(R.string.auth_arrow_forward), Modifier.clearAndSetSemantics {})
 }

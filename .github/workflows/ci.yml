@@ -183,8 +183,7 @@ jobs:
       - name: Run tests
         run: |
           # To run the CI with debug information, add --info
-          # Recheck repository metadata instead of retaining a cached missing-plugin result.
-          ./gradlew check --parallel --build-cache --refresh-dependencies
+          ./gradlew check --parallel --build-cache
 
       # The coverage job reads the unit test coverage, JUnit results and lint report for SonarCloud.
       - name: Upload unit test reports

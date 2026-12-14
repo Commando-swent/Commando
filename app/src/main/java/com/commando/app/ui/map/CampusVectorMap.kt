@@ -4,12 +4,14 @@ package com.commando.app.ui.map
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path as AndroidPath
+import android.graphics.Typeface
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
@@ -18,11 +20,13 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.core.content.res.ResourcesCompat
 import com.commando.app.R
 import com.commando.app.ui.theme.Background
 import com.commando.app.ui.theme.OnPrimary
@@ -118,8 +122,15 @@ private enum class CampusPathType(val color: Color, val width: Float, val casing
 internal fun CampusVectorMap(
     viewport: CampusMapViewport,
     modifier: Modifier = Modifier,
+    markerAnchors: List<MapPosition> = emptyList(),
+    labelOcclusions: List<Rect> = emptyList(),
 ) {
   val resources = LocalResources.current
+  val context = LocalContext.current
+  val labelFont =
+      remember(context) {
+        ResourcesCompat.getFont(context, R.font.plus_jakarta_sans) ?: Typeface.DEFAULT
+      }
   val buildings =
       remember(resources) {
         resources.openRawResource(R.raw.campus_buildings).bufferedReader().useLines { lines ->
@@ -159,6 +170,12 @@ internal fun CampusVectorMap(
           }
         }
         paths
+      }
+  val labels =
+      remember(resources, buildings) {
+        resources.openRawResource(R.raw.campus_labels).bufferedReader().useLines { lines ->
+          lines.map(CampusLabel::decode).toList()
+        }
       }
   val pathPaints = remember {
     CampusPathType.entries.associateWith { type ->
@@ -201,6 +218,26 @@ internal fun CampusVectorMap(
                 Matrix().apply {
                   setPolyToPoly(VECTOR_BOUNDS, 0, destination, 0, GROUND_CORNERS.size)
                 }
+            val labelRenderer = CampusLabelRenderer(this, labelFont)
+            val markerClearance = 20.dp.toPx()
+            val reserved = markerAnchors.map { point ->
+              val center = toPixels(viewport.project(point))
+              Rect(
+                  center.x - markerClearance,
+                  center.y - markerClearance,
+                  center.x + markerClearance,
+                  center.y + markerClearance,
+              )
+            }
+            val visibleLabels =
+                placeCampusLabels(
+                    labels,
+                    viewport,
+                    size,
+                    4.dp.toPx(),
+                    labelRenderer::measure,
+                    reserved + labelOcclusions,
+                )
             val terrain = landCover.map { area ->
               val path = polygon(area.boundary.map { toPixels(viewport.project(it)) })
               val color =
@@ -240,6 +277,9 @@ internal fun CampusVectorMap(
               paths.forEach { building ->
                 drawPath(building, colors.roof)
                 drawPath(building, colors.edge, style = stroke)
+              }
+              drawIntoCanvas { canvas ->
+                visibleLabels.forEach { labelRenderer.draw(canvas.nativeCanvas, it) }
               }
             }
           }

@@ -19,7 +19,7 @@ class CampusMapLabelsTest {
       )
 
   private fun place(zoom: Float, reserved: List<Rect> = emptyList()): List<PlacedCampusLabel> {
-    val viewport = CampusMapViewport(MapCamera.centeredAt(center, zoom))
+    val viewport = CampusMapViewport(MapCamera.centeredAt(center, zoom), relief = false)
     return placeCampusLabels(labels, viewport, size, 5f, { 62f to 12f }, reserved)
   }
 
@@ -37,7 +37,7 @@ class CampusMapLabelsTest {
   @Test
   fun markerAndHigherPriorityLabelsReserveTheirScreenSpace() {
     val overlapping = listOf(labels.first(), labels[1].copy(anchor = center), labels[2])
-    val viewport = CampusMapViewport(MapCamera.centeredAt(center, 3f))
+    val viewport = CampusMapViewport(MapCamera.centeredAt(center, 3f), relief = false)
     val mask = Rect(188f, 397f, 212f, 423f)
     val layout = placeCampusLabels(overlapping, viewport, size, 5f, { 62f to 12f }, listOf(mask))
     assertTrue(layout.any { it.label.name == "Esplanade" })
@@ -63,6 +63,7 @@ class CampusMapLabelsTest {
       val viewport =
           CampusMapViewport(
               MapCamera.centeredAt(center, zoom),
+              relief = false,
               viewportAspect = .54,
           )
       return placeCampusLabels(campus, viewport, size, 4f, { it.name.length * 5.5f to 13f }).map {
@@ -86,6 +87,7 @@ class CampusMapLabelsTest {
       val viewport =
           CampusMapViewport(
               MapCamera.centeredAt(center, zoom),
+              relief = false,
               viewportAspect = .54,
           )
       return placeCampusLabels(campus, viewport, size, 4f, { it.name.length * 5f to 12f })
@@ -98,5 +100,18 @@ class CampusMapLabelsTest {
     assertFalse("BM" in overview)
     val blocks = buildingsAt(1.83f)
     assertTrue(blocks.toString(), "BM" in blocks && blocks.size > overview.size)
+  }
+
+  @Test
+  fun buildingLabelInReliefSitsOnItsRoof() {
+    val building = CampusLabel(CampusLabelType.BUILDING, "CM", center, roofHeightMeters = 20f)
+    val viewport = CampusMapViewport(MapCamera.centeredAt(center, 3f), relief = true)
+    val label = placeCampusLabels(listOf(building), viewport, size, 4f, { 16f to 12f }).single()
+    val ground = viewport.project(center).y * size.height
+    assertEquals(
+        ground - viewport.roofLift(center, 20f) * size.height,
+        label.center.y.toDouble(),
+        .001,
+    )
   }
 }

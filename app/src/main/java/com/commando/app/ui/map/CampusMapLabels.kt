@@ -52,6 +52,7 @@ internal data class CampusLabel(
     val anchor: MapPosition,
     val start: MapPosition = anchor,
     val end: MapPosition = anchor,
+    val roofHeightMeters: Float = 0f,
 ) {
   val minimumZoom: Float
     get() =
@@ -130,7 +131,8 @@ internal fun placeCampusLabels(
                   pixels(label.anchor) -
                       Offset(
                           0f,
-                          (0.0 * size.height).toFloat(),
+                          (viewport.roofLift(label.anchor, label.roofHeightMeters) * size.height)
+                              .toFloat(),
                       )
               if (available.contains(anchor)) LabelCandidate(label, anchor) else null
             }

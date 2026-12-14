@@ -16,6 +16,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -345,6 +346,8 @@ private fun AuthAlternativeActions(signup: Boolean, enabled: Boolean, actions: A
       onClick = { actions.onModeChange(if (signup) AuthMode.LOGIN else AuthMode.SIGN_UP) },
       enabled = enabled,
       contentPadding = PaddingValues(0.dp),
+      // Without side padding, the default pill shape clips the first letters of a wrapped label.
+      shape = RectangleShape,
       modifier = Modifier.testTag(AuthTestTags.SWITCH),
   ) {
     Text(

@@ -100,6 +100,21 @@ class PositionSharingCardTest {
   }
 
   @Test
+  fun waitingForTheFirstFixKeepsSharingEnabledAndCancellable() {
+    var requested: Boolean? = null
+    lateinit var message: String
+    compose.setContent {
+      message = stringResource(R.string.position_sharing_waiting_for_location)
+      CommandoTheme {
+        PositionSharingCard(PositionSharingState.WaitingForLocation, { requested = it })
+      }
+    }
+    compose.onNodeWithText(message).assertIsDisplayed()
+    compose.onNodeWithTag(PositionSharingTestTags.SHARING_TOGGLE).assertIsOn().performClick()
+    compose.runOnIdle { assertEquals(false, requested) }
+  }
+
+  @Test
   fun stopRemainsReachableWhenTheHomeTripDisappearsOrFailsToLoad() {
     var home: HomeTripUiState by mutableStateOf(HomeTripUiState.Empty)
     var stopped = false

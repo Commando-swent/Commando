@@ -102,4 +102,5 @@
     <string name="trip_map_zoom_out">Zoom out</string>
     <string name="trip_map_3d">3D</string>
     <string name="trip_map_2d">2D</string>
+    <string name="position_sharing_waiting_for_location">Looking for your location… Sharing starts when a position is available.</string>
 </resources>

@@ -15,7 +15,9 @@ import com.commando.app.model.*
 import com.commando.app.ui.session.SessionGuard
 import java.time.Clock
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -26,6 +28,8 @@ sealed interface PositionSharingState {
   data object Off : PositionSharingState
 
   data object Starting : PositionSharingState
+
+  data object WaitingForLocation : PositionSharingState
 
   data object Live : PositionSharingState
 
@@ -151,30 +155,42 @@ class PositionSharingViewModel(
     }
   }
 
+  @OptIn(FlowPreview::class)
   private suspend fun publishWhileActive() {
     var failure: SharingFailureReason? = null
     try {
-      while (currentCoroutineContext().isActive) {
-        val result = trips.getMyTrips()
-        // A network loss skips this cycle and keeps the current state; the next cycle retries.
-        if (result == RepositoryResult.Error(TripError.NetworkError)) {
-          pinnedTripId = pinnedTripId ?: lastTripId
-          delay(PUBLICATION_INTERVAL_MILLIS)
-          continue
+      coroutineScope {
+        val updates = provider.locationUpdates().conflate().produceIn(this)
+        var lastCaptureMillis: Long? = null
+        var update: DeviceLocationResult? = null
+        while (isActive) {
+          val result = trips.getMyTrips()
+          if (result == RepositoryResult.Error(TripError.NetworkError)) {
+            pinnedTripId = pinnedTripId ?: lastTripId
+          } else {
+            val owned =
+                (result as? RepositoryResult.Success)?.data
+                    ?: throw SharingFailure(SharingFailureReason.PUBLISH)
+            val trip =
+                tripToShare(owned, pinnedTripId)
+                    ?: throw SharingFailure(SharingFailureReason.NO_TRIP)
+            try {
+              val location = update ?: requestLocation(updates)
+              publishPosition(trip, location, lastCaptureMillis, update != null)?.let {
+                  captureMillis ->
+                lastCaptureMillis = captureMillis
+                lastTripId = trip.id
+              }
+            } catch (_: PositionUnavailableException) {
+              pinnedTripId = pinnedTripId ?: lastTripId
+            }
+          }
+          // A new fix wakes the publisher. A quiet source still checks eligibility and retries.
+          update =
+              withTimeoutOrNull(PUBLICATION_INTERVAL_MILLIS) {
+                updates.receiveCatching().getOrNull() ?: awaitCancellation()
+              }
         }
-        val owned =
-            (result as? RepositoryResult.Success)?.data
-                ?: throw SharingFailure(SharingFailureReason.PUBLISH)
-        val trip =
-            tripToShare(owned, pinnedTripId) ?: throw SharingFailure(SharingFailureReason.NO_TRIP)
-        try {
-          publishPosition(trip)
-          lastTripId = trip.id
-        } catch (_: PositionUnavailableException) {
-          // Offline: retry on the next cycle.
-          pinnedTripId = pinnedTripId ?: lastTripId
-        }
-        delay(PUBLICATION_INTERVAL_MILLIS)
       }
     } catch (cancelled: CancellationException) {
       throw cancelled
@@ -189,6 +205,24 @@ class PositionSharingViewModel(
       }
     }
   }
+
+  /** A foreground fix can satisfy the request while Android's one-shot read is still pending. */
+  private suspend fun requestLocation(
+      updates: ReceiveChannel<DeviceLocationResult>
+  ): DeviceLocationResult? =
+      withTimeoutOrNull(MapLocationViewModel.REQUEST_TIMEOUT_MILLIS) {
+        coroutineScope {
+          val oneShot = async { provider.currentLocation() }
+          try {
+            select {
+              updates.onReceiveCatching { it.getOrNull() ?: oneShot.await() }
+              oneShot.onAwait { it }
+            }
+          } finally {
+            oneShot.cancel()
+          }
+        }
+      }
 
   /**
    * The owner's trip to share: the in-progress trip, else the next upcoming one. Once
@@ -207,19 +241,37 @@ class PositionSharingViewModel(
         ?: eligible.minByOrNull { it.scheduledAt }
   }
 
-  private suspend fun publishPosition(trip: Trip) {
-    val result =
-        withTimeoutOrNull(MapLocationViewModel.REQUEST_TIMEOUT_MILLIS) {
-          provider.currentLocation()
-        }
+  private suspend fun publishPosition(
+      trip: Trip,
+      result: DeviceLocationResult?,
+      lastCaptureMillis: Long?,
+      fromUpdate: Boolean,
+  ): Long? {
     if (result == DeviceLocationResult.PermissionDenied)
         throw SharingFailure(SharingFailureReason.PERMISSION)
-    val fix =
-        (result as? DeviceLocationResult.Available)?.location
-            ?: throw SharingFailure(SharingFailureReason.LOCATION)
-    val now = elapsedMillis()
-    if (!fix.isUsable(now) || now - fix.elapsedRealtimeMillis >= DeviceLocation.MAX_AGE_MILLIS)
+    if (result == DeviceLocationResult.ServicesDisabled || result == DeviceLocationResult.Failure)
         throw SharingFailure(SharingFailureReason.LOCATION)
+    val fix = (result as? DeviceLocationResult.Available)?.location
+    val now = elapsedMillis()
+    if (
+        fix == null ||
+            !fix.isUsable(now) ||
+            now - fix.elapsedRealtimeMillis >= DeviceLocation.MAX_AGE_MILLIS
+    ) {
+      // A quiet provider can recover on its next fix. A position from a different trip must go.
+      if (dirty && sharedTripId != null && trip.id != sharedTripId)
+          throw SharingFailure(SharingFailureReason.LOCATION)
+      mutableState.value = PositionSharingState.WaitingForLocation
+      return null
+    }
+    if (
+        lastCaptureMillis != null &&
+            (fix.elapsedRealtimeMillis < lastCaptureMillis ||
+                (fromUpdate &&
+                    fix.elapsedRealtimeMillis == lastCaptureMillis &&
+                    trip.id == sharedTripId))
+    )
+        return null
     currentCoroutineContext().ensureActive()
     if (session.hasEnded()) throw CancellationException("Sharing session ended")
     // A monotonic fix time belongs only to this boot; persist its original UTC capture age.
@@ -247,6 +299,7 @@ class PositionSharingViewModel(
         }
     currentCoroutineContext().ensureActive()
     mutableState.value = PositionSharingState.Live
+    return fix.elapsedRealtimeMillis
   }
 
   private suspend fun cleanup(): Boolean {

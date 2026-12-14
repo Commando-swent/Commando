@@ -266,10 +266,15 @@ class CommandoPositionListenerTest {
     } returns consentRegistration
   }
 
-  private fun consentSnapshot(enabled: Boolean = true, tripId: String = "trip") =
+  private fun consentSnapshot(
+      enabled: Boolean = true,
+      tripId: String = "trip",
+      revision: Instant = now,
+  ) =
       snapshot().also {
         every { it.get("enabled") } returns enabled
         every { it.get("tripId") } returns tripId
+        every { it.get("updatedAt") } returns Timestamp(revision)
       }
 
   @Test
@@ -324,7 +329,7 @@ class CommandoPositionListenerTest {
     assertTrue(observation.isActive)
     // A new server revision must restart the revoked coordinate listener even when opt-out
     // coalesces.
-    consentSnapshots.captured.onEvent(consentSnapshot(), null)
+    consentSnapshots.captured.onEvent(consentSnapshot(revision = now.plusSeconds(1)), null)
     runCurrent()
     snapshots.captured.onEvent(snapshot(), null)
     runCurrent()

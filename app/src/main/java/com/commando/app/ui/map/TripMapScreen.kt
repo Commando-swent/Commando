@@ -85,6 +85,18 @@ fun TripMapScreen(
     mapSurface: (@Composable (Modifier) -> Unit)? = null,
 ) {
   val liveContent = liveState as? LiveMapState.Content
+  val discoveryPeople =
+      liveContent
+          ?.takeIf {
+            it.mode == LiveMapMode.DISCOVERY && it.criteriaProblem == null
+          }
+          ?.commandos
+          .orEmpty()
+  var discoverySelection by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+  val selectedDiscovery = discoveryPeople.filter { it.ownerId in discoverySelection }
+  LaunchedEffect(discoveryPeople) {
+    if (selectedDiscovery.isEmpty()) discoverySelection = arrayListOf()
+  }
   var selectedOwner by rememberSaveable(liveContent?.mode) { mutableStateOf<String?>(null) }
   LaunchedEffect(liveContent?.commandos) {
     if (liveContent?.commandos?.none { it.ownerId == selectedOwner } != false) selectedOwner = null
@@ -180,7 +192,11 @@ fun TripMapScreen(
         onViewportBounds = { viewportBounds = it },
         trackedPosition = trackedFix,
         liveCommandos = liveContent?.commandos.orEmpty(),
-        onSelectCommando = { selectedOwner = it },
+        onSelectCommando = { owners ->
+          if (liveContent?.mode == LiveMapMode.DISCOVERY) discoverySelection = ArrayList(owners)
+          else selectedOwner = owners.firstOrNull()
+        },
+        showHandoffMarkers = liveContent?.mode == LiveMapMode.DISCOVERY,
     ) { id, bounds ->
       markerBounds[id] = bounds
     }
@@ -382,7 +398,7 @@ fun TripMapScreen(
                     .heightIn(max = (maxHeight - controlsHeight - 56.dp).coerceAtLeast(0.dp)),
         )
       }
-      liveState != null -> {
+      liveState != null && discoveryPeople.isEmpty() -> {
         Column(
             Modifier.align(Alignment.BottomCenter)
                 .padding(start = 16.dp, end = 16.dp, bottom = 48.dp)
@@ -405,6 +421,20 @@ fun TripMapScreen(
       content?.selectedTrip == null -> {
         Box(Modifier.align(Alignment.BottomEnd).padding(16.dp)) { locate() }
       }
+    }
+    if (selectedDiscovery.isNotEmpty()) {
+      val first = selectedDiscovery.first()
+      DiscoveryTripsDialog(
+          if (selectedDiscovery.size == 1)
+              stringResource(R.string.live_map_commando, discoveryPeople.indexOf(first) + 1)
+          else stringResource(R.string.live_map_discovery),
+          selectedDiscovery.flatMap { it.trips }.sortedBy { it.scheduledAt },
+          { discoverySelection = arrayListOf() },
+          { id ->
+            discoverySelection = arrayListOf()
+            onTripDetails(id)
+          },
+      )
     }
     SnackbarHost(
         snackbar,
@@ -561,7 +591,8 @@ private fun MapTripCanvas(
     modifier: Modifier = Modifier,
     trackedPosition: CommandoPosition? = null,
     liveCommandos: List<LiveCommando> = emptyList(),
-    onSelectCommando: (String) -> Unit = {},
+    onSelectCommando: (List<String>) -> Unit = {},
+    showHandoffMarkers: Boolean = false,
     onMarkerBounds: (String, Rect) -> Unit,
 ) {
   val camera = viewport.camera
@@ -607,7 +638,7 @@ private fun MapTripCanvas(
               translationY = ((.5 - camera.center.y) * camera.zoom * size.height).toFloat()
             }
         )
-    LiveCommandoMarkers(liveCommandos, viewport, onSelectCommando)
+    LiveCommandoMarkers(liveCommandos, viewport, onSelectCommando, showHandoffMarkers)
     trackedPosition?.let { fix ->
       CAMPUS_MAP_PROJECTION.project(Location("", fix.latitude, fix.longitude))?.let { point ->
         val projected = viewport.project(point)

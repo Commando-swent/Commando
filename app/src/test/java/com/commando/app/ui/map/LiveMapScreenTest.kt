@@ -57,7 +57,7 @@ class LiveMapScreenTest {
   private var selected: String? = null
   private var retries = 0
 
-  private fun show(useRelief: Boolean = false) {
+  private fun show(useRelief: Boolean = false, mainMap: Boolean = false) {
     compose.setContent {
       CommandoTheme {
         TripMapScreen(
@@ -68,6 +68,7 @@ class LiveMapScreenTest {
             { selected = it },
             {},
             liveState = state,
+            onMapModeChange = if (mainMap) ({}) else null,
             onOrderDetails = { selected = it },
             mapSurface = if (useRelief) null else ({ Box(it) }),
         )
@@ -104,6 +105,25 @@ class LiveMapScreenTest {
     }
     compose.onNodeWithText(context.getString(R.string.live_map_filters)).assertExists()
     compose.onNodeWithText(context.getString(R.string.live_map_empty)).assertDoesNotExist()
+  }
+
+  @Test
+  fun mainMapDismissesStaleDiscoveryAndExplainsUnavailableLocation() {
+    val person = LiveCommando("alice", listOf(trip), position = fix)
+    state = LiveMapState.Content(LiveMapMode.DISCOVERY, listOf(person))
+    show(mainMap = true)
+    compose.onNodeWithTag(LiveMapTags.MARKER + person.ownerId).performClick()
+    compose.onNodeWithTag(LiveMapTags.TRIP_DIALOG).assertIsDisplayed()
+
+    compose.runOnIdle { state = LiveMapState.Content(LiveMapMode.DISCOVERY, emptyList()) }
+    compose.onNodeWithTag(LiveMapTags.TRIP_DIALOG).assertDoesNotExist()
+    compose.runOnIdle { state = LiveMapState.Content(LiveMapMode.DISCOVERY, listOf(person)) }
+    compose.onNodeWithTag(LiveMapTags.TRIP_DIALOG).assertDoesNotExist()
+    compose.onNodeWithTag(TripMapTestTags.LOCATE).performClick()
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    compose
+        .onNodeWithText(context.getString(R.string.trip_map_location_unavailable))
+        .assertIsDisplayed()
   }
 
   @Test

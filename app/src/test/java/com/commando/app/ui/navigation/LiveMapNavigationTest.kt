@@ -200,7 +200,7 @@ class LiveMapNavigationTest {
     compose.onNodeWithTag(AppTestTags.MAP_BUTTON).assertIsSelected()
     compose.onNodeWithTag(LiveMapTags.MARKER + "alice").assertExists()
     compose.onNodeWithTag(TripMapTestTags.LOCATE).assertIsDisplayed()
-    compose.onNodeWithTag(TripMapTestTags.RECENTER_COMMANDO).assertIsDisplayed()
+    compose.onNodeWithTag(TripMapTestTags.RECENTER_COMMANDO).assertIsDisplayed().performClick()
 
     compose.onNodeWithTag(AppTestTags.MAP_BUTTON).performClick()
     compose.onNodeWithTag(TripMapTestTags.DELIVERIES_MODE).assertIsSelected()

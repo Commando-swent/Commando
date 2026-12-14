@@ -357,6 +357,23 @@ class LiveMapViewModelTest {
   }
 
   @Test
+  fun explicitEmptyTrackingStaysOnOrdersAndRejectsChangesAfterSignOut() = modelTest {
+    orders.value = RepositoryResult.Success(emptyList())
+    val vm = model()
+    vm.selectMode(LiveMapMode.TRACKING)
+    runCurrent()
+    assertEquals(LiveMapMode.TRACKING, content(vm).mode)
+    assertTrue(content(vm).commandos.isEmpty())
+    assertEquals(0, feed.subscriptionCount.value)
+
+    identity.value = null
+    runCurrent()
+    vm.selectMode(LiveMapMode.DISCOVERY)
+    assertEquals(LiveMapMode.TRACKING, vm.selectedMode.value)
+    assertEquals(LiveMapState.Loading, vm.uiState.value)
+  }
+
+  @Test
   fun accountChangeClearsQuietListenersAndReturningAccountCannotRestart() = modelTest {
     val vm = model()
     runCurrent()

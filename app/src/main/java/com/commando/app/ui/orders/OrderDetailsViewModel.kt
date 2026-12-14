@@ -534,13 +534,15 @@ class OrderDetailsViewModel(
               it.status == PaymentStatus.CONFIRMED &&
                   it.settlement?.status == RefundStatus.CONFIRMED
             } == true
-    val obsoletePendingRefund =
-        mutation == OrderMutationState.Failed(OrderError.HandoffRefundPending)
+    val obsoleteHandoffRefund =
+        (mutation as? OrderMutationState.Failed)?.error.let {
+          it == OrderError.HandoffRefundPending || it == OrderError.HandoffRefundFailed
+        }
     return copy(
         payment = result,
         paymentRefreshError = null,
         mutation =
-            if (confirmedSettlement && obsoletePendingRefund) OrderMutationState.Idle else mutation,
+            if (confirmedSettlement && obsoleteHandoffRefund) OrderMutationState.Idle else mutation,
     )
   }
 

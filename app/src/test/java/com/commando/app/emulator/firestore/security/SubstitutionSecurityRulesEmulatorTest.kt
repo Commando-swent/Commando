@@ -1,7 +1,7 @@
 package com.commando.app.emulator.firestore.security
 
 // AI assistance: Claude Code; interrupted proposal and confirmed skips (#655), proposal events
-// (#656).
+// (#656), no substitution after settlement (#675).
 import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.notifications.NotificationRepositoryFirestore
 import com.commando.app.data.repository.orders.OrderError
@@ -1104,6 +1104,33 @@ class SubstitutionSecurityRulesEmulatorTest {
     withOrder(OrderStatus.ACCEPTED) { s ->
       s.seedProposal()
       updateDocumentAsOwner("orders/${s.orderId}", mapOf("status" to "READY_FOR_HANDOFF"))
+      assertEquals(
+          denied(OrderError.PermissionDenied),
+          repo(s.requester).respondToReplacement(s.orderId, milk, true),
+      )
+      assertPermissionDenied("direct answer") {
+        s.milkProposal(s.requester).update(answerFields()).await()
+      }
+      s.assertStoredPending()
+    }
+  }
+
+  // Handoff needs a CONFIRMED settlement, which freezes the final amount (#675): a proposal or an
+  // answer after it would reach handoff unresolved or uncharged.
+  @Test
+  fun aSettledOrderTakesNoNewProposalNorAnswer() = runTest {
+    withOrder(OrderStatus.ACCEPTED) { s ->
+      createDocumentAsOwner("orderSettlements", s.orderId, mapOf("status" to "CONFIRMED"))
+      assertEquals(
+          denied(OrderError.PermissionDenied),
+          repo(s.owner).proposeReplacement(s.orderId, milk, "Oat milk", 250, photo),
+      )
+      assertPermissionDenied("direct proposal") { s.proposalBatch(s.owner).commit().await() }
+      assertFalse(s.storedProposal().exists())
+    }
+    withOrder(OrderStatus.ACCEPTED) { s ->
+      s.seedProposal()
+      createDocumentAsOwner("orderSettlements", s.orderId, mapOf("status" to "CONFIRMED"))
       assertEquals(
           denied(OrderError.PermissionDenied),
           repo(s.requester).respondToReplacement(s.orderId, milk, true),

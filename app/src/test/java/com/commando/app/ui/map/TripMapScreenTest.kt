@@ -106,7 +106,8 @@ class TripMapScreenTest {
         .assertExists()
     val zoomOut = compose.onNodeWithText("Zoom out")
     zoomOut.performClick().assertIsNotEnabled()
-    compose.onNodeWithText("Zoom in").performClick()
+    val zoomIn = compose.onNodeWithText("Zoom in")
+    zoomIn.performClick()
     zoomOut.assertIsEnabled()
     val after = surface.captureToImage().toPixelMap()
     assertTrue(
@@ -116,6 +117,8 @@ class TripMapScreenTest {
     )
     surface.performTouchInput { doubleClick(Offset(center.x, center.y - 60)) }
     zoomOut.performClick().assertIsEnabled()
+    repeat(6) { zoomIn.performClick() }
+    zoomIn.assertIsNotEnabled()
   }
 
   @Test

@@ -1,0 +1,16 @@
+[
+  {
+    "role": "owner",
+    "uid": "X3swr06RjIFibaqjNrDco6n6IDJY",
+    "email": "owner669@epfl.ch",
+    "emailVerified": true,
+    "synthetic_demo_account": true
+  },
+  {
+    "role": "requester",
+    "uid": "lWiX4O2Rk5y2mMAREdPLbYAZk8gd",
+    "email": "requester669@epfl.ch",
+    "emailVerified": true,
+    "synthetic_demo_account": true
+  }
+]

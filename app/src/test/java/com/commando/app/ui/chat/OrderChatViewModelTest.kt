@@ -189,12 +189,17 @@ class OrderChatViewModelTest {
   }
 
   @Test
-  fun expiredUnpaidFollowsTheLoadedOrderOnly() {
-    assertFalse(OrderChatUiState().expiredUnpaid)
-    val context = ChatContext(order, trip, trip.ownerId)
-    assertFalse(OrderChatUiState(context = context).expiredUnpaid)
-    val expired = context.copy(order = order.copy(expiredUnpaid = true))
-    assertTrue(OrderChatUiState(context = expired).expiredUnpaid)
+  fun expiryWhileTheChatIsOpenShowsAsExpired() = runTest {
+    withModel { model ->
+      assertFalse(model.uiState.value.expiredUnpaid)
+      history.value =
+          RepositoryResult.Success(
+              OrderChat(OrderStatus.CANCELLED, emptyList(), expiredUnpaid = true)
+          )
+      runCurrent()
+      assertFalse(model.uiState.value.context!!.order.expiredUnpaid)
+      assertTrue(model.uiState.value.expiredUnpaid)
+    }
   }
 
   @Test

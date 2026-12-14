@@ -21,6 +21,7 @@ data class FakeChatOrder(
     val ownerId: String,
     val status: OrderStatus,
     val tripStatus: TripStatus = TripStatus.PUBLISHED,
+    val expiredUnpaid: Boolean = false,
 )
 
 /** Share one store between participants; updating orders also updates live send eligibility. */
@@ -160,6 +161,7 @@ class FakeOrderChatRepository(
                               .orEmpty()
                               .sortedWith(compareBy<ChatMessage> { it.createdAt }.thenBy { it.id })
                               .takeLast(CHAT_WINDOW_SIZE.toInt()),
+                          expiredUnpaid = orders.getValue(orderId).expiredUnpaid,
                       )
                   )
             }

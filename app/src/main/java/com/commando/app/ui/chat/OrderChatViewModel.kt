@@ -40,9 +40,9 @@ data class OrderChatUiState(
     val lastConfirmedAt: Instant? = null,
     val failedDelayMinutes: Int? = null,
 ) {
-  /** Shows an unpaid expiry as expired, like Order Details (#712). */
+  /** Shows an unpaid expiry as expired, like Order Details (#712), from the live chat. */
   val expiredUnpaid: Boolean
-    get() = context?.order?.expiredUnpaid == true
+    get() = chat?.expiredUnpaid == true
 
   /** Unknown outcomes keep the submitted text immutable until the server reconciles it. */
   val canEditDraft: Boolean

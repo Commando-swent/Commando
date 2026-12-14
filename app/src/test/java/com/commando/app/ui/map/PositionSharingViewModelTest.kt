@@ -146,6 +146,8 @@ class PositionSharingViewModelTest {
 
     updates.emit(result)
     runCurrent()
+    updates.emit(next)
+    runCurrent()
     assertEquals(2, positions.writes.size)
     assertTrue(model.stop().await())
     assertEquals(0, updates.subscriptionCount.value)
@@ -326,6 +328,40 @@ class PositionSharingViewModelTest {
     runCurrent()
     assertEquals(PositionSharingState.WaitingForLocation, model.uiState.value)
     assertTrue(positions.writes.isEmpty())
+  }
+
+  @Test
+  fun disabledOrFailedProviderStopsWithALocationError() = modelTest {
+    for (failure in listOf(DeviceLocationResult.ServicesDisabled, DeviceLocationResult.Failure)) {
+      result = failure
+      val vm = model()
+      vm.start(true)
+      runCurrent()
+      assertEquals(PositionSharingState.Failed(SharingFailureReason.LOCATION), vm.uiState.value)
+      assertNull(positions.current)
+    }
+  }
+
+  @Test
+  fun switchingTripsWithoutAUsableFixClearsThePreviousPublication() = modelTest {
+    val updates = MutableSharedFlow<DeviceLocationResult>()
+    val source =
+        object : DeviceLocationProvider {
+          override suspend fun currentLocation() = result
+
+          override fun locationUpdates() = updates
+        }
+    val vm = model(source)
+    vm.start(true)
+    runCurrent()
+    assertEquals("trip", positions.tripId)
+
+    owned.value = RepositoryResult.Success(listOf(trip.copy(id = "next-trip")))
+    updates.emit(DeviceLocationResult.Unavailable)
+    runCurrent()
+
+    assertEquals(PositionSharingState.Failed(SharingFailureReason.LOCATION), vm.uiState.value)
+    assertNull(positions.current)
   }
 
   @Test

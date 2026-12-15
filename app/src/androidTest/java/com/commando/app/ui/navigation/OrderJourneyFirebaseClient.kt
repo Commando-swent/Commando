@@ -183,7 +183,7 @@ private fun stringField(value: String) = JSONObject().put("stringValue", value)
 private fun integerField(value: Long) = JSONObject().put("integerValue", value.toString())
 
 /** Admin fixture writes are confined to the demo emulator. */
-private fun firestoreFixture(host: String, document: String, fields: JSONObject?) {
+internal fun firestoreFixture(host: String, document: String, fields: JSONObject?) {
   val url =
       URL(
           "http://$host:$ORDER_JOURNEY_FIRESTORE_PORT/v1/projects/$ORDER_JOURNEY_PROJECT/databases/(default)/documents/$document"

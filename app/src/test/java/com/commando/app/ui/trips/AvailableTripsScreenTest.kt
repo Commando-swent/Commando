@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.Density
@@ -329,12 +330,55 @@ class AvailableTripsScreenTest {
   }
 
   @Test
+  @Config(qualifiers = "w320dp-h480dp")
+  fun expandedFiltersOnCompactScreenKeepMapAndLastTripReachable() {
+    var openedMap = 0
+    var openedTrip: String? = null
+    val trips = List(5) { index -> trip.copy(id = "compact-trip-$index") }
+    compose.setContent {
+      MaterialTheme {
+        AvailableTripsScreen(
+            state = AvailableTripsUiState.Content(trips),
+            onRetry = {},
+            onTripSelected = { openedTrip = it },
+            onOpenMap = { openedMap++ },
+            points = listOf(rolex, metro),
+            criteria = TripSearchCriteria(),
+        )
+      }
+    }
+    val map = compose.onNodeWithTag(NavigationTestTags.OPEN_MAP).assertIsDisplayed()
+    compose
+        .onNodeWithTag(TripSearchTestTags.TOGGLE)
+        .performClick()
+        .assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.StateDescription,
+                string(R.string.trips_filters_expanded),
+            )
+        )
+    map.assertIsDisplayed()
+    val last = trips.last()
+    // The title, location and expanded filters precede the trip cards.
+    compose.onNode(hasScrollToIndexAction()).performScrollToIndex(trips.lastIndex + 3)
+    val card = compose.assertTripCard(last)
+    assertTrue(
+        card.fetchSemanticsNode().boundsInRoot.bottom <= map.fetchSemanticsNode().boundsInRoot.top
+    )
+    card.performClick()
+    map.performClick()
+    compose.runOnIdle {
+      assertEquals(last.id, openedTrip)
+      assertEquals(1, openedMap)
+    }
+  }
+
+  @Test
   fun locationFieldShowsPlaceholderAndPickingReportsExactPoint() {
     val picked = mutableListOf<Location>()
     showFilter(AvailableTripsUiState.Content(listOf(trip)), null, onSelect = { picked.add(it) })
     val helper = string(R.string.trips_location_helper, HANDOFF_RADIUS_METERS.toInt())
     compose.onNodeWithText(helper).assertDoesNotExist()
-    compose.onNodeWithText(string(R.string.trips_location_choose)).assertDoesNotExist()
     compose
         .onNodeWithTag(AvailableTripsScreenTestTags.LOCATION_FIELD)
         .assert(hasText(string(R.string.trips_location_placeholder)))

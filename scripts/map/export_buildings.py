@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 from xml.etree import ElementTree
 
-from export_labels import inside, tags
+from osm_geometry import coordinates, inside, projected_nodes, signed_area, tags, way_points
 
 
 def rings(parts):
@@ -23,10 +23,6 @@ def rings(parts):
                 break
         if len(outline) >= 4 and outline[0] == outline[-1]:
             yield outline[:-1]
-
-
-def area(points):
-    return sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(points, points[1:] + points[:1])) / 2
 
 
 def contains(outline, point):
@@ -49,26 +45,22 @@ def height_meters(building_tags, footprint_area):
 
 
 def export(root, output):
-    nodes = {
-        n.attrib["id"]: ((float(n.attrib["lon"]) - 6.559) / .014,
-                         (46.526 - float(n.attrib["lat"])) / .010)
-        for n in root.findall("node")
-    }
+    nodes = projected_nodes(root)
     ways = {w.attrib["id"]: w for w in root.findall("way")}
     buildings = []
     relation_members = set()
 
     def points(way):
-        return [nodes.get(nd.attrib["ref"]) for nd in way.findall("nd")]
+        return way_points(way, nodes)
 
     def add(outline, holes, building_tags):
         if any(point is None or not inside(point) for point in outline):
             return False
-        signed_area = area(outline)
-        surface_meters = abs(signed_area) * 1073 * 1112
+        outline_area = signed_area(outline)
+        surface_meters = abs(outline_area) * 1073 * 1112
         if surface_meters < 40:
             return False
-        if signed_area < 0:
+        if outline_area < 0:
             outline = outline[::-1]
         courtyards = [hole for hole in holes
                       if all(point is not None and inside(point) for point in hole)
@@ -101,8 +93,7 @@ def export(root, output):
 
     with output.open("w", encoding="utf-8") as asset:
         for _, height, outlines in sorted(buildings):
-            geometry = " | ".join(" ".join(f"{x:.5f} {y:.5f}" for x, y in outline)
-                                  for outline in outlines)
+            geometry = " | ".join(coordinates(outline) for outline in outlines)
             asset.write(f"{height:.1f} {geometry}\n")
 
 

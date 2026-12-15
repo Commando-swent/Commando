@@ -109,11 +109,11 @@ fun TripMapScreen(
           )
         }
     val viewport =
-        if (mapSurface == null) {
-          val aspect = maxWidth.value.toDouble() / maxHeight.value
-          if (aspect.isFinite() && aspect > 0) CampusMapViewport(camera, aspect)
-          else CampusMapViewport(camera)
-        } else CampusMapViewport(camera)
+        planViewport(
+            camera,
+            maxWidth.value.toDouble() / maxHeight.value,
+            showCampusMap = mapSurface == null,
+        )
     CenterTrackingPosition(trackedFix) { camera = viewport.centeredAt(it, LOCATION_CAMERA_ZOOM) }
     var lastCenteredFixTimestamp by rememberSaveable { mutableStateOf<Long?>(null) }
     LaunchedEffect(fix) {
@@ -204,21 +204,14 @@ fun TripMapScreen(
           showRefresh = trackingPresentation?.canRetry != true,
       )
       if (mapSurface == null) {
-        Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          val center = MapPosition(.5, .5)
-          TextButton(
-              onClick = { camera = viewport.gesture(center, center, 1 / 1.5f) },
-              enabled = camera.zoom > MIN_CAMERA_ZOOM,
-          ) {
-            Text(stringResource(R.string.trip_map_zoom_out))
-          }
-          TextButton(
-              onClick = { camera = viewport.gesture(center, center, 1.5f) },
-              enabled = camera.zoom < MAX_CAMERA_ZOOM,
-          ) {
-            Text(stringResource(R.string.trip_map_zoom_in))
-          }
-        }
+        PlanZoomControls(
+            camera.zoom,
+            onZoom = { factor ->
+              val center = MapPosition(.5, .5)
+              camera = viewport.gesture(center, center, factor)
+            },
+            modifier = Modifier.align(Alignment.End),
+        )
       }
       fix?.let {
         Text(
@@ -254,47 +247,18 @@ fun TripMapScreen(
         )
       }
       is TripMapUiState.Content -> {
-        val offMap = groups.filter { group ->
-          CAMPUS_MAP_PROJECTION.project(group.first().handoffLocation)?.let {
-            viewport.project(it).inViewport
-          } != true ||
-              markerBounds[group.first().id]?.let { bounds ->
-                bounds.overlaps(controlsBounds) ||
-                    bounds.overlaps(selectorBounds) ||
-                    bounds.left < viewportBounds.left ||
-                    bounds.top < viewportBounds.top ||
-                    bounds.right > viewportBounds.right ||
-                    bounds.bottom > viewportBounds.bottom
-              } == true
-        }
-        if (offMap.isNotEmpty() && state.selectedTrip == null) {
-          Surface(
-              Modifier.align(Alignment.BottomCenter)
-                  .padding(16.dp, 60.dp)
-                  .heightIn(max = cardLimit)
-                  .onGloballyPositioned { selectorBounds = it.boundsInRoot() },
-              shape = RoundedCornerShape(24.dp),
-              color = MaterialTheme.colorScheme.surfaceContainer,
-          ) {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-              offMap.forEach { group ->
-                val trip = group.first()
-                TextButton(
-                    { onSelectTrip(trip.id) },
-                    Modifier.testTag(TripMapTestTags.OFF_MAP_PREFIX + trip.id),
-                ) {
-                  Text(
-                      stringResource(
-                          R.string.trip_map_off_map,
-                          trip.store.name,
-                          localizedPlaceName(trip.handoffLocation),
-                      )
-                  )
-                }
-              }
-            }
-          }
-        }
+        OffMapTripSelector(
+            groups,
+            state.selectedTrip != null,
+            viewport,
+            markerBounds,
+            viewportBounds,
+            controlsBounds,
+            selectorBounds,
+            onSelectTrip,
+            { selectorBounds = it },
+            Modifier.align(Alignment.BottomCenter).padding(16.dp, 60.dp).heightIn(max = cardLimit),
+        )
         val trip = state.selectedTrip
         if (trip != null) {
           Column(
@@ -387,6 +351,85 @@ fun TripMapScreen(
     )
   }
 }
+
+private fun planViewport(
+    camera: MapCamera,
+    aspect: Double,
+    showCampusMap: Boolean,
+): CampusMapViewport =
+    if (showCampusMap && aspect.isFinite() && aspect > 0) CampusMapViewport(camera, aspect)
+    else CampusMapViewport(camera)
+
+@Composable
+private fun PlanZoomControls(
+    zoom: Float,
+    onZoom: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+  Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    TextButton(onClick = { onZoom(1 / 1.5f) }, enabled = zoom > MIN_CAMERA_ZOOM) {
+      Text(stringResource(R.string.trip_map_zoom_out))
+    }
+    TextButton(onClick = { onZoom(1.5f) }, enabled = zoom < MAX_CAMERA_ZOOM) {
+      Text(stringResource(R.string.trip_map_zoom_in))
+    }
+  }
+}
+
+@Composable
+private fun OffMapTripSelector(
+    groups: List<List<Trip>>,
+    tripSelected: Boolean,
+    viewport: CampusMapViewport,
+    markerBounds: Map<String, Rect>,
+    viewportBounds: Rect,
+    controlsBounds: Rect,
+    selectorBounds: Rect,
+    onSelectTrip: (String) -> Unit,
+    onBounds: (Rect) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+  if (tripSelected) return
+  val offMap =
+      groups
+          .map { it.first() }
+          .filter { trip ->
+            val point = CAMPUS_MAP_PROJECTION.project(trip.handoffLocation)
+            val bounds = markerBounds[trip.id]
+            point == null ||
+                !viewport.project(point).inViewport ||
+                bounds != null &&
+                    (bounds.overlaps(controlsBounds) ||
+                        bounds.overlaps(selectorBounds) ||
+                        !viewportBounds.containsMarker(bounds))
+          }
+  if (offMap.isEmpty()) return
+  Surface(
+      modifier.onGloballyPositioned { onBounds(it.boundsInRoot()) },
+      shape = RoundedCornerShape(24.dp),
+      color = MaterialTheme.colorScheme.surfaceContainer,
+  ) {
+    Column(Modifier.verticalScroll(rememberScrollState())) {
+      offMap.forEach { trip ->
+        TextButton(
+            { onSelectTrip(trip.id) },
+            Modifier.testTag(TripMapTestTags.OFF_MAP_PREFIX + trip.id),
+        ) {
+          Text(
+              stringResource(
+                  R.string.trip_map_off_map,
+                  trip.store.name,
+                  localizedPlaceName(trip.handoffLocation),
+              )
+          )
+        }
+      }
+    }
+  }
+}
+
+private fun Rect.containsMarker(bounds: Rect): Boolean =
+    bounds.left >= left && bounds.top >= top && bounds.right <= right && bounds.bottom <= bottom
 
 private fun mapFeedbackOffset(height: Dp, state: TripMapUiState): Dp =
     when {

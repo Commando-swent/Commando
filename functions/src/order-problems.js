@@ -4,6 +4,8 @@ const { requireCondition, validDocumentId } = require("./payment-contract");
 
 /** Longest report description; mirrors MAX_PROBLEM_DESCRIPTION_LENGTH in the Android model. */
 const MAX_DESCRIPTION_LENGTH = 500;
+/** Terminal order statuses that close an open report without a refund. */
+const ORDER_RESOLUTIONS = new Map([["DELIVERED", "RECEIPT_CONFIRMED"], ["CANCELLED", "ORDER_CANCELLED"]]);
 
 async function reportOrderProblem(db, uid, input) {
   const { orderId, type, description } = input ?? {};
@@ -35,7 +37,7 @@ async function requireProblemResolved(tx, db, orderId) {
   requireCondition(!report || report.status === "RESOLVED", "failed-precondition", "Resolve the order problem before payout.");
 }
 
-/** Triggered by trusted receipt/refund changes. A prior refund cannot resolve a later report. */
+/** Triggered by trusted receipt/refund/cancellation changes. A prior refund cannot resolve a later report. */
 async function resolveOrderProblem(db, orderId) {
   // Triggers fire on every order, refund and settlement write: most orders have no open report,
   // so skip the transaction for them. The transaction below re-checks the report.
@@ -53,10 +55,9 @@ async function resolveOrderProblem(db, orderId) {
     const full = refund.data(); const partial = settlement.data();
     const refunded = (payment.data()?.provider === "stripe" && confirmedAfter(full) && full.amountCents > 0) ||
       (confirmedAfter(partial) && partial.refundedCents > 0);
-    if (order.data()?.status === "DELIVERED" || refunded) tx.update(ref, {
-      status: "RESOLVED", resolution: refunded ? "REFUND_CONFIRMED" : "RECEIPT_CONFIRMED",
-      resolvedAt: FieldValue.serverTimestamp(),
-    });
+    // Rules cancel a paid order only after its full refund, so nothing is left to pay out.
+    const resolution = refunded ? "REFUND_CONFIRMED" : ORDER_RESOLUTIONS.get(order.data()?.status);
+    if (resolution) tx.update(ref, { status: "RESOLVED", resolution, resolvedAt: FieldValue.serverTimestamp() });
   });
 }
 module.exports = { reportOrderProblem, requireProblemResolved, resolveOrderProblem };

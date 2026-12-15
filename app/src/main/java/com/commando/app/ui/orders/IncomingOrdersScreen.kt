@@ -209,7 +209,7 @@ private fun IncomingOrderCard(row: IncomingOrderRow, onClick: () -> Unit) {
           overflow = TextOverflow.Ellipsis,
       )
       Row(verticalAlignment = Alignment.CenterVertically) {
-        OrderStatusBadge(row.order.status)
+        OrderStatusBadge(row.order.status, row.order.expiredUnpaid)
         Spacer(Modifier.weight(1f))
         Text(
             pluralStringResource(

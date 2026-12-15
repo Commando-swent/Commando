@@ -34,6 +34,8 @@ data class OrderChat(
     val messages: List<ChatMessage>,
     /** False is an unconfirmed marker; neither its status nor its messages are authoritative. */
     val serverConfirmed: Boolean = true,
+    /** Read with [status] from the same live order snapshot, so an expiry shows while open. */
+    val expiredUnpaid: Boolean = false,
 )
 
 /** One shared send policy for the repository, fake and composer. */

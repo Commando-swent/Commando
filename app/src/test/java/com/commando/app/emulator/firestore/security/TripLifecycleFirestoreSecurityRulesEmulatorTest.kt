@@ -164,6 +164,23 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
       seedStripeHandoffPayment(requester, a.id)
       assertTrue("ready", orders(owner).markReadyForHandoff(a.id) is RepositoryResult.Success)
       assertTrue("receipt", orders(requester).confirmReceipt(a.id) is RepositoryResult.Success)
+      // #713: a repeated receipt is a no-op; both participants read one delivery, counted once.
+      assertTrue("retry", orders(requester).confirmReceipt(a.id) is RepositoryResult.Success)
+      for (client in listOf(owner, requester)) {
+        assertEquals(
+            OrderStatus.DELIVERED,
+            (orders(client).getOrderById(a.id) as RepositoryResult.Success).data.status,
+        )
+      }
+      assertEquals(
+          mapOf("completedCount" to 1L, "lateCancellationCount" to 0L),
+          owner.firestore
+              .collection("reliabilitySummaries")
+              .document(owner.auth.currentUser!!.uid)
+              .get(Source.SERVER)
+              .await()
+              .data,
+      )
       assertTrue(
           "reject",
           orders(owner).decideOrder(b.id, REJECT, b.revision) is RepositoryResult.Success,
@@ -171,6 +188,8 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
 
       val completed = ownerTrips.transitionTrip(trip, COMPLETE).successData()
       assertEquals(TripStatus.COMPLETED, completed.status)
+      assertEquals(RepositoryResult.Success(completed), ownerTrips.transitionTrip(trip, COMPLETE))
+      assertEquals(TripStatus.COMPLETED, trips(requester).getTripById(trip).successData().status)
       assertEquals(
           RepositoryResult.Error(InvalidTransition),
           ownerTrips.transitionTrip(trip, CLOSE),

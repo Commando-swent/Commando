@@ -1316,6 +1316,40 @@ test("both verified participants read the same terminal state after the expiry c
   assert.equal(requester.expiredUnpaid.booleanValue, true);
 });
 
+test("both participants see a no-show report resolved after the order expires (#712)", async () => {
+  const f = await fixture();
+  const [owner, requesterAccount] = await Promise.all([
+    signIn().then(verifiedSignIn), verifiedSignIn(f.requester),
+  ]);
+  await Promise.all([
+    f.trip.update({ ownerId: owner.localId }),
+    f.order.update({ paymentDueAt: Timestamp.fromMillis(f.now()), "agreedTerms.acceptedBy": owner.localId }),
+  ]);
+  const call = (name, token, data) => fetch(`http://${functionsHost}/${project}/europe-west6/${name}`, {
+    method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    body: JSON.stringify({ data }),
+  });
+  const report = async (token) => {
+    const response = await clientRead(`orderProblems/${f.orderId}`, token);
+    assert.equal(response.status, 200);
+    return (await response.json()).fields;
+  };
+  const reported = await call("reportOrderProblem", requesterAccount.idToken,
+    { orderId: f.orderId, type: "NO_SHOW", description: "Nobody came" });
+  assert.equal(reported.status, 200);
+  assert.equal((await clientRead(`orderEvents/${f.orderId}_ORDER_PROBLEM`, owner.idToken)).status, 200);
+  assert.equal((await report(owner.idToken)).status.stringValue, "OPEN");
+  assert.equal((await call("expireUnpaidOrder", owner.idToken, { orderId: f.orderId })).status, 200);
+  // The resolution trigger runs asynchronously in the Functions emulator.
+  for (let i = 0; i < 50 && (await report(owner.idToken)).status.stringValue === "OPEN"; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  const [commando, requester] = await Promise.all([owner.idToken, requesterAccount.idToken].map(report));
+  assert.deepEqual(commando, requester);
+  assert.equal(requester.status.stringValue, "RESOLVED");
+  assert.equal(requester.resolution.stringValue, "ORDER_CANCELLED");
+});
+
 test("deadline prevents reservation during beneficiary verification and suppresses a delayed secret", async () => {
   for (const intercept of ["getBeneficiary", "createPayment"]) {
     const f = await fixture();

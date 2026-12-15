@@ -342,7 +342,7 @@ private fun ChatHistory(state: OrderChatUiState, onRespond: (String, MeetupRespo
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
     ) {
-      OrderStatusBadge(chat.status)
+      OrderStatusBadge(chat.status, state.expiredUnpaid)
       Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
         Box(Modifier.size(82.dp), contentAlignment = Alignment.Center) {
           Icon(
@@ -450,7 +450,12 @@ private fun ChatComposer(
             Text(
                 stringResource(
                     R.string.chat_read_only,
-                    stringResource(orderStatusLabel(requireNotNull(state.chat).status)),
+                    stringResource(
+                        orderStatusLabel(
+                            requireNotNull(state.chat).status,
+                            state.expiredUnpaid,
+                        )
+                    ),
                 ),
                 Modifier.padding(start = 10.dp),
                 style = MaterialTheme.typography.bodyMedium,

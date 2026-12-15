@@ -178,6 +178,7 @@ fun TripMapScreen(
         },
         relief = showRelief,
         onViewportBounds = { viewportBounds = it },
+        labelOcclusions = markerLabelOcclusions(markerBounds.values, viewportBounds),
         trackedPosition = trackedFix,
         liveCommandos = liveContent?.commandos.orEmpty(),
         onSelectCommando = { selectedOwner = it },
@@ -562,6 +563,7 @@ private fun MapTripCanvas(
     trackedPosition: CommandoPosition? = null,
     liveCommandos: List<LiveCommando> = emptyList(),
     onSelectCommando: (String) -> Unit = {},
+    labelOcclusions: List<Rect> = emptyList(),
     onMarkerBounds: (String, Rect) -> Unit,
 ) {
   val camera = viewport.camera
@@ -596,7 +598,13 @@ private fun MapTripCanvas(
                 trackedPosition?.let {
                   CAMPUS_MAP_PROJECTION.project(Location("", it.latitude, it.longitude))
                 },
-            ),
+            ) +
+                liveCommandos.mapNotNull { person ->
+                  person.position?.let {
+                    CAMPUS_MAP_PROJECTION.project(Location("", it.latitude, it.longitude))
+                  }
+                },
+            labelOcclusions = labelOcclusions,
         )
     else
         mapSurface(

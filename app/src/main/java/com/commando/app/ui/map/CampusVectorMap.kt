@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -305,6 +306,8 @@ internal fun CampusVectorMap(
           }
         }
       }
+  val density = LocalDensity.current
+  val labelRenderer = remember(density, labelFont) { CampusLabelRenderer(density, labelFont) }
   val colors = CampusReliefColors
   val description =
       if (viewport.relief && viewport.heading != 0f)
@@ -330,8 +333,7 @@ internal fun CampusVectorMap(
                 Matrix().apply {
                   setPolyToPoly(VECTOR_BOUNDS, 0, destination, 0, GROUND_CORNERS.size)
                 }
-            val labelRenderer = CampusLabelRenderer(this, labelFont)
-            val markerClearance = 20.dp.toPx()
+            val markerClearance = 24.dp.toPx()
             val reserved = markerAnchors.map { point ->
               val center = toPixels(viewport.project(point))
               Rect(

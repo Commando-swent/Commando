@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.withTranslation
 import com.commando.app.ui.theme.Background
 import com.commando.app.ui.theme.IllustrationCream
 import com.commando.app.ui.theme.OnPrimaryContainer
@@ -117,72 +118,81 @@ internal fun placeCampusLabels(
           occupied.none { it.overlaps(bounds) }
 
   val visible =
-      labels
-          .asSequence()
-          .filter { viewport.camera.zoom in it.minimumZoom..it.type.maximumZoom }
-          .mapNotNull { label ->
-            if (label.type.road) {
-              visibleRoadSegment(pixels(label.start), pixels(label.end), available)?.let {
-                  (start, end) ->
-                LabelCandidate(label, (start + end) / 2f, end - start)
-              }
-            } else {
-              val anchor =
-                  pixels(label.anchor) -
-                      Offset(
-                          0f,
-                          (viewport.roofLift(label.anchor, label.roofHeightMeters) * size.height)
-                              .toFloat(),
-                      )
-              if (available.contains(anchor)) LabelCandidate(label, anchor) else null
-            }
-          }
-          .toList()
+      visibleLabelCandidates(labels, viewport.camera.zoom, available, ::pixels) { label ->
+        pixels(label.anchor) -
+            Offset(
+                0f,
+                (viewport.roofLift(label.anchor, label.roofHeightMeters) * size.height).toFloat(),
+            )
+      }
   return buildList {
-    for ((label, anchor, direction) in spreadAcrossView(visible, available)) {
-      if (label.name in usedNames) continue
-      val (width, height) = measurements(label)
-      if (label.type.road && direction.getDistance() < width * .8f) continue
-      val radians =
-          if (direction.x < 0) atan2(-direction.y, -direction.x)
-          else atan2(direction.y, direction.x)
-      val padding = if (label.type == CampusLabelType.BUILDING) inset * .6f else inset
-      val halfWidth = (width * abs(cos(radians)) + height * abs(sin(radians))) / 2 + padding
-      val halfHeight = (width * abs(sin(radians)) + height * abs(cos(radians))) / 2 + padding * .65f
-      val pinBounds = Rect(anchor, inset)
-      val dot = anchor.takeIf { label.type.dot && fits(pinBounds) }
-      val candidates =
-          when {
-            label.type.road -> listOf(anchor, anchor - direction * .19f, anchor + direction * .19f)
-            label.type == CampusLabelType.AREA || label.type == CampusLabelType.BUILDING ->
-                listOf(anchor)
-            else ->
-                placeAroundAnchor(
-                    anchor,
-                    halfWidth,
-                    halfHeight,
-                    inset,
-                    available,
-                    hasDot = label.type.dot,
-                )
-          }
-      val center =
-          candidates.firstOrNull {
-            fits(Rect(it.x - halfWidth, it.y - halfHeight, it.x + halfWidth, it.y + halfHeight))
-          } ?: continue
-      occupied +=
-          Rect(
-              center.x - halfWidth,
-              center.y - halfHeight,
-              center.x + halfWidth,
-              center.y + halfHeight,
-          )
-      if (dot != null) occupied += pinBounds
-      usedNames += label.name
-      add(PlacedCampusLabel(label, center, radians * (180f / Math.PI.toFloat()), dot))
+    for (candidate in spreadAcrossView(visible, available)) {
+      if (candidate.label.name in usedNames) continue
+      val placement =
+          placeLabel(candidate, available, inset, measurements(candidate.label), ::fits) ?: continue
+      occupied += placement.bounds
+      placement.label.dot?.let { occupied += Rect(it, inset) }
+      usedNames += candidate.label.name
+      add(placement.label)
     }
   }
 }
+
+private fun visibleLabelCandidates(
+    labels: List<CampusLabel>,
+    zoom: Float,
+    frame: Rect,
+    pixels: (MapPosition) -> Offset,
+    labelAnchor: (CampusLabel) -> Offset,
+): List<LabelCandidate> = labels.mapNotNull { label ->
+  if (zoom !in label.minimumZoom..label.type.maximumZoom) return@mapNotNull null
+  if (label.type.road) {
+    visibleRoadSegment(pixels(label.start), pixels(label.end), frame)?.let { (start, end) ->
+      LabelCandidate(label, (start + end) / 2f, end - start)
+    }
+  } else {
+    val anchor = labelAnchor(label)
+    LabelCandidate(label, anchor).takeIf { frame.contains(anchor) }
+  }
+}
+
+private data class CampusLabelPlacement(val label: PlacedCampusLabel, val bounds: Rect)
+
+private fun placeLabel(
+    candidate: LabelCandidate,
+    frame: Rect,
+    inset: Float,
+    measurements: Pair<Float, Float>,
+    fits: (Rect) -> Boolean,
+): CampusLabelPlacement? {
+  val (label, anchor, direction) = candidate
+  val (width, height) = measurements
+  if (label.type.road && direction.getDistance() < width * .8f) return null
+  val radians =
+      if (direction.x < 0) atan2(-direction.y, -direction.x) else atan2(direction.y, direction.x)
+  val padding = if (label.type == CampusLabelType.BUILDING) inset * .6f else inset
+  val halfWidth = (width * abs(cos(radians)) + height * abs(sin(radians))) / 2 + padding
+  val halfHeight = (width * abs(sin(radians)) + height * abs(cos(radians))) / 2 + padding * .65f
+  val centers =
+      when {
+        label.type.road -> listOf(anchor, anchor - direction * .19f, anchor + direction * .19f)
+        label.type == CampusLabelType.AREA || label.type == CampusLabelType.BUILDING ->
+            listOf(anchor)
+        else -> placeAroundAnchor(anchor, halfWidth, halfHeight, inset, frame, label.type.dot)
+      }
+  fun bounds(center: Offset) =
+      Rect(center.x - halfWidth, center.y - halfHeight, center.x + halfWidth, center.y + halfHeight)
+  val center = centers.firstOrNull { fits(bounds(it)) } ?: return null
+  val dot = anchor.takeIf { label.type.dot && fits(Rect(anchor, inset)) }
+  val placed = PlacedCampusLabel(label, center, radians * (180f / Math.PI.toFloat()), dot)
+  return CampusLabelPlacement(placed, bounds(center))
+}
+
+/** Translate actual marker bounds from root coordinates into the map canvas. */
+internal fun markerLabelOcclusions(
+    markerBounds: Collection<Rect>,
+    viewportBounds: Rect,
+): List<Rect> = markerBounds.map { it.translate(-viewportBounds.topLeft) }
 
 /**
  * Order within each feature class gives every part of the screen a turn before packing a cluster.
@@ -298,15 +308,14 @@ internal class CampusLabelRenderer(density: Density, typeface: Typeface) {
       canvas.drawCircle(anchor.x, anchor.y, dotRadius, dot)
     }
 
-    val level = canvas.save()
-    canvas.translate(placed.center.x, placed.center.y)
-    if (placed.label.type.road) canvas.rotate(placed.angle)
-    val baseline = -(paint.ascent() + paint.descent()) / 2
-    halo.textSize = paint.textSize
-    halo.typeface = paint.typeface
-    halo.textAlign = paint.textAlign
-    canvas.drawText(placed.label.name, 0f, baseline, halo)
-    canvas.drawText(placed.label.name, 0f, baseline, paint)
-    canvas.restoreToCount(level)
+    canvas.withTranslation(placed.center.x, placed.center.y) {
+      if (placed.label.type.road) rotate(placed.angle)
+      val baseline = -(paint.ascent() + paint.descent()) / 2
+      halo.textSize = paint.textSize
+      halo.typeface = paint.typeface
+      halo.textAlign = paint.textAlign
+      drawText(placed.label.name, 0f, baseline, halo)
+      drawText(placed.label.name, 0f, baseline, paint)
+    }
   }
 }

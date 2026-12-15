@@ -24,10 +24,11 @@ import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.model.CommandoPosition
 import com.commando.app.model.Order
 import com.commando.app.model.OrderStatus
+import com.commando.app.model.Trip
 import com.commando.app.model.TripLocations
+import com.commando.app.model.TripStatus
 import com.commando.app.ui.navigation.AppMode
 import com.commando.app.ui.navigation.AppScaffold
-import com.commando.app.ui.navigation.AppTestTags
 import com.commando.app.ui.navigation.CommandoScreens
 import com.commando.app.ui.orders.MyOrderRow
 import com.commando.app.ui.orders.MyOrdersUiState
@@ -101,7 +102,7 @@ class HomeScreenTest {
   }
 
   @Test
-  fun requesterCanOpenTheReadyOrderAndReachTheOrderListFromNavigation() {
+  fun requesterCanOpenTheReadyOrderAndSeeAllActiveOrdersFromHome() {
     val order =
         Order("pending", "trip", "requester", emptyList(), 0, OrderStatus.PENDING, Instant.EPOCH)
     val ready = order.copy(id = "ready", status = OrderStatus.READY_FOR_HANDOFF)
@@ -132,6 +133,7 @@ class HomeScreenTest {
                       listOf(order, delivered, ready).map { MyOrderRow(it, null) }
                   ),
               onViewOrder = { opened = it },
+              onViewAllOrders = { openedAll++ },
           )
         }
       }
@@ -151,11 +153,62 @@ class HomeScreenTest {
         )
     text(R.string.home_find_another_trip).assertIsDisplayed()
     text(R.string.home_open_order).performClick()
-    compose.onNodeWithTag(AppTestTags.ORDERS_BUTTON).performClick()
+    compose
+        .onNodeWithText(
+            compose.activity.resources.getQuantityString(R.plurals.home_active_orders, 2, 2)
+        )
+        .performScrollTo()
+        .performClick()
     compose.runOnIdle {
       assertEquals(ready.id, opened)
       assertEquals(1, openedAll)
     }
+  }
+
+  @Test
+  fun pendingOrderKeepsConfirmationAsTheCurrentStep() {
+    showOrderOnPublishedTrip(OrderStatus.PENDING)
+    assertProgressStep(R.string.home_order_step_confirmation, R.string.home_order_step_current)
+  }
+
+  @Test
+  fun acceptedOrderOnPublishedTripCompletesConfirmation() {
+    showOrderOnPublishedTrip(OrderStatus.ACCEPTED)
+    assertProgressStep(R.string.home_order_step_confirmation, R.string.home_order_step_complete)
+    assertProgressStep(R.string.home_order_step_shopping, R.string.home_order_step_current)
+  }
+
+  private fun showOrderOnPublishedTrip(status: OrderStatus) {
+    val trip =
+        Trip(
+            "trip",
+            "commando",
+            TripLocations.stores.first(),
+            Instant.EPOCH.plusSeconds(3600),
+            TripLocations.handoffPoints.first(),
+            TripStatus.PUBLISHED,
+            Instant.EPOCH,
+            Instant.EPOCH,
+        )
+    val order = Order("order", trip.id, "requester", emptyList(), 0, status, Instant.EPOCH)
+    compose.setContent {
+      CommandoTheme {
+        HomeScreen(
+            mode = AppMode.Requester,
+            requesterOrders = MyOrdersUiState.Content(listOf(MyOrderRow(order, trip))),
+        )
+      }
+    }
+  }
+
+  private fun assertProgressStep(label: Int, state: Int) {
+    text(label)
+        .assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.StateDescription,
+                compose.activity.getString(state),
+            )
+        )
   }
 
   @Test

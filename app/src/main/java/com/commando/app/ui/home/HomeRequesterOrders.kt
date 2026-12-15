@@ -19,6 +19,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -29,7 +30,6 @@ import androidx.compose.ui.unit.dp
 import com.commando.app.R
 import com.commando.app.model.CommandoPosition
 import com.commando.app.model.OrderStatus
-import com.commando.app.model.TripStatus
 import com.commando.app.ui.components.CachedDataLabel
 import com.commando.app.ui.navigation.NavigationTestTags
 import com.commando.app.ui.orders.MyOrderRow
@@ -37,10 +37,18 @@ import com.commando.app.ui.orders.StatusBadge
 import com.commando.app.ui.trips.localizedPlaceName
 import java.time.Instant
 
+private const val STEP_PULSE_MILLIS = 850
+private val OrderProgressDotRadius = 4.dp
+private val OrderProgressGlowRadius = 10.dp
+private val OrderProgressHaloRadius = 7.dp
+private val OrderProgressTrackWidth = 2.dp
+
 /** A live map preview opens tracking for the selected active order. */
 @Composable
 internal fun HomeRequesterOrders(
     order: MyOrderRow,
+    activeOrderCount: Int,
+    onViewAllOrders: (() -> Unit)?,
     confirmedAt: Instant?,
     onViewOrder: (String) -> Unit,
     onFindTrip: (() -> Unit)?,
@@ -70,6 +78,14 @@ internal fun HomeRequesterOrders(
         shape = CircleShape,
     ) {
       Text(stringResource(R.string.home_open_order))
+    }
+    if (activeOrderCount > 1 && onViewAllOrders != null) {
+      TextButton(
+          onClick = onViewAllOrders,
+          modifier = Modifier.align(Alignment.CenterHorizontally),
+      ) {
+        Text(pluralStringResource(R.plurals.home_active_orders, activeOrderCount, activeOrderCount))
+      }
     }
     if (onFindTrip != null) {
       FindTripButton(onFindTrip, Modifier.align(Alignment.CenterHorizontally))
@@ -137,13 +153,13 @@ private fun RequesterOrderCard(
         }
       }
       HorizontalDivider(Modifier.padding(top = 12.dp, bottom = 6.dp), color = colors.outlineVariant)
-      OrderProgress(order.order.status, trip?.status)
+      OrderProgress(order.order.status)
     }
   }
 }
 
 @Composable
-private fun OrderProgress(status: OrderStatus, tripStatus: TripStatus?) {
+private fun OrderProgress(status: OrderStatus) {
   val steps =
       listOf(
           R.string.home_order_step_confirmation,
@@ -151,20 +167,21 @@ private fun OrderProgress(status: OrderStatus, tripStatus: TripStatus?) {
           R.string.home_order_step_handoff,
       )
   val current =
-      when {
-        status == OrderStatus.READY_FOR_HANDOFF -> 2
-        status == OrderStatus.ACCEPTED && tripStatus == TripStatus.IN_PROGRESS -> 1
+      when (status) {
+        OrderStatus.READY_FOR_HANDOFF -> 2
+        OrderStatus.ACCEPTED -> 1
         else -> 0
       }
   val activeStep = stringResource(R.string.home_order_step_current)
   val completedStep = stringResource(R.string.home_order_step_complete)
   val colors = MaterialTheme.colorScheme
+  // InfiniteTransition observes the system duration scale and holds still when it is zero.
   val pulse by
       rememberInfiniteTransition(label = "current order step")
           .animateFloat(
               initialValue = .18f,
               targetValue = .42f,
-              animationSpec = infiniteRepeatable(tween(850), RepeatMode.Reverse),
+              animationSpec = infiniteRepeatable(tween(STEP_PULSE_MILLIS), RepeatMode.Reverse),
               label = "step glow",
           )
   Column {
@@ -177,16 +194,26 @@ private fun OrderProgress(status: OrderStatus, tripStatus: TripStatus?) {
           colors.outlineVariant,
           Offset(firstX, centerY),
           Offset(size.width - firstX, centerY),
-          2.dp.toPx(),
+          OrderProgressTrackWidth.toPx(),
       )
       if (current > 0) {
-        drawLine(colors.primary, Offset(firstX, centerY), Offset(activeX, centerY), 2.dp.toPx())
+        drawLine(
+            colors.primary,
+            Offset(firstX, centerY),
+            Offset(activeX, centerY),
+            OrderProgressTrackWidth.toPx(),
+        )
       }
       steps.indices.forEach { i ->
         val point = Offset(firstX + i * stepWidth, centerY)
-        drawCircle(colors.surfaceContainer, 7.dp.toPx(), point)
-        if (i == current) drawCircle(colors.primary.copy(alpha = pulse), 10.dp.toPx(), point)
-        drawCircle(if (i <= current) colors.primary else colors.outline, 4.dp.toPx(), point)
+        drawCircle(colors.surfaceContainer, OrderProgressHaloRadius.toPx(), point)
+        if (i == current)
+            drawCircle(colors.primary.copy(alpha = pulse), OrderProgressGlowRadius.toPx(), point)
+        drawCircle(
+            if (i <= current) colors.primary else colors.outline,
+            OrderProgressDotRadius.toPx(),
+            point,
+        )
       }
     }
     Row(Modifier.fillMaxWidth()) {

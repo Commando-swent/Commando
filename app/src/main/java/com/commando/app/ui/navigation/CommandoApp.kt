@@ -461,6 +461,7 @@ private fun AuthenticatedApp(
             orderPosition = orderPosition,
             onRetryOrders = myOrders::retry,
             onViewOrder = navController::openOrderDetails,
+            onViewAllOrders = { navController.openScreen(CommandoScreens.MyOrders) },
             onTrackOrder = navController::openOrderTracking,
             tripState = tripState,
             onRetry = onRetry,

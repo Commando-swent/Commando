@@ -41,6 +41,7 @@ fun HomeScreen(
     onRetryOrders: () -> Unit = {},
     onTrackOrder: ((String) -> Unit)? = null,
     orderPosition: CommandoPosition? = null,
+    onViewAllOrders: (() -> Unit)? = null,
 ) {
   if (mode == AppMode.Commando && tripState != HomeTripUiState.Empty) {
     HomeCurrentTrip(tripState, onRetry, onManageTrip, onPublishTrip, modifier, sharingControl)
@@ -49,10 +50,12 @@ fun HomeScreen(
   val requester = mode == AppMode.Requester
   val orderContent = requesterOrders as? MyOrdersUiState.Content
   val currentOrder = if (requester) orderContent?.activeOrders?.firstOrNull() else null
-  if (currentOrder != null) {
+  if (currentOrder != null && orderContent != null) {
     HomeRequesterOrders(
         order = currentOrder,
-        confirmedAt = orderContent?.confirmedAt,
+        activeOrderCount = orderContent.activeOrders.size,
+        onViewAllOrders = onViewAllOrders,
+        confirmedAt = orderContent.confirmedAt,
         onViewOrder = onViewOrder,
         onFindTrip = onFindTrip,
         onTrackOrder = onTrackOrder,

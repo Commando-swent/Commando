@@ -114,23 +114,20 @@ fun TripMapScreen(
     var heading by rememberSaveable { mutableStateOf(0f) }
     var tilt by rememberSaveable { mutableStateOf(DEFAULT_CAMPUS_TILT) }
     val viewport =
-        if (mapSurface == null) {
-          val aspect = maxWidth.value.toDouble() / maxHeight.value
-          if (aspect.isFinite() && aspect > 0)
-              CampusMapViewport(camera, showRelief, aspect, heading, tilt)
-          else CampusMapViewport(camera, false)
-        } else CampusMapViewport(camera, false)
-    CenterTrackingPosition(trackedFix) { camera = viewport.centeredAt(it, LOCATION_CAMERA_ZOOM) }
-    var lastCenteredFixTimestamp by rememberSaveable { mutableStateOf<Long?>(null) }
-    LaunchedEffect(fix, resolvedLocation?.recenter) {
-      if (fix == null) lastCenteredFixTimestamp = null
-      else if (
-          resolvedLocation?.recenter == true &&
-              lastCenteredFixTimestamp != fix.elapsedRealtimeMillis
-      ) {
-        fix.campusPosition()?.let { camera = viewport.centeredAt(it, camera.zoom) }
-        lastCenteredFixTimestamp = fix.elapsedRealtimeMillis
-      }
+        screenViewport(
+            camera,
+            maxWidth.value.toDouble() / maxHeight.value,
+            mapSurface == null,
+            showRelief,
+            heading,
+            tilt,
+        )
+    val centerTracking = { point: MapPosition ->
+      camera = viewport.centeredAt(point, LOCATION_CAMERA_ZOOM)
+    }
+    CenterTrackingPosition(trackedFix, centerTracking)
+    CenterDevicePosition(fix, resolvedLocation?.recenter == true) { point ->
+      camera = viewport.centeredAt(point, camera.zoom)
     }
     val nearby =
         remember(content?.trips, fix) {
@@ -152,13 +149,16 @@ fun TripMapScreen(
       MapRoundAction(
           R.drawable.map_locate,
           if (tracking == null) R.string.trip_map_locate else R.string.order_tracking_recenter,
-          {
-            if (tracking != null) {
-              trackedFix
-                  ?.let { CAMPUS_MAP_PROJECTION.project(Location("", it.latitude, it.longitude)) }
-                  ?.let { camera = viewport.centeredAt(it, LOCATION_CAMERA_ZOOM) }
-            } else if (onLocate != null) onLocate()
-            else scope.launch { snackbar.showSnackbar(locationMessage) }
+          when {
+            tracking != null -> ({
+                  trackedFix?.let(::trackingPoint)?.let(centerTracking)
+                  Unit
+                })
+            onLocate != null -> onLocate
+            else -> ({
+                  scope.launch { snackbar.showSnackbar(locationMessage) }
+                  Unit
+                })
           },
           Modifier.testTag(TripMapTestTags.LOCATE),
       )
@@ -184,6 +184,7 @@ fun TripMapScreen(
         },
         relief = showRelief,
         onViewportBounds = { viewportBounds = it },
+        labelOcclusions = markerLabelOcclusions(markerBounds.values, viewportBounds),
         trackedPosition = trackedFix,
         liveCommandos = liveContent?.commandos.orEmpty(),
         onSelectCommando = { owners ->
@@ -228,33 +229,22 @@ fun TripMapScreen(
           showRefresh = trackingPresentation?.canRetry != true,
       )
       if (mapSurface == null) {
-        Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          val center = MapPosition(.5, .5)
-          TextButton(
-              onClick = { camera = viewport.gesture(center, center, 1 / 1.5f) },
-              enabled = camera.zoom > MIN_CAMERA_ZOOM,
-          ) {
-            Text(stringResource(R.string.trip_map_zoom_out))
-          }
-          TextButton(
-              onClick = { camera = viewport.gesture(center, center, 1.5f) },
-              enabled = camera.zoom < MAX_CAMERA_ZOOM,
-              modifier = Modifier.testTag("trackingZoomIn"),
-          ) {
-            Text(stringResource(R.string.trip_map_zoom_in))
-          }
-          TextButton(
-              onClick = {
-                showRelief = !showRelief
-                if (!showRelief) {
-                  heading = 0f
-                  tilt = DEFAULT_CAMPUS_TILT
-                }
+        MapCameraControls(
+            camera.zoom,
+            showRelief,
+            onZoom = { factor ->
+              val center = MapPosition(.5, .5)
+              camera = viewport.gesture(center, center, factor)
+            },
+            onToggleRelief = {
+              showRelief = !showRelief
+              if (!showRelief) {
+                heading = 0f
+                tilt = DEFAULT_CAMPUS_TILT
               }
-          ) {
-            Text(stringResource(if (showRelief) R.string.trip_map_3d else R.string.trip_map_2d))
-          }
-        }
+            },
+            modifier = Modifier.align(Alignment.End),
+        )
       }
       fix?.let {
         Text(
@@ -290,47 +280,18 @@ fun TripMapScreen(
         )
       }
       is TripMapUiState.Content -> {
-        val offMap = groups.filter { group ->
-          CAMPUS_MAP_PROJECTION.project(group.first().handoffLocation)?.let {
-            viewport.project(it).inViewport
-          } != true ||
-              markerBounds[group.first().id]?.let { bounds ->
-                bounds.overlaps(controlsBounds) ||
-                    bounds.overlaps(selectorBounds) ||
-                    bounds.left < viewportBounds.left ||
-                    bounds.top < viewportBounds.top ||
-                    bounds.right > viewportBounds.right ||
-                    bounds.bottom > viewportBounds.bottom
-              } == true
-        }
-        if (offMap.isNotEmpty() && state.selectedTrip == null) {
-          Surface(
-              Modifier.align(Alignment.BottomCenter)
-                  .padding(16.dp, 60.dp)
-                  .heightIn(max = cardLimit)
-                  .onGloballyPositioned { selectorBounds = it.boundsInRoot() },
-              shape = RoundedCornerShape(24.dp),
-              color = MaterialTheme.colorScheme.surfaceContainer,
-          ) {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-              offMap.forEach { group ->
-                val trip = group.first()
-                TextButton(
-                    { onSelectTrip(trip.id) },
-                    Modifier.testTag(TripMapTestTags.OFF_MAP_PREFIX + trip.id),
-                ) {
-                  Text(
-                      stringResource(
-                          R.string.trip_map_off_map,
-                          trip.store.name,
-                          localizedPlaceName(trip.handoffLocation),
-                      )
-                  )
-                }
-              }
-            }
-          }
-        }
+        OffMapTripSelector(
+            groups,
+            state.selectedTrip != null,
+            viewport,
+            markerBounds,
+            viewportBounds,
+            controlsBounds,
+            selectorBounds,
+            onSelectTrip,
+            { selectorBounds = it },
+            Modifier.align(Alignment.BottomCenter).padding(16.dp, 60.dp).heightIn(max = cardLimit),
+        )
         val trip = state.selectedTrip
         if (trip != null) {
           Column(
@@ -381,11 +342,7 @@ fun TripMapScreen(
       trackingPresentation != null -> {
         OrderTrackingStatusCard(
             trackingPresentation,
-            onRecenter = {
-              trackedFix
-                  ?.let { CAMPUS_MAP_PROJECTION.project(Location("", it.latitude, it.longitude)) }
-                  ?.let { camera = viewport.centeredAt(it, LOCATION_CAMERA_ZOOM) }
-            },
+            onRecenter = { trackedFix?.let(::trackingPoint)?.let(centerTracking) },
             onRetry = onRefresh,
             modifier =
                 Modifier.align(Alignment.BottomCenter)
@@ -436,6 +393,118 @@ fun TripMapScreen(
     )
   }
 }
+
+private fun screenViewport(
+    camera: MapCamera,
+    aspect: Double,
+    useCampusMap: Boolean,
+    relief: Boolean,
+    heading: Float,
+    tilt: Float,
+): CampusMapViewport =
+    if (useCampusMap && aspect.isFinite() && aspect > 0)
+        CampusMapViewport(camera, relief, aspect, heading, tilt)
+    else CampusMapViewport(camera, false)
+
+private fun trackingPoint(fix: CommandoPosition): MapPosition? =
+    CAMPUS_MAP_PROJECTION.project(Location("", fix.latitude, fix.longitude))
+
+@Composable
+private fun CenterDevicePosition(
+    fix: DeviceLocation?,
+    recenter: Boolean,
+    onCenter: (MapPosition) -> Unit,
+) {
+  var lastCenteredFixTimestamp by rememberSaveable { mutableStateOf<Long?>(null) }
+  LaunchedEffect(fix, recenter) {
+    if (fix == null) {
+      lastCenteredFixTimestamp = null
+    } else if (recenter && lastCenteredFixTimestamp != fix.elapsedRealtimeMillis) {
+      fix.campusPosition()?.let(onCenter)
+      lastCenteredFixTimestamp = fix.elapsedRealtimeMillis
+    }
+  }
+}
+
+@Composable
+private fun MapCameraControls(
+    zoom: Float,
+    relief: Boolean,
+    onZoom: (Float) -> Unit,
+    onToggleRelief: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+  Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    TextButton(onClick = { onZoom(1 / 1.5f) }, enabled = zoom > MIN_CAMERA_ZOOM) {
+      Text(stringResource(R.string.trip_map_zoom_out))
+    }
+    TextButton(
+        onClick = { onZoom(1.5f) },
+        enabled = zoom < MAX_CAMERA_ZOOM,
+        modifier = Modifier.testTag(TripMapTestTags.ZOOM_IN),
+    ) {
+      Text(stringResource(R.string.trip_map_zoom_in))
+    }
+    TextButton(onClick = onToggleRelief) {
+      Text(stringResource(if (relief) R.string.trip_map_3d else R.string.trip_map_2d))
+    }
+  }
+}
+
+@Composable
+private fun OffMapTripSelector(
+    groups: List<List<Trip>>,
+    tripSelected: Boolean,
+    viewport: CampusMapViewport,
+    markerBounds: Map<String, Rect>,
+    viewportBounds: Rect,
+    controlsBounds: Rect,
+    selectorBounds: Rect,
+    onSelectTrip: (String) -> Unit,
+    onBounds: (Rect) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+  if (tripSelected) return
+  val offMap =
+      groups
+          .map { it.first() }
+          .filter { trip ->
+            val point = CAMPUS_MAP_PROJECTION.project(trip.handoffLocation)
+            val bounds = markerBounds[trip.id]
+            point == null ||
+                !viewport.project(point).inViewport ||
+                bounds != null &&
+                    (bounds.overlaps(controlsBounds) ||
+                        bounds.overlaps(selectorBounds) ||
+                        !viewportBounds.containsMarker(bounds))
+          }
+  if (offMap.isEmpty()) return
+  Surface(
+      modifier.onGloballyPositioned { onBounds(it.boundsInRoot()) },
+      shape = RoundedCornerShape(24.dp),
+      color = MaterialTheme.colorScheme.surfaceContainer,
+  ) {
+    Column(Modifier.verticalScroll(rememberScrollState())) {
+      offMap.forEach { trip ->
+        TextButton(
+            { onSelectTrip(trip.id) },
+            Modifier.testTag(TripMapTestTags.OFF_MAP_PREFIX + trip.id),
+        ) {
+          Text(
+              stringResource(
+                  R.string.trip_map_off_map,
+                  trip.store.name,
+                  localizedPlaceName(trip.handoffLocation),
+              )
+          )
+        }
+      }
+    }
+  }
+}
+
+private fun Rect.containsMarker(bounds: Rect): Boolean =
+    bounds.left >= left && bounds.top >= top && bounds.right <= right && bounds.bottom <= bottom
 
 private fun mapFeedbackOffset(height: Dp, state: TripMapUiState): Dp =
     when {
@@ -581,6 +650,7 @@ private fun MapTripCanvas(
     liveCommandos: List<LiveCommando> = emptyList(),
     onSelectCommando: (List<String>) -> Unit = {},
     showHandoffMarkers: Boolean = false,
+    labelOcclusions: List<Rect> = emptyList(),
     onMarkerBounds: (String, Rect) -> Unit,
 ) {
   val camera = viewport.camera
@@ -615,7 +685,13 @@ private fun MapTripCanvas(
                 trackedPosition?.let {
                   CAMPUS_MAP_PROJECTION.project(Location("", it.latitude, it.longitude))
                 },
-            ),
+            ) +
+                liveCommandos.mapNotNull { person ->
+                  person.position?.let {
+                    CAMPUS_MAP_PROJECTION.project(Location("", it.latitude, it.longitude))
+                  }
+                },
+            labelOcclusions = labelOcclusions,
         )
     else
         mapSurface(

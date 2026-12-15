@@ -115,6 +115,7 @@ internal fun MapMarker(
 
 /** Stable semantics for the real map and its Figma overlays. */
 object TripMapTestTags {
+  const val ZOOM_IN = "trackingZoomIn"
   const val MARKER_LABEL_PREFIX = "trip_map_marker_label_"
   const val HEADER = "trip_map_header"
   const val EMPTY_REFRESH = "trip_map_empty_refresh"

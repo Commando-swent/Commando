@@ -134,7 +134,9 @@ class ExpiryFollowupJourneyTest {
       val alice = "alice-$run@epfl.ch"
       val bob = "bob-$run@epfl.ch"
       val aliceId = client.auth.signInCampusUser(alice, password)
+      assertTrue(client.auth.currentUser!!.isEmailVerified)
       val bobId = client.auth.signInCampusUser(bob, password)
+      assertTrue(client.auth.currentUser!!.isEmailVerified)
       client.auth.signOut()
       val aliceOrder = "alice-$run"
       val bobOrder = "bob-$run"
@@ -167,7 +169,7 @@ class ExpiryFollowupJourneyTest {
       FirestoreCachePurger.startTracking(preferences, freshInstall = true)
       val purger = FirestoreCachePurger({ database(client) }, preferences)
       launch(client, purger)
-      login(alice, password)
+      login(client, alice, password)
       click(AppTestTags.ORDERS_BUTTON)
       awaitTag(MyOrdersTestTags.ORDER_CARD_PREFIX + aliceOrder)
       click(AppTestTags.PROFILE_BUTTON)
@@ -183,7 +185,7 @@ class ExpiryFollowupJourneyTest {
           fresh.firestoreSettings.host,
       )
       fresh.disableNetwork().await()
-      login(bob, password)
+      login(client, bob, password)
       click(AppTestTags.ORDERS_BUTTON)
       awaitTag(MyOrdersTestTags.RETRY)
       compose.onNodeWithTag(MyOrdersTestTags.ORDER_CARD_PREFIX + aliceOrder).assertDoesNotExist()
@@ -238,13 +240,25 @@ class ExpiryFollowupJourneyTest {
     )
   }
 
-  private fun login(email: String, password: String) {
+  private fun login(client: OrderJourneyFirebaseClient, email: String, password: String) {
     click(WelcomeTestTags.LOGIN)
     awaitTag(AuthTestTags.EMAIL)
     compose.onNodeWithTag(AuthTestTags.EMAIL).performTextReplacement(email)
     compose.onNodeWithTag(AuthTestTags.PASSWORD).performTextReplacement(password)
     click(AuthTestTags.SUBMIT)
-    awaitTag(AppTestTags.HOME_BUTTON)
+    try {
+      awaitTag(NavigationTestTags.HOME_SCREEN)
+    } catch (failure: AssertionError) {
+      throw AssertionError(
+          "Login did not reach Home: signedIn=${client.auth.currentUser != null}, verified=${client.auth.currentUser?.isEmailVerified}; ${compose.onRoot().printToString().take(6000)}",
+          failure,
+      )
+    } catch (failure: androidx.compose.ui.test.ComposeTimeoutException) {
+      throw AssertionError(
+          "Login did not reach Home: signedIn=${client.auth.currentUser != null}, verified=${client.auth.currentUser?.isEmailVerified}; ${compose.onRoot().printToString().take(6000)}",
+          failure,
+      )
+    }
   }
 
   private fun awaitTag(tag: String) =

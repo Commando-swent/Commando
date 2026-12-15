@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.core.content.res.ResourcesCompat
+import androidx.core.graphics.withMatrix
 import com.commando.app.R
 import com.commando.app.ui.theme.Background
 import com.commando.app.ui.theme.OnPrimary
@@ -416,18 +417,16 @@ internal fun CampusVectorMap(
               drawRect(colors.ground)
               terrain.forEach { (path, color) -> drawPath(path, color) }
               drawIntoCanvas { canvas ->
-                val native = canvas.nativeCanvas
-                val level = native.save()
-                native.concat(matrix)
-                roadCasings.forEach { (type, paint) ->
-                  native.drawPath(pathsByType.getValue(type), paint)
-                }
-                pathsByType.forEach { (type, path) ->
-                  if (type != CampusPathType.WALK || viewport.camera.zoom >= 1.5f) {
-                    native.drawPath(path, pathPaints.getValue(type))
+                canvas.nativeCanvas.withMatrix(matrix) {
+                  roadCasings.forEach { (type, paint) ->
+                    drawPath(pathsByType.getValue(type), paint)
+                  }
+                  pathsByType.forEach { (type, path) ->
+                    if (type != CampusPathType.WALK || viewport.camera.zoom >= 1.5f) {
+                      drawPath(path, pathPaints.getValue(type))
+                    }
                   }
                 }
-                native.restoreToCount(level)
               }
               if (viewport.relief) paths.forEach { drawPath(it.shadow, colors.shadow) }
               paths.forEach { building ->

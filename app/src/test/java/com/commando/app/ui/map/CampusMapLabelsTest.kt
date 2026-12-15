@@ -56,6 +56,23 @@ class CampusMapLabelsTest {
   }
 
   @Test
+  fun measuredTripMarkerSuppressesABuildingLabelAtItsAnchor() {
+    val building = CampusLabel(CampusLabelType.BUILDING, "CM", center)
+    val viewport = CampusMapViewport(MapCamera.centeredAt(center, 3f), relief = false)
+    val mapBounds = Rect(30f, 50f, 430f, 870f)
+    val tripMarker = Rect(180f, 420f, 280f, 465f)
+    val measured = markerLabelOcclusions(listOf(tripMarker), mapBounds)
+
+    assertEquals(
+        listOf(building),
+        placeCampusLabels(listOf(building), viewport, size, 4f, { 20f to 12f }).map { it.label },
+    )
+    assertTrue(
+        placeCampusLabels(listOf(building), viewport, size, 4f, { 20f to 12f }, measured).isEmpty()
+    )
+  }
+
+  @Test
   fun landmarksShareTheCampusViewAndCloseZoomShowsOnlyLocalDetails() {
     val campus =
         File("src/main/res/raw/campus_labels.tsv").useLines { it.map(CampusLabel::decode).toList() }

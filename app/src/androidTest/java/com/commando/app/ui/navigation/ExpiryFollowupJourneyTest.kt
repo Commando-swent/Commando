@@ -6,8 +6,16 @@ import android.graphics.Bitmap
 import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.ui.test.*
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.commando.app.R
@@ -18,7 +26,8 @@ import com.commando.app.data.repository.orders.OrderRepositoryFirestore
 import com.commando.app.data.repository.profile.PublicProfileRepositoryFirestore
 import com.commando.app.data.repository.ratings.RatingRepositoryFirestore
 import com.commando.app.data.repository.trips.TripRepositoryFirestore
-import com.commando.app.model.*
+import com.commando.app.model.NewTrip
+import com.commando.app.model.TripLocations
 import com.commando.app.model.authentication.AuthRepositoryFirebase
 import com.commando.app.ui.auth.AuthTestTags
 import com.commando.app.ui.auth.WelcomeTestTags
@@ -28,7 +37,7 @@ import com.commando.app.ui.theme.CommandoTheme
 import com.commando.app.ui.trips.MyTripsTestTags
 import com.google.firebase.auth.UserProfileChangeRequest
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.firestore.Source
 import java.io.File
 import java.security.MessageDigest
 import java.time.Instant
@@ -36,7 +45,9 @@ import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
 import org.json.JSONObject
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -77,7 +88,7 @@ class ExpiryFollowupJourneyTest {
       firestoreFixture(
           host,
           "trips/${trip.id}?updateMask.fieldPaths=acceptedOrderCount&updateMask.fieldPaths=openOrderCount",
-          fields(mapOf("acceptedOrderCount" to 2, "openOrderCount" to 2)),
+          firestoreFields(mapOf("acceptedOrderCount" to 2, "openOrderCount" to 2)),
       )
       firestoreFixture(
           host,
@@ -94,17 +105,13 @@ class ExpiryFollowupJourneyTest {
           .performScrollTo()
           .performClick()
       awaitTag(AppTestTags.BACK_BUTTON)
-      FirebaseFunctions.getInstance(client.app, "europe-west6")
-          .apply { useEmulator(host, 5001) }
+      client
+          .emulatorFunctions(host)
           .getHttpsCallable("expireUnpaidOrder")
           .call(mapOf("orderId" to orderId))
           .await()
       val persisted =
-          database(client)
-              .collection("trips")
-              .document(trip.id)
-              .get(com.google.firebase.firestore.Source.SERVER)
-              .await()
+          database(client).collection("trips").document(trip.id).get(Source.SERVER).await()
       assertEquals(owner, persisted.getString("ownerId"))
       assertEquals(1L, persisted.getLong("acceptedOrderCount"))
       click(AppTestTags.BACK_BUTTON)
@@ -302,35 +309,6 @@ class ExpiryFollowupJourneyTest {
             "revision" to 0,
             "createdAt" to Instant.now().minusSeconds(600),
         )
-    return fields(if (deadline == null) values else values + ("paymentDueAt" to deadline))
+    return firestoreFields(if (deadline == null) values else values + ("paymentDueAt" to deadline))
   }
-
-  private fun fields(values: Map<String, Any>): JSONObject =
-      JSONObject().apply { values.forEach { (key, value) -> put(key, field(value)) } }
-
-  private fun field(value: Any): JSONObject =
-      when (value) {
-        is String -> JSONObject().put("stringValue", value)
-        is Int -> JSONObject().put("integerValue", value.toString())
-        is Instant -> JSONObject().put("timestampValue", value.toString())
-        is Map<*, *> ->
-            JSONObject()
-                .put(
-                    "mapValue",
-                    JSONObject()
-                        .put(
-                            "fields",
-                            JSONObject().apply {
-                              value.forEach { (key, child) -> put(key as String, field(child!!)) }
-                            },
-                        ),
-                )
-        is List<*> ->
-            JSONObject()
-                .put(
-                    "arrayValue",
-                    JSONObject().put("values", org.json.JSONArray(value.map { field(it!!) })),
-                )
-        else -> error("Unsupported fixture field")
-      }
 }

@@ -4,6 +4,7 @@ package com.commando.app.data.cache
 // AI assistance: OpenAI Codex tests replacement-client configuration (#755).
 import android.content.Context
 import android.content.SharedPreferences
+import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.FirebaseFirestore
@@ -65,35 +66,40 @@ class FirestoreCachePurgerTest {
   }
 
   @Test
-  fun replacementKeepsSettingsBeforeAdmissionEvenWhenPersistenceClearingFails() = runTest {
-    for (clearFails in listOf(false, true)) {
-      val settings =
-          FirebaseFirestoreSettings.Builder().setHost("10.0.2.2:8080").setSslEnabled(false).build()
-      every { firestore.firestoreSettings } returns settings
-      every { firestore.clearPersistence() } returns
-          if (clearFails) Tasks.forException<Void>(IllegalStateException("clear failed"))
-          else Tasks.forResult(null)
-      val fresh = mockk<FirebaseFirestore>()
-      lateinit var replacementPurger: FirestoreCachePurger
-      every { fresh.firestoreSettings = any() } answers
-          {
-            assertTrue(replacementPurger.purging.value)
-            assertTrue(writes.isFrozen())
-            assertEquals(settings, firstArg<FirebaseFirestoreSettings>())
-          }
-      var first = true
-      replacementPurger =
-          FirestoreCachePurger(
-              { if (first) firestore.also { first = false } else fresh },
-              preferences,
-              writes = writes,
-          )
-      assertTrue(replacementPurger.track("alice"))
-      assertTrue(replacementPurger.signOut("alice") { true })
-      verify(exactly = 1) { fresh.firestoreSettings = settings }
-      assertFalse(replacementPurger.purging.value)
-      assertFalse(writes.isFrozen())
-    }
+  fun replacementKeepsSettingsBeforeAdmissionWhenClearingSucceeds() = runTest {
+    assertReplacementKeepsSettings(Tasks.forResult(null))
+  }
+
+  @Test
+  fun replacementKeepsSettingsBeforeAdmissionWhenClearingFails() = runTest {
+    assertReplacementKeepsSettings(Tasks.forException(IllegalStateException("clear failed")))
+  }
+
+  private suspend fun assertReplacementKeepsSettings(clearResult: Task<Void>) {
+    val settings =
+        FirebaseFirestoreSettings.Builder().setHost("10.0.2.2:8080").setSslEnabled(false).build()
+    every { firestore.firestoreSettings } returns settings
+    every { firestore.clearPersistence() } returns clearResult
+    val fresh = mockk<FirebaseFirestore>()
+    lateinit var replacementPurger: FirestoreCachePurger
+    every { fresh.firestoreSettings = any() } answers
+        {
+          assertTrue(replacementPurger.purging.value)
+          assertTrue(writes.isFrozen())
+          assertEquals(settings, firstArg<FirebaseFirestoreSettings>())
+        }
+    var first = true
+    replacementPurger =
+        FirestoreCachePurger(
+            { if (first) firestore.also { first = false } else fresh },
+            preferences,
+            writes = writes,
+        )
+    assertTrue(replacementPurger.track("alice"))
+    assertTrue(replacementPurger.signOut("alice") { true })
+    verify(exactly = 1) { fresh.firestoreSettings = settings }
+    assertFalse(replacementPurger.purging.value)
+    assertFalse(writes.isFrozen())
   }
 
   @Test

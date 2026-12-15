@@ -135,7 +135,7 @@ internal fun NavGraphBuilder.tripRoutes(
           )
         }
     // Expiry and other order changes may release capacity while this entry is on the back stack.
-    RefreshOnResume(tripDetailsViewModel, tripDetailsViewModel::retry)
+    RefreshOnResume(tripDetailsViewModel, tripDetailsViewModel::refresh)
     val tripState by tripDetailsViewModel.uiState.collectAsState()
     val connected by isOnline.collectAsState()
     val content = tripState as? TripDetailsUiState.Content

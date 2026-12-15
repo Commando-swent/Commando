@@ -149,6 +149,11 @@ class TripDetailsViewModel(
     loadTrip()
   }
 
+  /** Rechecks capacity on resume without replacing visible content during the read. */
+  fun refresh() {
+    loadTrip(silent = true)
+  }
+
   /** Asks to confirm [transition]; ignored while another change is being written. */
   fun requestTransition(transition: TripTransition) {
     val content = mutableState.value as? TripDetailsUiState.Content ?: return
@@ -167,6 +172,8 @@ class TripDetailsViewModel(
     val content = mutableState.value as? TripDetailsUiState.Content ?: return
     if (!allowsTransition(content)) return
     val transition = content.pendingTransition ?: return
+    loadJob?.cancel()
+    loadJob = null
     mutableState.value = content.copy(pendingTransition = null, transitionInProgress = true)
     viewModelScope.launch {
       val result =
@@ -216,10 +223,12 @@ class TripDetailsViewModel(
         )
       } ?: TripDetailsUiState.Error(error, offlineUnavailable = online?.value == false)
 
-  private fun loadTrip() {
+  private fun loadTrip(silent: Boolean = false) {
     if (sessionEnded()) return
+    val content = mutableState.value as? TripDetailsUiState.Content
+    if (silent && content?.pendingTransition != null) return
     // Keep the screen and its action guard until the write's authoritative result arrives.
-    if ((mutableState.value as? TripDetailsUiState.Content)?.transitionInProgress == true) {
+    if (content?.transitionInProgress == true) {
       reloadAfterWrite = true
       return
     }
@@ -229,7 +238,7 @@ class TripDetailsViewModel(
       return
     }
     if (loadJob?.isActive == true) return
-    mutableState.value = TripDetailsUiState.Loading
+    if (!silent || content == null) mutableState.value = TripDetailsUiState.Loading
     loadJob = viewModelScope.launch {
       val result =
           runUiOperation(onFailure = { _ -> RepositoryResult.Error(TripError.Unknown) }) {
@@ -239,11 +248,27 @@ class TripDetailsViewModel(
       if (sessionEnded()) return@launch
       mutableState.value =
           when (result) {
-            is RepositoryResult.Success -> confirmed(result.data)
+            is RepositoryResult.Success -> {
+              val next = confirmed(result.data)
+              val current = mutableState.value as? TripDetailsUiState.Content
+              if (
+                  silent &&
+                      next is TripDetailsUiState.Content &&
+                      current != null &&
+                      current.trip.status == next.trip.status
+              ) {
+                next.copy(
+                    pendingTransition = current.pendingTransition,
+                    transitionError = current.transitionError,
+                )
+              } else next
+            }
             is RepositoryResult.Error ->
                 when (result.error) {
                   TripError.NetworkError,
-                  TripError.Unknown -> fallback(result.error)
+                  TripError.Unknown ->
+                      if (silent && content != null && content.cachedAt == null) mutableState.value
+                      else fallback(result.error)
                   else -> {
                     cache?.remove(key)
                     TripDetailsUiState.Error(result.error)

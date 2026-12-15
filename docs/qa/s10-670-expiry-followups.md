@@ -23,20 +23,22 @@ seeded, already overdue demo order, confirms the server accepted count becomes o
 with Back to see two places. This test invokes the callable through the SDK rather than tapping
 Order Details' close button; the historical #715 manual journey covers that unchanged action.
 
-The fix uses the existing resume helper to reload the trip. Navigation owns the initial load too;
+The fix uses the existing resume helper to refresh the trip without blanking live content.
+Resume skips an open owner confirmation, and transient read errors keep the live trip visible.
+An owner write cancels an in-flight refresh. Confirmed connectivity loss still shows the saved
+offline copy, and definitive read errors invalidate the old content. Navigation owns the initial load too;
 other callers retain immediate loading by default. Existing session guards, confirmed offline
 copies and in-progress transition handling are reused. No expiry write, counter, reliability,
 payment policy, repository contract, Firestore rule or deployment changes.
 
 ## #755 — Orders loading after account switch
 
-The historical API 34 report lacks an exact authentication sequence and endpoint configuration.
-The controlled
-`replacementAccountCanRetryOrdersWithoutRestartOrPreviousAccountRows` regression exercises the
-real Compose account graph with session-bound fake repositories: Alice loads her row, Bob replaces
-the account, Bob's reads return NetworkError until explicit server recovery, and Retry must show
-only Bob's row without an
-app restart. It does not exercise Firebase cache purging or the real authentication UI.
+The [historical API 34 review](https://github.com/Commando-swent/Commando/pull/715#pullrequestreview-6312948251)
+identifies the local variant `com.commando.app.local` (APK SHA-256
+`3d64db66a9855448e3d37d41014edeea82ebc151b201b61cff472d624e5e329e`). This variant configures
+Firestore with a non-default endpoint. The review does not give the exact authentication sequence.
+The native test replaces the earlier fake-repository journey and exercises the same retry and
+account isolation behavior through the real authentication UI and Firebase SDK.
 
 The real Android authentication/purge regression reproduced a concrete configuration defect on
 current main in `4cc234dd`: after Alice signs out, the purger terminates and unregisters the
@@ -52,8 +54,8 @@ tracking and cache deletion remain unchanged. Unit coverage checks both successf
 and restoration while the gates remain active. The native regression signs both verified accounts
 in through the real UI, verifies actual SDK replacement and preserved endpoint, disables Firestore
 network access for Bob's first Orders load, then enables it and uses Retry without restarting.
-Only Bob's stored order/profile name may appear. This establishes the emulated-client defect and
-recovery; it cannot prove the undocumented historical device used the same endpoint configuration.
+Only Bob's stored order/profile name may appear. This establishes the endpoint loss and recovery in
+the same class of client used for the original observation.
 
 ## Validation boundary
 
@@ -65,5 +67,5 @@ final builds/tests run in the existing CI Android/Auth/Firestore/Functions profi
 emulator exhausted the disk budget even after cleanup. Local APK assembly and installation passed
 before the purge fix, but no completed local journey or deployed-project validation is claimed.
 The CI artifact `expiry-followup-journeys` retains JUnit results and, for passing journeys, final
-screenshots, installed APK SHA-256 and device fingerprint. Final fixed-head results remain pending
-until verified in the PR. The assignee will record personal time herself at sprint end.
+screenshots, installed APK SHA-256 and device fingerprint. The PR records the final CI results.
+The assignee will record personal time herself at sprint end.

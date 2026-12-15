@@ -1508,6 +1508,7 @@ class CommandoAppTest {
   fun signingBackInWithTheSameAccountRecordsItAgain() = runTest {
     val firestore =
         mockk<FirebaseFirestore> {
+          every { firestoreSettings } returns FirebaseFirestoreSettings.Builder().build()
           every { waitForPendingWrites() } returns Tasks.forResult(null)
           every { terminate() } returns Tasks.forResult(null)
           every { clearPersistence() } returns Tasks.forResult(null)
@@ -1535,6 +1536,7 @@ class CommandoAppTest {
     val checked = TaskCompletionSource<Void>()
     val firestore =
         mockk<FirebaseFirestore> {
+          every { firestoreSettings } returns FirebaseFirestoreSettings.Builder().build()
           every { waitForPendingWrites() } returns checked.task
           every { terminate() } returns Tasks.forResult(null)
           every { clearPersistence() } returns Tasks.forResult(null)

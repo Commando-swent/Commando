@@ -142,8 +142,9 @@ fun AvailableTripsScreen(
       else with(LocalDensity.current) { mapButtonHeight.toDp().coerceAtLeast(56.dp) + 20.dp }
   Box(modifier.fillMaxSize().background(runsBackground)) {
     LazyColumn(
-        Modifier.fillMaxSize().padding(bottom = mapClearance),
-        contentPadding = PaddingValues(20.dp),
+        Modifier.fillMaxSize(),
+        contentPadding =
+            PaddingValues(start = 20.dp, top = 20.dp, end = 20.dp, bottom = 20.dp + mapClearance),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       item {

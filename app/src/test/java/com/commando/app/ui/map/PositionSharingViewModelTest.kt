@@ -69,6 +69,7 @@ class PositionSharingViewModelTest {
         result
       },
       clock: Clock = Clock.fixed(now, ZoneOffset.UTC),
+      elapsedMillis: () -> Long = { 1500L },
   ): PositionSharingViewModel =
       PositionSharingViewModel(
               { positions },
@@ -77,7 +78,7 @@ class PositionSharingViewModelTest {
               { identity.value },
               identity,
               clock,
-              { 1500L },
+              elapsedMillis,
           )
           .also { store.put("sharing", it) }
 
@@ -124,7 +125,7 @@ class PositionSharingViewModelTest {
   }
 
   @Test
-  fun foregroundUpdatesPublishBeforeTheFallbackAndStopCancelsTheSubscription() = modelTest {
+  fun fastForegroundUpdatesPublishTheLatestFixAfterTheMinimumSpacing() = modelTest {
     val updates = MutableSharedFlow<DeviceLocationResult>()
     val source =
         object : DeviceLocationProvider {
@@ -132,23 +133,23 @@ class PositionSharingViewModelTest {
 
           override fun locationUpdates() = updates
         }
-    val model = model(source)
+    val model = model(source, elapsedMillis = { 1500L + testScheduler.currentTime })
     model.start(true)
     runCurrent()
-    val next = DeviceLocationResult.Available(DeviceLocation(46.523, 6.567, 12f, 1400L))
-    updates.emit(next)
+    val first = DeviceLocationResult.Available(DeviceLocation(46.523, 6.567, 12f, 1400L))
+    val latest = DeviceLocationResult.Available(DeviceLocation(46.524, 6.568, 12f, 1490L))
+    updates.emit(first)
     runCurrent()
-    assertEquals(0L, testScheduler.currentTime)
-    assertEquals(
-        listOf(now.minusMillis(500), now.minusMillis(100)),
-        positions.writes.map { it.capturedAt },
-    )
+    updates.emit(latest)
+    runCurrent()
+    advanceTimeBy(PositionSharingViewModel.MIN_PUBLICATION_SPACING_MILLIS - 1)
+    runCurrent()
+    assertEquals(listOf(46.52), positions.writes.map { it.latitude })
+    assertEquals(1, positions.events.count { it == OK })
 
-    updates.emit(result)
+    advanceTimeBy(1)
     runCurrent()
-    updates.emit(next)
-    runCurrent()
-    assertEquals(2, positions.writes.size)
+    assertEquals(listOf(46.52, 46.524), positions.writes.map { it.latitude })
     assertTrue(model.stop().await())
     assertEquals(0, updates.subscriptionCount.value)
     assertNull(positions.current)
@@ -332,7 +333,12 @@ class PositionSharingViewModelTest {
 
   @Test
   fun disabledOrFailedProviderStopsWithALocationError() = modelTest {
-    for (failure in listOf(DeviceLocationResult.ServicesDisabled, DeviceLocationResult.Failure)) {
+    for (failure in
+        listOf(
+            DeviceLocationResult.ServicesDisabled,
+            DeviceLocationResult.Unavailable,
+            DeviceLocationResult.Failure,
+        )) {
       result = failure
       val vm = model()
       vm.start(true)
@@ -380,7 +386,7 @@ class PositionSharingViewModelTest {
     val updates = MutableSharedFlow<DeviceLocationResult>()
     val source =
         object : DeviceLocationProvider {
-          override suspend fun currentLocation() = DeviceLocationResult.Unavailable
+          override suspend fun currentLocation() = DeviceLocationResult.NoFix
 
           override fun locationUpdates() = updates
         }

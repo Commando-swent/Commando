@@ -136,7 +136,7 @@ internal fun CampusVectorMap(
         resources.openRawResource(R.raw.campus_buildings).bufferedReader().useLines { lines ->
           lines
               .map { line ->
-                val rings = line.substringAfter(' ').split(" | ").map { coordinates(it.split(' ')) }
+                val rings = line.split(" | ").map { coordinates(it.split(' ')) }
                 CampusBuilding(rings.first(), rings.drop(1))
               }
               .toList()
@@ -304,7 +304,5 @@ private object CampusReliefColors {
   val wood = lerp(PrimaryContainer, Primary, .16f)
   val water = lerp(OnPrimary, Outline, .42f)
   val roof = lerp(SurfaceContainerHighest, Outline, .26f)
-  val wall = SurfaceContainerHigh
   val edge = lerp(roof, Outline, .43f)
-  val shadow = Background.copy(alpha = .33f)
 }

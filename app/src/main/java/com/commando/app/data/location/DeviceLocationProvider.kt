@@ -23,6 +23,9 @@ sealed interface DeviceLocationResult {
 
   data object ServicesDisabled : DeviceLocationResult
 
+  /** The provider is available but has no fix yet. */
+  data object NoFix : DeviceLocationResult
+
   data object Unavailable : DeviceLocationResult
 
   data object Failure : DeviceLocationResult

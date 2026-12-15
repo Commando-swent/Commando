@@ -53,7 +53,7 @@ class PositionSharingIntegrationTest {
     val identity = MutableStateFlow<String?>("owner")
     val storage = MutableStateFlow<Map<String, CommandoPosition>>(emptyMap())
     val repository = FakeCommandoPositionRepository(identity, positions = storage)
-    val location = MutableStateFlow<DeviceLocationResult>(DeviceLocationResult.Unavailable)
+    val location = MutableStateFlow<DeviceLocationResult>(DeviceLocationResult.NoFix)
     var reads = 0
     val model =
         PositionSharingViewModel(

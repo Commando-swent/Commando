@@ -40,4 +40,15 @@ original capture time. Firebase and location sharing are required for new live f
 [© OpenStreetMap contributors, ODbL](https://www.openstreetmap.org/copyright) ·
 [StudentConnect camera and map UX reference](https://github.com/StudentConnect-SwEnt/StudentConnect/blob/f325c6d965f36aa66c793eaca33a67bb60f32719/app/src/main/java/com/github/se/studentconnect/ui/screen/map/Map.kt)
 
+Pass a campus OSM XML extract to the Python exporters from the repository root:
+
+```sh
+python3 scripts/map/export_buildings.py campus.osm app/src/main/res/raw/campus_buildings.txt
+python3 scripts/map/export_surface.py campus.osm app/src/main/res/raw
+```
+
+The bundled files use the extract with SHA-256
+`aa46fd096ab4c53e5dcf9f67c8151aa661f2d1b813fd373534d5cf88a165bf7c`.
+The OSM URL returns current data, so later extracts can produce different geometry.
+
 AI assistance: OpenAI Codex.

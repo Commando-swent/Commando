@@ -324,6 +324,7 @@ class TripMapScreenTest {
             DeviceLocationResult.ServicesDisabled to R.string.map_location_disabled,
             DeviceLocationResult.Unavailable to R.string.trip_map_location_unavailable,
             DeviceLocationResult.Failure to R.string.map_location_failure,
+            DeviceLocationResult.NoFix to R.string.trip_map_location_unavailable,
         )) {
       compose.runOnIdle { locationState = MapLocationUiState.Resolved(result) }
       compose.onNodeWithText(context.getString(message)).assertIsDisplayed()

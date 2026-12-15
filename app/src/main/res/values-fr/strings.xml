@@ -671,7 +671,7 @@
     <string name="problem_send">Signaler le problème</string>
     <string name="problem_reference">Référence : %1$s</string>
     <string name="problem_open">Signalement ouvert : versement bloqué. Aucun remboursement automatique. Confirmez la réception ou convenez d’un remboursement.</string>
-    <string name="problem_resolved">Résolu par réception ou remboursement confirmé.</string>
+    <string name="problem_resolved">Résolu par réception ou remboursement confirmé, ou par annulation.</string>
     <string name="problem_notification">Un participant a signalé un problème. Ouvrez la commande.</string>
     <string name="problem_error">Signalement non confirmé. Actualisez avant de réessayer.</string>
     <string name="earnings_title">Gains</string>

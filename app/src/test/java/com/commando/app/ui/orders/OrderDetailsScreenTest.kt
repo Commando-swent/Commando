@@ -1053,4 +1053,10 @@ class OrderDetailsScreenTest {
     compose.onNodeWithTag(OrderDetailsTestTags.COPY_ACTIONS).assertDoesNotExist()
     compose.onNodeWithTag(OrderDetailsTestTags.ACCEPT).assertExists()
   }
+
+  @Test
+  fun statusLabelShowsExpiryOnlyForUnpaidExpiredOrders() {
+    assertEquals(R.string.order_details_cancelled, orderStatusLabel(OrderStatus.CANCELLED))
+    assertEquals(R.string.payment_order_expired, orderStatusLabel(OrderStatus.CANCELLED, true))
+  }
 }

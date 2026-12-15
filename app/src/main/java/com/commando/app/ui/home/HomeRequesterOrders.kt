@@ -58,7 +58,7 @@ internal fun HomeRequesterOrders(
             order.trip?.store?.name ?: stringResource(R.string.my_orders_trip_unavailable),
             style = MaterialTheme.typography.titleLarge,
         )
-        Text(stringResource(orderStatusLabel(order.order.status)))
+        Text(stringResource(orderStatusLabel(order.order.status, order.order.expiredUnpaid)))
         Button(onClick = { onViewOrder(order.order.id) }) {
           Text(stringResource(R.string.notifications_view_order))
         }

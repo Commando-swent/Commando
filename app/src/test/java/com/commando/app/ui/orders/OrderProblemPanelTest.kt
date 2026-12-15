@@ -159,7 +159,7 @@ class OrderProblemPanelTest {
           {},
       )
     }
-    compose.onNodeWithText("Resolved by confirmed receipt or refund.").assertExists()
+    compose.onNodeWithText("Resolved by confirmed receipt, refund or cancellation.").assertExists()
     compose.onNodeWithText("Reference: order").assertExists()
     compose.onNodeWithText("Refresh").assertDoesNotExist()
   }

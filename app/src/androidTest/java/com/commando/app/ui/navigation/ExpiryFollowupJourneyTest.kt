@@ -2,6 +2,8 @@ package com.commando.app.ui.navigation
 
 // AI assistance: OpenAI Codex (#754, #755).
 import android.content.Context
+import android.graphics.Bitmap
+import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.*
@@ -25,6 +27,8 @@ import com.commando.app.ui.theme.CommandoTheme
 import com.commando.app.ui.trips.MyTripsTestTags
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.functions.FirebaseFunctions
+import java.io.File
+import java.security.MessageDigest
 import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
@@ -123,6 +127,7 @@ class ExpiryFollowupJourneyTest {
       click(AppTestTags.BACK_BUTTON)
       awaitPlaces(2)
       compose.onNodeWithText(places(1)).assertDoesNotExist()
+      evidence("capacity")
     }
   }
 
@@ -194,6 +199,7 @@ class ExpiryFollowupJourneyTest {
       awaitTag(MyOrdersTestTags.ORDER_CARD_PREFIX + bobOrder)
       compose.onNodeWithTag(MyOrdersTestTags.ORDER_CARD_PREFIX + aliceOrder).assertDoesNotExist()
       assertEquals(bobId, client.auth.currentUser?.uid)
+      evidence("account-retry")
       preferences.edit().clear().commit()
     }
   }
@@ -246,19 +252,8 @@ class ExpiryFollowupJourneyTest {
     compose.onNodeWithTag(AuthTestTags.EMAIL).performTextReplacement(email)
     compose.onNodeWithTag(AuthTestTags.PASSWORD).performTextReplacement(password)
     click(AuthTestTags.SUBMIT)
-    try {
-      awaitTag(NavigationTestTags.HOME_SCREEN)
-    } catch (failure: AssertionError) {
-      throw AssertionError(
-          "Login did not reach Home: signedIn=${client.auth.currentUser != null}, verified=${client.auth.currentUser?.isEmailVerified}; ${compose.onRoot().printToString().take(6000)}",
-          failure,
-      )
-    } catch (failure: androidx.compose.ui.test.ComposeTimeoutException) {
-      throw AssertionError(
-          "Login did not reach Home: signedIn=${client.auth.currentUser != null}, verified=${client.auth.currentUser?.isEmailVerified}; ${compose.onRoot().printToString().take(6000)}",
-          failure,
-      )
-    }
+    awaitTag(NavigationTestTags.HOME_SCREEN)
+    assertTrue(client.auth.currentUser!!.isEmailVerified)
   }
 
   private fun awaitTag(tag: String) =
@@ -268,7 +263,14 @@ class ExpiryFollowupJourneyTest {
 
   private fun click(tag: String) {
     awaitTag(tag)
-    compose.onNodeWithTag(tag).performClick()
+    compose.waitUntil(ORDER_JOURNEY_WAIT_MILLIS) {
+      runCatching {
+        val node = compose.onNodeWithTag(tag)
+        if (!node.isDisplayed()) node.performScrollTo()
+        node.performClick()
+      }
+          .isSuccess
+    }
   }
 
   private fun places(count: Int) =
@@ -278,6 +280,27 @@ class ExpiryFollowupJourneyTest {
       compose.waitUntil(ORDER_JOURNEY_WAIT_MILLIS) {
         compose.onAllNodesWithText(places(count)).fetchSemanticsNodes().isNotEmpty()
       }
+
+  private fun evidence(journey: String) {
+    val digest = MessageDigest.getInstance("SHA-256")
+    File(context.packageCodePath).inputStream().use { stream ->
+      val buffer = ByteArray(8192)
+      while (true) {
+        val count = stream.read(buffer)
+        if (count < 0) break
+        digest.update(buffer, 0, count)
+      }
+    }
+    val prefix = File(context.getExternalFilesDir(null), "expiry-followup-$journey")
+    File("$prefix.txt")
+        .writeText(
+            "APK SHA-256: ${digest.digest().joinToString("") { "%02x".format(it) }}\nDevice: ${Build.FINGERPRINT}\nJourney: $journey passed\n"
+        )
+    InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot().let { bitmap ->
+      File("$prefix.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+      bitmap.recycle()
+    }
+  }
 
   private fun fields(values: Map<String, Any>): JSONObject =
       JSONObject().apply { values.forEach { (key, value) -> put(key, field(value)) } }

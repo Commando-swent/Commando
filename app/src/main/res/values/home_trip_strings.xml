@@ -17,7 +17,5 @@
     <string name="home_order_step_handoff">Handoff</string>
     <string name="home_order_step_current">Current step</string>
     <string name="home_order_step_complete">Completed step</string>
-    <plurals name="home_active_orders">
-        <item quantity="other">%d active orders · See all</item>
-    </plurals>
+    <string name="home_active_orders">%1$d active orders · See all</string>
 </resources>

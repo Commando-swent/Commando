@@ -156,6 +156,52 @@ class PositionSharingViewModelTest {
   }
 
   @Test
+  fun duplicateAndOlderCallbacksNeverReplaceTheLastSharedFix() = modelTest {
+    val updates = MutableSharedFlow<DeviceLocationResult>()
+    val vm = model(streamingSource(updates), elapsedMillis = { 1500L + testScheduler.currentTime })
+    vm.start(true)
+    runCurrent()
+    updates.emit(result)
+    runCurrent()
+    advanceTimeBy(PositionSharingViewModel.MIN_PUBLICATION_SPACING_MILLIS)
+    runCurrent()
+    updates.emit(DeviceLocationResult.Available(DeviceLocation(46.519, 6.566, 12f, 900L)))
+    runCurrent()
+
+    assertEquals(46.52, positions.writes.single().latitude, 0.0)
+    owned.value = RepositoryResult.Success(listOf(trip.copy(id = "another-trip")))
+    updates.emit(result)
+    runCurrent()
+    assertEquals("another-trip", positions.tripId)
+    assertEquals(2, positions.writes.size)
+  }
+
+  @Test
+  fun missingFixAfterAnOfflineWriteCanRecoverWithoutAnotherOptIn() = modelTest {
+    val updates = MutableSharedFlow<DeviceLocationResult>()
+    positions.offlineOnce = true
+    val vm = model(streamingSource(updates))
+    vm.start(true)
+    runCurrent()
+    updates.emit(DeviceLocationResult.NoFix)
+    runCurrent()
+    assertEquals(PositionSharingState.WaitingForLocation, vm.uiState.value)
+    assertNull(positions.current)
+
+    updates.emit(result)
+    runCurrent()
+    assertEquals(PositionSharingState.Live, vm.uiState.value)
+    assertEquals(1, positions.writes.size)
+  }
+
+  private fun streamingSource(updates: MutableSharedFlow<DeviceLocationResult>) =
+      object : DeviceLocationProvider {
+        override suspend fun currentLocation() = result
+
+        override fun locationUpdates() = updates
+      }
+
+  @Test
   fun lifecycleStopRequestDeletesTheActivePosition() = modelTest {
     val model = model()
     model.start(true)
@@ -320,11 +366,8 @@ class PositionSharingViewModelTest {
 
   @Test
   fun expiredFixCannotBePublished() = modelTest {
-    result =
-        DeviceLocationResult.Available(
-            DeviceLocation(46.52, 6.56, 100f, -DeviceLocation.MAX_AGE_MILLIS)
-        )
-    val model = model()
+    result = DeviceLocationResult.Available(DeviceLocation(46.52, 6.56, 100f, 1000L))
+    val model = model(elapsedMillis = { 1000L + DeviceLocation.MAX_AGE_MILLIS })
     model.start(true)
     runCurrent()
     assertEquals(PositionSharingState.WaitingForLocation, model.uiState.value)
@@ -363,7 +406,7 @@ class PositionSharingViewModelTest {
     assertEquals("trip", positions.tripId)
 
     owned.value = RepositoryResult.Success(listOf(trip.copy(id = "next-trip")))
-    updates.emit(DeviceLocationResult.Unavailable)
+    updates.emit(DeviceLocationResult.NoFix)
     runCurrent()
 
     assertEquals(PositionSharingState.Failed(SharingFailureReason.LOCATION), vm.uiState.value)

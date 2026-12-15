@@ -1993,10 +1993,22 @@ class CommandoAppTest {
   }
 
   private fun scrollTo(tag: String) {
-    if (compose.onNodeWithTag(tag).isDisplayed()) return
-    compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag(tag))
-    // The expanded panel is taller than this screen, so also bring the node itself into view.
-    compose.onNodeWithTag(tag).performScrollTo()
+    val target = compose.onNodeWithTag(tag)
+    val list = compose.onNode(hasScrollToNodeAction())
+    if (!target.isDisplayed()) {
+      list.performScrollToNode(hasTestTag(tag))
+      target.performScrollTo()
+    }
+    val map =
+        compose.onAllNodesWithTag(NavigationTestTags.OPEN_MAP).fetchSemanticsNodes().singleOrNull()
+    val bounds = target.fetchSemanticsNode().boundsInRoot
+    if (map != null && map.boundsInRoot.contains(bounds.center)) {
+      // A visible control can still be behind the floating action.
+      list.performSemanticsAction(SemanticsActions.ScrollBy) {
+        it(0f, bounds.bottom - map.boundsInRoot.top + 1f)
+      }
+      target.assertIsDisplayed()
+    }
   }
 
   private fun scrollAndClick(tag: String) {

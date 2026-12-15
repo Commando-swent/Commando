@@ -92,6 +92,29 @@ class TripDetailsViewModelTest {
   }
 
   @Test
+  fun resumeAcceptsAChangedRemoteStatus() = runTest {
+    val vm = TripDetailsViewModel(repository, trip.id)
+    runCurrent()
+    val updated = trip.copy(status = TripStatus.IN_PROGRESS)
+    repository.result = RepositoryResult.Success(updated)
+    vm.refresh()
+    runCurrent()
+    assertEquals(updated, content(vm).trip)
+  }
+
+  @Test
+  fun failedResumeOfCachedContentKeepsItsConfirmationTime() = runTest {
+    val cache = SessionCache { "owner" }
+    cache.put(tripDetailsKey(trip.id), trip, now)
+    repository.result = RepositoryResult.Error(TripError.NetworkError)
+    val vm = TripDetailsViewModel(repository, trip.id, cache = cache)
+    runCurrent()
+    vm.refresh()
+    runCurrent()
+    assertEquals(now, content(vm).cachedAt)
+  }
+
+  @Test
   fun confirmedTransitionWinsOverAReadAlreadyStartedOnResume() = runTest {
     val vm = TripDetailsViewModel(repository, trip.id)
     runCurrent()

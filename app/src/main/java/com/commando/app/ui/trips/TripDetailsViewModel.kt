@@ -9,6 +9,7 @@ import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.profile.PublicProfileRepository
 import com.commando.app.data.repository.trips.TripError
 import com.commando.app.data.repository.trips.TripRepository
+import com.commando.app.data.repository.trips.TripResult
 import com.commando.app.model.Trip
 import com.commando.app.model.TripTransition
 import com.commando.app.ui.common.runUiOperation
@@ -223,6 +224,39 @@ class TripDetailsViewModel(
         )
       } ?: TripDetailsUiState.Error(error, offlineUnavailable = online?.value == false)
 
+  private fun refreshed(trip: Trip): TripDetailsUiState {
+    val next = confirmed(trip)
+    val current = mutableState.value as? TripDetailsUiState.Content ?: return next
+    if (next !is TripDetailsUiState.Content) return next
+    return if (current.trip.status == next.trip.status) {
+      next.copy(
+          pendingTransition = current.pendingTransition,
+          transitionError = current.transitionError,
+      )
+    } else next
+  }
+
+  private fun loaded(
+      result: TripResult<Trip>,
+      silent: Boolean,
+      previous: TripDetailsUiState.Content?,
+  ): TripDetailsUiState =
+      when (result) {
+        is RepositoryResult.Success ->
+            if (silent) refreshed(result.data) else confirmed(result.data)
+        is RepositoryResult.Error ->
+            when (result.error) {
+              TripError.NetworkError,
+              TripError.Unknown ->
+                  if (silent && previous != null && previous.cachedAt == null) mutableState.value
+                  else fallback(result.error)
+              else -> {
+                cache?.remove(key)
+                TripDetailsUiState.Error(result.error)
+              }
+            }
+      }
+
   private fun loadTrip(silent: Boolean = false) {
     if (sessionEnded()) return
     val content = mutableState.value as? TripDetailsUiState.Content
@@ -246,35 +280,7 @@ class TripDetailsViewModel(
           }
       ensureActive()
       if (sessionEnded()) return@launch
-      mutableState.value =
-          when (result) {
-            is RepositoryResult.Success -> {
-              val next = confirmed(result.data)
-              val current = mutableState.value as? TripDetailsUiState.Content
-              if (
-                  silent &&
-                      next is TripDetailsUiState.Content &&
-                      current != null &&
-                      current.trip.status == next.trip.status
-              ) {
-                next.copy(
-                    pendingTransition = current.pendingTransition,
-                    transitionError = current.transitionError,
-                )
-              } else next
-            }
-            is RepositoryResult.Error ->
-                when (result.error) {
-                  TripError.NetworkError,
-                  TripError.Unknown ->
-                      if (silent && content != null && content.cachedAt == null) mutableState.value
-                      else fallback(result.error)
-                  else -> {
-                    cache?.remove(key)
-                    TripDetailsUiState.Error(result.error)
-                  }
-                }
-          }
+      mutableState.value = loaded(result, silent, content)
     }
   }
 }

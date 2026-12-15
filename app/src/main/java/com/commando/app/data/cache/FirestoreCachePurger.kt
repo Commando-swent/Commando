@@ -1,6 +1,7 @@
 package com.commando.app.data.cache
 
 // AI assistance: Claude Code (#464, #542, #549).
+// AI assistance: OpenAI Codex preserves client settings after termination (#755).
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
@@ -86,8 +87,16 @@ internal constructor(
       running.value = true
       withContext(NonCancellable) {
         try {
-          instance.terminate().await()
-          instance.clearPersistence().await()
+          val settings = instance.firestoreSettings
+          try {
+            instance.terminate().await()
+            instance.clearPersistence().await()
+          } finally {
+            // terminate unregisters the SDK instance. Configure its replacement before the
+            // next session is admitted, including when persistence clearing fails.
+            val replacement = firestore()
+            if (replacement !== instance) replacement.firestoreSettings = settings
+          }
         } catch (failure: Exception) {
           Log.w(TAG, "Firestore cache purge failed", failure)
         } finally {

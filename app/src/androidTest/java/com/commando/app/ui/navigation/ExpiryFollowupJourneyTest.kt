@@ -23,8 +23,10 @@ import com.commando.app.model.authentication.AuthRepositoryFirebase
 import com.commando.app.ui.auth.AuthTestTags
 import com.commando.app.ui.auth.WelcomeTestTags
 import com.commando.app.ui.orders.MyOrdersTestTags
+import com.commando.app.ui.profile.ProfileTestTags
 import com.commando.app.ui.theme.CommandoTheme
 import com.commando.app.ui.trips.MyTripsTestTags
+import com.google.firebase.auth.UserProfileChangeRequest
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.functions.FirebaseFunctions
 import java.io.File
@@ -80,26 +82,7 @@ class ExpiryFollowupJourneyTest {
       firestoreFixture(
           host,
           "orders/$orderId",
-          fields(
-              mapOf(
-                  "tripId" to trip.id,
-                  "requesterId" to "requester-${UUID.randomUUID()}",
-                  "items" to
-                      listOf(
-                          mapOf(
-                              "productId" to "milk",
-                              "name" to "Milk",
-                              "unitPriceCents" to 250,
-                              "quantity" to 1,
-                          )
-                      ),
-                  "commissionCents" to 100,
-                  "status" to "ACCEPTED",
-                  "revision" to 0,
-                  "createdAt" to Instant.now().minusSeconds(600),
-                  "paymentDueAt" to Instant.now().minusSeconds(60),
-              )
-          ),
+          orderFields(trip.id, "requester-${UUID.randomUUID()}", Instant.now().minusSeconds(60)),
       )
       launch(client)
       click(AppTestTags.COMMANDO_MODE)
@@ -139,8 +122,14 @@ class ExpiryFollowupJourneyTest {
       val alice = "alice-$run@epfl.ch"
       val bob = "bob-$run@epfl.ch"
       val aliceId = client.auth.signInCampusUser(alice, password)
+      client.auth.currentUser!!
+          .updateProfile(UserProfileChangeRequest.Builder().setDisplayName("Alice $run").build())
+          .await()
       assertTrue(client.auth.currentUser!!.isEmailVerified)
       val bobId = client.auth.signInCampusUser(bob, password)
+      client.auth.currentUser!!
+          .updateProfile(UserProfileChangeRequest.Builder().setDisplayName("Bob $run").build())
+          .await()
       assertTrue(client.auth.currentUser!!.isEmailVerified)
       client.auth.signOut()
       val aliceOrder = "alice-$run"
@@ -149,25 +138,7 @@ class ExpiryFollowupJourneyTest {
         firestoreFixture(
             host,
             "orders/$id",
-            fields(
-                mapOf(
-                    "tripId" to "trip-$run",
-                    "requesterId" to uid,
-                    "items" to
-                        listOf(
-                            mapOf(
-                                "productId" to "milk",
-                                "name" to "Milk",
-                                "unitPriceCents" to 250,
-                                "quantity" to 1,
-                            )
-                        ),
-                    "commissionCents" to 100,
-                    "status" to "PENDING",
-                    "revision" to 0,
-                    "createdAt" to Instant.now(),
-                )
-            ),
+            orderFields("trip-$run", uid),
         )
       }
       val preferences = context.getSharedPreferences("purge-$run", Context.MODE_PRIVATE)
@@ -178,6 +149,8 @@ class ExpiryFollowupJourneyTest {
       click(AppTestTags.ORDERS_BUTTON)
       awaitTag(MyOrdersTestTags.ORDER_CARD_PREFIX + aliceOrder)
       click(AppTestTags.PROFILE_BUTTON)
+      awaitTag(ProfileTestTags.FULL_NAME)
+      compose.onNodeWithTag(ProfileTestTags.FULL_NAME).assertTextContains("Alice $run")
       click(NavigationTestTags.SIGN_OUT_BUTTON)
       awaitTag(WelcomeTestTags.SCREEN)
       // Wait for the real purge, not just the earlier auth-state change.
@@ -200,6 +173,10 @@ class ExpiryFollowupJourneyTest {
       compose.onNodeWithTag(MyOrdersTestTags.ORDER_CARD_PREFIX + aliceOrder).assertDoesNotExist()
       assertEquals(bobId, client.auth.currentUser?.uid)
       evidence("account-retry")
+      click(AppTestTags.PROFILE_BUTTON)
+      awaitTag(ProfileTestTags.FULL_NAME)
+      compose.onNodeWithTag(ProfileTestTags.FULL_NAME).assertTextContains("Bob $run")
+      compose.onNodeWithText("Alice $run").assertDoesNotExist()
       preferences.edit().clear().commit()
     }
   }
@@ -300,6 +277,32 @@ class ExpiryFollowupJourneyTest {
       File("$prefix.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
       bitmap.recycle()
     }
+  }
+
+  private fun orderFields(
+      tripId: String,
+      requesterId: String,
+      deadline: Instant? = null,
+  ): JSONObject {
+    val values =
+        mapOf(
+            "tripId" to tripId,
+            "requesterId" to requesterId,
+            "items" to
+                listOf(
+                    mapOf(
+                        "productId" to "milk",
+                        "name" to "Milk",
+                        "unitPriceCents" to 250,
+                        "quantity" to 1,
+                    )
+                ),
+            "commissionCents" to 100,
+            "status" to if (deadline == null) "PENDING" else "ACCEPTED",
+            "revision" to 0,
+            "createdAt" to Instant.now().minusSeconds(600),
+        )
+    return fields(if (deadline == null) values else values + ("paymentDueAt" to deadline))
   }
 
   private fun fields(values: Map<String, Any>): JSONObject =

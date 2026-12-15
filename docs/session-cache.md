@@ -150,7 +150,9 @@ Order:
 4. **Purge.** Only if the check passed, the account's removal from the record reached the disk,
    the record is now empty and known, and no record write failed in this process:
    `terminate()` then `clearPersistence()`. The next session waits behind the progress
-   indicator until both finish.
+   indicator until both finish. Termination unregisters the SDK instance, so its replacement
+   receives the previous Firestore settings before admission resumes (#755). This preserves a
+   configured endpoint/cache policy even if persistence clearing fails; no cached data is restored.
 
 Otherwise the cache and its queued writes stay, and the reason is logged. An updated install,
 whose history before #464 is unknown, never purges. `destructivePurgeEnabled = false` is a test

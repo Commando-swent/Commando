@@ -2,7 +2,7 @@
 
 AI assistance: OpenAI Codex prepared the investigation, fix and regression tests.
 
-Investigation baseline: `f00cd255`; integration base: `d36889cc` (merged #720).
+Investigation baseline: `f00cd255`; integration base: `0e101f94` (merged #758).
 Implementation PR: [#756](https://github.com/Commando-swent/Commando/pull/756).
 The PR records the exact final revision, CI run and observed test results. No personal time is
 inferred from automated execution.
@@ -16,7 +16,12 @@ while the retained TripDetailsViewModel loaded the trip only on construction/ret
 `returningFromIncomingOrdersRefreshesReleasedTripCapacity` recreates that stale back-stack state
 through the real Compose graph: open a trip with one remaining place, visit Incoming Orders,
 replace the confirmed repository trip with two remaining places, then return with Back. This is a
-route regression using a fake repository, not a fresh native expiry journey.
+route regression using a fake repository. The native
+`backFromIncomingOrdersShowsCapacityReleasedByTrustedExpiry` also passes on API 34: it opens the
+real trip/incoming-order routes, invokes the real authenticated expiry callable on an explicitly
+seeded, already overdue demo order, confirms the server accepted count becomes one, and returns
+with Back to see two places. This test invokes the callable through the SDK rather than tapping
+Order Details' close button; the historical #715 manual journey covers that unchanged action.
 
 The fix uses the existing resume helper to reload the trip. Navigation owns the initial load too;
 other callers retain immediate loading by default. Existing session guards, confirmed offline
@@ -25,24 +30,40 @@ payment policy, repository contract, Firestore rule or deployment changes.
 
 ## #755 — Orders loading after account switch
 
-The original API 34 observation has no established root cause. The new
+The historical API 34 report lacks an exact authentication sequence and endpoint configuration.
+The controlled
 `replacementAccountCanRetryOrdersWithoutRestartOrPreviousAccountRows` regression exercises the
 real Compose account graph with session-bound fake repositories: Alice loads her row, Bob replaces
 the account, Bob's reads return NetworkError until explicit server recovery, and Retry must show
 only Bob's row without an
 app restart. It does not exercise Firebase cache purging or the real authentication UI.
 
-No account-switch production fix is selected without a reproduced defect. Keep #755 open for the
-original two-verified-account APK scenario, including sign-out/cache purge and a return to a
-requester with stored orders. Existing native AccountIsolationJourneyTest and offline-history
-journeys provide additional CI coverage with their own documented scope.
+The real Android authentication/purge regression reproduced a concrete configuration defect on
+current main in `4cc234dd`: after Alice signs out, the purger terminates and unregisters the
+Firestore SDK instance. The next instance loses `10.0.2.2:8080` and uses
+`firestore.googleapis.com`. Retry cannot restore the emulator endpoint; process startup can.
+[Failing native run](https://github.com/Commando-swent/Commando/actions/runs/49556898932).
+Earlier iterations timed out before authentication because the new test helper omitted scrolling
+Welcome's login action; those failures were test setup errors, not application reproductions.
+
+The purger now copies the previous settings onto the replacement instance before releasing the
+admission/write gates, including when persistence clearing fails. Pending-write checks, durable
+tracking and cache deletion remain unchanged. Unit coverage checks both successful/failed clearing
+and restoration while the gates remain active. The native regression signs both verified accounts
+in through the real UI, verifies actual SDK replacement and preserved endpoint, disables Firestore
+network access for Bob's first Orders load, then enables it and uses Retry without restarting.
+Only Bob's stored order/profile name may appear. This establishes the emulated-client defect and
+recovery; it cannot prove the undocumented historical device used the same endpoint configuration.
 
 ## Validation boundary
 
 The initial test-only revision is `967c3a48`. Its capacity regression failed on the unchanged
 application code: after Back, the node for `2 places left` was absent.
 [Baseline run](https://github.com/Commando-swent/Commando/actions/runs/49327009666). Final test outcomes
-and the exact fixed revision are recorded in PR #756. Kotlin formatting and diff checks are performed locally; app builds and tests run in CI
-because this Windows machine has under 1 GB free. No new local APK/device journey, deployed-project
-validation or manual test success is claimed. The user explicitly deferred local device checks for now. Final APK return-to-capacity validation
-and the historical account-switch reproduction remain outstanding.
+and the exact fixed revision are recorded in PR #756. Kotlin formatting and diff checks run locally;
+final builds/tests run in the existing CI Android/Auth/Firestore/Functions profile because the local
+emulator exhausted the disk budget even after cleanup. Local APK assembly and installation passed
+before the purge fix, but no completed local journey or deployed-project validation is claimed.
+The CI artifact `expiry-followup-journeys` retains JUnit results and, for passing journeys, final
+screenshots, installed APK SHA-256 and device fingerprint. Final fixed-head results remain pending
+until verified in the PR. The assignee will record personal time herself at sprint end.

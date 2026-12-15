@@ -23,6 +23,7 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -1992,6 +1993,7 @@ class CommandoAppTest {
   }
 
   private fun scrollTo(tag: String) {
+    if (compose.onNodeWithTag(tag).isDisplayed()) return
     compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag(tag))
     // The expanded panel is taller than this screen, so also bring the node itself into view.
     compose.onNodeWithTag(tag).performScrollTo()

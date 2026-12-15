@@ -118,6 +118,7 @@ class AndroidDeviceLocationProviderTest {
   }
 
   @Test
+  @Config(sdk = [28, 29, 34])
   fun foregroundListenerEmitsFreshFixesAndUnregistersOnCancellation() = runTest {
     val listener = slot<LocationListener>()
     every {
@@ -133,6 +134,8 @@ class AndroidDeviceLocationProviderTest {
     val fixes = mutableListOf<DeviceLocationResult>()
     val subscription = launch { provider.locationUpdates().collect { fixes.add(it) } }
     runCurrent()
+    listener.captured.onProviderEnabled(LocationManager.NETWORK_PROVIDER)
+    listener.captured.onStatusChanged(LocationManager.NETWORK_PROVIDER, 0, null)
     listener.captured.onLocationChanged(Location(LocationManager.NETWORK_PROVIDER))
     listener.captured.onLocationChanged(
         Location(LocationManager.NETWORK_PROVIDER).apply {
@@ -182,19 +185,19 @@ class AndroidDeviceLocationProviderTest {
   }
 
   @Test
-  fun nullFixIsUnavailable() = runTest {
+  fun nullFixIsReportedAsMissing() = runTest {
     val pending = async { provider.currentLocation() }
     runCurrent()
     callback.captured.accept(null)
-    assertEquals(DeviceLocationResult.Unavailable, pending.await())
+    assertEquals(DeviceLocationResult.NoFix, pending.await())
   }
 
   @Test
-  fun fixWithoutAccuracyIsUnavailable() = runTest {
+  fun fixWithoutAccuracyIsReportedAsMissing() = runTest {
     val pending = async { provider.currentLocation() }
     runCurrent()
     callback.captured.accept(Location(LocationManager.NETWORK_PROVIDER))
-    assertEquals(DeviceLocationResult.Unavailable, pending.await())
+    assertEquals(DeviceLocationResult.NoFix, pending.await())
   }
 
   @Test

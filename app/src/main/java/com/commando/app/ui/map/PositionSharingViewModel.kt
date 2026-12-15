@@ -163,8 +163,18 @@ class PositionSharingViewModel(
         val updates = provider.locationUpdates().conflate().produceIn(this)
         var lastCaptureMillis: Long? = null
         var update: DeviceLocationResult? = null
+        var nextPublicationAt = elapsedMillis()
         while (true) {
           currentCoroutineContext().ensureActive()
+          // Coalesce new fixes before touching the backend. A terminal provider event can still
+          // stop sharing immediately if it is the event that woke the publisher.
+          if (update is DeviceLocationResult.Available) {
+            val remaining = nextPublicationAt - elapsedMillis()
+            if (remaining > 0) {
+              delay(remaining)
+              update = updates.tryReceive().getOrNull() ?: update
+            }
+          }
           val result = trips.getMyTrips()
           if (result == RepositoryResult.Error(TripError.NetworkError)) {
             pinnedTripId = pinnedTripId ?: lastTripId
@@ -181,6 +191,7 @@ class PositionSharingViewModel(
                   captureMillis ->
                 lastCaptureMillis = captureMillis
                 lastTripId = trip.id
+                nextPublicationAt = elapsedMillis() + MIN_PUBLICATION_SPACING_MILLIS
               }
             } catch (_: PositionUnavailableException) {
               pinnedTripId = pinnedTripId ?: lastTripId
@@ -286,6 +297,7 @@ class PositionSharingViewModel(
       when (result) {
         DeviceLocationResult.PermissionDenied ->
             throw SharingFailure(SharingFailureReason.PERMISSION)
+        DeviceLocationResult.Unavailable,
         DeviceLocationResult.ServicesDisabled,
         DeviceLocationResult.Failure -> throw SharingFailure(SharingFailureReason.LOCATION)
         is DeviceLocationResult.Available ->
@@ -338,6 +350,7 @@ class PositionSharingViewModel(
   private class SharingFailure(val reason: SharingFailureReason) : Exception()
 
   companion object {
+    const val MIN_PUBLICATION_SPACING_MILLIS = 3_000L
     const val PUBLICATION_INTERVAL_MILLIS = 10_000L
     const val DELETE_TIMEOUT_MILLIS = 5_000L
   }

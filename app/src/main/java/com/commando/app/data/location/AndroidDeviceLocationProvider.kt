@@ -6,12 +6,12 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Location
-import android.location.LocationListener
 import android.location.LocationManager
 import android.os.CancellationSignal
 import android.os.Looper
 import androidx.annotation.RequiresPermission
 import androidx.core.content.ContextCompat
+import androidx.core.location.LocationListenerCompat
 import androidx.core.location.LocationManagerCompat
 import com.commando.app.model.DeviceLocation
 import kotlin.coroutines.resume
@@ -33,7 +33,7 @@ class AndroidDeviceLocationProvider(context: Context) : DeviceLocationProvider {
   override fun locationUpdates(): Flow<DeviceLocationResult> = callbackFlow {
     val failure = withNetworkProvider { manager ->
       val listener =
-          object : LocationListener {
+          object : LocationListenerCompat {
             override fun onLocationChanged(location: Location) {
               val fix = location.toResult()
               if (fix is DeviceLocationResult.Available) trySend(fix)
@@ -109,7 +109,7 @@ class AndroidDeviceLocationProvider(context: Context) : DeviceLocationProvider {
       }
 
   private fun Location?.toResult(): DeviceLocationResult =
-      if (this == null || !hasAccuracy()) DeviceLocationResult.Unavailable
+      if (this == null || !hasAccuracy()) DeviceLocationResult.NoFix
       else
           DeviceLocationResult.Available(
               DeviceLocation(

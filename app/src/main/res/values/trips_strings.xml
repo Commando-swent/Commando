@@ -1,6 +1,5 @@
 <resources>
     <string name="trips_title">Available runs</string>
-    <string name="trips_subtitle">Upcoming runs you can order on.</string>
     <string name="trips_loading">Loading available trips</string>
     <string name="trips_empty">No trips available right now.</string>
     <string name="trips_error">Something went wrong while loading trips.</string>
@@ -52,5 +51,4 @@
     <string name="trips_presets_duplicate">You already have a saved search with this name. Choose another name.</string>
     <string name="handoff_point_metro">EPFL metro station</string>
     <string name="handoff_point_building">%1$s building</string>
-    <string name="trips_location_choose">Choose a delivery point to show nearby trips.</string>
 </resources>

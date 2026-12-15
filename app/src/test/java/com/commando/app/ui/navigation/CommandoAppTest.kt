@@ -105,6 +105,7 @@ import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Source
 import com.google.firebase.functions.FirebaseFunctions
@@ -1421,6 +1422,7 @@ class CommandoAppTest {
     val cleared = TaskCompletionSource<Void>()
     val firestore =
         mockk<FirebaseFirestore> {
+          every { firestoreSettings } returns FirebaseFirestoreSettings.Builder().build()
           every { waitForPendingWrites() } returns Tasks.forResult(null)
           every { terminate() } returns Tasks.forResult(null)
           every { clearPersistence() } returns cleared.task

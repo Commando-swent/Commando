@@ -463,7 +463,7 @@ class TripMapScreenTest {
     val fix = DeviceLocation(point.latitude, point.longitude, 150f, 1000)
     show(useVectorMap = true)
     val surface = compose.onNodeWithTag(TripMapTestTags.SURFACE)
-    val zoomIn = compose.onNodeWithTag("trackingZoomIn")
+    val zoomIn = compose.onNodeWithTag(TripMapTestTags.ZOOM_IN)
     repeat(5) { zoomIn.performClick() }
     zoomIn.assertIsNotEnabled()
     compose.runOnIdle {

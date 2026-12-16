@@ -1,6 +1,6 @@
 package com.commando.app.emulator.firestore.security
 
-// AI assistance: Claude Code (trip cancellation: #449).
+// AI assistance: Claude Code (#449), OpenAI Codex (unavailable trips, #773).
 import com.commando.app.data.repository.*
 import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.orders.FirebaseOrderFirestoreDataSource
@@ -151,7 +151,7 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
           trips(requester).transitionTrip(trip, CLOSE),
       )
       assertEquals(
-          RepositoryResult.Error(OrderError.InvalidData),
+          RepositoryResult.Error(OrderError.TripUnavailable),
           orders(requester).createOrder(OrderDraft(trip, listOf(ITEM))),
       )
       assertTrue(trips(requester).getUpcomingTrips().successData().none { it.id == trip })
@@ -219,7 +219,7 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
           ownerTrips.transitionTrip(trip, CLOSE),
       )
       assertEquals(
-          RepositoryResult.Error(OrderError.InvalidData),
+          RepositoryResult.Error(OrderError.TripUnavailable),
           orders(requester).createOrder(OrderDraft(trip, listOf(ITEM))),
       )
       assertTrue(trips(requester).getUpcomingTrips().successData().none { it.id == trip })

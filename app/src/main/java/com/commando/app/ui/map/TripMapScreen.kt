@@ -168,11 +168,7 @@ fun TripMapScreen(
         remember(content?.trips, fix) {
           fix?.let { nearbyTrips(content?.trips.orEmpty(), it) }.orEmpty()
         }
-    val feedback = mapLocationFeedback(locationState)
-    val showLocationFeedback = !mainMap || resolvedLocation?.recenter == true
-    LaunchedEffect(feedback, showLocationFeedback) {
-      if (feedback != null && showLocationFeedback) snackbar.showSnackbar(feedback)
-    }
+    MapLocationFeedbackEffect(locationState, mainMap, resolvedLocation?.recenter == true, snackbar)
     val uri = LocalUriHandler.current
     val density = LocalDensity.current
     var viewportBounds by remember { mutableStateOf(Rect.Zero) }
@@ -189,21 +185,11 @@ fun TripMapScreen(
     val controlsHeight = with(density) { controlsBounds.height.toDp() }
     val cardLimit = (maxHeight - controlsHeight - 32.dp).coerceAtLeast(0.dp)
     val liveCardLimit = (maxHeight * .34f).coerceAtMost(cardLimit)
+    val onLocationUnavailable: () -> Unit = {
+      scope.launch { snackbar.showSnackbar(locationMessage) }
+    }
     val locate: @Composable () -> Unit = {
-      if (onLocate != null) {
-        LocateMapButton(
-            onLocate,
-            loading = locationState == MapLocationUiState.Loading,
-            modifier = Modifier.testTag(TripMapTestTags.LOCATE),
-        )
-      } else {
-        MapRoundAction(
-            R.drawable.map_locate,
-            R.string.trip_map_locate,
-            { scope.launch { snackbar.showSnackbar(locationMessage) } },
-            Modifier.testTag(TripMapTestTags.LOCATE),
-        )
-      }
+      MapLocateAction(locationState, onLocate, onLocationUnavailable)
     }
     MapTripCanvas(
         groups,
@@ -260,18 +246,6 @@ fun TripMapScreen(
             )
     )
     val visibleMode = mapMode ?: liveContent?.mode
-    val subtitle =
-        liveState?.let {
-          stringResource(
-              when (visibleMode) {
-                LiveMapMode.TRACKING -> R.string.live_map_tracking_hint
-                LiveMapMode.DISCOVERY -> R.string.live_map_discovery_hint
-                null -> R.string.live_map_context
-              }
-          )
-        }
-            ?: trackingPresentation?.let { stringResource(R.string.order_tracking_context) }
-            ?: mapSubtitle(state, fix, nearby.size)
     val zoomOut: @Composable () -> Unit = {
       MapZoomButton(
           R.drawable.ic_catalogue_minus,
@@ -313,7 +287,7 @@ fun TripMapScreen(
             }
           }
         },
-        subtitle,
+        mapHeaderSubtitle(state, liveState, visibleMode, trackingPresentation, fix, nearby.size),
         onBack,
         onRefresh,
         tracking != null,
@@ -333,12 +307,7 @@ fun TripMapScreen(
       MapActionRail(
           vertical = maxHeight >= 410.dp,
           showCampusControls = mapSurface == null,
-          onLocate =
-              onLocate
-                  ?: {
-                    scope.launch { snackbar.showSnackbar(locationMessage) }
-                    Unit
-                  },
+          onLocate = onLocate ?: onLocationUnavailable,
           locationLoading = locationState == MapLocationUiState.Loading,
           selectedPosition =
               selectedPerson?.position?.campusPosition().takeIf {
@@ -433,6 +402,56 @@ fun TripMapScreen(
         Modifier.align(Alignment.TopCenter).padding(top = controlsHeight + 16.dp),
     )
   }
+}
+
+@Composable
+private fun MapLocationFeedbackEffect(
+    location: MapLocationUiState,
+    mainMap: Boolean,
+    recenter: Boolean,
+    snackbar: SnackbarHostState,
+) {
+  val feedback = mapLocationFeedback(location)
+  val showFeedback = !mainMap || recenter
+  LaunchedEffect(feedback, showFeedback) {
+    if (feedback != null && showFeedback) snackbar.showSnackbar(feedback)
+  }
+}
+
+@Composable
+private fun MapLocateAction(
+    state: MapLocationUiState,
+    onLocate: (() -> Unit)?,
+    onUnavailable: () -> Unit,
+) {
+  val modifier = Modifier.testTag(TripMapTestTags.LOCATE)
+  if (onLocate != null) {
+    LocateMapButton(onLocate, loading = state == MapLocationUiState.Loading, modifier = modifier)
+  } else {
+    MapRoundAction(R.drawable.map_locate, R.string.trip_map_locate, onUnavailable, modifier)
+  }
+}
+
+@Composable
+private fun mapHeaderSubtitle(
+    state: TripMapUiState,
+    liveState: LiveMapState?,
+    visibleMode: LiveMapMode?,
+    tracking: OrderTrackingPresentation?,
+    fix: DeviceLocation?,
+    nearbyCount: Int,
+): String {
+  if (liveState != null) {
+    return stringResource(
+        when (visibleMode) {
+          LiveMapMode.TRACKING -> R.string.live_map_tracking_hint
+          LiveMapMode.DISCOVERY -> R.string.live_map_discovery_hint
+          null -> R.string.live_map_context
+        }
+    )
+  }
+  if (tracking != null) return stringResource(R.string.order_tracking_context)
+  return mapSubtitle(state, fix, nearbyCount)
 }
 
 @Composable

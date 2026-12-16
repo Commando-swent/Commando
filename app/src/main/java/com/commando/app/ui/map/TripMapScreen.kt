@@ -4,7 +4,6 @@ package com.commando.app.ui.map
 // Claude Code (search feedback states).
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -34,6 +33,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -108,12 +108,16 @@ fun TripMapScreen(
               else MapCamera.centeredAt(MapPosition(.5, .5), INITIAL_CAMPUS_ZOOM)
           )
         }
+    var showRelief by rememberSaveable { mutableStateOf(false) }
+    var heading by rememberSaveable { mutableStateOf(0f) }
+    var tilt by rememberSaveable { mutableStateOf(DEFAULT_CAMPUS_TILT) }
     val viewport =
-        planViewport(
-            camera,
-            maxWidth.value.toDouble() / maxHeight.value,
-            showCampusMap = mapSurface == null,
-        )
+        if (mapSurface == null) {
+          val aspect = maxWidth.value.toDouble() / maxHeight.value
+          if (aspect.isFinite() && aspect > 0)
+              CampusMapViewport(camera, showRelief, aspect, heading, tilt)
+          else CampusMapViewport(camera, false)
+        } else CampusMapViewport(camera, false)
     CenterTrackingPosition(trackedFix) { camera = viewport.centeredAt(it, LOCATION_CAMERA_ZOOM) }
     var lastCenteredFixTimestamp by rememberSaveable { mutableStateOf<Long?>(null) }
     LaunchedEffect(fix) {
@@ -162,7 +166,18 @@ fun TripMapScreen(
         mapSurface,
         fix,
         viewport,
-        { from, to, zoom -> camera = viewport.copy(camera = camera).gesture(from, to, zoom) },
+        { from, to, zoom, rotation, tiltChange ->
+          val next =
+              viewport.copy(
+                  heading = if (showRelief) (heading + rotation + 540f) % 360f - 180f else heading,
+                  tilt = (tilt + tiltChange).coerceIn(0f, MAX_CAMPUS_TILT),
+              )
+          val current = viewport.copy(camera = camera, heading = heading, tilt = tilt)
+          camera = current.gesture(from, to, zoom, next)
+          heading = next.heading
+          tilt = next.tilt
+        },
+        relief = showRelief,
         onViewportBounds = { viewportBounds = it },
         labelOcclusions = markerLabelOcclusions(markerBounds.values, viewportBounds),
         trackedPosition = trackedFix,
@@ -205,14 +220,35 @@ fun TripMapScreen(
           showRefresh = trackingPresentation?.canRetry != true,
       )
       if (mapSurface == null) {
-        PlanZoomControls(
-            camera.zoom,
-            onZoom = { factor ->
-              val center = MapPosition(.5, .5)
-              camera = viewport.gesture(center, center, factor)
-            },
-            modifier = Modifier.align(Alignment.End),
-        )
+        Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          val center = MapPosition(.5, .5)
+          TextButton(
+              onClick = { camera = viewport.gesture(center, center, 1 / 1.5f) },
+              enabled = camera.zoom > MIN_CAMERA_ZOOM,
+          ) {
+            Text(stringResource(R.string.trip_map_zoom_out))
+          }
+          TextButton(
+              onClick = { camera = viewport.gesture(center, center, 1.5f) },
+              enabled = camera.zoom < MAX_CAMERA_ZOOM,
+          ) {
+            Text(stringResource(R.string.trip_map_zoom_in))
+          }
+          val viewMode =
+              stringResource(if (showRelief) R.string.trip_map_3d else R.string.trip_map_2d)
+          TextButton(
+              modifier = Modifier.semantics { stateDescription = viewMode },
+              onClick = {
+                showRelief = !showRelief
+                if (!showRelief) {
+                  heading = 0f
+                  tilt = DEFAULT_CAMPUS_TILT
+                }
+              },
+          ) {
+            Text(viewMode)
+          }
+        }
       }
       fix?.let {
         Text(
@@ -353,30 +389,6 @@ fun TripMapScreen(
   }
 }
 
-private fun planViewport(
-    camera: MapCamera,
-    aspect: Double,
-    showCampusMap: Boolean,
-): CampusMapViewport =
-    if (showCampusMap && aspect.isFinite() && aspect > 0) CampusMapViewport(camera, aspect)
-    else CampusMapViewport(camera)
-
-@Composable
-private fun PlanZoomControls(
-    zoom: Float,
-    onZoom: (Float) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-  Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-    TextButton(onClick = { onZoom(1 / 1.5f) }, enabled = zoom > MIN_CAMERA_ZOOM) {
-      Text(stringResource(R.string.trip_map_zoom_out))
-    }
-    TextButton(onClick = { onZoom(1.5f) }, enabled = zoom < MAX_CAMERA_ZOOM) {
-      Text(stringResource(R.string.trip_map_zoom_in))
-    }
-  }
-}
-
 @Composable
 private fun OffMapTripSelector(
     groups: List<List<Trip>>,
@@ -503,7 +515,7 @@ private fun mapSubtitle(
 /** Draws the campus plan for preview callers. */
 @Composable
 internal fun CampusMapBackground(modifier: Modifier = Modifier) {
-  CampusVectorMap(CampusMapViewport(MapCamera()), modifier)
+  CampusVectorMap(CampusMapViewport(MapCamera(), false), modifier)
 }
 
 @Composable
@@ -574,7 +586,8 @@ private fun MapTripCanvas(
     mapSurface: (@Composable (Modifier) -> Unit)?,
     devicePosition: DeviceLocation?,
     viewport: CampusMapViewport,
-    onCameraChange: (MapPosition, MapPosition, Float) -> Unit,
+    onCameraChange: (MapPosition, MapPosition, Float, Float, Float) -> Unit,
+    relief: Boolean,
     onViewportBounds: (Rect) -> Unit,
     modifier: Modifier = Modifier,
     trackedPosition: CommandoPosition? = null,
@@ -595,21 +608,13 @@ private fun MapTripCanvas(
                 onDoubleTap = { point ->
                   val anchor =
                       MapPosition(point.x.toDouble() / size.width, point.y.toDouble() / size.height)
-                  updateCamera(anchor, anchor, 1.5f)
+                  updateCamera(anchor, anchor, 1.5f, 0f, 0f)
                 }
             )
           }
-          .pointerInput(Unit) {
-            detectTransformGestures { centroid, pan, zoom, _ ->
-              val to = centroid + pan
-              updateCamera(
-                  MapPosition(
-                      centroid.x.toDouble() / size.width,
-                      centroid.y.toDouble() / size.height,
-                  ),
-                  MapPosition(to.x.toDouble() / size.width, to.y.toDouble() / size.height),
-                  zoom,
-              )
+          .pointerInput(relief) {
+            detectCampusMapGestures(relief) { from, to, zoom, rotation, tilt ->
+              updateCamera(from, to, zoom, rotation, tilt)
             }
           }
           .onGloballyPositioned { onViewportBounds(it.boundsInRoot()) }

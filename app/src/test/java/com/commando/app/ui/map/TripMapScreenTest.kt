@@ -7,6 +7,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -118,6 +119,79 @@ class TripMapScreenTest {
     zoomOut.performClick().assertIsEnabled()
     repeat(6) { zoomIn.performClick() }
     zoomIn.assertIsNotEnabled()
+  }
+
+  @Test
+  fun campusReliefRendersAndRespondsToTwoFingerTiltAndRotation() {
+    show(useVectorMap = true)
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val planLabel = context.getString(R.string.trip_map_2d)
+    val reliefLabel = context.getString(R.string.trip_map_3d)
+    compose
+        .onNodeWithText(planLabel)
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, planLabel))
+        .performClick()
+    compose
+        .onNodeWithText(reliefLabel)
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, reliefLabel))
+    compose.onNodeWithTag(TripMapTestTags.SURFACE).captureToImage()
+    val surface = compose.onNodeWithTag(TripMapTestTags.SURFACE)
+    surface.performTouchInput {
+      val left = Offset(width * .34f, height * .61f)
+      val right = Offset(width * .66f, height * .61f)
+      down(0, left)
+      down(1, right)
+      for (i in 1..8) {
+        val delta = Offset(0f, -height * i / 48f)
+        updatePointerTo(0, left + delta)
+        updatePointerTo(1, right + delta)
+        move()
+      }
+      up(1)
+      up(0)
+    }
+    val defaultTilt = context.getString(R.string.trip_map_tilt_degrees, DEFAULT_CAMPUS_TILT.toInt())
+    compose
+        .onNode(
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription) and
+                SemanticsMatcher("tilt changed") {
+                  val description = it.config[SemanticsProperties.StateDescription]
+                  description.startsWith(
+                      defaultTilt.substringBefore(DEFAULT_CAMPUS_TILT.toInt().toString())
+                  ) && description != defaultTilt
+                },
+            useUnmergedTree = true,
+        )
+        .assertExists()
+    surface.performTouchInput {
+      val pivot = Offset(width * .5f, height * .53f)
+      val radius = width * .16f
+      down(0, pivot - Offset(radius, 0f))
+      down(1, pivot + Offset(radius, 0f))
+      for (i in 1..10) {
+        val radians = i * kotlin.math.PI / 20
+        val delta =
+            Offset(
+                radius * kotlin.math.cos(radians).toFloat(),
+                radius * kotlin.math.sin(radians).toFloat(),
+            )
+        updatePointerTo(0, pivot - delta)
+        updatePointerTo(1, pivot + delta)
+        move()
+      }
+      up(1)
+      up(0)
+    }
+    compose
+        .onNodeWithContentDescription(
+            context.getString(R.string.trip_map_rotated, 0).substringBefore("0"),
+            substring = true,
+        )
+        .assertExists()
+    compose.onNodeWithText(context.getString(R.string.trip_map_3d)).performClick()
+    compose
+        .onNodeWithContentDescription(context.getString(R.string.trip_map_north_up))
+        .assertExists()
   }
 
   @Test

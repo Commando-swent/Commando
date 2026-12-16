@@ -3,6 +3,7 @@
 
 import argparse
 from pathlib import Path
+import re
 from xml.etree import ElementTree
 
 from osm_geometry import coordinates, inside, projected_nodes, signed_area, tags, way_points
@@ -34,6 +35,15 @@ def contains(outline, point):
     return intersections % 2 == 1
 
 
+def height_meters(building_tags, footprint_area):
+    def read_number(key):
+        match = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(?:m)?", building_tags.get(key, ""))
+        return float(match[1]) if match else 0
+
+    estimated = 9 if footprint_area > 450 else 6
+    return min(48, max(1, read_number("height") or read_number("building:levels") * 3.2 or estimated))
+
+
 def export(root, output):
     nodes = projected_nodes(root)
     ways = {w.attrib["id"]: w for w in root.findall("way")}
@@ -43,7 +53,7 @@ def export(root, output):
     def points(way):
         return way_points(way, nodes)
 
-    def add(outline, holes):
+    def add(outline, holes, building_tags):
         if any(point is None or not inside(point) for point in outline):
             return False
         outline_area = signed_area(outline)
@@ -56,7 +66,7 @@ def export(root, output):
                       if all(point is not None and inside(point) for point in hole)
                       and contains(outline, hole[0])]
         buildings.append((max(point[1] for point in outline),
-                          [outline, *courtyards]))
+                          height_meters(building_tags, surface_meters), [outline, *courtyards]))
         return True
 
     def is_building(building_tags):
@@ -71,7 +81,7 @@ def export(root, output):
         outer = [member.attrib["ref"] for member in members if member.get("role") == "outer"]
         inner = [member.attrib["ref"] for member in members if member.get("role") == "inner"]
         holes = list(rings(points(ways[key]) for key in inner))
-        rendered = [add(outline, holes) for outline in rings(points(ways[key]) for key in outer)]
+        rendered = [add(outline, holes, building_tags) for outline in rings(points(ways[key]) for key in outer)]
         if any(rendered):
             relation_members.update(outer)
 
@@ -79,11 +89,12 @@ def export(root, output):
         building_tags = tags(way)
         if key not in relation_members and is_building(building_tags):
             for outline in rings([points(way)]):
-                add(outline, [])
+                add(outline, [], building_tags)
 
     with output.open("w", encoding="utf-8") as asset:
-        for _, outlines in sorted(buildings):
-            asset.write(" | ".join(coordinates(outline) for outline in outlines) + "\n")
+        for _, height, outlines in sorted(buildings):
+            geometry = " | ".join(coordinates(outline) for outline in outlines)
+            asset.write(f"{height:.1f} {geometry}\n")
 
 
 if __name__ == "__main__":

@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.withMatrix
@@ -38,7 +39,17 @@ import com.commando.app.ui.theme.PrimaryContainer
 import com.commando.app.ui.theme.Surface
 import com.commando.app.ui.theme.SurfaceContainerHigh
 import com.commando.app.ui.theme.SurfaceContainerHighest
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
+// Keep every campus corner in front of the projection plane even at the maximum zoom.
+private const val MAX_PERSPECTIVE = 0.11
+internal const val DEFAULT_CAMPUS_TILT = 35f
+internal const val MAX_CAMPUS_TILT = 65f
+private const val CAMPUS_HEIGHT_METERS = 1_112.0
+private const val BUILDING_HEIGHT_SCALE = 1.0
 // Longitude degrees are shorter at the campus latitude; compare the two geographic spans.
 private const val CAMPUS_ASPECT = 0.963
 private const val VECTOR_EXTENT = 2048f
@@ -48,7 +59,10 @@ private val VECTOR_BOUNDS =
 /** Applies one perspective to the ground, building footprints and all marker anchors. */
 internal data class CampusMapViewport(
     val camera: MapCamera,
+    val relief: Boolean,
     val viewportAspect: Double = CAMPUS_ASPECT,
+    val heading: Float = 0f,
+    val tilt: Float = DEFAULT_CAMPUS_TILT,
 ) {
   private val horizontalScale = maxOf(1.0, CAMPUS_ASPECT / viewportAspect)
   private val verticalScale = maxOf(1.0, viewportAspect / CAMPUS_ASPECT)
@@ -56,16 +70,56 @@ internal data class CampusMapViewport(
   private val framedCamera =
       MapCamera.centeredAt(camera.center, camera.zoom, horizontalScale, verticalScale)
 
-  fun project(point: MapPosition): MapPosition {
-    val flat = framedCamera.project(point)
+  private val angle = if (relief) heading * PI / 180 else 0.0
+  private val headingCosine = cos(angle)
+  private val headingSine = sin(angle)
+  private val tiltRadians = if (relief) tilt * PI / 180 else 0.0
+  private val verticalCompression = cos(tiltRadians)
+  private val pitch = (tilt / MAX_CAMPUS_TILT) * MAX_PERSPECTIVE / verticalScale
+  private val lift = sin(tiltRadians) / sin(DEFAULT_CAMPUS_TILT * PI / 180)
+
+  private fun rotate(point: MapPosition, inverse: Boolean = false): MapPosition {
+    if (angle == 0.0) return point
+    val x = (point.x - .5) * viewportAspect
+    val y = point.y - .5
+    val s = if (inverse) -headingSine else headingSine
     return MapPosition(
-        .5 + (flat.x - .5) * horizontalScale,
-        .5 + (flat.y - .5) * verticalScale,
+        .5 + (x * headingCosine - y * s) / viewportAspect,
+        .5 + x * s + y * headingCosine,
     )
   }
 
-  private fun flatTouch(point: MapPosition): MapPosition =
-      MapPosition(.5 + (point.x - .5) / horizontalScale, .5 + (point.y - .5) / verticalScale)
+  private fun flatGround(point: MapPosition): MapPosition {
+    val cameraPoint = framedCamera.project(point)
+    val rotated =
+        rotate(
+            MapPosition(
+                .5 + (cameraPoint.x - .5) * horizontalScale,
+                .5 + (cameraPoint.y - .5) * verticalScale,
+            ),
+        )
+    return MapPosition(rotated.x, .5 + (rotated.y - .5) * verticalCompression)
+  }
+
+  fun project(point: MapPosition): MapPosition {
+    val flat = flatGround(point)
+    if (!relief) return flat
+    val depth = depthAt(flat.y)
+    return MapPosition(.5 + (flat.x - .5) * (1 + pitch) / depth, flat.y / depth)
+  }
+
+  /** Inverts perspective and viewport cropping before applying a gesture. */
+  fun flatTouch(point: MapPosition): MapPosition {
+    val y = if (relief) point.y * (1 + pitch) / (1 + pitch * point.y) else point.y
+    val x = if (relief) .5 + (point.x - .5) * depthAt(y) / (1 + pitch) else point.x
+    val unrotated = rotate(MapPosition(x, .5 + (y - .5) / verticalCompression), inverse = true)
+    return MapPosition(
+        .5 + (unrotated.x - .5) / horizontalScale,
+        .5 + (unrotated.y - .5) / verticalScale,
+    )
+  }
+
+  private fun depthAt(y: Double) = 1 + pitch * (1 - y)
 
   /** Recenters on the visible midpoint while retaining MapCamera's edge bounds. */
   fun centeredAt(point: MapPosition, zoom: Float): MapCamera {
@@ -95,14 +149,55 @@ internal data class CampusMapViewport(
           horizontalScale,
           verticalScale,
       )
+
+  fun roofLift(groundPoint: MapPosition, heightMeters: Float): Double {
+    if (!relief) return 0.0
+    val y = flatGround(groundPoint).y
+    return heightMeters * lift * BUILDING_HEIGHT_SCALE * camera.zoom * verticalScale /
+        (CAMPUS_HEIGHT_METERS * depthAt(y))
+  }
 }
 
 private data class CampusBuilding(
     val footprint: List<MapPosition>,
     val courtyards: List<List<MapPosition>>,
-)
+    val heightMeters: Float,
+) {
+  private val minX = footprint.minOf { it.x }
+  private val minY = footprint.minOf { it.y }
+  private val maxX = footprint.maxOf { it.x }
+  private val maxY = footprint.maxOf { it.y }
+
+  fun contains(point: MapPosition): Boolean =
+      point.x in minX..maxX &&
+          point.y in minY..maxY &&
+          footprint.encloses(point) &&
+          courtyards.none { it.encloses(point) }
+}
+
+private fun List<MapPosition>.encloses(point: MapPosition): Boolean {
+  var inside = false
+  var previous = last()
+  for (next in this) {
+    if (
+        (next.y > point.y) != (previous.y > point.y) &&
+            point.x < next.x + (previous.x - next.x) * (point.y - next.y) / (previous.y - next.y)
+    ) {
+      inside = !inside
+    }
+    previous = next
+  }
+  return inside
+}
 
 private data class CampusLandCover(val boundary: List<MapPosition>, val kind: String)
+
+private data class BuildingPaths(
+    val roof: Path,
+    val walls: List<Path>,
+    val shadow: Path,
+    val depth: Float,
+)
 
 private val GROUND_CORNERS =
     listOf(
@@ -138,8 +233,8 @@ internal fun CampusVectorMap(
         resources.openRawResource(R.raw.campus_buildings).bufferedReader().useLines { lines ->
           lines
               .map { line ->
-                val rings = line.split(" | ").map { coordinates(it.split(' ')) }
-                CampusBuilding(rings.first(), rings.drop(1))
+                val rings = line.substringAfter(' ').split(" | ").map { coordinates(it.split(' ')) }
+                CampusBuilding(rings.first(), rings.drop(1), line.substringBefore(' ').toFloat())
               }
               .toList()
         }
@@ -174,9 +269,19 @@ internal fun CampusVectorMap(
         paths
       }
   val labels =
-      remember(resources) {
+      remember(resources, buildings) {
         resources.openRawResource(R.raw.campus_labels).bufferedReader().useLines { lines ->
-          lines.map(CampusLabel::decode).toList()
+          lines
+              .map(CampusLabel::decode)
+              .map { label ->
+                if (label.type != CampusLabelType.BUILDING) label
+                else {
+                  val roof =
+                      buildings.filter { it.contains(label.anchor) }.maxOfOrNull { it.heightMeters }
+                  label.copy(roofHeightMeters = roof ?: 0f)
+                }
+              }
+              .toList()
         }
       }
   val pathPaints = remember {
@@ -205,10 +310,17 @@ internal fun CampusVectorMap(
   val density = LocalDensity.current
   val labelRenderer = remember(density, labelFont) { CampusLabelRenderer(density, labelFont) }
   val colors = CampusReliefColors
-  val description = stringResource(R.string.trip_map_north_up)
+  val description =
+      if (viewport.relief && viewport.heading != 0f)
+          stringResource(R.string.trip_map_rotated, viewport.heading.roundToInt())
+      else stringResource(R.string.trip_map_north_up)
+  val tiltDescription = stringResource(R.string.trip_map_tilt_degrees, viewport.tilt.roundToInt())
   Box(
       modifier
-          .semantics { contentDescription = description }
+          .semantics {
+            contentDescription = description
+            if (viewport.relief) stateDescription = tiltDescription
+          }
           .drawWithCache {
             fun toPixels(point: MapPosition) =
                 Offset(point.x.toFloat() * size.width, point.y.toFloat() * size.height)
@@ -251,14 +363,55 @@ internal fun CampusVectorMap(
                   }
               path to color
             }
-            val paths = buildings.map { building ->
-              polygon(building.footprint.map { toPixels(viewport.project(it)) }).apply {
-                fillType = PathFillType.EvenOdd
-                building.courtyards.forEach { courtyard ->
-                  addPath(polygon(courtyard.map { toPixels(viewport.project(it)) }))
-                }
-              }
-            }
+            val paths =
+                buildings
+                    .mapNotNull { building ->
+                      val projected = building.footprint.map(viewport::project)
+                      if (
+                          projected.all { it.x < 0 } ||
+                              projected.all { it.x > 1 } ||
+                              projected.all { it.y < 0 }
+                      )
+                          return@mapNotNull null
+                      val base = projected.map(::toPixels)
+                      val heights =
+                          building.footprint.map {
+                            (viewport.roofLift(it, building.heightMeters) * size.height).toFloat()
+                          }
+                      val top =
+                          base.zip(heights) { point, height -> point.copy(y = point.y - height) }
+                      if (top.all { it.y > size.height }) return@mapNotNull null
+                      val walls =
+                          base.indices.mapNotNull { i ->
+                            val next = (i + 1) % base.size
+                            if (viewport.relief && base[next].x < base[i].x)
+                                polygon(listOf(base[i], base[next], top[next], top[i]))
+                            else null
+                          }
+                      val castShadow =
+                          base.zip(heights) { point, height ->
+                            point + Offset(height * 0.49f, height * 0.24f)
+                          }
+                      val roof =
+                          polygon(top).apply {
+                            fillType = PathFillType.EvenOdd
+                            building.courtyards.forEach { courtyard ->
+                              addPath(
+                                  polygon(
+                                      courtyard.map {
+                                        val pixel = toPixels(viewport.project(it))
+                                        val lift =
+                                            viewport.roofLift(it, building.heightMeters) *
+                                                size.height
+                                        pixel.copy(y = pixel.y - lift.toFloat())
+                                      }
+                                  )
+                              )
+                            }
+                          }
+                      BuildingPaths(roof, walls, polygon(castShadow), base.maxOf { it.y })
+                    }
+                    .sortedBy { it.depth }
             val stroke = Stroke(width = .55.dp.toPx())
             onDrawBehind {
               drawRect(colors.ground)
@@ -275,9 +428,11 @@ internal fun CampusVectorMap(
                   }
                 }
               }
+              if (viewport.relief) paths.forEach { drawPath(it.shadow, colors.shadow) }
               paths.forEach { building ->
-                drawPath(building, colors.roof)
-                drawPath(building, colors.edge, style = stroke)
+                building.walls.forEach { drawPath(it, colors.wall) }
+                drawPath(building.roof, colors.roof)
+                drawPath(building.roof, colors.edge, style = stroke)
               }
               drawIntoCanvas { canvas ->
                 visibleLabels.forEach { labelRenderer.draw(canvas.nativeCanvas, it) }
@@ -305,5 +460,7 @@ private object CampusReliefColors {
   val wood = lerp(PrimaryContainer, Primary, .16f)
   val water = lerp(OnPrimary, Outline, .42f)
   val roof = lerp(SurfaceContainerHighest, Outline, .26f)
+  val wall = SurfaceContainerHigh
   val edge = lerp(roof, Outline, .43f)
+  val shadow = Background.copy(alpha = .33f)
 }

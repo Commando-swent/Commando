@@ -53,6 +53,7 @@ internal data class CampusLabel(
     val anchor: MapPosition,
     val start: MapPosition = anchor,
     val end: MapPosition = anchor,
+    val roofHeightMeters: Float = 0f,
 ) {
   val minimumZoom: Float
     get() =
@@ -116,7 +117,14 @@ internal fun placeCampusLabels(
           available.contains(bounds.bottomRight) &&
           occupied.none { it.overlaps(bounds) }
 
-  val visible = visibleLabelCandidates(labels, viewport.camera.zoom, available, ::pixels)
+  val visible =
+      visibleLabelCandidates(labels, viewport.camera.zoom, available, ::pixels) { label ->
+        pixels(label.anchor) -
+            Offset(
+                0f,
+                (viewport.roofLift(label.anchor, label.roofHeightMeters) * size.height).toFloat(),
+            )
+      }
   return buildList {
     for (candidate in spreadAcrossView(visible, available)) {
       if (candidate.label.name in usedNames) continue
@@ -135,6 +143,7 @@ private fun visibleLabelCandidates(
     zoom: Float,
     frame: Rect,
     pixels: (MapPosition) -> Offset,
+    labelAnchor: (CampusLabel) -> Offset,
 ): List<LabelCandidate> = labels.mapNotNull { label ->
   if (zoom !in label.minimumZoom..label.type.maximumZoom) return@mapNotNull null
   if (label.type.road) {
@@ -142,7 +151,7 @@ private fun visibleLabelCandidates(
       LabelCandidate(label, (start + end) / 2f, end - start)
     }
   } else {
-    val anchor = pixels(label.anchor)
+    val anchor = labelAnchor(label)
     LabelCandidate(label, anchor).takeIf { frame.contains(anchor) }
   }
 }

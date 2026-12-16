@@ -131,7 +131,7 @@ private fun RequesterOrderCard(
             Modifier.weight(1f),
             style = MaterialTheme.typography.titleLarge,
         )
-        StatusBadge(order.order.status)
+        StatusBadge(order.order.status, order.order.expiredUnpaid)
       }
       if (trip != null) {
         Row(

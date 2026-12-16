@@ -219,6 +219,25 @@ class OrderChatSecurityRulesEmulatorTest {
   }
 
   @Test
+  fun bothParticipantsSeeAnExpiryWhileTheChatIsOpen() = runTest {
+    withClients("owner" to true, "requester" to true) { (owner, requester) ->
+      val id = seed(owner, requester)
+      val chats = listOf(owner, requester).map { repo(it).confirmedChat(id) }
+      for (chat in chats) {
+        assertFalse((chat.first() as RepositoryResult.Success).data.expiredUnpaid)
+      }
+      updateDocumentAsOwner(
+          "orders/$id",
+          mapOf("status" to OrderStatus.CANCELLED.name, "expiredUnpaid" to true),
+      )
+      for (chat in chats) {
+        val expired = chat.first { (it as? RepositoryResult.Success)?.data?.expiredUnpaid == true }
+        assertEquals(OrderStatus.CANCELLED, (expired as RepositoryResult.Success).data.status)
+      }
+    }
+  }
+
+  @Test
   fun statusesPermissionsValidationAndImmutableMessages() = runTest {
     withClients("owner" to true, "requester" to true, "outsider" to true, "signedOut" to false) {
         (owner, requester, outsider, signedOut) ->

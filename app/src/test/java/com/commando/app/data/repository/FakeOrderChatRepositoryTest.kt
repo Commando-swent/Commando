@@ -94,6 +94,18 @@ class FakeOrderChatRepositoryTest {
   }
 
   @Test
+  fun expiryReachesTheLiveChatLikeFirestore() = runTest {
+    orders.value =
+        mapOf(
+            "order" to
+                orders.value
+                    .getValue("order")
+                    .copy(status = OrderStatus.CANCELLED, expiredUnpaid = true)
+        )
+    assertTrue((repo.observeChat("order").first() as RepositoryResult.Success).data.expiredUnpaid)
+  }
+
+  @Test
   fun sharedLiveWindowStableOrderingAndSessionTermination() = runTest {
     val owner = FakeOrderChatRepository(store, MutableStateFlow("owner"))
     assertEquals(

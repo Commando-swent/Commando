@@ -189,6 +189,21 @@ class OrderChatViewModelTest {
   }
 
   @Test
+  fun expiryWhileTheChatIsOpenShowsAsExpired() = runTest {
+    assertFalse(OrderChatUiState().expiredUnpaid)
+    withModel { model ->
+      assertFalse(model.uiState.value.expiredUnpaid)
+      history.value =
+          RepositoryResult.Success(
+              OrderChat(OrderStatus.CANCELLED, emptyList(), expiredUnpaid = true)
+          )
+      runCurrent()
+      assertFalse(model.uiState.value.context!!.order.expiredUnpaid)
+      assertTrue(model.uiState.value.expiredUnpaid)
+    }
+  }
+
+  @Test
   fun delayRequiresBothAnAuthorizedContextAndAnAvailableConversation() {
     val context = ChatContext(order, trip, trip.ownerId)
     val ready =

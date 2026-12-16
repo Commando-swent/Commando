@@ -7,6 +7,7 @@ const {
   currency, creationRetryWindowMs, requireCondition, validDocumentId, newReservation,
   refundStatusFromProvider,
 } = require("./payment-contract");
+// Mirrors REPLACEMENT_ANSWER_WINDOW_MINUTES in model/Substitution.kt and firestore.rules (#675).
 const replacementWindowMs = 5 * 60 * 1000;
 
 // A "Skip it" item the Commando confirmed not buying (skippedItems, #655) is not charged.

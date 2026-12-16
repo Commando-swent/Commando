@@ -219,6 +219,17 @@ class FakeOrderRepository(
         )
       }
 
+  override fun observeOrdersForTrip(tripId: String) = flow {
+    val uid = currentUserId()
+    emitAll(
+        changes.map {
+          if (uid == null || currentUserId() != uid)
+              RepositoryResult.Error(OrderError.NotAuthenticated)
+          else getOrdersForTrip(tripId)
+        }
+    )
+  }
+
   override suspend fun decideOrder(
       orderId: String,
       decision: OrderDecision,

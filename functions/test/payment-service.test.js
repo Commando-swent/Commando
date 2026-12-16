@@ -1,5 +1,5 @@
 // AI assistance: OpenAI Codex. Exercise the real Firestore transaction boundary with a fake Stripe.
-// AI assistance: Claude Code; skipped items (#655).
+// AI assistance: Claude Code; skipped items (#655); answer window (#675).
 const assert = require("node:assert/strict");
 const { randomUUID, createHash } = require("node:crypto");
 const { after, before, test } = require("node:test");
@@ -904,6 +904,99 @@ test("an existing decision event prevents all acceptance writes", async () => {
   assert.deepEqual(await negotiationState(f), before);
 });
 
+// AI assistance: OpenAI Codex. S10 checkout regressions (#716).
+test("a restarted checkout recovers a lost response using the frozen negotiated total", async () => {
+  const f = await pendingNegotiation();
+  await f.service.startOnboarding(f.owner, "commando@example.test");
+  await negotiateOrder(db, f.owner, f.proposal, "propose");
+  await negotiateOrder(db, f.requester.localId, { ...f.accept, expectedRevision: 1 }, "respond");
+  f.dropNextResponse();
+  await assert.rejects(f.start(), /Connection closed/);
+  const reserved = (await f.operation.get()).data();
+  const restarted = createPaymentService({ db, provider: f.provider, now: f.now });
+  const resume = () => restarted.startPayment(f.requester.localId, f.orderId, "CARD");
+  const [first, duplicate] = await Promise.all([resume(), resume()]);
+  assert.deepEqual(first, duplicate);
+  assert.equal(first.status, "PENDING");
+  assert.equal(first.clientSecret, f.getIntent().client_secret);
+  assert.ok(first.clientSecret);
+  assert.equal(f.intents.size, 1);
+  assert.equal(new Set(f.attempts).size, 1);
+  assert.equal(f.getIntent().amount, 1400);
+  assert.equal((await f.payment.get()).data().amountCents, 1400);
+  assert.equal((await f.operation.get()).data().operationId, reserved.operationId);
+  for (const uid of [f.owner, f.requester.localId]) {
+    assert.deepEqual(await restarted.getPaymentStatus(uid, f.orderId), { status: "PENDING" });
+  }
+});
+
+test("a delayed checkout reply cannot present an abandoned intent after its replacement", { timeout: 15000 }, async () => {
+  const f = await fixture();
+  await f.service.startOnboarding(f.owner, "commando@example.test");
+  let release;
+  let entered;
+  const waiting = new Promise((resolve) => { entered = resolve; });
+  const blocked = new Promise((resolve) => { release = resolve; });
+  const create = f.provider.createPayment.bind(f.provider);
+  let first = true;
+  f.provider.createPayment = async (...args) => {
+    const intent = await create(...args);
+    if (first) {
+      first = false;
+      entered();
+      await blocked;
+    }
+    return intent;
+  };
+  const delayed = f.start();
+  // Attach the rejection handler before releasing the held provider response.
+  const rejected = assert.rejects(delayed, { code: "internal" });
+  await waiting;
+  try {
+    const abandoned = (await f.operation.get()).data().operationId;
+    assert.deepEqual(await f.service.cancelPayment(f.requester.localId, f.orderId), { status: "FAILED" });
+    const resumed = await f.start();
+    assert.equal(resumed.status, "PENDING");
+    const replacement = (await f.operation.get()).data();
+    assert.notEqual(replacement.operationId, abandoned);
+    assert.equal(resumed.clientSecret, f.intents.get(replacement.operationId).client_secret);
+    assert.ok(resumed.clientSecret);
+    release();
+    await rejected;
+    assert.equal((await f.operation.get()).data().operationId, replacement.operationId);
+    assert.equal((await f.payment.get()).data().status, "PENDING");
+    assert.equal(f.intents.size, 2);
+    assert.equal(f.intents.get(abandoned).status, "canceled");
+    assert.equal(f.intents.get(replacement.operationId).status, "requires_payment_method");
+  } finally {
+    release();
+  }
+});
+
+test("both participants observe processing and the same trusted confirmation after restart", async () => {
+  const f = await fixture();
+  await f.service.startOnboarding(f.owner, "commando@example.test");
+  await f.start();
+  f.getIntent().status = "processing";
+  const restarted = createPaymentService({ db, provider: f.provider, now: f.now });
+  for (const uid of [f.owner, f.requester.localId]) {
+    assert.deepEqual(await restarted.getPaymentStatus(uid, f.orderId), { status: "PENDING" });
+  }
+  Object.assign(f.getIntent(), { status: "succeeded", amount_received: f.amount });
+  await restarted.reconcilePayment(f.getIntent(), true);
+  const confirmed = await f.payment.get();
+  await Promise.all([restarted.reconcilePayment(f.getIntent(), true),
+    f.service.reconcilePayment(f.getIntent(), true)]);
+  assert.deepEqual((await f.payment.get()).updateTime, confirmed.updateTime);
+  for (const uid of [f.owner, f.requester.localId]) {
+    assert.deepEqual(await restarted.getPaymentStatus(uid, f.orderId), { status: "CONFIRMED" });
+  }
+  assert.equal((await f.start()).clientSecret, null);
+  assert.deepEqual((await f.payment.get()).updateTime, confirmed.updateTime);
+  assert.equal(f.attempts.length, 1);
+  assert.equal(f.intents.size, 1);
+});
+
 test("a versioned counteroffer payment resumes using its frozen total and original intent", async () => {
   const f = await pendingNegotiation();
   await f.service.startOnboarding(f.owner, "commando@example.test");
@@ -1126,6 +1219,20 @@ test("pending replacement blocks handoff; a cheaper answer refunds the differenc
   assert.equal((await f.refund.get()).data().amountCents, 975);
 });
 
+// #675: the same five minutes as REPLACEMENT_ANSWER_WINDOW_MINUTES and the rules deadline.
+test("a pending replacement blocks handoff only within the requester's answer window", async () => {
+  const window = 5 * 60 * 1000;
+  const f = await capturedRefundFixture();
+  const proposal = f.order.collection("replacementProposals").doc(createHash("sha256").update("apple").digest("hex"));
+  await proposal.set({ productId: "apple", unitPriceCents: 350, response: "PENDING",
+    proposedAt: Timestamp.fromMillis(f.now() - window + 1) });
+  await assert.rejects(f.service.prepareHandoff(f.owner, f.orderId), { code: "failed-precondition",
+    details: { reason: "REPLACEMENT_PENDING" } });
+  await proposal.update({ proposedAt: Timestamp.fromMillis(f.now() - window) });
+  assert.deepEqual(await f.service.prepareHandoff(f.owner, f.orderId), { status: "CONFIRMED" });
+  assert.equal((await db.doc("orderSettlements/" + f.orderId).get()).data().finalAmountCents, 275);
+});
+
 for (const response of ["DECLINED", "PENDING"]) test(`all items skipped by ${response} publish the final fee and refund`, async () => {
   const f = await capturedRefundFixture();
   const key = createHash("sha256").update("apple").digest("hex");
@@ -1300,6 +1407,40 @@ test("both verified participants read the same terminal state after the expiry c
   assert.deepEqual(commando, requester);
   assert.equal(requester.status.stringValue, "CANCELLED");
   assert.equal(requester.expiredUnpaid.booleanValue, true);
+});
+
+test("both participants see a no-show report resolved after the order expires (#712)", async () => {
+  const f = await fixture();
+  const [owner, requesterAccount] = await Promise.all([
+    signIn().then(verifiedSignIn), verifiedSignIn(f.requester),
+  ]);
+  await Promise.all([
+    f.trip.update({ ownerId: owner.localId }),
+    f.order.update({ paymentDueAt: Timestamp.fromMillis(f.now()), "agreedTerms.acceptedBy": owner.localId }),
+  ]);
+  const call = (name, token, data) => fetch(`http://${functionsHost}/${project}/europe-west6/${name}`, {
+    method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    body: JSON.stringify({ data }),
+  });
+  const report = async (token) => {
+    const response = await clientRead(`orderProblems/${f.orderId}`, token);
+    assert.equal(response.status, 200);
+    return (await response.json()).fields;
+  };
+  const reported = await call("reportOrderProblem", requesterAccount.idToken,
+    { orderId: f.orderId, type: "NO_SHOW", description: "Nobody came" });
+  assert.equal(reported.status, 200);
+  assert.equal((await clientRead(`orderEvents/${f.orderId}_ORDER_PROBLEM`, owner.idToken)).status, 200);
+  assert.equal((await report(owner.idToken)).status.stringValue, "OPEN");
+  assert.equal((await call("expireUnpaidOrder", owner.idToken, { orderId: f.orderId })).status, 200);
+  // The resolution trigger runs asynchronously in the Functions emulator.
+  for (let i = 0; i < 50 && (await report(owner.idToken)).status.stringValue === "OPEN"; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  const [commando, requester] = await Promise.all([owner.idToken, requesterAccount.idToken].map(report));
+  assert.deepEqual(commando, requester);
+  assert.equal(requester.status.stringValue, "RESOLVED");
+  assert.equal(requester.resolution.stringValue, "ORDER_CANCELLED");
 });
 
 test("deadline prevents reservation during beneficiary verification and suppresses a delayed secret", async () => {

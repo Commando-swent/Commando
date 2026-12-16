@@ -772,20 +772,23 @@ internal fun OrderDetailsSection(label: String) {
 
 /** String resource for the persisted [status], shared by all order screens. */
 @StringRes
-internal fun orderStatusLabel(status: OrderStatus): Int =
-    when (status) {
-      OrderStatus.PENDING -> R.string.order_details_pending
-      OrderStatus.ACCEPTED -> R.string.order_details_accepted
-      OrderStatus.REJECTED -> R.string.order_details_rejected
-      OrderStatus.READY_FOR_HANDOFF -> R.string.order_details_ready_for_handoff
-      OrderStatus.CANCELLED -> R.string.order_details_cancelled
-      OrderStatus.DELIVERED -> R.string.order_details_delivered
-    }
+/** Unpaid expiry is a cancellation shown as expired on every screen (#712). */
+internal fun orderStatusLabel(status: OrderStatus, expiredUnpaid: Boolean = false): Int =
+    if (expiredUnpaid) R.string.payment_order_expired
+    else
+        when (status) {
+          OrderStatus.PENDING -> R.string.order_details_pending
+          OrderStatus.ACCEPTED -> R.string.order_details_accepted
+          OrderStatus.REJECTED -> R.string.order_details_rejected
+          OrderStatus.READY_FOR_HANDOFF -> R.string.order_details_ready_for_handoff
+          OrderStatus.CANCELLED -> R.string.order_details_cancelled
+          OrderStatus.DELIVERED -> R.string.order_details_delivered
+        }
 
 /** Localized order [status] with status-based colors; shared with incoming orders. */
 @Composable
 internal fun OrderStatusBadge(status: OrderStatus, expiredUnpaid: Boolean = false) {
-  val label = if (expiredUnpaid) R.string.payment_order_expired else orderStatusLabel(status)
+  val label = orderStatusLabel(status, expiredUnpaid)
   val colors = MaterialTheme.colorScheme
   val (container, foreground) =
       when (status) {

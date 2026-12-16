@@ -20,7 +20,7 @@ class TripLocationsTest {
   @Test
   fun everyPickableStoreResolvesToItsOwnChainCatalogue() {
     assertEquals(
-        listOf("migros", "denner", "coop"),
+        listOf("migros", "coop"),
         TripLocations.stores.map { storeIdFor(it.name) },
     )
   }

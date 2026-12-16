@@ -392,6 +392,29 @@ class TripRoutesNavigationTest {
   }
 
   @Test
+  fun returningFromIncomingOrdersRefreshesReleasedTripCapacity() {
+    var current = coop.copy(capacity = 3, acceptedOrderCount = 2)
+    val stored = trips(migros, current)
+    show(
+        object : TripRepository by stored {
+          override suspend fun getTripById(tripId: String): TripResult<Trip> =
+              if (tripId == current.id) RepositoryResult.Success(current)
+              else stored.getTripById(tripId)
+        }
+    )
+    openCoopAsOwner()
+    fun places(count: Int) =
+        compose.activity.resources.getQuantityString(R.plurals.trips_places_left, count, count)
+    compose.onNodeWithText(places(1)).assertExists()
+    viewOrders().performScrollTo().performClick()
+    // Expiry already released persisted capacity while Trip Details was on the back stack.
+    compose.runOnIdle { current = current.copy(acceptedOrderCount = 1) }
+    click(AppTestTags.BACK_BUTTON)
+    compose.onNodeWithText(places(2)).assertExists()
+    compose.onNodeWithText(places(1)).assertDoesNotExist()
+  }
+
+  @Test
   fun earningsReloadWhenTheOwnerComesBackToTripDetails() {
     show(trips(migros, coop))
     openCoopAsOwner()

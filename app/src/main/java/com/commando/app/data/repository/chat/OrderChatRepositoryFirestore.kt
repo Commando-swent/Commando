@@ -264,6 +264,7 @@ class OrderChatRepositoryFirestore(
                       OrderChat(
                           status,
                           history.documents.reversed().map(::decodeMessage),
+                          expiredUnpaid = snapshot.getBoolean("expiredUnpaid") == true,
                       )
                   )
                 }

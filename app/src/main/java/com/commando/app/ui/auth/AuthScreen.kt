@@ -1,12 +1,14 @@
 package com.commando.app.ui.auth
 
-// AI assistance: Claude Code for the forgot-password entry (#397).
+// AI assistance: Claude Code for the forgot-password entry (#397) and the accessibility and
+// EPFL-email fixes (#680).
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -14,6 +16,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -21,12 +24,19 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.credentials.Credential
 import com.commando.app.R
 import com.commando.app.model.authentication.AuthUser
 import com.commando.app.ui.theme.CommandoTheme
+
+// Minimum sizes: controls grow with the system font scale instead of cutting off wrapped labels.
+private val TAB_MIN_HEIGHT: Dp = 48.dp
+private val TAB_LABEL_PADDING: Dp = 8.dp
+internal val AUTH_ACTION_MIN_HEIGHT: Dp = 56.dp
 
 /** Stable selectors for the authentication form. */
 object AuthTestTags {
@@ -137,13 +147,17 @@ internal fun AuthHeader(title: String, subtitle: String, enabled: Boolean, onBac
       modifier = Modifier.testTag(AuthTestTags.BACK),
       contentPadding = PaddingValues(0.dp),
   ) {
-    Text(
+    BackLabel(
         stringResource(R.string.auth_back),
-        color = colors.onSurfaceVariant,
-        style = MaterialTheme.typography.labelMedium,
+        colors.onSurfaceVariant,
+        MaterialTheme.typography.labelMedium,
     )
   }
-  Text(title, style = MaterialTheme.typography.headlineLarge)
+  Text(
+      title,
+      Modifier.semantics { heading() },
+      style = MaterialTheme.typography.headlineLarge,
+  )
   Text(subtitle, color = colors.onSurfaceVariant)
 }
 
@@ -152,9 +166,11 @@ private fun AuthModeTabs(mode: AuthMode, enabled: Boolean, onModeChange: (AuthMo
   val colors = MaterialTheme.colorScheme
   Row(
       Modifier.fillMaxWidth()
-          .height(48.dp)
+          .heightIn(min = TAB_MIN_HEIGHT)
+          .height(IntrinsicSize.Min)
           .background(colors.surface, RoundedCornerShape(100.dp))
-          .padding(4.dp),
+          .padding(4.dp)
+          .selectableGroup(),
       horizontalArrangement = Arrangement.spacedBy(4.dp),
   ) {
     AuthMode.entries.forEach { option ->
@@ -181,6 +197,8 @@ private fun AuthModeTabs(mode: AuthMode, enabled: Boolean, onModeChange: (AuthMo
             stringResource(
                 if (option == AuthMode.LOGIN) R.string.auth_login else R.string.auth_signup
             ),
+            Modifier.padding(vertical = TAB_LABEL_PADDING),
+            textAlign = TextAlign.Center,
             style = MaterialTheme.typography.labelMedium,
         )
       }
@@ -226,6 +244,7 @@ private fun AuthForm(
         password = false,
         done = false,
         onSubmit = submit,
+        supportingText = if (signup) R.string.auth_campus_email_required else null,
     )
     AuthField(
         state.password,
@@ -269,18 +288,22 @@ private fun AuthForm(
     Button(
         onClick = submit,
         enabled = enabled,
-        modifier = Modifier.fillMaxWidth().height(56.dp).testTag(AuthTestTags.SUBMIT),
+        modifier =
+            Modifier.fillMaxWidth()
+                .heightIn(min = AUTH_ACTION_MIN_HEIGHT)
+                .testTag(AuthTestTags.SUBMIT),
     ) {
-      if (state.isLoading) {
-        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-        Spacer(Modifier.width(12.dp))
+      when {
+        state.isLoading -> {
+          CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+          Spacer(Modifier.width(12.dp))
+          Text(stringResource(if (signup) R.string.auth_creating else R.string.auth_loading))
+        }
+        else ->
+            ForwardLabel(
+                stringResource(if (signup) R.string.auth_create else R.string.auth_login_action)
+            )
       }
-      Text(
-          stringResource(
-              if (state.isLoading) R.string.auth_loading
-              else if (signup) R.string.auth_create else R.string.auth_login_action
-          )
-      )
     }
   }
 }
@@ -303,7 +326,10 @@ private fun AuthAlternativeActions(signup: Boolean, enabled: Boolean, actions: A
   OutlinedButton(
       onClick = actions.onGoogle,
       enabled = enabled,
-      modifier = Modifier.fillMaxWidth().height(56.dp).testTag(AuthTestTags.GOOGLE),
+      modifier =
+          Modifier.fillMaxWidth()
+              .heightIn(min = AUTH_ACTION_MIN_HEIGHT)
+              .testTag(AuthTestTags.GOOGLE),
       colors =
           ButtonDefaults.outlinedButtonColors(
               containerColor = colors.surface,
@@ -311,7 +337,8 @@ private fun AuthAlternativeActions(signup: Boolean, enabled: Boolean, actions: A
           ),
       border = androidx.compose.foundation.BorderStroke(1.dp, colors.outline),
   ) {
-    Text("G")
+    // The letter mark is decorative: TalkBack reads only "Continue with Google".
+    Text("G", Modifier.clearAndSetSemantics {})
     Spacer(Modifier.width(12.dp))
     Text(stringResource(R.string.auth_google))
   }
@@ -319,6 +346,8 @@ private fun AuthAlternativeActions(signup: Boolean, enabled: Boolean, actions: A
       onClick = { actions.onModeChange(if (signup) AuthMode.LOGIN else AuthMode.SIGN_UP) },
       enabled = enabled,
       contentPadding = PaddingValues(0.dp),
+      // Without side padding, the default pill shape clips the first letters of a wrapped label.
+      shape = RectangleShape,
       modifier = Modifier.testTag(AuthTestTags.SWITCH),
   ) {
     Text(

@@ -84,7 +84,7 @@
     <string name="problem_send">Report problem</string>
     <string name="problem_reference">Reference: %1$s</string>
     <string name="problem_open">Open report: payout blocked. No automatic refund. Confirm receipt or agree a refund to resolve it.</string>
-    <string name="problem_resolved">Resolved by confirmed receipt or refund.</string>
+    <string name="problem_resolved">Resolved by confirmed receipt, refund or cancellation.</string>
     <string name="problem_notification">A participant reported a problem. Open the order.</string>
     <string name="problem_error">Could not confirm the report. Refresh before retrying.</string>
     <string name="earnings_title">Earnings</string>

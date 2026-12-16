@@ -14,8 +14,10 @@ import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.MemoryCacheSettings
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.tasks.await
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertTrue
 
@@ -182,8 +184,37 @@ private fun stringField(value: String) = JSONObject().put("stringValue", value)
 
 private fun integerField(value: Long) = JSONObject().put("integerValue", value.toString())
 
+internal fun firestoreFields(values: Map<String, Any>): JSONObject =
+    JSONObject().apply { values.forEach { (key, value) -> put(key, field(value)) } }
+
+private fun field(value: Any): JSONObject =
+    when (value) {
+      is String -> stringField(value)
+      is Int -> integerField(value.toLong())
+      is Instant -> JSONObject().put("timestampValue", value.toString())
+      is Map<*, *> ->
+          JSONObject()
+              .put(
+                  "mapValue",
+                  JSONObject()
+                      .put(
+                          "fields",
+                          JSONObject().apply {
+                            value.forEach { (key, child) -> put(key as String, field(child!!)) }
+                          },
+                      ),
+              )
+      is List<*> ->
+          JSONObject()
+              .put(
+                  "arrayValue",
+                  JSONObject().put("values", JSONArray(value.map { field(it!!) })),
+              )
+      else -> error("Unsupported fixture field")
+    }
+
 /** Admin fixture writes are confined to the demo emulator. */
-private fun firestoreFixture(host: String, document: String, fields: JSONObject?) {
+internal fun firestoreFixture(host: String, document: String, fields: JSONObject?) {
   val url =
       URL(
           "http://$host:$ORDER_JOURNEY_FIRESTORE_PORT/v1/projects/$ORDER_JOURNEY_PROJECT/databases/(default)/documents/$document"

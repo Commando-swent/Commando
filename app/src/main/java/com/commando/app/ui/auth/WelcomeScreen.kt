@@ -1,6 +1,7 @@
 package com.commando.app.ui.auth
 
 // AI assistance: OpenAI Codex. Assets and layout from Figma Auth · 01 · Welcome.
+// AI assistance: Claude Code for the decorative login arrow (#680).
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -127,7 +128,7 @@ fun WelcomeScreen(onLogIn: () -> Unit, onCreateAccount: () -> Unit, modifier: Mo
               modifier =
                   Modifier.fillMaxWidth().heightIn(min = 60.dp).testTag(WelcomeTestTags.LOGIN),
           ) {
-            Text(stringResource(R.string.auth_login_action))
+            ForwardLabel(stringResource(R.string.auth_login_action))
           }
           OutlinedButton(
               onClick = onCreateAccount,

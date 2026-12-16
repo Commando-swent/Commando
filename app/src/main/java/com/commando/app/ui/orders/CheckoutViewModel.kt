@@ -217,9 +217,11 @@ class CheckoutViewModel(
     if (endIfChanged()) return
     reloadRequested = true
     pendingProviderCompletion = pendingProviderCompletion || waitingForProvider
-    loading.launch(viewModelScope, onStart = { mutableState.value = CheckoutUiState.Loading }) {
-      reconcile()
-    }
+    loading.launch(
+        scope = viewModelScope,
+        onStart = { mutableState.value = CheckoutUiState.Loading },
+        operation = { reconcile() },
+    )
   }
 
   /** Reads until no server change superseded the last read, then publishes that read once. */

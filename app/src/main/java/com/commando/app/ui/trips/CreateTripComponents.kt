@@ -36,6 +36,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 
 // Building blocks of the trip creation form: fields and pickers.
 
@@ -359,23 +360,30 @@ internal fun TripDatePickerDialog(
   }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Lets the user scroll to a time, starting from [initialTime] or noon. The picked time is in whole
+ * minutes, because the wheels cannot show seconds.
+ */
 @Composable
 internal fun TripTimePickerDialog(
     initialTime: LocalTime?,
     onDismiss: () -> Unit,
     onTimePicked: (LocalTime) -> Unit,
 ) {
-  val state =
-      rememberTimePickerState(
-          initialHour = initialTime?.hour ?: 12,
-          initialMinute = initialTime?.minute ?: 0,
-          is24Hour = DateFormat.is24HourFormat(LocalContext.current),
-      )
+  var time by rememberSaveable {
+    mutableStateOf((initialTime ?: LocalTime.NOON).truncatedTo(ChronoUnit.MINUTES))
+  }
   AlertDialog(
       onDismissRequest = onDismiss,
-      text = { TimePicker(state = state) },
-      confirmButton = { OkButton { onTimePicked(LocalTime.of(state.hour, state.minute)) } },
+      text = {
+        TimeWheelPicker(
+            time = time,
+            is24Hour = DateFormat.is24HourFormat(LocalContext.current),
+            onTimeChange = { update -> time = update(time) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+      },
+      confirmButton = { OkButton { onTimePicked(time) } },
       dismissButton = { CancelButton(onDismiss) },
   )
 }

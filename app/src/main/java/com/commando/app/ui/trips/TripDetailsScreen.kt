@@ -2,12 +2,13 @@ package com.commando.app.ui.trips
 
 // AI assistance: Claude Code for the incoming-orders entry point (#147), the owner's close and
 // complete actions (#233) and the owner's earnings (#301).
-// AI assistance: OpenAI Codex for the trip details network error (#453).
+// AI assistance: OpenAI Codex for the trip details network error (#453) and details UI polish.
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -15,10 +16,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -30,7 +32,12 @@ import com.commando.app.model.ReliabilitySummary
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
 import com.commando.app.ui.components.CachedDataLabel
+import com.commando.app.ui.components.DetailsHandoffMap
+import com.commando.app.ui.components.DetailsHero
+import com.commando.app.ui.components.DetailsTimeTile
 import com.commando.app.ui.navigation.AppTestTags
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 /**
  * Details of the trip loaded by [viewModel]. [onAddItems] opens the catalogue (disabled when null);
@@ -124,32 +131,34 @@ fun TripDetailsScreen(
         modifier = Modifier.padding(horizontal = 12.dp).testTag(AppTestTags.BACK_BUTTON),
         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary),
     ) {
+      Icon(painterResource(R.drawable.ic_trip_arrow_left), null, Modifier.size(20.dp))
+      Spacer(Modifier.width(6.dp))
       Text(stringResource(R.string.trip_details_back))
     }
     Column(
         modifier =
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
       when (state) {
         TripDetailsUiState.Loading -> TripDetailsLoading()
         is TripDetailsUiState.Content -> {
           state.cachedAt?.let {
             CachedDataLabel(it)
-            TripStatusBadge(state.trip)
             if (state.canRetry) TripDetailsButton(stringResource(R.string.trips_retry), onRetry)
           }
           TripDetailsContent(state.trip) {
             if (ratingState != null || commandoName != null) {
-              HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-              TripRatingSummary(
-                  ratingState,
-                  onRetryRating,
-                  commandoName,
-                  reliabilityState = reliabilityState,
-                  onRetryReliability = onRetryReliability,
-                  showReliability = state.cachedAt == null,
-              )
+              TripDetailsCard {
+                TripRatingSummary(
+                    ratingState,
+                    onRetryRating,
+                    commandoName,
+                    reliabilityState = reliabilityState,
+                    onRetryReliability = onRetryReliability,
+                    showReliability = state.cachedAt == null,
+                )
+              }
             }
           }
           ownerControls?.let { TripOwnerSection(state, it) }
@@ -206,51 +215,78 @@ private fun TripDetailsContent(
     creator: @Composable () -> Unit,
 ) {
   val locale = LocalConfiguration.current.locales[0]
-  TripDetailsCard {
-    Text(
-        tripStoreNames(trip),
-        modifier = Modifier.semantics { heading() },
-        color = MaterialTheme.colorScheme.onSurface,
-        style = MaterialTheme.typography.headlineSmall,
-    )
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-    TripDetailsField(
-        label = stringResource(R.string.trip_details_shopping_time),
-        value = formatTripDeparture(trip.scheduledAt, locale),
-    )
-    trip.returnAt?.let {
-      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+  DetailsHero(
+      stringResource(R.string.trip_details_title),
+      tripStoreNames(trip),
+      R.drawable.home_scooter,
+  ) {
+    TripStatusBadge(trip)
+  }
+  FlowRow(
+      Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+      maxItemsInEachRow = if (LocalDensity.current.fontScale > 1.3f) 1 else 2,
+  ) {
+    listOfNotNull(
+            R.string.trip_details_shopping_time to trip.scheduledAt,
+            trip.returnAt?.let { R.string.trip_details_return to it },
+        )
+        .forEach { (label, time) ->
+          DetailsTimeTile(
+              stringResource(label),
+              formatTripDeparture(time, locale),
+              DateTimeFormatter.ofPattern("HH:mm", locale)
+                  .withZone(ZoneId.systemDefault())
+                  .format(time),
+              Modifier.weight(1f),
+          )
+        }
+  }
+  tripAvailability(trip)?.let {
+    TripDetailsCard {
       TripDetailsField(
-          label = stringResource(R.string.trip_details_return),
-          value = formatTripDeparture(it, locale),
+          R.drawable.ic_catalogue_cart,
+          stringResource(R.string.trip_details_availability),
+          it,
       )
     }
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-    TripDetailsField(
-        label = stringResource(R.string.trip_details_handoff),
-        value = localizedPlaceName(trip.handoffLocation),
-    )
-    tripAvailability(trip)?.let {
-      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-      TripDetailsField(label = stringResource(R.string.trip_details_availability), value = it)
-    }
-    creator()
   }
+  DetailsHandoffMap(
+      trip.handoffLocation,
+      stringResource(R.string.trip_details_handoff),
+      localizedPlaceName(trip.handoffLocation),
+  )
+  creator()
 }
 
 @Composable
-private fun TripDetailsField(label: String, value: String) {
-  Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-    Text(
-        label,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.bodySmall,
-    )
-    Text(
-        value,
-        color = MaterialTheme.colorScheme.onSurface,
-        style = MaterialTheme.typography.titleMedium,
-    )
+private fun TripDetailsField(icon: Int, label: String, value: String) {
+  Row(
+      Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(14.dp),
+  ) {
+    Box(
+        Modifier.size(40.dp)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+      Icon(
+          painterResource(icon),
+          null,
+          Modifier.size(20.dp),
+          tint = MaterialTheme.colorScheme.primary,
+      )
+    }
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      Text(
+          label,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = MaterialTheme.typography.bodySmall,
+      )
+      Text(value, style = MaterialTheme.typography.titleMedium)
+    }
   }
 }
 
@@ -295,7 +331,7 @@ internal fun TripDetailsCard(
 ) {
   Card(
       modifier = modifier.fillMaxWidth(),
-      shape = RoundedCornerShape(16.dp),
+      shape = RoundedCornerShape(24.dp),
       colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
       border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
   ) {
@@ -318,7 +354,7 @@ internal fun TripDetailsButton(
   Button(
       onClick = onClick,
       enabled = enabled,
-      modifier = modifier.fillMaxWidth(),
+      modifier = modifier.fillMaxWidth().heightIn(min = 52.dp),
       colors =
           ButtonDefaults.buttonColors(
               containerColor = MaterialTheme.colorScheme.primary,

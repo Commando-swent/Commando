@@ -2,16 +2,20 @@ package com.commando.app.ui.notifications
 
 // AI assistance: OpenAI Codex. Layout: Notifications proposal, Figma #190/#202.
 // AI assistance: Claude Code for the order cancellation event (#401) and the replacement
-// proposal event (#656).
+// proposal event (#656), and the grouped feed restyle.
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -21,20 +25,26 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.commando.app.R
 import com.commando.app.model.*
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -65,6 +75,17 @@ private val CARD_RADIUS = 20.dp
 private val LINE_GAP = 8.dp
 private val MIN_TOUCH_HEIGHT = 48.dp
 private val TITLE_SIZE = 26.sp
+private val TITLE_LINE_HEIGHT = 35.sp
+private val HEADER_BUTTON_SIZE = 48.dp
+private val HEADER_ICON_SIZE = 24.dp
+private val ICON_BADGE_SIZE = 36.dp
+private val ICON_SIZE = 20.dp
+private val UNREAD_DOT_SIZE = 8.dp
+// Aligns dividers and "Mark as read" with the row text, after the icon badge.
+private val TEXT_INSET = CARD_PADDING + ICON_BADGE_SIZE + SECTION_GAP
+private val TEXT_BUTTON_PADDING = 12.dp
+private const val ICON_BADGE_ALPHA = 0.16f
+private const val DISABLED_ALPHA = 0.38f
 private const val REFERENCE_SUFFIX_LENGTH = 8
 
 /**
@@ -100,38 +121,39 @@ fun NotificationInboxScreen(
       R.string.notifications_title,
       onBack,
       modifier.testTag(NotificationTestTags.INBOX),
+      action = {
+        HeaderIconButton(
+            onPreferences,
+            R.drawable.profile_notification_preferences,
+            R.string.notifications_preferences,
+            NotificationTestTags.SETTINGS,
+        )
+      },
   ) {
     LazyColumn(
         Modifier.weight(1f).testTag(NotificationTestTags.LIST),
-        verticalArrangement = Arrangement.spacedBy(SECTION_GAP),
         contentPadding = PaddingValues(bottom = PAGE_PADDING),
         state = listState,
     ) {
-      item {
-        TextButton(onPreferences, Modifier.testTag(NotificationTestTags.SETTINGS)) {
-          Text(stringResource(R.string.notifications_preferences))
-        }
-      }
       if (state is NotificationPageState.Content) {
         item {
-          val unread = state.value.count { !it.isRead }
-          Text(
-              pluralStringResource(R.plurals.notifications_unread, unread, unread),
-              modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-              style = MaterialTheme.typography.titleSmall,
-          )
-          Text(stringResource(R.string.notifications_history))
-          PageActionButton(
-              onRefresh,
-              NotificationTestTags.REFRESH,
-              R.string.notifications_refresh,
-          )
-          if (state.isRefreshing) {
-            CircularProgressIndicator(Modifier.testTag(NotificationTestTags.LOADING))
-            Text(stringResource(R.string.notifications_loading))
+          Column(
+              Modifier.padding(bottom = SECTION_GAP),
+              verticalArrangement = Arrangement.spacedBy(LINE_GAP),
+          ) {
+            InboxSummary(state.value.count { !it.isRead }, onRefresh)
+            Text(
+                stringResource(R.string.notifications_history),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            if (state.isRefreshing) {
+              CircularProgressIndicator(Modifier.testTag(NotificationTestTags.LOADING))
+              Text(stringResource(R.string.notifications_loading))
+            }
+            if (state.value.isEmpty() && state.refreshError == null)
+                Text(stringResource(R.string.notifications_empty))
           }
-          if (state.value.isEmpty() && state.refreshError == null)
-              Text(stringResource(R.string.notifications_empty))
         }
         if (state.isSaving || state.saveError != null || state.refreshError != null) {
           stickyHeader {
@@ -140,6 +162,7 @@ fun NotificationInboxScreen(
                     .background(MaterialTheme.colorScheme.background)
                     .heightIn(max = feedbackHeight)
                     .verticalScroll(rememberScrollState())
+                    .padding(bottom = SECTION_GAP)
             ) {
               SaveFeedback(
                   state.isSaving,
@@ -151,9 +174,20 @@ fun NotificationInboxScreen(
             }
           }
         }
-        items(state.value, key = { it.event.id }) { notification ->
-          NotificationCard(notification, !state.isSaving, onMarkRead, onOrder)
-        }
+        val zone = ZoneId.systemDefault()
+        // shortcut: "today" is re-read only when the state changes, so rows stay under Today
+        // past midnight until the next refresh; observe the date if screens stay open overnight.
+        val (today, earlier) = state.value.partition { it.event.isOn(LocalDate.now(zone), zone) }
+        val enabled = !state.isSaving
+        notificationGroup(R.string.notifications_today, today, true, enabled, onMarkRead, onOrder)
+        notificationGroup(
+            R.string.notifications_earlier,
+            earlier,
+            false,
+            enabled,
+            onMarkRead,
+            onOrder,
+        )
       } else item { PageState(state, onRefresh) {} }
     }
   }
@@ -234,6 +268,7 @@ private fun NotificationPage(
     onBack: () -> Unit,
     modifier: Modifier,
     scrollable: Boolean = false,
+    action: @Composable () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
   Column(
@@ -244,18 +279,83 @@ private fun NotificationPage(
           .padding(PAGE_PADDING),
       verticalArrangement = Arrangement.spacedBy(SECTION_GAP),
   ) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    // Same header as Order Details: round Back, large title, optional round action.
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(SECTION_GAP),
+    ) {
+      HeaderIconButton(
+          onBack,
+          R.drawable.ic_trip_arrow_left,
+          R.string.nav_back,
+          NotificationTestTags.BACK,
+      )
       Text(
           stringResource(title),
-          Modifier.weight(1f),
-          style = MaterialTheme.typography.titleMedium.copy(fontSize = TITLE_SIZE),
+          Modifier.weight(1f).semantics { heading() },
+          style =
+              MaterialTheme.typography.titleMedium.copy(
+                  fontSize = TITLE_SIZE,
+                  lineHeight = TITLE_LINE_HEIGHT,
+              ),
       )
-      TextButton(onBack, Modifier.testTag(NotificationTestTags.BACK)) {
-        Text(stringResource(R.string.nav_back))
-      }
+      action()
     }
     content()
   }
+}
+
+@Composable
+private fun HeaderIconButton(
+    onClick: () -> Unit,
+    @DrawableRes icon: Int,
+    @StringRes label: Int,
+    tag: String,
+) {
+  IconButton(
+      onClick = onClick,
+      modifier =
+          Modifier.size(HEADER_BUTTON_SIZE)
+              .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape)
+              .testTag(tag),
+  ) {
+    Icon(
+        painterResource(icon),
+        stringResource(label),
+        Modifier.size(HEADER_ICON_SIZE),
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+  }
+}
+
+@Composable
+private fun InboxSummary(unread: Int, onRefresh: () -> Unit) {
+  // Refresh wraps under the count instead of squeezing it at large font sizes.
+  FlowRow(
+      Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      itemVerticalAlignment = Alignment.CenterVertically,
+  ) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(LINE_GAP),
+    ) {
+      if (unread > 0) UnreadDot()
+      Text(
+          pluralStringResource(R.plurals.notifications_unread, unread, unread),
+          modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = MaterialTheme.typography.titleSmall,
+      )
+    }
+    PageActionButton(onRefresh, NotificationTestTags.REFRESH, R.string.notifications_refresh)
+  }
+}
+
+@Composable
+private fun UnreadDot(modifier: Modifier = Modifier) {
+  Box(modifier.size(UNREAD_DOT_SIZE).background(MaterialTheme.colorScheme.primary, CircleShape))
 }
 
 @Composable
@@ -282,114 +382,245 @@ private fun <T> PageState(
   }
 }
 
+/** Today's or earlier events in one rounded block; each row draws its own slice of the block. */
+private fun LazyListScope.notificationGroup(
+    @StringRes label: Int,
+    rows: List<OrderNotification>,
+    timeOnly: Boolean,
+    enabled: Boolean,
+    onMarkRead: (String) -> Unit,
+    onOrder: (String) -> Unit,
+) {
+  if (rows.isEmpty()) return
+  item(key = "group_$label") {
+    Text(
+        stringResource(label),
+        Modifier.padding(start = CARD_PADDING, top = LINE_GAP, bottom = LINE_GAP).semantics {
+          heading()
+        },
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.labelLarge,
+    )
+  }
+  itemsIndexed(rows, key = { _, it -> it.event.id }) { index, notification ->
+    NotificationRow(
+        notification,
+        first = index == 0,
+        last = index == rows.lastIndex,
+        timeOnly = timeOnly,
+        enabled = enabled,
+        onMarkRead = onMarkRead,
+        onOrder = onOrder,
+    )
+  }
+  item(key = "group_end_$label") { Spacer(Modifier.height(SECTION_GAP)) }
+}
+
+/** Whether this event happened on [day] in [zone]. */
+internal fun OrderNotificationEvent.isOn(day: LocalDate, zone: ZoneId): Boolean =
+    occurredAt.atZone(zone).toLocalDate() == day
+
 @Composable
-private fun NotificationCard(
+private fun NotificationRow(
     notification: OrderNotification,
+    first: Boolean,
+    last: Boolean,
+    timeOnly: Boolean,
     enabled: Boolean,
     onMarkRead: (String) -> Unit,
     onOrder: (String) -> Unit,
 ) {
   val event = notification.event
-  val title =
-      when (event.type) {
-        NotificationEventType.ORDER_PLACED -> R.string.notifications_placed
-        NotificationEventType.ORDER_ACCEPTED -> R.string.notifications_accepted
-        NotificationEventType.ORDER_REJECTED -> R.string.notifications_rejected
-        NotificationEventType.ORDER_READY_FOR_HANDOFF -> R.string.notifications_ready
-        NotificationEventType.ORDER_PROBLEM -> R.string.problem_title
-        NotificationEventType.ORDER_FINAL_AMOUNT -> R.string.notification_final_amount
-        NotificationEventType.ORDER_PARTIAL_REFUND -> R.string.notification_partial_refund
-        NotificationEventType.PAYOUT_SENT -> R.string.earnings_notification_title
-        NotificationEventType.COMMANDO_ARRIVED -> R.string.delivery_arrived
-        NotificationEventType.ORDER_CANCELLED -> R.string.notifications_cancelled
-        NotificationEventType.ORDER_EXPIRED -> R.string.payment_order_expired
-        NotificationEventType.REPLACEMENT_PROPOSED -> R.string.notifications_replacement
-      }
-  val message =
-      when (event.type) {
-        NotificationEventType.ORDER_PLACED -> R.string.notifications_placed_body
-        NotificationEventType.ORDER_ACCEPTED -> R.string.notifications_accepted_body
-        NotificationEventType.ORDER_REJECTED -> R.string.notifications_rejected_body
-        NotificationEventType.ORDER_READY_FOR_HANDOFF -> R.string.notifications_ready_body
-        NotificationEventType.ORDER_PROBLEM -> R.string.problem_notification
-        NotificationEventType.ORDER_FINAL_AMOUNT -> R.string.notification_final_amount_body
-        NotificationEventType.ORDER_PARTIAL_REFUND -> R.string.notification_partial_refund_body
-        NotificationEventType.PAYOUT_SENT -> R.string.earnings_notification_body
-        NotificationEventType.COMMANDO_ARRIVED -> R.string.delivery_arrival_body
-        NotificationEventType.ORDER_CANCELLED -> R.string.notifications_cancelled_body
-        NotificationEventType.ORDER_EXPIRED -> R.string.payment_expired_requester
-        NotificationEventType.REPLACEMENT_PROPOSED -> R.string.notifications_replacement_body
-      }
+  val style = NotificationStyle.of(event.type)
+  val colors = MaterialTheme.colorScheme
   val locale = LocalConfiguration.current.locales[0]
   val zone = ZoneId.systemDefault()
   val date =
-      remember(event.occurredAt, locale, zone) {
-        DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
-            .withLocale(locale)
-            .withZone(zone)
-            .format(event.occurredAt)
+      remember(event.occurredAt, locale, zone, timeOnly) {
+        val formatter =
+            if (timeOnly) DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
+            else DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+        formatter.withLocale(locale).withZone(zone).format(event.occurredAt)
       }
-  Card(
-      Modifier.fillMaxWidth().testTag(NotificationTestTags.ROW + event.id),
-      shape = RoundedCornerShape(CARD_RADIUS),
-      colors = notificationCardColors(),
+  val top = if (first) CARD_RADIUS else 0.dp
+  val bottom = if (last) CARD_RADIUS else 0.dp
+  val readState =
+      stringResource(
+          if (notification.isRead) R.string.notifications_read else R.string.notifications_unread
+      )
+  Column(
+      Modifier.fillMaxWidth()
+          .clip(RoundedCornerShape(top, top, bottom, bottom))
+          .background(colors.surfaceContainer)
+          .testTag(NotificationTestTags.ROW + event.id)
   ) {
-    Column(Modifier.padding(CARD_PADDING), verticalArrangement = Arrangement.spacedBy(LINE_GAP)) {
-      Row(
-          Modifier.fillMaxWidth(),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(LINE_GAP),
-      ) {
+    if (!first)
+        HorizontalDivider(Modifier.padding(start = TEXT_INSET), color = colors.outlineVariant)
+    Row(
+        Modifier.fillMaxWidth()
+            .clickable(
+                enabled = enabled || notification.isRead,
+                onClickLabel = stringResource(R.string.notifications_view_order),
+                role = Role.Button,
+            ) {
+              onOrder(event.id)
+            }
+            .semantics { stateDescription = readState }
+            .testTag(NotificationTestTags.ORDER + event.id)
+            .alpha(if (enabled || notification.isRead) 1f else DISABLED_ALPHA)
+            // "Mark as read" below brings its own touch-target spacing.
+            .padding(
+                start = CARD_PADDING,
+                top = CARD_PADDING,
+                end = CARD_PADDING,
+                bottom = if (notification.isRead) CARD_PADDING else 0.dp,
+            ),
+        horizontalArrangement = Arrangement.spacedBy(SECTION_GAP),
+    ) {
+      NotificationIcon(style, notification.isRead)
+      Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(LINE_GAP / 2)) {
         Text(
-            stringResource(title),
-            Modifier.weight(1f),
+            stringResource(style.title),
+            color = if (notification.isRead) colors.onSurfaceVariant else colors.onSurface,
             style = MaterialTheme.typography.titleMedium,
         )
         Text(
-            stringResource(
-                if (notification.isRead) R.string.notifications_read
-                else R.string.notifications_unread
-            ),
-            color =
-                if (notification.isRead) MaterialTheme.colorScheme.onSurfaceVariant
-                else MaterialTheme.colorScheme.primary,
+            stringResource(style.message),
+            color = colors.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        // Date shares the reference line so a long date never squeezes the title.
+        Text(
+            date +
+                " · " +
+                stringResource(
+                    R.string.notifications_order_reference,
+                    if (event.orderId.length > REFERENCE_SUFFIX_LENGTH)
+                        "…" + event.orderId.takeLast(REFERENCE_SUFFIX_LENGTH)
+                    else event.orderId,
+                ),
+            color = colors.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall,
         )
       }
-      Text(
-          date,
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-      Text(stringResource(message))
-      Text(
-          stringResource(
-              R.string.notifications_order_reference,
-              if (event.orderId.length > REFERENCE_SUFFIX_LENGTH)
-                  "…" + event.orderId.takeLast(REFERENCE_SUFFIX_LENGTH)
-              else event.orderId,
-          ),
-          style = MaterialTheme.typography.bodySmall,
-      )
-      // A wrapping flow keeps both actions reachable with large fonts and narrow displays.
-      FlowRow(horizontalArrangement = Arrangement.spacedBy(LINE_GAP)) {
-        TextButton(
-            { onOrder(event.id) },
-            Modifier.testTag(NotificationTestTags.ORDER + event.id),
-            enabled = enabled || notification.isRead,
-        ) {
-          Text(stringResource(R.string.notifications_view_order))
-        }
-        if (!notification.isRead)
-            TextButton(
-                { onMarkRead(event.id) },
-                Modifier.testTag(NotificationTestTags.READ + event.id),
-                enabled = enabled,
-            ) {
-              Text(stringResource(R.string.notifications_mark_read))
-            }
-      }
+      if (!notification.isRead) UnreadDot(Modifier.padding(top = LINE_GAP))
     }
+    if (!notification.isRead)
+        TextButton(
+            { onMarkRead(event.id) },
+            Modifier.padding(start = TEXT_INSET - TEXT_BUTTON_PADDING)
+                .testTag(NotificationTestTags.READ + event.id),
+            enabled = enabled,
+        ) {
+          Text(stringResource(R.string.notifications_mark_read))
+        }
+  }
+}
+
+/** Round type badge; read rows keep the glyph color on a neutral background. */
+@Composable
+private fun NotificationIcon(style: NotificationStyle, read: Boolean) {
+  val colors = MaterialTheme.colorScheme
+  val tint = if (style.negative) colors.error else colors.primary
+  Box(
+      Modifier.size(ICON_BADGE_SIZE)
+          .background(
+              if (read) colors.secondaryContainer else tint.copy(alpha = ICON_BADGE_ALPHA),
+              CircleShape,
+          ),
+      contentAlignment = Alignment.Center,
+  ) {
+    Icon(painterResource(style.icon), null, Modifier.size(ICON_SIZE), tint = tint)
+  }
+}
+
+/** Title, message and icon of one event type; [negative] marks a problem or an end. */
+private data class NotificationStyle(
+    @param:StringRes val title: Int,
+    @param:StringRes val message: Int,
+    @param:DrawableRes val icon: Int,
+    val negative: Boolean = false,
+) {
+  companion object {
+    fun of(type: NotificationEventType): NotificationStyle =
+        when (type) {
+          NotificationEventType.ORDER_PLACED ->
+              NotificationStyle(
+                  R.string.notifications_placed,
+                  R.string.notifications_placed_body,
+                  R.drawable.ic_catalogue_cart,
+              )
+          NotificationEventType.ORDER_ACCEPTED ->
+              NotificationStyle(
+                  R.string.notifications_accepted,
+                  R.string.notifications_accepted_body,
+                  R.drawable.order_check,
+              )
+          NotificationEventType.ORDER_REJECTED ->
+              NotificationStyle(
+                  R.string.notifications_rejected,
+                  R.string.notifications_rejected_body,
+                  R.drawable.ic_catalogue_close,
+                  negative = true,
+              )
+          NotificationEventType.ORDER_READY_FOR_HANDOFF ->
+              NotificationStyle(
+                  R.string.notifications_ready,
+                  R.string.notifications_ready_body,
+                  R.drawable.ic_trip_shopping_bag,
+              )
+          NotificationEventType.ORDER_PROBLEM ->
+              NotificationStyle(
+                  R.string.problem_title,
+                  R.string.problem_notification,
+                  R.drawable.ic_trip_alert_circle,
+                  negative = true,
+              )
+          NotificationEventType.ORDER_FINAL_AMOUNT ->
+              NotificationStyle(
+                  R.string.notification_final_amount,
+                  R.string.notification_final_amount_body,
+                  R.drawable.ic_notification_money,
+              )
+          NotificationEventType.ORDER_PARTIAL_REFUND ->
+              NotificationStyle(
+                  R.string.notification_partial_refund,
+                  R.string.notification_partial_refund_body,
+                  R.drawable.ic_notification_money,
+              )
+          NotificationEventType.PAYOUT_SENT ->
+              NotificationStyle(
+                  R.string.earnings_notification_title,
+                  R.string.earnings_notification_body,
+                  R.drawable.ic_notification_money,
+              )
+          NotificationEventType.COMMANDO_ARRIVED ->
+              NotificationStyle(
+                  R.string.delivery_arrived,
+                  R.string.delivery_arrival_body,
+                  R.drawable.ic_trip_map_pin,
+              )
+          NotificationEventType.ORDER_CANCELLED ->
+              NotificationStyle(
+                  R.string.notifications_cancelled,
+                  R.string.notifications_cancelled_body,
+                  R.drawable.ic_catalogue_close,
+                  negative = true,
+              )
+          NotificationEventType.ORDER_EXPIRED ->
+              NotificationStyle(
+                  R.string.payment_order_expired,
+                  R.string.payment_expired_requester,
+                  R.drawable.ic_trip_clock,
+                  negative = true,
+              )
+          NotificationEventType.REPLACEMENT_PROPOSED ->
+              NotificationStyle(
+                  R.string.notifications_replacement,
+                  R.string.notifications_replacement_body,
+                  R.drawable.ic_map_refresh,
+              )
+        }
   }
 }
 

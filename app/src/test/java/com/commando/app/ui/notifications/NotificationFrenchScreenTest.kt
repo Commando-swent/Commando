@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import com.commando.app.R
@@ -133,9 +134,20 @@ class NotificationFrenchScreenTest {
           .performScrollTo()
           .assertIsDisplayed()
     }
+    // The whole row opens the order, so it is named by its click label rather than a text.
+    val viewOrder = compose.activity.getString(R.string.notifications_view_order)
+    compose
+        .onNodeWithTag(NotificationTestTags.ORDER + ready.event.id)
+        .performScrollTo()
+        .assertIsDisplayed()
+        .assert(
+            SemanticsMatcher("click label is $viewOrder") {
+              it.config[SemanticsActions.OnClick].label == viewOrder
+            }
+        )
+        .assertIsEnabled()
     val controls =
         listOf(
-            NotificationTestTags.ORDER + ready.event.id to R.string.notifications_view_order,
             NotificationTestTags.READ + ready.event.id to R.string.notifications_mark_read,
             NotificationTestTags.REFRESH to R.string.notifications_refresh,
         )

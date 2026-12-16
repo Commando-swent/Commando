@@ -155,7 +155,7 @@ class AppJourneyTest {
     compose.onNodeWithTag(LiveMapTags.MARKER + trip.ownerId).performClick()
     compose.onNodeWithTag(LiveMapTags.TRIP + trip.id).performScrollTo().assertIsDisplayed()
     compose.onNodeWithTag(LiveMapTags.TRIP + trip.id).performClick()
-    compose.onNodeWithText(trip.handoffLocation.name).assertIsDisplayed()
+    compose.onNodeWithText(trip.handoffLocation.name).performScrollTo().assertIsDisplayed()
     back()
     back()
     compose.onNode(tripCard).performClick()

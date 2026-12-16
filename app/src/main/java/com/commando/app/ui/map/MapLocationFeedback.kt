@@ -23,12 +23,13 @@ internal fun mapLocationFeedback(state: MapLocationUiState): String? {
             when (val result = state.result) {
               DeviceLocationResult.PermissionDenied -> R.string.map_location_denied
               DeviceLocationResult.ServicesDisabled -> R.string.map_location_disabled
+              DeviceLocationResult.NoFix,
               DeviceLocationResult.Unavailable -> R.string.trip_map_location_unavailable
               DeviceLocationResult.Failure -> R.string.map_location_failure
               is DeviceLocationResult.Available ->
                   when {
-                    !result.location.canIdentifyNearbyTrips() -> R.string.map_location_imprecise
                     result.location.campusPosition() == null -> R.string.map_location_outside
+                    !result.location.canIdentifyNearbyTrips() -> R.string.map_location_imprecise
                     else -> return null
                   }
             }

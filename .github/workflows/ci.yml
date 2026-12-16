@@ -350,6 +350,16 @@ jobs:
             npx --yes "firebase-tools@${FIREBASE_TOOLS_VERSION}" emulators:exec --non-interactive --project demo-commando --config firebase.json --only auth,firestore,functions './gradlew connectedCheck --parallel --build-cache -Pandroid.testInstrumentationRunnerArguments.firebaseEmulatorHost=10.0.2.2 -Pandroid.testInstrumentationRunnerArguments.stripeWebhookSecret=whsec_emulator_fixture -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true'
             adb pull /sdcard/Android/data/com.commando.app/files app/build/outputs/device-screenshots
 
+      - name: Upload expiry follow-up journey evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: expiry-followup-journeys
+          path: |
+            app/build/outputs/device-screenshots/expiry-followup-*
+            app/build/outputs/androidTest-results/connected/
+          if-no-files-found: warn
+
       - name: Upload refund UI screenshots
         uses: actions/upload-artifact@v4
         with:

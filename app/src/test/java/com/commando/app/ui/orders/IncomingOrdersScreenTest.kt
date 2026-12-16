@@ -145,6 +145,13 @@ class IncomingOrdersScreenTest {
   }
 
   @Test
+  fun unpaidExpiredOrderCardMatchesOrderDetails() {
+    val expired = accepted.copy(status = OrderStatus.CANCELLED, expiredUnpaid = true)
+    show(IncomingOrdersUiState.Content(listOf(IncomingOrderRow(expired))))
+    card(expired).assertIsDisplayed().assert(hasText("Order expired"))
+  }
+
+  @Test
   @Config(qualifiers = "fr-rFR")
   fun readyForHandoffOrderCardUsesFrenchLabel() {
     val ready = accepted.copy(status = OrderStatus.READY_FOR_HANDOFF)

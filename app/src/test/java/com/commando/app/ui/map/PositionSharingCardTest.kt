@@ -47,6 +47,7 @@ class PositionSharingCardTest {
     compose.onNodeWithTag(PositionSharingTestTags.DISCOVERY_TOGGLE).assertIsOff().performClick()
     compose.runOnIdle {
       assertEquals(true, requested)
+      sharing = PositionSharingState.WaitingForLocation
       discovery = DiscoverySharingState.DISCOVERABLE
     }
     compose.onNodeWithTag(PositionSharingTestTags.DISCOVERY_TOGGLE).assertIsOn().performClick()
@@ -97,6 +98,21 @@ class PositionSharingCardTest {
       compose.onNodeWithText(expected).assertExists()
       compose.onNodeWithTag(PositionSharingTestTags.SHARING_TOGGLE).assertIsOff().assertIsEnabled()
     }
+  }
+
+  @Test
+  fun waitingForTheFirstFixKeepsSharingEnabledAndCancellable() {
+    var requested: Boolean? = null
+    lateinit var message: String
+    compose.setContent {
+      message = stringResource(R.string.position_sharing_waiting_for_location)
+      CommandoTheme {
+        PositionSharingCard(PositionSharingState.WaitingForLocation, { requested = it })
+      }
+    }
+    compose.onNodeWithText(message).assertIsDisplayed()
+    compose.onNodeWithTag(PositionSharingTestTags.SHARING_TOGGLE).assertIsOn().performClick()
+    compose.runOnIdle { assertEquals(false, requested) }
   }
 
   @Test

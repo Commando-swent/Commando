@@ -3,7 +3,7 @@
     <string name="order_details_delivered">LIVRÉE</string>
     <string name="add_items_title">Ajouter des articles</string>
     <string name="auth_brand">Command’o</string>
-    <string name="auth_back">←  Retour</string>
+    <string name="auth_back">Retour</string>
     <string name="auth_login_title">Heureux de vous revoir.</string>
     <string name="auth_signup_title">Rejoignez votre campus.</string>
     <string name="auth_login_subtitle">Vos prochaines courses commencent ici.</string>
@@ -13,14 +13,15 @@
     <string name="auth_full_name">Nom complet</string>
     <string name="auth_full_name_hint">Votre nom complet</string>
     <string name="auth_email">E-mail</string>
-    <string name="auth_email_hint">Votre e-mail universitaire</string>
+    <string name="auth_email_hint">Votre e-mail EPFL</string>
     <string name="auth_password">Mot de passe</string>
     <string name="auth_password_hint">Saisissez votre mot de passe</string>
     <string name="auth_confirmation">Confirmation du mot de passe</string>
     <string name="auth_confirmation_hint">Saisissez à nouveau votre mot de passe</string>
-    <string name="auth_create">Créer un compte  →</string>
-    <string name="auth_login_action">Se connecter  →</string>
+    <string name="auth_create">Créer un compte</string>
+    <string name="auth_login_action">Se connecter</string>
     <string name="auth_loading">Connexion…</string>
+    <string name="auth_creating">Création du compte…</string>
     <string name="auth_or">ou continuer avec</string>
     <string name="auth_google">Continuer avec Google</string>
     <string name="auth_signup_footer">Nouveau sur Command’o ? Créez un compte.</string>
@@ -40,9 +41,9 @@
     <string name="auth_forgot_password">Mot de passe oublié ?</string>
     <string name="auth_reset_title">Mot de passe oublié ?</string>
     <string name="auth_reset_subtitle">Pas de souci. Nous vous enverrons un lien de réinitialisation.</string>
-    <string name="auth_reset_send">Envoyer le lien  →</string>
+    <string name="auth_reset_send">Envoyer le lien</string>
     <string name="auth_reset_sending">Envoi…</string>
-    <string name="auth_reset_retry">Réessayer  →</string>
+    <string name="auth_reset_retry">Réessayer</string>
     <string name="auth_reset_help">Utilisez l’e-mail associé à votre compte.</string>
     <string name="auth_reset_sent_title">Consultez vos e-mails.</string>
     <string name="auth_reset_sent_subtitle">Si un compte existe pour %1$s, nous lui avons envoyé un lien de réinitialisation.</string>
@@ -468,7 +469,6 @@
         <item quantity="other">Commission de %d commandes livrées</item>
     </plurals>
     <string name="trips_title">Trajets disponibles</string>
-    <string name="trips_subtitle">Les prochains trajets sur lesquels vous pouvez commander.</string>
     <string name="trips_loading">Chargement des trajets disponibles</string>
     <string name="trips_empty">Aucun trajet disponible pour le moment.</string>
     <string name="trips_error">Une erreur est survenue lors du chargement des trajets.</string>
@@ -573,6 +573,7 @@
     <string name="position_sharing_live">Partage actif tant que l’application est au premier plan</string>
     <string name="position_sharing_stopping">Arrêt et suppression de votre position…</string>
     <string name="position_sharing_permission">Autorisez la localisation puis réactivez le partage.</string>
+    <string name="position_sharing_waiting_for_location">Recherche de votre position… Le partage démarre dès qu’elle est disponible.</string>
     <string name="position_sharing_location">Position indisponible. Réactivez le partage pour réessayer.</string>
     <string name="position_sharing_publish">Le partage a échoué. Réactivez-le pour réessayer.</string>
     <string name="position_sharing_stop">Votre position n’a pas pu être supprimée. Désactivez le partage pour réessayer.</string>
@@ -582,15 +583,17 @@
     <string name="order_tracking_error">Suivi indisponible. Réessayez.</string>
     <string name="order_tracking_unavailable">Le commando ne partage pas de position récente.</string>
     <string name="order_tracking_off_map">Le commando est en dehors du plan du campus.</string>
-    <string name="order_tracking_live">Position du commando en direct</string>
+    <string name="order_tracking_marker">Position du commando</string>
+    <string name="position_status_live">Position en direct</string>
+    <string name="position_status_last_known">Dernière position connue</string>
     <string name="order_tracking_recenter">Centrer sur le commando</string>
     <string name="order_tracking_context">Suivi de votre commande sélectionnée</string>
+    <string name="trip_map_zoom_in">Zoom avant</string>
+    <string name="trip_map_zoom_out">Zoom arrière</string>
+    <string name="trip_map_view_mode">Mode d’affichage de la carte</string>
+    <string name="trip_map_3d">3D</string>
+    <string name="trip_map_2d">2D</string>
     <string name="order_tracking_accuracy">Précision estimée : ±%1$d m</string>
-    <plurals name="order_tracking_age">
-        <item quantity="one">Position relevée il y a %1$d seconde</item>
-        <item quantity="many">Position relevée il y a %1$d secondes</item>
-        <item quantity="other">Position relevée il y a %1$d secondes</item>
-    </plurals>
     <string name="order_tracking_retry">Réessayer le suivi</string>
     <string name="rating_title">Évaluer votre commande</string>
     <string name="rating_prompt">Comment était votre expérience avec ce commando ?</string>
@@ -670,7 +673,7 @@
     <string name="problem_send">Signaler le problème</string>
     <string name="problem_reference">Référence : %1$s</string>
     <string name="problem_open">Signalement ouvert : versement bloqué. Aucun remboursement automatique. Confirmez la réception ou convenez d’un remboursement.</string>
-    <string name="problem_resolved">Résolu par réception ou remboursement confirmé.</string>
+    <string name="problem_resolved">Résolu par réception ou remboursement confirmé, ou par annulation.</string>
     <string name="problem_notification">Un participant a signalé un problème. Ouvrez la commande.</string>
     <string name="problem_error">Signalement non confirmé. Actualisez avant de réessayer.</string>
     <string name="earnings_title">Gains</string>

@@ -34,4 +34,6 @@
     <string name="trip_map_sample_page">Afficher le trajet fictif %1$d sur %2$d : %3$s</string>
     <string name="trip_map_sample_details_unavailable">Trajet fictif · détails indisponibles</string>
     <string name="order_tracking_refresh">Actualiser le suivi</string>
+    <string name="trip_map_rotated">Carte du campus · rotation %1$d°</string>
+    <string name="trip_map_tilt_degrees">Inclinaison %1$d°</string>
 </resources>

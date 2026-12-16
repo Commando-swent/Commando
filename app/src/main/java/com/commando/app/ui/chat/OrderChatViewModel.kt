@@ -40,6 +40,10 @@ data class OrderChatUiState(
     val lastConfirmedAt: Instant? = null,
     val failedDelayMinutes: Int? = null,
 ) {
+  /** Shows an unpaid expiry as expired, like Order Details (#712), from the live chat. */
+  val expiredUnpaid: Boolean
+    get() = chat?.expiredUnpaid == true
+
   /** Unknown outcomes keep the submitted text immutable until the server reconciles it. */
   val canEditDraft: Boolean
     get() = !sending && sendError != OrderError.Unknown
@@ -178,7 +182,7 @@ class OrderChatViewModel(
           return
         }
         val context = mutableState.value.context ?: return
-        val confirmed = result.data.copy(messages = result.data.messages.toList())
+        val confirmed = result.data.copy(messages = result.data.messages.toMutableList())
         val confirmedAt = clock.instant()
         if (!cache.put(cacheKey, Conversation(context, confirmed), confirmedAt)) {
           endSession()

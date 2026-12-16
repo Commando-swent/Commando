@@ -9,9 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -21,9 +19,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -36,67 +34,75 @@ internal fun OrderTrackingStatusCard(
     onRecenter: () -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    recenterTag: String = TripMapTestTags.LOCATE,
 ) {
-  Card(
+  MapFloatingSurface(
       modifier.fillMaxWidth().testTag(OrderTrackingStatusTags.CARD),
-      colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-      shape = MaterialTheme.shapes.large,
+      cornerRadius = 18.dp,
   ) {
     Column(
-        Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.verticalScroll(rememberScrollState())
+            .padding(
+                start = 14.dp,
+                top = 6.dp,
+                end = 8.dp,
+                bottom = 6.dp,
+            ),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
       Row(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(12.dp),
       ) {
-        Icon(
-            painterResource(R.drawable.ic_live_commando),
-            contentDescription = null,
-            modifier = Modifier.size(24.dp),
-            tint =
-                if (state.message == R.string.order_tracking_error) MaterialTheme.colorScheme.error
-                else MaterialTheme.colorScheme.primary,
-        )
-        Text(
-            stringResource(state.message),
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            style = MaterialTheme.typography.titleSmall,
-        )
-      }
-      if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-      state.ageSeconds?.let { seconds ->
-        Text(
-            pluralStringResource(R.plurals.order_tracking_age, seconds, seconds),
-            Modifier.testTag(OrderTrackingStatusTags.AGE),
-            style = MaterialTheme.typography.bodyMedium,
-        )
-      }
-      state.accuracyMeters?.let { meters ->
-        Text(
-            stringResource(R.string.order_tracking_accuracy, meters),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
-      if (state.canRecenter || state.canRetry) {
-        Button(
-            onClick = if (state.canRecenter) onRecenter else onRetry,
-            modifier =
-                Modifier.fillMaxWidth()
-                    .testTag(
-                        if (state.canRecenter) TripMapTestTags.LOCATE
-                        else OrderTrackingStatusTags.RETRY
-                    ),
-        ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
           Text(
+              stringResource(state.message),
+              modifier =
+                  Modifier.testTag(OrderTrackingStatusTags.POSITION_STATUS).semantics {
+                    liveRegion = LiveRegionMode.Polite
+                  },
+              style = MaterialTheme.typography.titleSmall,
+              color =
+                  when (state.message) {
+                    R.string.order_tracking_error -> MaterialTheme.colorScheme.error
+                    R.string.position_status_live -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.onSurface
+                  },
+          )
+          state.accuracyMeters?.let { meters ->
+            Text(
+                stringResource(R.string.order_tracking_accuracy, meters),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+        if (state.canRecenter || state.canRetry) {
+          val action =
               stringResource(
                   if (state.canRecenter) R.string.order_tracking_recenter
                   else R.string.order_tracking_retry
               )
-          )
+          FilledTonalIconButton(
+              onClick = if (state.canRecenter) onRecenter else onRetry,
+              modifier =
+                  Modifier.size(48.dp)
+                      .testTag(
+                          if (state.canRecenter) recenterTag else OrderTrackingStatusTags.RETRY
+                      )
+                      .semantics { contentDescription = action },
+          ) {
+            Icon(
+                painterResource(
+                    if (state.canRecenter) R.drawable.map_locate else R.drawable.ic_map_refresh
+                ),
+                contentDescription = null,
+                modifier = Modifier.size(22.dp),
+            )
+          }
         }
       }
+      if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
     }
   }
 }
@@ -104,6 +110,11 @@ internal fun OrderTrackingStatusCard(
 /** Stable selectors for tracking feedback and contextual actions. */
 internal object OrderTrackingStatusTags {
   const val CARD = "order_tracking_status_card"
-  const val AGE = "order_tracking_position_age"
+  const val POSITION_STATUS = "order_tracking_position_status"
   const val RETRY = "order_tracking_retry"
+}
+
+/** Identifies the tracked marker on the order map. */
+internal object OrderTrackingTestTags {
+  const val MARKER = "order_tracking_marker"
 }

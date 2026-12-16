@@ -298,6 +298,8 @@ IDs. The operation never creates again after the safe idempotency window, but ca
 transfer found by its exact group and metadata. The recipient's `orderPayouts/{orderId}` holds only
 the order and beneficiary IDs, final CHF cents, status and update timestamp. The beneficiary can
 query their history from the server. Firebase clients cannot write either collection.
+An open problem report resolves on receipt confirmation, on a refund confirmed after the report,
+or when the order is cancelled; a cancelled order never pays out.
 
 `PENDING` is awaiting provider reconciliation, `SENT` means Stripe accepted the transfer to
 the connected account, and `NO_PAYOUT` means the settled amount was zero. Bank disbursement

@@ -131,8 +131,11 @@ internal fun NavGraphBuilder.tripRoutes(
               session.sessionChanges,
               session.cache,
               isOnline,
+              loadImmediately = false,
           )
         }
+    // Expiry and other order changes may release capacity while this entry is on the back stack.
+    RefreshOnResume(tripDetailsViewModel, tripDetailsViewModel::refresh)
     val tripState by tripDetailsViewModel.uiState.collectAsState()
     val connected by isOnline.collectAsState()
     val content = tripState as? TripDetailsUiState.Content
@@ -304,8 +307,6 @@ private fun AvailableTripsRoute(
       onTripSelected = { tripId ->
         navController.navigate(CommandoScreens.tripDetailsRoute(tripId))
       },
-      onOpenMap = {
-        navController.navigate(CommandoScreens.TripMap.name) { launchSingleTop = true }
-      },
+      onOpenMap = navController::openCampusMap,
   )
 }

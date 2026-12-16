@@ -1,6 +1,6 @@
 package com.commando.app.ui.auth
 
-// AI assistance: Claude Code (#397).
+// AI assistance: Claude Code (#397, #680).
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -106,7 +107,9 @@ fun PasswordResetScreen(viewModel: PasswordResetViewModel, onBack: () -> Unit) {
         )
         Button(
             onBack,
-            Modifier.fillMaxWidth().height(56.dp).testTag(PasswordResetTestTags.BACK_TO_LOGIN),
+            Modifier.fillMaxWidth()
+                .heightIn(min = AUTH_ACTION_MIN_HEIGHT)
+                .testTag(PasswordResetTestTags.BACK_TO_LOGIN),
         ) {
           Text(stringResource(R.string.auth_reset_back_to_login))
         }
@@ -115,18 +118,17 @@ fun PasswordResetScreen(viewModel: PasswordResetViewModel, onBack: () -> Unit) {
       val content: @Composable RowScope.() -> Unit = {
         if (state.isLoading)
             CircularProgressIndicator(Modifier.size(20.dp).padding(end = 4.dp), strokeWidth = 2.dp)
-        Text(
-            stringResource(
-                when {
-                  state.isLoading -> R.string.auth_reset_sending
-                  sentTo != null -> R.string.auth_reset_send_again
-                  state.error != null -> R.string.auth_reset_retry
-                  else -> R.string.auth_reset_send
-                }
-            )
-        )
+        when {
+          state.isLoading -> Text(stringResource(R.string.auth_reset_sending))
+          sentTo != null -> Text(stringResource(R.string.auth_reset_send_again))
+          state.error != null -> ForwardLabel(stringResource(R.string.auth_reset_retry))
+          else -> ForwardLabel(stringResource(R.string.auth_reset_send))
+        }
       }
-      val modifier = Modifier.fillMaxWidth().height(56.dp).testTag(PasswordResetTestTags.SUBMIT)
+      val modifier =
+          Modifier.fillMaxWidth()
+              .heightIn(min = AUTH_ACTION_MIN_HEIGHT)
+              .testTag(PasswordResetTestTags.SUBMIT)
       if (sentTo == null) {
         Button(submit, modifier, !state.isLoading, content = content)
         Text(

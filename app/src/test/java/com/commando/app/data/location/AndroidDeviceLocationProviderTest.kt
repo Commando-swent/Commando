@@ -5,6 +5,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Location
+import android.location.LocationListener
 import android.location.LocationManager
 import android.os.CancellationSignal
 import androidx.core.location.LocationManagerCompat
@@ -14,6 +15,7 @@ import io.mockk.*
 import java.util.concurrent.Executor
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -116,19 +118,86 @@ class AndroidDeviceLocationProviderTest {
   }
 
   @Test
-  fun nullFixIsUnavailable() = runTest {
-    val pending = async { provider.currentLocation() }
+  @Config(sdk = [28, 29, 34])
+  fun foregroundListenerEmitsFreshFixesAndUnregistersOnCancellation() = runTest {
+    val listener = slot<LocationListener>()
+    every {
+      manager.requestLocationUpdates(
+          LocationManager.NETWORK_PROVIDER,
+          1_000L,
+          0f,
+          capture(listener),
+          any(),
+      )
+    } just Runs
+    every { manager.removeUpdates(any<LocationListener>()) } just Runs
+    val fixes = mutableListOf<DeviceLocationResult>()
+    val subscription = launch { provider.locationUpdates().collect { fixes.add(it) } }
     runCurrent()
-    callback.captured.accept(null)
-    assertEquals(DeviceLocationResult.Unavailable, pending.await())
+    listener.captured.onProviderEnabled(LocationManager.NETWORK_PROVIDER)
+    listener.captured.onStatusChanged(LocationManager.NETWORK_PROVIDER, 0, null)
+    listener.captured.onLocationChanged(Location(LocationManager.NETWORK_PROVIDER))
+    listener.captured.onLocationChanged(
+        Location(LocationManager.NETWORK_PROVIDER).apply {
+          latitude = 46.52
+          longitude = 6.56
+          accuracy = 150f
+          elapsedRealtimeNanos = 123_000_000L
+        }
+    )
+    runCurrent()
+    assertEquals(
+        listOf(DeviceLocationResult.Available(DeviceLocation(46.52, 6.56, 150f, 123))),
+        fixes,
+    )
+    subscription.cancel()
+    runCurrent()
+    verify(exactly = 1) { manager.removeUpdates(listener.captured) }
   }
 
   @Test
-  fun fixWithoutAccuracyIsUnavailable() = runTest {
+  fun foregroundListenerReportsDisabledProviderAndUnregisters() = runTest {
+    val listener = slot<LocationListener>()
+    every {
+      manager.requestLocationUpdates(
+          LocationManager.NETWORK_PROVIDER,
+          1_000L,
+          0f,
+          capture(listener),
+          any(),
+      )
+    } just Runs
+    every { manager.removeUpdates(any<LocationListener>()) } just Runs
+
+    val result = async { provider.locationUpdates().toList() }
+    runCurrent()
+    listener.captured.onProviderDisabled(LocationManager.NETWORK_PROVIDER)
+
+    assertEquals(listOf(DeviceLocationResult.ServicesDisabled), result.await())
+    verify(exactly = 1) { manager.removeUpdates(listener.captured) }
+  }
+
+  @Test
+  fun deniedForegroundSubscriptionNeverRegistersAListener() = runTest {
+    every { context.checkPermission(any(), any(), any()) } returns PackageManager.PERMISSION_DENIED
+    assertEquals(listOf(DeviceLocationResult.PermissionDenied), provider.locationUpdates().toList())
+    verify(exactly = 0) { context.getSystemService(LocationManager::class.java) }
+  }
+
+  @Test
+  fun nullFixIsReportedAsMissing() = runTest {
+    val pending = async { provider.currentLocation() }
+    runCurrent()
+    callback.captured.accept(null)
+    assertEquals(DeviceLocationResult.NoFix, pending.await())
+  }
+
+  @Test
+  fun fixWithoutAccuracyIsReportedAsMissing() = runTest {
     val pending = async { provider.currentLocation() }
     runCurrent()
     callback.captured.accept(Location(LocationManager.NETWORK_PROVIDER))
-    assertEquals(DeviceLocationResult.Unavailable, pending.await())
+    assertEquals(DeviceLocationResult.NoFix, pending.await())
   }
 
   @Test

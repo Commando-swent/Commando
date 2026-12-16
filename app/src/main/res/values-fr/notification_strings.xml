@@ -6,6 +6,8 @@
     <string name="notification_partial_refund">Remboursement partiel confirmé</string>
     <string name="notification_partial_refund_body">Votre remboursement partiel est confirmé. Ouvrez la commande pour consulter le montant.</string>
     <string name="notifications_title">Notifications</string>
+    <string name="notifications_today">Aujourd’hui</string>
+    <string name="notifications_earlier">Plus tôt</string>
     <string name="notifications_history">Historique des événements. Ouvrez les détails de la commande pour voir son état actuel.</string>
     <string name="notifications_preferences">Préférences de notifications</string>
     <string name="notifications_empty">Aucune notification pour le moment. Les mises à jour de vos commandes apparaîtront ici.</string>

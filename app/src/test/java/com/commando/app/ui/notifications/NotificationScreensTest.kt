@@ -1,13 +1,14 @@
 package com.commando.app.ui.notifications
 
-// AI assistance: OpenAI Codex; cancellation row test (#401) and replacement row test (#656):
-// Claude Code.
+// AI assistance: OpenAI Codex; cancellation row test (#401), replacement row test (#656) and
+// grouped feed tests: Claude Code.
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
@@ -19,6 +20,9 @@ import com.commando.app.model.*
 import com.commando.app.ui.navigation.*
 import com.commando.app.ui.theme.CommandoTheme
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -292,6 +296,39 @@ class NotificationScreensTest {
   }
 
   private fun message(resource: Int) = compose.onNodeWithText(compose.activity.getString(resource))
+
+  private fun readState(resource: Int) =
+      SemanticsMatcher.expectValue(
+          SemanticsProperties.StateDescription,
+          compose.activity.getString(resource),
+      )
+
+  @Test
+  fun todayAndEarlierGroupsExposeEachRowReadState() {
+    val recent =
+        notice.copy(event = notice.event.copy(orderId = "recent", occurredAt = Instant.now()))
+    val old = notice.copy(event = notice.event.copy(orderId = "old"), isRead = true)
+    compose.setContent { Inbox(NotificationPageState.Content(listOf(old, recent))) }
+    message(R.string.notifications_today).assertIsDisplayed()
+    node(NotificationTestTags.ORDER + recent.event.id)
+        .assert(readState(R.string.notifications_unread))
+    node(NotificationTestTags.READ + recent.event.id).assertIsDisplayed()
+    message(R.string.notifications_earlier).performScrollTo().assertIsDisplayed()
+    node(NotificationTestTags.ORDER + old.event.id)
+        .performScrollTo()
+        .assert(readState(R.string.notifications_read))
+    node(NotificationTestTags.READ + old.event.id).assertDoesNotExist()
+  }
+
+  @Test
+  fun eventsAreGroupedByTheirLocalDay() {
+    val zurich = ZoneId.of("Europe/Zurich")
+    // 23:30 UTC is already the next day in Zurich.
+    val lateEvening = notice.event.copy(occurredAt = Instant.parse("2026-12-16T23:30:00Z"))
+    assertTrue(lateEvening.isOn(LocalDate.of(2026, 12, 17), zurich))
+    assertFalse(lateEvening.isOn(LocalDate.of(2026, 12, 16), zurich))
+    assertTrue(lateEvening.isOn(LocalDate.of(2026, 12, 16), ZoneOffset.UTC))
+  }
 
   @Test
   fun scrolledSimultaneousErrorsKeepSaveRetryReachableAtLargeFont() {

@@ -18,4 +18,10 @@
     <string name="payouts_ready_body">Stripe a vérifié vos informations de versement en mode test.</string>
     <string name="payouts_unavailable">Impossible d’accéder à la configuration. Vérifiez votre connexion et réessayez.</string>
     <string name="payouts_retry">Réessayer</string>
+    <string name="payouts_step_details">Vos informations</string>
+    <string name="payouts_step_review">Vérification Stripe</string>
+    <string name="payouts_step_active">Versements actifs</string>
+    <string name="payouts_step_done">Terminé</string>
+    <string name="payouts_step_current">Étape en cours</string>
+    <string name="payouts_step_todo">Pas commencé</string>
 </resources>

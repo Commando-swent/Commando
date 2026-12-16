@@ -1,22 +1,32 @@
 package com.commando.app.ui.profile
 
-// AI assistance: OpenAI Codex (#484).
+// AI assistance: OpenAI Codex (#484); step tracker and hero restyle: Claude Code.
 import androidx.annotation.StringRes
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.commando.app.R
 import com.commando.app.data.repository.payments.PayoutSetupStatus
@@ -34,6 +44,8 @@ internal fun PayoutOnboardingScreen(
     val content = state.status?.let(PayoutStatusContent::forStatus)
     if (content != null) {
       PayoutStatusCard(content)
+      PayoutSteps(content.currentStep)
+      SandboxNote()
     }
     if (state.unavailable) {
       Text(
@@ -64,15 +76,34 @@ internal fun PayoutOnboardingScreen(
   }
 }
 
+private val PAYOUT_STEPS =
+    listOf(
+        R.string.payouts_step_details,
+        R.string.payouts_step_review,
+        R.string.payouts_step_active,
+    )
+private const val HERO_ALPHA = 0.16f
+
 @Composable
 private fun PayoutStatusCard(content: PayoutStatusContent, modifier: Modifier = Modifier) {
   Surface(
-      modifier.fillMaxWidth().padding(top = 20.dp).heightIn(min = 200.dp),
+      modifier.fillMaxWidth().padding(top = 20.dp),
       shape = RoundedCornerShape(20.dp),
       color = MaterialTheme.colorScheme.surfaceContainer,
-      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
   ) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      Box(
+          Modifier.size(52.dp)
+              .background(MaterialTheme.colorScheme.primary.copy(alpha = HERO_ALPHA), CircleShape),
+          contentAlignment = Alignment.Center,
+      ) {
+        Icon(
+            painterResource(R.drawable.ic_notification_money),
+            contentDescription = null,
+            Modifier.size(26.dp),
+            tint = MaterialTheme.colorScheme.primary,
+        )
+      }
       Surface(
           shape = RoundedCornerShape(50),
           color = MaterialTheme.colorScheme.primaryContainer,
@@ -94,11 +125,100 @@ private fun PayoutStatusCard(content: PayoutStatusContent, modifier: Modifier = 
   }
 }
 
+/** Steps before [current] are done; [current] past the last step means every step is done. */
+@Composable
+private fun PayoutSteps(current: Int) {
+  Surface(
+      Modifier.fillMaxWidth().padding(top = 12.dp),
+      shape = RoundedCornerShape(20.dp),
+      color = MaterialTheme.colorScheme.surfaceContainer,
+  ) {
+    Column(Modifier.padding(16.dp)) {
+      PAYOUT_STEPS.forEachIndexed { index, label ->
+        if (index > 0) {
+          val reached = index <= current
+          Box(
+              Modifier.padding(start = 9.dp, top = 2.dp, bottom = 2.dp)
+                  .size(width = 2.dp, height = 14.dp)
+                  .background(
+                      if (reached) MaterialTheme.colorScheme.primary
+                      else MaterialTheme.colorScheme.outlineVariant
+                  )
+          )
+        }
+        PayoutStep(label, done = index < current, active = index == current)
+      }
+    }
+  }
+}
+
+@Composable
+private fun PayoutStep(@StringRes label: Int, done: Boolean, active: Boolean) {
+  val colors = MaterialTheme.colorScheme
+  val state =
+      stringResource(
+          when {
+            done -> R.string.payouts_step_done
+            active -> R.string.payouts_step_current
+            else -> R.string.payouts_step_todo
+          }
+      )
+  Row(
+      Modifier.semantics(mergeDescendants = true) { stateDescription = state },
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+      verticalAlignment = Alignment.CenterVertically,
+  ) {
+    val dot = Modifier.size(20.dp)
+    if (done) {
+      Box(dot.background(colors.primary, CircleShape), contentAlignment = Alignment.Center) {
+        Icon(
+            painterResource(R.drawable.ic_payout_step_done),
+            contentDescription = null,
+            Modifier.size(12.dp),
+            tint = colors.onPrimary,
+        )
+      }
+    } else {
+      Box(dot.border(2.dp, if (active) colors.primary else colors.outline, CircleShape))
+    }
+    Text(
+        stringResource(label),
+        color = if (done || active) colors.onSurface else colors.onSurfaceVariant,
+        style = MaterialTheme.typography.bodyMedium,
+    )
+  }
+}
+
+@Composable
+private fun SandboxNote() {
+  Row(
+      Modifier.fillMaxWidth()
+          .padding(top = 12.dp)
+          .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(12.dp))
+          .padding(horizontal = 12.dp, vertical = 10.dp),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Icon(
+        painterResource(R.drawable.ic_trip_alert_circle),
+        contentDescription = null,
+        Modifier.size(16.dp),
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Text(
+        stringResource(R.string.payment_sandbox_note),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodySmall,
+    )
+  }
+}
+
 private data class PayoutStatusContent(
     @param:StringRes val label: Int,
     @param:StringRes val title: Int,
     @param:StringRes val description: Int,
     @param:StringRes val action: Int?,
+    val currentStep: Int,
 ) {
   companion object {
     fun forStatus(status: PayoutSetupStatus): PayoutStatusContent =
@@ -109,6 +229,7 @@ private data class PayoutStatusContent(
                   R.string.payouts_activate,
                   R.string.payouts_required_body,
                   R.string.payouts_continue,
+                  0,
               )
           PayoutSetupStatus.Incomplete ->
               PayoutStatusContent(
@@ -116,6 +237,7 @@ private data class PayoutStatusContent(
                   R.string.payouts_finish,
                   R.string.payouts_incomplete_body,
                   R.string.payouts_resume,
+                  0,
               )
           PayoutSetupStatus.VerificationPending ->
               PayoutStatusContent(
@@ -123,6 +245,7 @@ private data class PayoutStatusContent(
                   R.string.payouts_verification,
                   R.string.payouts_pending_body,
                   R.string.payouts_check_status,
+                  1,
               )
           PayoutSetupStatus.Ready ->
               PayoutStatusContent(
@@ -130,6 +253,7 @@ private data class PayoutStatusContent(
                   R.string.payouts_active,
                   R.string.payouts_ready_body,
                   null,
+                  PAYOUT_STEPS.size,
               )
         }
   }

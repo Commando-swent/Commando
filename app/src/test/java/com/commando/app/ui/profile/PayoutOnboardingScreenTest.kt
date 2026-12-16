@@ -1,8 +1,11 @@
 package com.commando.app.ui.profile
 
-// AI assistance: OpenAI Codex (#484).
+// AI assistance: OpenAI Codex (#484); step tracker assertions: Claude Code.
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -33,6 +36,10 @@ class PayoutOnboardingScreenTest {
     show(PayoutOnboardingState(status = PayoutSetupStatus.Required), onContinue = { continued++ })
 
     text(R.string.payouts_activate).assertIsDisplayed()
+    step(R.string.payouts_step_details, R.string.payouts_step_current)
+    step(R.string.payouts_step_review, R.string.payouts_step_todo)
+    step(R.string.payouts_step_active, R.string.payouts_step_todo)
+    text(R.string.payment_sandbox_note).performScrollTo().assertIsDisplayed()
     text(R.string.payouts_continue).performScrollTo().performClick()
 
     compose.runOnIdle { assertEquals(1, continued) }
@@ -58,6 +65,9 @@ class PayoutOnboardingScreenTest {
     )
 
     text(R.string.payouts_verification).assertIsDisplayed()
+    step(R.string.payouts_step_details, R.string.payouts_step_done)
+    step(R.string.payouts_step_review, R.string.payouts_step_current)
+    step(R.string.payouts_step_active, R.string.payouts_step_todo)
     text(R.string.payouts_check_status).performScrollTo().performClick()
 
     compose.runOnIdle { assertEquals(1, refreshed) }
@@ -69,6 +79,12 @@ class PayoutOnboardingScreenTest {
     show(PayoutOnboardingState(status = PayoutSetupStatus.Ready), onBack = { backed++ })
 
     text(R.string.payouts_active).assertIsDisplayed()
+    listOf(
+            R.string.payouts_step_details,
+            R.string.payouts_step_review,
+            R.string.payouts_step_active,
+        )
+        .forEach { step(it, R.string.payouts_step_done) }
     compose
         .onAllNodesWithContentDescription(compose.activity.getString(R.string.nav_back))
         .assertCountEquals(1)
@@ -107,6 +123,16 @@ class PayoutOnboardingScreenTest {
   }
 
   private fun text(@StringRes id: Int) = compose.onNodeWithText(compose.activity.getString(id))
+
+  private fun step(@StringRes label: Int, @StringRes state: Int) {
+    text(label)
+        .assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.StateDescription,
+                compose.activity.getString(state),
+            )
+        )
+  }
 
   private fun show(
       state: PayoutOnboardingState,

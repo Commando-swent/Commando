@@ -47,6 +47,7 @@ class PositionSharingCardTest {
     compose.onNodeWithTag(PositionSharingTestTags.DISCOVERY_TOGGLE).assertIsOff().performClick()
     compose.runOnIdle {
       assertEquals(true, requested)
+      sharing = PositionSharingState.WaitingForLocation
       discovery = DiscoverySharingState.DISCOVERABLE
     }
     compose.onNodeWithTag(PositionSharingTestTags.DISCOVERY_TOGGLE).assertIsOn().performClick()

@@ -33,6 +33,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -247,16 +248,19 @@ fun TripMapScreen(
           ) {
             Text(stringResource(R.string.trip_map_zoom_in))
           }
+          val viewMode =
+              stringResource(if (showRelief) R.string.trip_map_3d else R.string.trip_map_2d)
           TextButton(
+              modifier = Modifier.semantics { stateDescription = viewMode },
               onClick = {
                 showRelief = !showRelief
                 if (!showRelief) {
                   heading = 0f
                   tilt = DEFAULT_CAMPUS_TILT
                 }
-              }
+              },
           ) {
-            Text(stringResource(if (showRelief) R.string.trip_map_3d else R.string.trip_map_2d))
+            Text(viewMode)
           }
         }
       }

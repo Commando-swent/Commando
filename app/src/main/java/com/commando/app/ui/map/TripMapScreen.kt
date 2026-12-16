@@ -2,8 +2,8 @@ package com.commando.app.ui.map
 
 // AI assistance: OpenAI Codex. Layout: Figma 424:2112, 424:2408 and 424:3648–424:3917.
 // Claude Code (search feedback states).
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -19,10 +19,8 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.layout
@@ -85,7 +83,7 @@ fun TripMapScreen(
     tracking: OrderTrackingState? = null,
     liveState: LiveMapState? = null,
     onOrderDetails: (String) -> Unit = {},
-    mapSurface: @Composable (Modifier) -> Unit = { CampusMapBackground(it) },
+    mapSurface: (@Composable (Modifier) -> Unit)? = null,
 ) {
   val liveContent = liveState as? LiveMapState.Content
   var selectedOwner by rememberSaveable(liveContent?.mode) { mutableStateOf<String?>(null) }
@@ -102,30 +100,42 @@ fun TripMapScreen(
   val fix =
       ((locationState as? MapLocationUiState.Resolved)?.result as? DeviceLocationResult.Available)
           ?.location
-  var camera by rememberSaveable(stateSaver = MapCamera.Saver) { mutableStateOf(MapCamera()) }
-  CenterTrackingPosition(trackedFix) { camera = MapCamera.centeredAt(it, LOCATION_CAMERA_ZOOM) }
-  var lastCenteredFixTimestamp by rememberSaveable { mutableStateOf<Long?>(null) }
-  LaunchedEffect(fix) {
-    if (fix == null) lastCenteredFixTimestamp = null
-    else if (lastCenteredFixTimestamp != fix.elapsedRealtimeMillis) {
-      fix.campusPosition()?.let { camera = MapCamera.centeredAt(it, LOCATION_CAMERA_ZOOM) }
-      lastCenteredFixTimestamp = fix.elapsedRealtimeMillis
-    }
-  }
-  val nearby =
-      remember(content?.trips, fix) {
-        fix?.let { nearbyTrips(content?.trips.orEmpty(), it) }.orEmpty()
-      }
-  val feedback = mapLocationFeedback(locationState)
-  LaunchedEffect(feedback) { if (feedback != null) snackbar.showSnackbar(feedback) }
-  val uri = LocalUriHandler.current
-  val density = LocalDensity.current
-  var viewportBounds by remember { mutableStateOf(Rect.Zero) }
-  var controlsBounds by remember { mutableStateOf(Rect.Zero) }
-  var selectorBounds by
-      remember(groups, viewportBounds, controlsBounds, camera) { mutableStateOf(Rect.Zero) }
-  val markerBounds = remember(groups, camera) { mutableStateMapOf<String, Rect>() }
   BoxWithConstraints(modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+    var camera by
+        rememberSaveable(stateSaver = MapCamera.Saver) {
+          mutableStateOf(
+              if (mapSurface != null) MapCamera()
+              else MapCamera.centeredAt(MapPosition(.5, .5), INITIAL_CAMPUS_ZOOM)
+          )
+        }
+    val viewport =
+        planViewport(
+            camera,
+            maxWidth.value.toDouble() / maxHeight.value,
+            showCampusMap = mapSurface == null,
+        )
+    CenterTrackingPosition(trackedFix) { camera = viewport.centeredAt(it, LOCATION_CAMERA_ZOOM) }
+    var lastCenteredFixTimestamp by rememberSaveable { mutableStateOf<Long?>(null) }
+    LaunchedEffect(fix) {
+      if (fix == null) lastCenteredFixTimestamp = null
+      else if (lastCenteredFixTimestamp != fix.elapsedRealtimeMillis) {
+        fix.campusPosition()?.let { camera = viewport.centeredAt(it, LOCATION_CAMERA_ZOOM) }
+        lastCenteredFixTimestamp = fix.elapsedRealtimeMillis
+      }
+    }
+    val nearby =
+        remember(content?.trips, fix) {
+          fix?.let { nearbyTrips(content?.trips.orEmpty(), it) }.orEmpty()
+        }
+    val feedback = mapLocationFeedback(locationState)
+    LaunchedEffect(feedback) { if (feedback != null) snackbar.showSnackbar(feedback) }
+    val uri = LocalUriHandler.current
+    val density = LocalDensity.current
+    var viewportBounds by remember { mutableStateOf(Rect.Zero) }
+    var controlsBounds by remember { mutableStateOf(Rect.Zero) }
+    var selectorBounds by
+        remember(groups, viewportBounds, controlsBounds, camera) { mutableStateOf(Rect.Zero) }
+    val markerBounds = remember(groups, camera) { mutableStateMapOf<String, Rect>() }
     val showLocateWithCard = maxHeight >= 400.dp
     val controlsHeight = with(density) { controlsBounds.height.toDp() }
     val cardLimit = (maxHeight - controlsHeight - 32.dp).coerceAtLeast(0.dp)
@@ -137,7 +147,7 @@ fun TripMapScreen(
             if (tracking != null) {
               trackedFix
                   ?.let { CAMPUS_MAP_PROJECTION.project(Location("", it.latitude, it.longitude)) }
-                  ?.let { camera = MapCamera.centeredAt(it, LOCATION_CAMERA_ZOOM) }
+                  ?.let { camera = viewport.centeredAt(it, LOCATION_CAMERA_ZOOM) }
             } else if (onLocate != null) onLocate()
             else scope.launch { snackbar.showSnackbar(locationMessage) }
           },
@@ -151,8 +161,8 @@ fun TripMapScreen(
         onSelectTrip,
         mapSurface,
         fix,
-        camera,
-        { dx, dy, zoom -> camera = camera.moved(dx, dy, zoom) },
+        viewport,
+        { from, to, zoom -> camera = viewport.copy(camera = camera).gesture(from, to, zoom) },
         onViewportBounds = { viewportBounds = it },
         trackedPosition = trackedFix,
         liveCommandos = liveContent?.commandos.orEmpty(),
@@ -193,6 +203,16 @@ fun TripMapScreen(
           titleRes = liveState?.let { liveMapTitle(liveContent?.mode) },
           showRefresh = trackingPresentation?.canRetry != true,
       )
+      if (mapSurface == null) {
+        PlanZoomControls(
+            camera.zoom,
+            onZoom = { factor ->
+              val center = MapPosition(.5, .5)
+              camera = viewport.gesture(center, center, factor)
+            },
+            modifier = Modifier.align(Alignment.End),
+        )
+      }
       fix?.let {
         Text(
             stringResource(R.string.map_location_position, it.accuracyMeters.roundToInt()),
@@ -227,47 +247,18 @@ fun TripMapScreen(
         )
       }
       is TripMapUiState.Content -> {
-        val offMap = groups.filter { group ->
-          CAMPUS_MAP_PROJECTION.project(group.first().handoffLocation)?.let {
-            camera.project(it).inViewport
-          } != true ||
-              markerBounds[group.first().id]?.let { bounds ->
-                bounds.overlaps(controlsBounds) ||
-                    bounds.overlaps(selectorBounds) ||
-                    bounds.left < viewportBounds.left ||
-                    bounds.top < viewportBounds.top ||
-                    bounds.right > viewportBounds.right ||
-                    bounds.bottom > viewportBounds.bottom
-              } == true
-        }
-        if (offMap.isNotEmpty() && state.selectedTrip == null) {
-          Surface(
-              Modifier.align(Alignment.BottomCenter)
-                  .padding(16.dp, 60.dp)
-                  .heightIn(max = cardLimit)
-                  .onGloballyPositioned { selectorBounds = it.boundsInRoot() },
-              shape = RoundedCornerShape(24.dp),
-              color = MaterialTheme.colorScheme.surfaceContainer,
-          ) {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-              offMap.forEach { group ->
-                val trip = group.first()
-                TextButton(
-                    { onSelectTrip(trip.id) },
-                    Modifier.testTag(TripMapTestTags.OFF_MAP_PREFIX + trip.id),
-                ) {
-                  Text(
-                      stringResource(
-                          R.string.trip_map_off_map,
-                          trip.store.name,
-                          localizedPlaceName(trip.handoffLocation),
-                      )
-                  )
-                }
-              }
-            }
-          }
-        }
+        OffMapTripSelector(
+            groups,
+            state.selectedTrip != null,
+            viewport,
+            markerBounds,
+            viewportBounds,
+            controlsBounds,
+            selectorBounds,
+            onSelectTrip,
+            { selectorBounds = it },
+            Modifier.align(Alignment.BottomCenter).padding(16.dp, 60.dp).heightIn(max = cardLimit),
+        )
         val trip = state.selectedTrip
         if (trip != null) {
           Column(
@@ -321,7 +312,7 @@ fun TripMapScreen(
             onRecenter = {
               trackedFix
                   ?.let { CAMPUS_MAP_PROJECTION.project(Location("", it.latitude, it.longitude)) }
-                  ?.let { camera = MapCamera.centeredAt(it, LOCATION_CAMERA_ZOOM) }
+                  ?.let { camera = viewport.centeredAt(it, LOCATION_CAMERA_ZOOM) }
             },
             onRetry = onRefresh,
             modifier =
@@ -360,6 +351,85 @@ fun TripMapScreen(
     )
   }
 }
+
+private fun planViewport(
+    camera: MapCamera,
+    aspect: Double,
+    showCampusMap: Boolean,
+): CampusMapViewport =
+    if (showCampusMap && aspect.isFinite() && aspect > 0) CampusMapViewport(camera, aspect)
+    else CampusMapViewport(camera)
+
+@Composable
+private fun PlanZoomControls(
+    zoom: Float,
+    onZoom: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+  Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    TextButton(onClick = { onZoom(1 / 1.5f) }, enabled = zoom > MIN_CAMERA_ZOOM) {
+      Text(stringResource(R.string.trip_map_zoom_out))
+    }
+    TextButton(onClick = { onZoom(1.5f) }, enabled = zoom < MAX_CAMERA_ZOOM) {
+      Text(stringResource(R.string.trip_map_zoom_in))
+    }
+  }
+}
+
+@Composable
+private fun OffMapTripSelector(
+    groups: List<List<Trip>>,
+    tripSelected: Boolean,
+    viewport: CampusMapViewport,
+    markerBounds: Map<String, Rect>,
+    viewportBounds: Rect,
+    controlsBounds: Rect,
+    selectorBounds: Rect,
+    onSelectTrip: (String) -> Unit,
+    onBounds: (Rect) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+  if (tripSelected) return
+  val offMap =
+      groups
+          .map { it.first() }
+          .filter { trip ->
+            val point = CAMPUS_MAP_PROJECTION.project(trip.handoffLocation)
+            val bounds = markerBounds[trip.id]
+            point == null ||
+                !viewport.project(point).inViewport ||
+                bounds != null &&
+                    (bounds.overlaps(controlsBounds) ||
+                        bounds.overlaps(selectorBounds) ||
+                        !viewportBounds.containsMarker(bounds))
+          }
+  if (offMap.isEmpty()) return
+  Surface(
+      modifier.onGloballyPositioned { onBounds(it.boundsInRoot()) },
+      shape = RoundedCornerShape(24.dp),
+      color = MaterialTheme.colorScheme.surfaceContainer,
+  ) {
+    Column(Modifier.verticalScroll(rememberScrollState())) {
+      offMap.forEach { trip ->
+        TextButton(
+            { onSelectTrip(trip.id) },
+            Modifier.testTag(TripMapTestTags.OFF_MAP_PREFIX + trip.id),
+        ) {
+          Text(
+              stringResource(
+                  R.string.trip_map_off_map,
+                  trip.store.name,
+                  localizedPlaceName(trip.handoffLocation),
+              )
+          )
+        }
+      }
+    }
+  }
+}
+
+private fun Rect.containsMarker(bounds: Rect): Boolean =
+    bounds.left >= left && bounds.top >= top && bounds.right <= right && bounds.bottom <= bottom
 
 private fun mapFeedbackOffset(height: Dp, state: TripMapUiState): Dp =
     when {
@@ -429,18 +499,10 @@ private fun mapSubtitle(
       }
     }
 
-/** Geographical drawing and pins fill exactly the same viewport without independent cropping. */
+/** Draws the campus plan for preview callers. */
 @Composable
 internal fun CampusMapBackground(modifier: Modifier = Modifier) {
-  Surface(modifier, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-    Image(
-        painterResource(R.drawable.campus_map),
-        stringResource(R.string.trip_map_north_up),
-        Modifier.fillMaxSize(),
-        contentScale = ContentScale.FillBounds,
-        colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.outlineVariant),
-    )
-  }
+  CampusVectorMap(CampusMapViewport(MapCamera()), modifier)
 }
 
 @Composable
@@ -508,10 +570,10 @@ private fun MapTripCanvas(
     selectedTripId: String?,
     selectedPoint: Location?,
     onSelectTrip: (String) -> Unit,
-    mapSurface: @Composable (Modifier) -> Unit,
+    mapSurface: (@Composable (Modifier) -> Unit)?,
     devicePosition: DeviceLocation?,
-    camera: MapCamera,
-    onCameraChange: (Double, Double, Float) -> Unit,
+    viewport: CampusMapViewport,
+    onCameraChange: (MapPosition, MapPosition, Float) -> Unit,
     onViewportBounds: (Rect) -> Unit,
     modifier: Modifier = Modifier,
     trackedPosition: CommandoPosition? = null,
@@ -519,34 +581,48 @@ private fun MapTripCanvas(
     onSelectCommando: (String) -> Unit = {},
     onMarkerBounds: (String, Rect) -> Unit,
 ) {
+  val camera = viewport.camera
+  val updateCamera by rememberUpdatedState(onCameraChange)
   BoxWithConstraints(
       modifier
           .fillMaxSize()
           .clipToBounds()
           .testTag(TripMapTestTags.SURFACE)
-          .pointerInput(devicePosition) {
-            detectTransformGestures { _, pan, zoom, _ ->
-              onCameraChange(
-                  pan.x.toDouble() / size.width,
-                  pan.y.toDouble() / size.height,
+          .pointerInput(Unit) {
+            detectTapGestures(
+                onDoubleTap = { point ->
+                  val anchor =
+                      MapPosition(point.x.toDouble() / size.width, point.y.toDouble() / size.height)
+                  updateCamera(anchor, anchor, 1.5f)
+                }
+            )
+          }
+          .pointerInput(Unit) {
+            detectTransformGestures { from, pan, zoom, _ ->
+              val end = from + pan
+              updateCamera(
+                  MapPosition(from.x.toDouble() / size.width, from.y.toDouble() / size.height),
+                  MapPosition(end.x.toDouble() / size.width, end.y.toDouble() / size.height),
                   zoom,
               )
             }
           }
           .onGloballyPositioned { onViewportBounds(it.boundsInRoot()) }
   ) {
-    mapSurface(
-        Modifier.matchParentSize().graphicsLayer {
-          scaleX = camera.zoom
-          scaleY = camera.zoom
-          translationX = ((.5 - camera.center.x) * camera.zoom * size.width).toFloat()
-          translationY = ((.5 - camera.center.y) * camera.zoom * size.height).toFloat()
-        }
-    )
-    LiveCommandoMarkers(liveCommandos, camera, onSelectCommando)
+    if (mapSurface == null) CampusVectorMap(viewport, Modifier.matchParentSize())
+    else
+        mapSurface(
+            Modifier.matchParentSize().graphicsLayer {
+              scaleX = camera.zoom
+              scaleY = camera.zoom
+              translationX = ((.5 - camera.center.x) * camera.zoom * size.width).toFloat()
+              translationY = ((.5 - camera.center.y) * camera.zoom * size.height).toFloat()
+            }
+        )
+    LiveCommandoMarkers(liveCommandos, viewport, onSelectCommando)
     trackedPosition?.let { fix ->
       CAMPUS_MAP_PROJECTION.project(Location("", fix.latitude, fix.longitude))?.let { point ->
-        val projected = camera.project(point)
+        val projected = viewport.project(point)
         if (projected.inViewport) {
           Icon(
               painterResource(R.drawable.ic_live_commando),
@@ -563,7 +639,7 @@ private fun MapTripCanvas(
       }
     }
     devicePosition?.campusPosition()?.let { point ->
-      val projected = camera.project(point)
+      val projected = viewport.project(point)
       if (!projected.inViewport) return@let
       val description =
           stringResource(R.string.map_location_position, devicePosition.accuracyMeters.roundToInt())
@@ -586,7 +662,7 @@ private fun MapTripCanvas(
     groups.forEach { group ->
       val trip = group.firstOrNull { it.id == selectedTripId } ?: group.first()
       CAMPUS_MAP_PROJECTION.project(trip.handoffLocation)?.let { original ->
-        val position = camera.project(original)
+        val position = viewport.project(original)
         if (!position.inViewport) return@let
         val summary = trip.mapSummary(position, selectedPoint, devicePosition)
         val selected = trip.id == selectedTripId

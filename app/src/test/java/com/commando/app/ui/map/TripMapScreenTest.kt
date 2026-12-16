@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.*
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -59,6 +60,7 @@ class TripMapScreenTest {
 
   private fun show(
       realBackground: Boolean = false,
+      useVectorMap: Boolean = false,
       fontScale: Float = 1f,
       restoration: StateRestorationTester? = null,
   ) {
@@ -77,12 +79,45 @@ class TripMapScreenTest {
               locationState = locationState,
               onLocate = locate,
               onClearPoint = { clears++ },
-              mapSurface = { if (realBackground) CampusMapBackground(it) else Box(it) },
+              mapSurface =
+                  if (useVectorMap) null
+                  else ({ if (realBackground) CampusMapBackground(it) else Box(it) }),
           )
         }
       }
     }
     if (restoration != null) restoration.setContent(screen) else compose.setContent(screen)
+  }
+
+  @Test
+  fun vectorMapRendersAndSupportsBothZoomControlsAndDoubleTap() {
+    show(useVectorMap = true)
+    val surface = compose.onNodeWithTag(TripMapTestTags.SURFACE)
+    val before = surface.captureToImage().toPixelMap()
+    assertTrue(
+        (0 until before.width step 8).map { before[it, before.height / 2] }.distinct().size > 1
+    )
+    compose
+        .onNodeWithContentDescription(
+            ApplicationProvider.getApplicationContext<Context>()
+                .getString(R.string.trip_map_north_up)
+        )
+        .assertExists()
+    val zoomOut = compose.onNodeWithText("Zoom out")
+    zoomOut.performClick().assertIsNotEnabled()
+    val zoomIn = compose.onNodeWithText("Zoom in")
+    zoomIn.performClick()
+    zoomOut.assertIsEnabled()
+    val after = surface.captureToImage().toPixelMap()
+    assertTrue(
+        (0 until before.width step 8).any {
+          before[it, before.height / 2] != after[it, after.height / 2]
+        }
+    )
+    surface.performTouchInput { doubleClick(Offset(center.x, center.y - 60)) }
+    zoomOut.performClick().assertIsEnabled()
+    repeat(6) { zoomIn.performClick() }
+    zoomIn.assertIsNotEnabled()
   }
 
   @Test
@@ -362,11 +397,11 @@ class TripMapScreenTest {
     val before =
         compose.onNodeWithTag(MapLocationTestTags.POSITION).fetchSemanticsNode().boundsInRoot.center
     surface.performTouchInput {
-      swipe(Offset(center.x, center.y + 90), Offset(center.x + 60, center.y + 90))
+      swipe(Offset(center.x, center.y + 90), Offset(center.x - 60, center.y + 90))
     }
     val after =
         compose.onNodeWithTag(MapLocationTestTags.POSITION).fetchSemanticsNode().boundsInRoot.center
-    assertTrue("Dot before=$before after=$after", after.x > before.x + 10)
+    assertTrue("Dot before=$before after=$after", after.x < before.x - 10)
     compose.runOnIdle {
       locationState =
           MapLocationUiState.Resolved(
@@ -449,7 +484,7 @@ class TripMapScreenTest {
     show()
     val marker = compose.onNodeWithTag(MapTestTags.MARKER_PREFIX + trip.id)
     compose.onNodeWithTag(TripMapTestTags.SURFACE).performTouchInput {
-      swipe(Offset(center.x, center.y + 90), Offset(center.x + 60, center.y + 90))
+      swipe(Offset(center.x, center.y + 90), Offset(center.x - 60, center.y + 90))
     }
     val before = marker.fetchSemanticsNode().boundsInRoot.center
     compose.runOnIdle { locationState = next }
@@ -471,10 +506,10 @@ class TripMapScreenTest {
     val dot = compose.onNodeWithTag(MapLocationTestTags.POSITION)
     val initial = dot.fetchSemanticsNode().boundsInRoot.center
     compose.onNodeWithTag(TripMapTestTags.SURFACE).performTouchInput {
-      swipe(Offset(center.x, center.y + 90), Offset(center.x + 60, center.y + 90))
+      swipe(Offset(center.x, center.y + 90), Offset(center.x - 60, center.y + 90))
     }
     val before = dot.fetchSemanticsNode().boundsInRoot.center
-    assertTrue(before.x > initial.x + 10)
+    assertTrue(before.x < initial.x - 10)
     restoration.emulateSavedInstanceStateRestore()
     val after = dot.fetchSemanticsNode().boundsInRoot.center
     assertEquals(before.x, after.x, 1f)

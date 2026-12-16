@@ -21,7 +21,7 @@ private val LIVE_MARKER_SIZE = 48.dp
 @Composable
 internal fun LiveCommandoMarkers(
     people: List<LiveCommando>,
-    camera: MapCamera,
+    viewport: CampusMapViewport,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -29,7 +29,7 @@ internal fun LiveCommandoMarkers(
     people.forEachIndexed { index, person ->
       person.position?.let { fix ->
         CAMPUS_MAP_PROJECTION.project(Location("", fix.latitude, fix.longitude))?.let {
-          val point = camera.project(it)
+          val point = viewport.project(it)
           if (point.inViewport) {
             FilledIconButton(
                 { onSelect(person.ownerId) },

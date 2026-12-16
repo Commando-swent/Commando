@@ -7,6 +7,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MapLocationPresentationTest {
+  private val center = MapPosition(.5, .5)
   private val fix = DeviceLocation(46.521, 6.566, 150f, 1000)
 
   @Test
@@ -36,17 +37,44 @@ class MapLocationPresentationTest {
 
   @Test
   fun cameraPanAndZoomAreBounded() {
-    assertEquals(MapCamera.centeredAt(MapPosition(.4, .6), 2f), MapCamera().moved(.1, -.1, 2f))
     assertEquals(
-        MapCamera.centeredAt(MapPosition(1.0 / 6, 5.0 / 6), 3f),
-        MapCamera().moved(4.0, -4.0, 20f),
+        MapCamera.centeredAt(MapPosition(.45, .55), 2f),
+        MapCamera().gesture(center, MapPosition(.6, .4), 2f),
     )
-    assertEquals(1f, MapCamera.centeredAt(MapPosition(.5, .5), 2f).moved(0.0, 0.0, .1f).zoom)
+    assertEquals(
+        MapCamera.centeredAt(MapPosition(1.0 / 12, 11.0 / 12), 6f),
+        MapCamera().gesture(center, MapPosition(4.5, -3.5), 20f),
+    )
+    assertEquals(
+        1f,
+        MapCamera.centeredAt(MapPosition(.5, .5), 2f).gesture(center, center, .1f).zoom,
+    )
+  }
+
+  @Test
+  fun planRetainsTheSameGeographicProportionsInPortraitAndLandscape() {
+    val expectedRatio = .963
+    for ((width, height) in listOf(412.0 to 917.0, 917.0 to 412.0)) {
+      val viewport = CampusMapViewport(MapCamera(), viewportAspect = width / height)
+      val a = viewport.project(MapPosition(.4, .4))
+      val b = viewport.project(MapPosition(.6, .6))
+      val pixelRatio = (b.x - a.x) * width / ((b.y - a.y) * height)
+      assertEquals(expectedRatio, pixelRatio, .001)
+    }
+  }
+
+  @Test
+  fun croppedPortraitMapCanPanToBothCampusEdgesAtMinimumZoom() {
+    val viewport = CampusMapViewport(MapCamera(), viewportAspect = .45)
+    val west = viewport.gesture(center, MapPosition(3.0, .5), 1f)
+    val east = viewport.gesture(center, MapPosition(-2.0, .5), 1f)
+    assertEquals(0.0, viewport.copy(camera = west).project(MapPosition(0.0, .5)).x, .001)
+    assertEquals(1.0, viewport.copy(camera = east).project(MapPosition(1.0, .5)).x, .001)
   }
 
   @Test
   fun fullMapCannotBePannedBeyondViewport() {
-    assertEquals(MapCamera(), MapCamera().moved(4.0, -4.0, 1f))
+    assertEquals(MapCamera(), MapCamera().gesture(center, MapPosition(4.5, -3.5), 1f))
   }
 
   @Test
@@ -59,7 +87,7 @@ class MapLocationPresentationTest {
 
   @Test
   fun zoomingOutReboundsAnOffCenterCamera() {
-    val camera = MapCamera.centeredAt(MapPosition(.25, .75), 2f).moved(0.0, 0.0, .5f)
+    val camera = MapCamera.centeredAt(MapPosition(.25, .75), 2f).gesture(center, center, .5f)
     assertEquals(MapCamera(), camera)
   }
 }

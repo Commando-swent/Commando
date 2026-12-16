@@ -260,5 +260,10 @@ class ReceiptViewModel(
 }
 
 /** Without receipt support, negotiation confirmation always refreshes the order. */
-internal fun ReceiptViewModel?.requiresNegotiationReload(order: Order, trip: Trip) =
-    this?.matchesPendingPhoto(order, trip) != true
+internal fun ReceiptViewModel?.refreshAfterNegotiation(
+    order: Order,
+    trip: Trip,
+    refresh: () -> Unit,
+) {
+  if (this?.matchesPendingPhoto(order, trip) != true) refresh()
+}

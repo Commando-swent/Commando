@@ -65,7 +65,7 @@ import com.commando.app.ui.orders.ReplacementProposalViewModel
 import com.commando.app.ui.orders.ReplacementSheet
 import com.commando.app.ui.orders.ShoppingChecklistScreen
 import com.commando.app.ui.orders.ShoppingChecklistViewModel
-import com.commando.app.ui.orders.requiresNegotiationReload
+import com.commando.app.ui.orders.refreshAfterNegotiation
 import com.commando.app.ui.orders.withNegotiation
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
@@ -220,7 +220,7 @@ internal fun NavGraphBuilder.ordersRoutes(
             online,
             orders.sessionChanges,
             onConfirmed = { snapshot ->
-              if (receipt.requiresNegotiationReload(snapshot.order, snapshot.trip)) model.retry()
+              receipt.refreshAfterNegotiation(snapshot.order, snapshot.trip, model::retry)
             },
         )
       }

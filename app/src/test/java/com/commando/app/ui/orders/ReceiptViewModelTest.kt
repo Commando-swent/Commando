@@ -280,16 +280,22 @@ class ReceiptViewModelTest {
   fun onlyIdenticalNegotiationDataSkipsReloadDuringCapture() = runTest {
     val vm = model()
     runCurrent()
-    assertTrue(null.requiresNegotiationReload(order, trip))
-    assertTrue(vm.requiresNegotiationReload(order, trip))
+    var reloads = 0
+    val reload: () -> Unit = { reloads++ }
+    null.refreshAfterNegotiation(order, trip, reload)
+    vm.refreshAfterNegotiation(order, trip, reload)
+    assertEquals(2, reloads)
     val token = requireNotNull(vm.beginPhotoSelection())
-    assertFalse(vm.requiresNegotiationReload(order, trip))
-    assertTrue(vm.requiresNegotiationReload(order.copy(status = OrderStatus.CANCELLED), trip))
-    assertTrue(vm.requiresNegotiationReload(order, trip.copy(ownerId = "another")))
+    vm.refreshAfterNegotiation(order, trip, reload)
+    assertEquals(2, reloads)
+    vm.refreshAfterNegotiation(order.copy(status = OrderStatus.CANCELLED), trip, reload)
+    vm.refreshAfterNegotiation(order, trip.copy(ownerId = "another"), reload)
+    assertEquals(4, reloads)
     vm.cancelPhotoSelection(token)
-    assertTrue(vm.requiresNegotiationReload(order, trip))
+    vm.refreshAfterNegotiation(order, trip, reload)
     details.value = OrderDetailsUiState.Loading
-    assertTrue(vm.requiresNegotiationReload(order, trip))
+    vm.refreshAfterNegotiation(order, trip, reload)
+    assertEquals(6, reloads)
   }
 
   @Test

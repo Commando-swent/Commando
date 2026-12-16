@@ -125,7 +125,15 @@ class TripMapScreenTest {
   fun campusReliefRendersAndRespondsToTwoFingerTiltAndRotation() {
     show(useVectorMap = true)
     val context = ApplicationProvider.getApplicationContext<Context>()
-    compose.onNodeWithText(context.getString(R.string.trip_map_2d)).performClick()
+    val planLabel = context.getString(R.string.trip_map_2d)
+    val reliefLabel = context.getString(R.string.trip_map_3d)
+    compose
+        .onNodeWithText(planLabel)
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, planLabel))
+        .performClick()
+    compose
+        .onNodeWithText(reliefLabel)
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, reliefLabel))
     compose.onNodeWithTag(TripMapTestTags.SURFACE).captureToImage()
     val surface = compose.onNodeWithTag(TripMapTestTags.SURFACE)
     surface.performTouchInput {

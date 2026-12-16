@@ -69,12 +69,13 @@ class ShoppingChecklistScreenshotsTest {
         )
     val items =
         listOf(
-            product("migros", "Whole milk", 180, 2, size = "1 L"),
-            product("migros", "Penne", 200, 3, 1),
-            product("migros", "Sourdough", 350, 1, 1, "400 g"),
-            product("coop", "Greek yogurt", 150, 2, size = "150 g"),
-            product("coop", "Apples", 450, 1, 1, "1 kg"),
-            product("coop", "Oat drink", 380, 0).copy(proposals = listOf(pending)),
+            product("migros", "Whole milk", price = 180, quantity = 2, size = "1 L"),
+            product("migros", "Penne", price = 200, quantity = 3, bought = 1),
+            product("migros", "Sourdough", price = 350, quantity = 1, bought = 1, size = "400 g"),
+            product("coop", "Greek yogurt", price = 150, quantity = 2, size = "150 g"),
+            product("coop", "Apples", price = 450, quantity = 1, bought = 1, size = "1 kg"),
+            product("coop", "Oat drink", price = 380, quantity = 0)
+                .copy(proposals = listOf(pending)),
         )
     capture("multi-store", ShoppingChecklistUiState.Content(items, 2460))
   }

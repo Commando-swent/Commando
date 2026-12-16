@@ -17,6 +17,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.commando.app.R
+import com.commando.app.model.CommandoPosition
 import com.commando.app.ui.navigation.AppMode
 import com.commando.app.ui.navigation.AppScaffold
 import com.commando.app.ui.navigation.CommandoScreens
@@ -37,8 +38,10 @@ fun HomeScreen(
     sharingControl: @Composable () -> Unit = {},
     requesterOrders: MyOrdersUiState? = null,
     onViewOrder: (String) -> Unit = {},
-    onViewAllOrders: () -> Unit = {},
     onRetryOrders: () -> Unit = {},
+    onTrackOrder: ((String) -> Unit)? = null,
+    orderPosition: CommandoPosition? = null,
+    onViewAllOrders: (() -> Unit)? = null,
 ) {
   if (mode == AppMode.Commando && tripState != HomeTripUiState.Empty) {
     HomeCurrentTrip(tripState, onRetry, onManageTrip, onPublishTrip, modifier, sharingControl)
@@ -46,16 +49,17 @@ fun HomeScreen(
   }
   val requester = mode == AppMode.Requester
   val orderContent = requesterOrders as? MyOrdersUiState.Content
-  val activeOrders = if (requester) orderContent?.activeOrders.orEmpty() else emptyList()
-  val currentOrder = activeOrders.firstOrNull()
-  if (currentOrder != null) {
+  val currentOrder = if (requester) orderContent?.activeOrders?.firstOrNull() else null
+  if (currentOrder != null && orderContent != null) {
     HomeRequesterOrders(
         order = currentOrder,
-        showAllOrders = activeOrders.size > 1,
-        confirmedAt = orderContent?.confirmedAt,
-        onViewOrder = onViewOrder,
+        activeOrderCount = orderContent.activeOrders.size,
         onViewAllOrders = onViewAllOrders,
+        confirmedAt = orderContent.confirmedAt,
+        onViewOrder = onViewOrder,
         onFindTrip = onFindTrip,
+        onTrackOrder = onTrackOrder,
+        orderPosition = orderPosition,
         modifier = modifier,
     )
     return

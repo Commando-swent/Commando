@@ -25,6 +25,7 @@
     <string name="position_sharing_live">Sharing while the app is in the foreground</string>
     <string name="position_sharing_stopping">Stopping and removing your position…</string>
     <string name="position_sharing_permission">Location permission is required. Enable sharing to retry.</string>
+    <string name="position_sharing_waiting_for_location">Looking for your location… Sharing starts when a position is available.</string>
     <string name="position_sharing_location">Position unavailable. Enable sharing to retry.</string>
     <string name="position_sharing_publish">Sharing failed. Enable sharing to retry.</string>
     <string name="position_sharing_stop">Your position could not be removed. Turn sharing off to retry.</string>
@@ -34,14 +35,17 @@
     <string name="order_tracking_error">Tracking unavailable. Try again.</string>
     <string name="order_tracking_unavailable">The commando is not sharing a fresh position.</string>
     <string name="order_tracking_off_map">The commando is outside the campus map.</string>
-    <string name="order_tracking_live">Live commando position</string>
+    <string name="order_tracking_marker">Commando position</string>
+    <string name="position_status_live">Live position</string>
+    <string name="position_status_last_known">Last known position</string>
     <string name="order_tracking_recenter">Center on commando</string>
     <string name="order_tracking_context">Tracking your selected order</string>
+    <string name="trip_map_zoom_in">Zoom in</string>
+    <string name="trip_map_zoom_out">Zoom out</string>
+    <string name="trip_map_view_mode">Map view mode</string>
+    <string name="trip_map_3d">3D</string>
+    <string name="trip_map_2d">2D</string>
     <string name="order_tracking_accuracy">Estimated accuracy: ±%1$d m</string>
-    <plurals name="order_tracking_age">
-        <item quantity="one">Position captured %1$d second ago</item>
-        <item quantity="other">Position captured %1$d seconds ago</item>
-    </plurals>
     <string name="order_tracking_retry">Retry tracking</string>
     <string name="offline_confirmed_time">Saved copy · Last confirmed %1$s</string>
     <string name="offline_no_copy">No saved copy is available offline.</string>
@@ -80,7 +84,7 @@
     <string name="problem_send">Report problem</string>
     <string name="problem_reference">Reference: %1$s</string>
     <string name="problem_open">Open report: payout blocked. No automatic refund. Confirm receipt or agree a refund to resolve it.</string>
-    <string name="problem_resolved">Resolved by confirmed receipt or refund.</string>
+    <string name="problem_resolved">Resolved by confirmed receipt, refund or cancellation.</string>
     <string name="problem_notification">A participant reported a problem. Open the order.</string>
     <string name="problem_error">Could not confirm the report. Refresh before retrying.</string>
     <string name="earnings_title">Earnings</string>

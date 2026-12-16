@@ -6,8 +6,10 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -91,18 +93,26 @@ fun TripSearchControls(
       )
 
   Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-      TextButton(
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      FilledTonalButton(
           onClick = { expanded = !expanded },
           modifier =
-              Modifier.weight(1f).testTag(TripSearchTestTags.TOGGLE).semantics {
-                stateDescription = toggleState
-              },
+              Modifier.weight(1f, fill = false)
+                  .heightIn(min = 48.dp)
+                  .testTag(TripSearchTestTags.TOGGLE)
+                  .semantics { stateDescription = toggleState },
+          colors =
+              ButtonDefaults.filledTonalButtonColors(
+                  containerColor = MaterialTheme.colorScheme.primaryContainer,
+                  contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+              ),
       ) {
         Text(
             if (active.isEmpty()) stringResource(R.string.trips_filters)
             else stringResource(R.string.trips_filters_active, active.joinToString(" · ")),
-            modifier = Modifier.fillMaxWidth(),
         )
       }
       if (criteria.isActive) {

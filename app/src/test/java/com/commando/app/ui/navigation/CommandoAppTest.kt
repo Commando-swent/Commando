@@ -23,6 +23,7 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -105,6 +106,7 @@ import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Source
 import com.google.firebase.functions.FirebaseFunctions
@@ -689,6 +691,7 @@ class CommandoAppTest {
     compose.runOnIdle { assertTrue(ratingIds.isEmpty()) }
     compose.onTripCard(secondTrip.id).performClick()
     assertTripDetails(secondTrip)
+    compose.runOnIdle { assertEquals(listOf(secondTrip.id), requestedIds) }
     compose.runOnIdle { assertEquals(listOf(secondTrip.ownerId), ratingIds) }
     compose.onNodeWithText(firstTrip.store.name).assertDoesNotExist()
     compose.onNodeWithText(firstTrip.handoffLocation.name).assertDoesNotExist()
@@ -703,14 +706,14 @@ class CommandoAppTest {
         .assertIsEnabled()
         .performClick()
     assertCatalogue()
+    compose.runOnIdle { assertEquals(List(2) { secondTrip.id }, requestedIds) }
     compose.runOnIdle { assertEquals(listOf(secondTrip.ownerId), ratingIds) }
     click(CatalogueTestTags.BACK)
     assertTripDetails(secondTrip)
     compose.runOnIdle { assertEquals(List(2) { secondTrip.ownerId }, ratingIds) }
     compose.onNodeWithText("Add items").assertDoesNotExist()
-    // Returning must preserve the Details ViewModel rather than loading another entry; the
-    // Catalogue loads the same trip once for its own header.
-    compose.runOnIdle { assertEquals(listOf(secondTrip.id, secondTrip.id), requestedIds) }
+    // The retained Details model refreshes on resume; Catalogue owns its separate header read.
+    compose.runOnIdle { assertEquals(List(3) { secondTrip.id }, requestedIds) }
     compose
         .onNodeWithText("Add items to this run")
         .performScrollTo()
@@ -720,8 +723,8 @@ class CommandoAppTest {
     pressBack()
     assertTripDetails(secondTrip)
     compose.onNodeWithText("Add items").assertDoesNotExist()
-    // Reopening the Catalogue creates a new entry, which loads the same trip once more.
-    compose.runOnIdle { assertEquals(List(3) { secondTrip.id }, requestedIds) }
+    // Reopening Catalogue reads its header once, then returning refreshes the same trip again.
+    compose.runOnIdle { assertEquals(List(5) { secondTrip.id }, requestedIds) }
     click(AppTestTags.BACK_BUTTON)
     assertAvailableTripsRestored()
 
@@ -735,8 +738,8 @@ class CommandoAppTest {
     pressBack()
     assertAvailableTripsRestored()
     compose.runOnIdle {
-      // The first three are the Details and the two Catalogue lookups of the opaque trip.
-      assertEquals(List(3) { secondTrip.id } + listOf(firstTrip.id, secondTrip.id), requestedIds)
+      // Five reads cover Details, both Catalogue headers and both resumed Details refreshes.
+      assertEquals(List(5) { secondTrip.id } + listOf(firstTrip.id, secondTrip.id), requestedIds)
       // The list reloads on every resume: one load on entry plus one per return from Details.
       assertEquals(List(5) { secondTrip.ownerId }, ratingIds)
       assertEquals(4, trips.upcomingLoads)
@@ -922,13 +925,13 @@ class CommandoAppTest {
       compose.onNodeWithText(secondTrip.store.name).assertDoesNotExist()
     }
     assertFiltered()
-    compose.onNodeWithTag(NavigationTestTags.OPEN_MAP).performScrollTo().performClick()
+    compose.onNodeWithTag(NavigationTestTags.OPEN_MAP).assertIsDisplayed().performClick()
     compose
         .onNodeWithTag(TripMapTestTags.CLEAR_FILTER)
         .assert(hasText("CE building", substring = true))
     compose.onNodeWithTag(LiveMapTags.SUMMARY).assertIsDisplayed()
     compose.onNodeWithTag(MapTestTags.MARKER_PREFIX + secondTrip.id).assertDoesNotExist()
-    click(NavigationTestTags.MAP_LIST)
+    pressBack()
     assertFiltered()
     compose.onTripCard(firstTrip.id).performClick()
     assertTripDetails(firstTrip)
@@ -1001,12 +1004,7 @@ class CommandoAppTest {
       compose.onTripCard(coop.id).assertDoesNotExist()
     }
     assertMigrosOnly()
-    // The expanded filter panel can scroll the list's first item (the map button) out of
-    // composition, so scroll the list itself back to it.
-    compose
-        .onNode(hasScrollToNodeAction())
-        .performScrollToNode(hasTestTag(NavigationTestTags.OPEN_MAP))
-    compose.onNodeWithTag(NavigationTestTags.OPEN_MAP).performClick()
+    compose.onNodeWithTag(NavigationTestTags.OPEN_MAP).assertIsDisplayed().performClick()
     compose.onNodeWithTag(LiveMapTags.SUMMARY).assertIsDisplayed()
     compose.onNodeWithTag(MapTestTags.MARKER_PREFIX + coop.id).assertDoesNotExist()
     pressBack()
@@ -1024,29 +1022,32 @@ class CommandoAppTest {
   }
 
   @Test
-  fun mapKeepsSharedChromeAndSwitchesToCommandoTrips() {
+  fun mapStaysOpenWhenSwitchingRolesAndTripsOpensTheNewRoleList() {
     show(FakeAuthRepository(alice), twoTrips(alice.uid))
     click(HomeTestTags.TRIP_ACTION)
-    compose.onNodeWithTag(NavigationTestTags.OPEN_MAP).performScrollTo().performClick()
+    compose.onNodeWithTag(NavigationTestTags.OPEN_MAP).assertIsDisplayed().performClick()
     compose.onNodeWithTag(AppTestTags.TOP_BAR).assertIsDisplayed()
     compose.onNodeWithTag(AppTestTags.BOTTOM_BAR).assertIsDisplayed()
     click(AppTestTags.COMMANDO_MODE)
+    compose.onNodeWithTag(TripMapTestTags.NEARBY_MODE).assertIsDisplayed()
+    compose.onNodeWithTag(AppTestTags.MAP_BUTTON).assertIsSelected()
+    click(AppTestTags.TRIPS_BUTTON)
     assertScreen(MyTripsTestTags.SCREEN)
     compose.onNodeWithTag(AppTestTags.COMMANDO_MODE).assertIsSelected()
-    pressBack()
+    click(AppTestTags.HOME_BUTTON)
     assertScreen(NavigationTestTags.HOME_SCREEN)
-    compose.onNodeWithTag(TripMapTestTags.HEADER).assertDoesNotExist()
+    compose.onNodeWithTag(TripMapTestTags.NEARBY_MODE).assertDoesNotExist()
   }
 
   @Test
-  fun privateMapKeepsTripDetailsInTheListAndRefreshesOnReturn() {
+  fun nearbyMapReturnsToTheTripListAndKeepsDetailsAccessible() {
     show(FakeAuthRepository(alice), twoTrips(alice.uid))
     click(HomeTestTags.TRIP_ACTION)
-    compose.onNodeWithTag(NavigationTestTags.OPEN_MAP).performScrollTo().performClick()
+    compose.onNodeWithTag(NavigationTestTags.OPEN_MAP).assertIsDisplayed().performClick()
     compose.onNodeWithTag(LiveMapTags.SUMMARY).assertIsDisplayed()
     compose.onNodeWithTag(LiveMapTags.TRIP + secondTrip.id).assertDoesNotExist()
-    compose.onNodeWithTag(TripMapTestTags.REFRESH).assertIsEnabled()
-    compose.onNodeWithTag(NavigationTestTags.MAP_LIST).assertIsDisplayed().performClick()
+    compose.onNodeWithTag(TripMapTestTags.NEARBY_MODE).assertIsSelected()
+    pressBack()
     for (trip in listOf(firstTrip, secondTrip)) {
       compose
           .onNode(hasScrollAction())
@@ -1209,7 +1210,7 @@ class CommandoAppTest {
     compose.onNodeWithTag(AppTestTags.HOME_BUTTON).assertIsSelected()
     compose.onNodeWithTag(AppTestTags.ORDERS_BUTTON).assertIsEnabled()
     compose.onNodeWithText("Orders").assertIsDisplayed()
-    compose.onNodeWithText("Map").assertDoesNotExist()
+    compose.onNodeWithTag(AppTestTags.MAP_BUTTON).assertIsDisplayed()
     assertScreen(NavigationTestTags.HOME_SCREEN)
     click(AppTestTags.COMMANDO_MODE)
     click(AppTestTags.PROFILE_BUTTON)
@@ -1420,6 +1421,7 @@ class CommandoAppTest {
     val cleared = TaskCompletionSource<Void>()
     val firestore =
         mockk<FirebaseFirestore> {
+          every { firestoreSettings } returns FirebaseFirestoreSettings.Builder().build()
           every { waitForPendingWrites() } returns Tasks.forResult(null)
           every { terminate() } returns Tasks.forResult(null)
           every { clearPersistence() } returns cleared.task
@@ -1505,6 +1507,7 @@ class CommandoAppTest {
   fun signingBackInWithTheSameAccountRecordsItAgain() = runTest {
     val firestore =
         mockk<FirebaseFirestore> {
+          every { firestoreSettings } returns FirebaseFirestoreSettings.Builder().build()
           every { waitForPendingWrites() } returns Tasks.forResult(null)
           every { terminate() } returns Tasks.forResult(null)
           every { clearPersistence() } returns Tasks.forResult(null)
@@ -1532,6 +1535,7 @@ class CommandoAppTest {
     val checked = TaskCompletionSource<Void>()
     val firestore =
         mockk<FirebaseFirestore> {
+          every { firestoreSettings } returns FirebaseFirestoreSettings.Builder().build()
           every { waitForPendingWrites() } returns checked.task
           every { terminate() } returns Tasks.forResult(null)
           every { clearPersistence() } returns Tasks.forResult(null)
@@ -1998,9 +2002,22 @@ class CommandoAppTest {
   }
 
   private fun scrollTo(tag: String) {
-    compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag(tag))
-    // The expanded panel is taller than this screen, so also bring the node itself into view.
-    compose.onNodeWithTag(tag).performScrollTo()
+    val target = compose.onNodeWithTag(tag)
+    val list = compose.onNode(hasScrollToNodeAction())
+    if (!target.isDisplayed()) {
+      list.performScrollToNode(hasTestTag(tag))
+      target.performScrollTo()
+    }
+    val map =
+        compose.onAllNodesWithTag(NavigationTestTags.OPEN_MAP).fetchSemanticsNodes().singleOrNull()
+    val bounds = target.fetchSemanticsNode().boundsInRoot
+    if (map != null && map.boundsInRoot.contains(bounds.center)) {
+      // A visible control can still be behind the floating action.
+      list.performSemanticsAction(SemanticsActions.ScrollBy) {
+        it(0f, bounds.bottom - map.boundsInRoot.top + 1f)
+      }
+      target.assertIsDisplayed()
+    }
   }
 
   private fun scrollAndClick(tag: String) {

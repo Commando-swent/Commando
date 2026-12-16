@@ -179,7 +179,7 @@ private fun OrderCard(row: MyOrderRow, onClick: () -> Unit) {
         Text("›", Modifier.clearAndSetSemantics {}, color = colors.onSurfaceVariant)
       }
       Row(verticalAlignment = Alignment.CenterVertically) {
-        StatusBadge(row.order.status)
+        StatusBadge(row.order.status, row.order.expiredUnpaid)
         Spacer(Modifier.weight(1f))
         Text(
             pluralStringResource(
@@ -219,10 +219,10 @@ private fun OrderCard(row: MyOrderRow, onClick: () -> Unit) {
 
 /** Localizes the stored status without deriving or inventing a new status. */
 @Composable
-private fun StatusBadge(status: OrderStatus) {
+internal fun StatusBadge(status: OrderStatus, expiredUnpaid: Boolean) {
   val colors = MaterialTheme.colorScheme
   Text(
-      stringResource(orderStatusLabel(status)),
+      stringResource(orderStatusLabel(status, expiredUnpaid)),
       Modifier.background(colors.secondaryContainer, CircleShape)
           .border(1.dp, colors.outline, CircleShape)
           .padding(horizontal = 10.dp, vertical = 2.dp),

@@ -13,6 +13,7 @@ import com.commando.app.R
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
 import com.commando.app.data.repository.*
 import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.location.FakeCommandoPositionRepository
 import com.commando.app.data.repository.orders.FakeOrderRepository
 import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.data.repository.orders.OrderRepository
@@ -31,6 +32,7 @@ import com.commando.app.ui.trips.AvailableTripsScreenTestTags
 import com.commando.app.ui.trips.RecordingRatings
 import java.time.Duration
 import java.time.Instant
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Rule
@@ -110,6 +112,7 @@ class CatalogueNavigationTest {
             trips,
             credentials,
             productRepository = products,
+            positionRepositoryFactory = { FakeCommandoPositionRepository(MutableStateFlow(it())) },
             publicProfileRepositoryFactory = { publicProfiles },
             ratingRepositoryFactory = { RecordingRatings(it, ratingIds) },
             orderRepositoryFactory = factory,

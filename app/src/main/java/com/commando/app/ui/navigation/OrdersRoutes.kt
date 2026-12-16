@@ -298,11 +298,7 @@ internal fun NavGraphBuilder.ordersRoutes(
         onChat = {
           navController.navigate(CommandoScreens.orderChatRoute(orderId)) { launchSingleTop = true }
         },
-        onTrack = {
-          navController.navigate(CommandoScreens.orderTrackingRoute(orderId)) {
-            launchSingleTop = true
-          }
-        },
+        onTrack = { navController.openOrderTracking(orderId) },
         onEdit = { navController.openOrderEdit(model.uiState.value, orderId) },
         onPay =
             paymentRepositoryFactory?.let {
@@ -487,6 +483,11 @@ private fun NavGraphBuilder.checkoutRoute(
 /** My Orders and Incoming Orders open the same details page without stacking copies of it. */
 internal fun NavHostController.openOrderDetails(orderId: String) {
   navigate(CommandoScreens.orderDetailsRoute(orderId)) { launchSingleTop = true }
+}
+
+/** Opens the same selected-order map from Home and Order Details. */
+internal fun NavHostController.openOrderTracking(orderId: String) {
+  navigate(CommandoScreens.orderTrackingRoute(orderId)) { launchSingleTop = true }
 }
 
 /**

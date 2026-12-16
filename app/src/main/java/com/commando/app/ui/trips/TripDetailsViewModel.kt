@@ -9,6 +9,7 @@ import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.profile.PublicProfileRepository
 import com.commando.app.data.repository.trips.TripError
 import com.commando.app.data.repository.trips.TripRepository
+import com.commando.app.data.repository.trips.TripResult
 import com.commando.app.model.Trip
 import com.commando.app.model.TripTransition
 import com.commando.app.ui.common.runUiOperation
@@ -48,6 +49,7 @@ sealed class TripDetailsUiState {
 /**
  * Loads the supplied trip ID and displays repository results unchanged. The owner can also close or
  * complete the trip; the repository and the rules check ownership and the stored status again.
+ * Navigation may defer the first load to its resume callback with [loadImmediately].
  */
 class TripDetailsViewModel(
     private val repository: TripRepository,
@@ -57,6 +59,7 @@ class TripDetailsViewModel(
     sessionChanges: Flow<String?> = emptyFlow(),
     private val cache: SessionCache? = null,
     private val online: StateFlow<Boolean>? = null,
+    loadImmediately: Boolean = true,
 ) : ViewModel() {
   private val mutableState = MutableStateFlow<TripDetailsUiState>(TripDetailsUiState.Loading)
   val uiState: StateFlow<TripDetailsUiState> = mutableState.asStateFlow()
@@ -85,7 +88,7 @@ class TripDetailsViewModel(
         it.drop(1).collect { loadTrip() }
       }
     }
-    loadTrip()
+    if (loadImmediately) loadTrip()
   }
 
   /**
@@ -147,6 +150,11 @@ class TripDetailsViewModel(
     loadTrip()
   }
 
+  /** Rechecks capacity on resume without replacing visible content during the read. */
+  fun refresh() {
+    loadTrip(silent = true)
+  }
+
   /** Asks to confirm [transition]; ignored while another change is being written. */
   fun requestTransition(transition: TripTransition) {
     val content = mutableState.value as? TripDetailsUiState.Content ?: return
@@ -165,6 +173,8 @@ class TripDetailsViewModel(
     val content = mutableState.value as? TripDetailsUiState.Content ?: return
     if (!allowsTransition(content)) return
     val transition = content.pendingTransition ?: return
+    loadJob?.cancel()
+    loadJob = null
     mutableState.value = content.copy(pendingTransition = null, transitionInProgress = true)
     viewModelScope.launch {
       val result =
@@ -214,10 +224,45 @@ class TripDetailsViewModel(
         )
       } ?: TripDetailsUiState.Error(error, offlineUnavailable = online?.value == false)
 
-  private fun loadTrip() {
+  private fun refreshed(trip: Trip): TripDetailsUiState {
+    val next = confirmed(trip)
+    val current = mutableState.value as? TripDetailsUiState.Content ?: return next
+    if (next !is TripDetailsUiState.Content) return next
+    return if (current.trip.status == next.trip.status) {
+      next.copy(
+          pendingTransition = current.pendingTransition,
+          transitionError = current.transitionError,
+      )
+    } else next
+  }
+
+  private fun loaded(
+      result: TripResult<Trip>,
+      silent: Boolean,
+      previous: TripDetailsUiState.Content?,
+  ): TripDetailsUiState =
+      when (result) {
+        is RepositoryResult.Success ->
+            if (silent) refreshed(result.data) else confirmed(result.data)
+        is RepositoryResult.Error ->
+            when (result.error) {
+              TripError.NetworkError,
+              TripError.Unknown ->
+                  if (silent && previous != null && previous.cachedAt == null) mutableState.value
+                  else fallback(result.error)
+              else -> {
+                cache?.remove(key)
+                TripDetailsUiState.Error(result.error)
+              }
+            }
+      }
+
+  private fun loadTrip(silent: Boolean = false) {
     if (sessionEnded()) return
+    val content = mutableState.value as? TripDetailsUiState.Content
+    if (silent && content?.pendingTransition != null) return
     // Keep the screen and its action guard until the write's authoritative result arrives.
-    if ((mutableState.value as? TripDetailsUiState.Content)?.transitionInProgress == true) {
+    if (content?.transitionInProgress == true) {
       reloadAfterWrite = true
       return
     }
@@ -227,7 +272,7 @@ class TripDetailsViewModel(
       return
     }
     if (loadJob?.isActive == true) return
-    mutableState.value = TripDetailsUiState.Loading
+    if (!silent || content == null) mutableState.value = TripDetailsUiState.Loading
     loadJob = viewModelScope.launch {
       val result =
           runUiOperation(onFailure = { _ -> RepositoryResult.Error(TripError.Unknown) }) {
@@ -235,19 +280,7 @@ class TripDetailsViewModel(
           }
       ensureActive()
       if (sessionEnded()) return@launch
-      mutableState.value =
-          when (result) {
-            is RepositoryResult.Success -> confirmed(result.data)
-            is RepositoryResult.Error ->
-                when (result.error) {
-                  TripError.NetworkError,
-                  TripError.Unknown -> fallback(result.error)
-                  else -> {
-                    cache?.remove(key)
-                    TripDetailsUiState.Error(result.error)
-                  }
-                }
-          }
+      mutableState.value = loaded(result, silent, content)
     }
   }
 }

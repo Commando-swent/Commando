@@ -94,6 +94,12 @@ private val HEADER_TOP_PADDING = 16.dp
 private val ITEM_PADDING = 12.dp
 private const val LOADING_PLACEHOLDER_COUNT = 3
 
+// The action shares a row with the product and quantity, so stack it before hiding
+// the artwork in the roomier summary.
+private val MIN_INLINE_ACTION_WIDTH = 320.dp
+private const val MAX_INLINE_ACTION_FONT_SCALE = 1.15f
+private const val MAX_ARTWORK_FONT_SCALE = 1.3f
+
 /** Shopping checklist of one trip, loaded and saved through [viewModel]. */
 @Composable
 fun ShoppingChecklistScreen(
@@ -318,7 +324,7 @@ private fun ShoppingSummary(state: ShoppingChecklistUiState.Content) {
             style = MaterialTheme.typography.labelMedium,
         )
       }
-      if (LocalDensity.current.fontScale <= 1.3f)
+      if (LocalDensity.current.fontScale <= MAX_ARTWORK_FONT_SCALE)
           Image(painterResource(R.drawable.home_groceries), null, Modifier.size(88.dp))
     }
     if (progress.total > 0)
@@ -424,7 +430,9 @@ private fun ChecklistRowContent(
           )
       else row
   BoxWithConstraints(clickable.padding(horizontal = ITEM_PADDING, vertical = 14.dp)) {
-    val stacked = maxWidth < 320.dp || LocalDensity.current.fontScale > 1.15f
+    val stacked =
+        maxWidth < MIN_INLINE_ACTION_WIDTH ||
+            LocalDensity.current.fontScale > MAX_INLINE_ACTION_FONT_SCALE
     Column {
       Row(verticalAlignment = Alignment.CenterVertically) {
         if (checkable) Checkbox(checked = item.purchased, onCheckedChange = null)

@@ -91,6 +91,22 @@ class TripMapScreenTest {
   }
 
   @Test
+  fun viewportFallsBackForAnUnmeasuredOrNonCampusSurface() {
+    val camera = MapCamera()
+    for (aspect in listOf(0.0, Double.POSITIVE_INFINITY)) {
+      assertEquals(
+          CampusMapViewport(camera, false),
+          screenViewport(camera, aspect, true, true, 0f, 0f),
+      )
+    }
+    assertEquals(CampusMapViewport(camera, false), screenViewport(camera, 2.0, false, true, 0f, 0f))
+    assertEquals(
+        CampusMapViewport(camera, true, 2.0, 15f, 20f),
+        screenViewport(camera, 2.0, true, true, 15f, 20f),
+    )
+  }
+
+  @Test
   fun vectorMapRendersAndSupportsBothZoomControlsAndDoubleTap() {
     show(useVectorMap = true)
     val surface = compose.onNodeWithTag(TripMapTestTags.SURFACE)
@@ -125,7 +141,15 @@ class TripMapScreenTest {
   fun campusReliefRendersAndRespondsToTwoFingerTiltAndRotation() {
     show(useVectorMap = true)
     val context = ApplicationProvider.getApplicationContext<Context>()
-    compose.onNodeWithText(context.getString(R.string.trip_map_2d)).performClick()
+    val planLabel = context.getString(R.string.trip_map_2d)
+    val reliefLabel = context.getString(R.string.trip_map_3d)
+    compose
+        .onNodeWithText(planLabel)
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, planLabel))
+        .performClick()
+    compose
+        .onNodeWithText(reliefLabel)
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, reliefLabel))
     compose.onNodeWithTag(TripMapTestTags.SURFACE).captureToImage()
     val surface = compose.onNodeWithTag(TripMapTestTags.SURFACE)
     surface.performTouchInput {

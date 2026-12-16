@@ -14,16 +14,8 @@
     <string name="live_map_trip">%1$s · %2$s</string>
     <string name="live_map_consent_title">Appear in nearby discovery</string>
     <string name="live_map_consent_hint">Let signed-in users discover you. Available while sharing an upcoming trip; off by default.</string>
-    <string name="live_map_mode_nearby">Nearby</string>
-    <string name="live_map_mode_deliveries">My orders</string>
-    <string name="live_map_tracking_hint">Track your active orders.</string>
-    <string name="live_map_discovery_hint">See commandos who share their location.</string>
     <string name="live_map_tracking_empty">No active orders to track.</string>
-    <string name="live_map_live_badge">Live</string>
     <string name="live_map_all_orders">All orders</string>
     <string name="live_map_handoff">Handoff · %1$s</string>
     <string name="live_map_departure">Departure · %1$s</string>
-    <string name="live_map_handoff_trips">Trips at this handoff point</string>
-    <string name="live_map_all">Show all commandos</string>
-    <string name="live_map_order">Order %1$s</string>
 </resources>

@@ -30,6 +30,7 @@ fun PositionSharingCard(
       when (state) {
         PositionSharingState.Off -> R.string.position_sharing_off
         PositionSharingState.Starting -> R.string.position_sharing_starting
+        PositionSharingState.WaitingForLocation -> R.string.position_sharing_waiting_for_location
         PositionSharingState.Live -> R.string.position_sharing_live
         PositionSharingState.Stopping -> R.string.position_sharing_stopping
         is PositionSharingState.Failed ->
@@ -57,6 +58,7 @@ fun PositionSharingCard(
         }
         Switch(
             state == PositionSharingState.Starting ||
+                state == PositionSharingState.WaitingForLocation ||
                 state == PositionSharingState.Live ||
                 state == PositionSharingState.Stopping ||
                 state == PositionSharingState.Failed(SharingFailureReason.STOP),
@@ -83,9 +85,7 @@ fun PositionSharingCard(
         Switch(
             discovery == DiscoverySharingState.DISCOVERABLE,
             onDiscoveryToggle,
-            enabled =
-                state == PositionSharingState.Live &&
-                    discovery != DiscoverySharingState.UNAVAILABLE,
+            enabled = discovery.canToggleWhile(state),
             modifier =
                 Modifier.testTag(PositionSharingTestTags.DISCOVERY_TOGGLE).semantics {
                   contentDescription = discoveryTitle

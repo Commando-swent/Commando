@@ -27,6 +27,7 @@ import com.commando.app.ui.theme.CommandoTheme
 import java.io.File
 import java.time.Instant
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
@@ -52,16 +53,19 @@ class PositionSharingIntegrationTest {
     val identity = MutableStateFlow<String?>("owner")
     val storage = MutableStateFlow<Map<String, CommandoPosition>>(emptyMap())
     val repository = FakeCommandoPositionRepository(identity, positions = storage)
+    val location = MutableStateFlow<DeviceLocationResult>(DeviceLocationResult.NoFix)
     var reads = 0
     val model =
         PositionSharingViewModel(
             { repository },
             FakeTripRepository("owner", initialTrips = listOf(trip)),
-            DeviceLocationProvider {
-              reads++
-              DeviceLocationResult.Available(
-                  DeviceLocation(46.521, 6.566, 100f, SystemClock.elapsedRealtime())
-              )
+            object : DeviceLocationProvider {
+              override suspend fun currentLocation(): DeviceLocationResult {
+                reads++
+                return location.value
+              }
+
+              override fun locationUpdates() = location.drop(1)
             },
             { identity.value },
             identity,
@@ -91,6 +95,15 @@ class PositionSharingIntegrationTest {
     compose.onNodeWithTag(PositionSharingTestTags.SHARING_TOGGLE).assertIsOff()
     assertEquals(0, reads)
     compose.onNodeWithTag(PositionSharingTestTags.SHARING_TOGGLE).performScrollTo().performClick()
+    compose.waitUntil(WAIT_MILLIS) {
+      model.uiState.value == PositionSharingState.WaitingForLocation
+    }
+    compose.onNodeWithTag(PositionSharingTestTags.SHARING_TOGGLE).assertIsOn()
+    assertTrue(storage.value.isEmpty())
+    location.value =
+        DeviceLocationResult.Available(
+            DeviceLocation(46.521, 6.566, 100f, SystemClock.elapsedRealtime())
+        )
     compose.waitUntil(WAIT_MILLIS) { storage.value.containsKey("owner") }
     compose.onNodeWithTag(PositionSharingTestTags.SHARING_TOGGLE).assertIsOn()
     screenshot("position-sharing-active.png")

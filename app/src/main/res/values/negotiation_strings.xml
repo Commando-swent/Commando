@@ -16,4 +16,12 @@
     <string name="negotiation_failed">Could not load the latest terms. Try again.</string>
     <string name="negotiation_uncertain">This response may have been saved. Check its status or retry the same response.</string>
     <string name="negotiation_checkout">Continue to payment · %1$s</string>
+    <string name="negotiation_offer_yours">Your offer</string>
+    <string name="negotiation_offer_owner">Commando\'s offer</string>
+    <string name="negotiation_offer_requester">Requester\'s offer</string>
+    <string name="negotiation_accept_for">Accept · %1$s</string>
+    <string name="negotiation_counter">Counter-offer</string>
+    <string name="negotiation_send_for">Send offer · %1$s</string>
+    <string name="negotiation_fee_decrease">Lower the fee by %1$s</string>
+    <string name="negotiation_fee_increase">Raise the fee by %1$s</string>
 </resources>

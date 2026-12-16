@@ -16,4 +16,12 @@
     <string name="negotiation_failed">Impossible de charger les dernières conditions. Réessayez.</string>
     <string name="negotiation_uncertain">Cette réponse a peut-être été enregistrée. Vérifiez son état ou réessayez la même réponse.</string>
     <string name="negotiation_checkout">Passer au paiement · %1$s</string>
+    <string name="negotiation_offer_yours">Votre offre</string>
+    <string name="negotiation_offer_owner">Offre du Commando</string>
+    <string name="negotiation_offer_requester">Offre du demandeur</string>
+    <string name="negotiation_accept_for">Accepter · %1$s</string>
+    <string name="negotiation_counter">Contre-offre</string>
+    <string name="negotiation_send_for">Envoyer l’offre · %1$s</string>
+    <string name="negotiation_fee_decrease">Baisser les frais de %1$s</string>
+    <string name="negotiation_fee_increase">Augmenter les frais de %1$s</string>
 </resources>

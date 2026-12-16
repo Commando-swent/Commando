@@ -1,17 +1,27 @@
 package com.commando.app.ui.orders
 
 // AI assistance: OpenAI Codex. Negotiation section #492, reusing Order Details components.
+// Claude Code: bidding-style offer card and actions.
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.commando.app.R
 import com.commando.app.model.*
 import com.commando.app.ui.trips.formatTripDeparture
@@ -93,54 +103,45 @@ private fun NegotiationContent(
   // Losing permission/connectivity dismisses an unsent editor; reconnect never reopens it.
   LaunchedEffect(state.canAct) { if (!state.canAct) editing = false }
   val now = rememberOfferTime(clock, offer.terms.at)
-  OrderDetailsCard(Modifier.testTag(NegotiationTestTags.CARD)) {
-    Text(
-        stringResource(R.string.negotiation_title, offer.revision.toLong() + 1),
-        Modifier.semantics { heading() },
-    )
-    Text(stringResource(R.string.negotiation_fee))
-    Text(money(offer.terms.feeCents), style = MaterialTheme.typography.titleLarge)
-    Text(stringResource(R.string.chat_meetup_location))
-    Text(localizedPlaceName(offer.terms.location))
-    Text(stringResource(R.string.chat_meetup_time))
-    Text(formatTripDeparture(offer.terms.at, LocalConfiguration.current.locales[0], clock.zone))
-    val label =
-        when (snapshot.status) {
-          OfferStatus.AGREED -> R.string.negotiation_agreed
-          OfferStatus.DECLINED -> R.string.negotiation_declined
-          OfferStatus.OPEN ->
-              if (snapshot.nextActorId == state.viewerId) R.string.negotiation_your_turn
-              else if (snapshot.nextActorId == snapshot.trip.ownerId)
-                  R.string.negotiation_waiting_owner
-              else R.string.negotiation_waiting_requester
-        }
-    Text(stringResource(label))
-  }
+  NegotiationOfferCard(snapshot, state.viewerId, clock)
   if (snapshot.canRespond(state.viewerId)) {
-    OutlinedButton(
-        { editing = true },
-        Modifier.fillMaxWidth().testTag(NegotiationTestTags.SUGGEST),
-        enabled = state.canAct,
+    val acceptable = snapshot.acceptsTerms(offer.terms, now)
+    // Accepting is the dominant action, priced like the offer it accepts.
+    Button(
+        {
+          if (state.canAct && snapshot.acceptsTerms(offer.terms, clock.instant()))
+              onRespond(OrderDecision.ACCEPT)
+        },
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag(NegotiationTestTags.ACCEPT),
+        enabled = state.canAct && acceptable,
+        shape = RoundedCornerShape(28.dp),
     ) {
-      Text(stringResource(R.string.negotiation_suggest))
+      Text(
+          stringResource(R.string.negotiation_accept_for, money(offer.terms.feeCents)),
+          style = MaterialTheme.typography.labelLarge,
+      )
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
       OutlinedButton(
           { onRespond(OrderDecision.REJECT) },
-          Modifier.weight(1f).testTag(NegotiationTestTags.DECLINE),
+          Modifier.weight(1f).heightIn(min = 52.dp).testTag(NegotiationTestTags.DECLINE),
           enabled = state.canAct,
+          shape = RoundedCornerShape(26.dp),
       ) {
         Text(stringResource(R.string.order_decision_reject))
       }
-      Button(
-          {
-            if (state.canAct && snapshot.acceptsTerms(offer.terms, clock.instant()))
-                onRespond(OrderDecision.ACCEPT)
-          },
-          Modifier.weight(1f).testTag(NegotiationTestTags.ACCEPT),
-          enabled = state.canAct && snapshot.acceptsTerms(offer.terms, now),
+      FilledTonalButton(
+          { editing = true },
+          Modifier.weight(1f).heightIn(min = 52.dp).testTag(NegotiationTestTags.SUGGEST),
+          enabled = state.canAct,
+          shape = RoundedCornerShape(26.dp),
+          colors =
+              ButtonDefaults.filledTonalButtonColors(
+                  containerColor = MaterialTheme.colorScheme.primaryContainer,
+                  contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+              ),
       ) {
-        Text(stringResource(R.string.order_decision_accept))
+        Text(stringResource(R.string.negotiation_counter))
       }
     }
   }
@@ -148,8 +149,9 @@ private fun NegotiationContent(
   if (onCheckout != null && order != null && state.viewerId == order.requesterId) {
     Button(
         { onCheckout(order, offer.terms) },
-        Modifier.fillMaxWidth().testTag(NegotiationTestTags.CHECKOUT),
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag(NegotiationTestTags.CHECKOUT),
         enabled = state.online && !state.busy && state.notice != NegotiationNotice.UNCERTAIN,
+        shape = RoundedCornerShape(28.dp),
     ) {
       Text(stringResource(R.string.negotiation_checkout, money(order.totalCents)))
     }
@@ -203,6 +205,145 @@ private fun NegotiationContent(
           editing = false
         },
         clock = clock,
+    )
+  }
+}
+
+/**
+ * Offer card in the style of ride bidding apps: who proposed, the fee in large type, then the
+ * meeting point and time. Shows the confirmed offer only; it never edits or derives terms.
+ */
+@Composable
+private fun NegotiationOfferCard(snapshot: OrderNegotiation, viewerId: String, clock: Clock) {
+  val colors = MaterialTheme.colorScheme
+  val offer = snapshot.offer
+  val ownerOffer = offer.proposerId == snapshot.trip.ownerId
+  val proposer =
+      when (offer.proposerId) {
+        viewerId -> R.string.negotiation_offer_yours
+        snapshot.trip.ownerId -> R.string.negotiation_offer_owner
+        else -> R.string.negotiation_offer_requester
+      }
+  Surface(
+      Modifier.fillMaxWidth().testTag(NegotiationTestTags.CARD),
+      shape = RoundedCornerShape(28.dp),
+      color = colors.surfaceContainer,
+      border = BorderStroke(1.dp, colors.outlineVariant),
+  ) {
+    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+      Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        Box(
+            Modifier.size(48.dp)
+                .background(
+                    if (ownerOffer) colors.primary else colors.primaryContainer,
+                    CircleShape,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+          Icon(
+              painterResource(
+                  if (ownerOffer) R.drawable.ic_trip_shopping_bag else R.drawable.ic_catalogue_cart
+              ),
+              null,
+              Modifier.size(22.dp),
+              tint = if (ownerOffer) colors.onPrimary else colors.onPrimaryContainer,
+          )
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+          Text(
+              stringResource(proposer),
+              Modifier.semantics { heading() },
+              style = MaterialTheme.typography.titleMedium,
+          )
+          Text(
+              stringResource(R.string.negotiation_title, offer.revision.toLong() + 1),
+              style = MaterialTheme.typography.bodySmall,
+              color = colors.onSurfaceVariant,
+          )
+        }
+      }
+      Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            stringResource(R.string.negotiation_fee),
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.onSurfaceVariant,
+        )
+        Text(
+            money(offer.terms.feeCents),
+            style =
+                MaterialTheme.typography.headlineLarge.copy(
+                    fontSize = 44.sp,
+                    lineHeight = 50.sp,
+                    letterSpacing = (-1.2).sp,
+                    fontWeight = FontWeight.ExtraBold,
+                ),
+        )
+      }
+      NegotiationTermRow(
+          R.drawable.ic_trip_map_pin,
+          stringResource(R.string.chat_meetup_location),
+          localizedPlaceName(offer.terms.location),
+      )
+      NegotiationTermRow(
+          R.drawable.ic_trip_clock,
+          stringResource(R.string.chat_meetup_time),
+          formatTripDeparture(offer.terms.at, LocalConfiguration.current.locales[0], clock.zone),
+      )
+      NegotiationStatusPill(snapshot, viewerId)
+    }
+  }
+}
+
+@Composable
+private fun NegotiationTermRow(@DrawableRes icon: Int, label: String, value: String) {
+  val colors = MaterialTheme.colorScheme
+  Row(
+      Modifier.fillMaxWidth()
+          .background(colors.surfaceContainerHigh, RoundedCornerShape(18.dp))
+          .padding(horizontal = 14.dp, vertical = 12.dp)
+          .semantics(mergeDescendants = true) {},
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    Icon(painterResource(icon), null, Modifier.size(20.dp), tint = colors.primary)
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+      Text(label, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+      Text(value, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold))
+    }
+  }
+}
+
+/** Whose turn it is, or the closed outcome; highlighted when the viewer must respond. */
+@Composable
+private fun NegotiationStatusPill(snapshot: OrderNegotiation, viewerId: String) {
+  val colors = MaterialTheme.colorScheme
+  val yourTurn = snapshot.status == OfferStatus.OPEN && snapshot.nextActorId == viewerId
+  val label =
+      when (snapshot.status) {
+        OfferStatus.AGREED -> R.string.negotiation_agreed
+        OfferStatus.DECLINED -> R.string.negotiation_declined
+        OfferStatus.OPEN ->
+            if (yourTurn) R.string.negotiation_your_turn
+            else if (snapshot.nextActorId == snapshot.trip.ownerId)
+                R.string.negotiation_waiting_owner
+            else R.string.negotiation_waiting_requester
+      }
+  val (container, content) =
+      when {
+        yourTurn -> colors.primary to colors.onPrimary
+        snapshot.status == OfferStatus.AGREED ->
+            colors.primaryContainer to colors.onPrimaryContainer
+        snapshot.status == OfferStatus.DECLINED -> colors.errorContainer to colors.onErrorContainer
+        else -> colors.secondaryContainer to colors.onSecondaryContainer
+      }
+  Surface(shape = RoundedCornerShape(16.dp), color = container, contentColor = content) {
+    Text(
+        stringResource(label),
+        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+        style = MaterialTheme.typography.labelMedium,
     )
   }
 }

@@ -1,18 +1,27 @@
 package com.commando.app.ui.map
 
 // AI assistance: OpenAI Codex.
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import com.commando.app.R
+import com.commando.app.model.CommandoPosition
 import com.commando.app.model.Location
+import com.commando.app.model.Trip
+import com.commando.app.ui.trips.formatTripDeparture
 import com.commando.app.ui.trips.localizedPlaceName
 
 private val LIVE_MARKER_SIZE = 48.dp
@@ -22,7 +31,8 @@ private val LIVE_MARKER_SIZE = 48.dp
 internal fun LiveCommandoMarkers(
     people: List<LiveCommando>,
     viewport: CampusMapViewport,
-    onSelect: (String) -> Unit,
+    onSelect: (List<String>) -> Unit,
+    showHandoffs: Boolean,
     modifier: Modifier = Modifier,
 ) {
   BoxWithConstraints(modifier.fillMaxSize()) {
@@ -32,7 +42,7 @@ internal fun LiveCommandoMarkers(
           val point = viewport.project(it)
           if (point.inViewport) {
             FilledIconButton(
-                { onSelect(person.ownerId) },
+                { onSelect(listOf(person.ownerId)) },
                 Modifier.offset(
                         maxWidth * point.x.toFloat() - LIVE_MARKER_SIZE / 2,
                         maxHeight * point.y.toFloat() - LIVE_MARKER_SIZE / 2,
@@ -49,6 +59,136 @@ internal fun LiveCommandoMarkers(
         }
       }
     }
+    if (showHandoffs) {
+      people
+          .groupBy { it.discoveryHandoffAnchor() }
+          .forEach { (anchor, group) ->
+            val point = anchor?.let(viewport::project)?.takeIf { it.inViewport }
+            if (point != null) {
+              val first = group.first()
+              val handoff = first.trips.first().handoffLocation
+              FilledIconButton(
+                  onClick = { onSelect(group.map { it.ownerId }) },
+                  modifier =
+                      Modifier.offset(
+                              maxWidth * point.x.toFloat() - LIVE_MARKER_SIZE / 2,
+                              maxHeight * point.y.toFloat() - LIVE_MARKER_SIZE / 2,
+                          )
+                          .size(LIVE_MARKER_SIZE)
+                          .testTag(LiveMapTags.HANDOFF + first.ownerId),
+                  colors =
+                      IconButtonDefaults.filledIconButtonColors(
+                          containerColor = MaterialTheme.colorScheme.primaryContainer,
+                          contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                      ),
+              ) {
+                BadgedBox(badge = { if (group.size > 1) Badge { Text(group.size.toString()) } }) {
+                  Icon(
+                      painterResource(R.drawable.ic_trip_map_pin),
+                      stringResource(R.string.live_map_handoff, localizedPlaceName(handoff)),
+                      Modifier.size(20.dp),
+                  )
+                }
+              }
+            }
+          }
+    }
+  }
+}
+
+/** Public map anchor when the commando has no live position on the campus map. */
+internal fun LiveCommando.discoveryHandoffAnchor(): MapPosition? =
+    if (position?.campusPosition() == null)
+        trips.firstOrNull()?.handoffLocation?.let(CAMPUS_MAP_PROJECTION::project)
+    else null
+
+/** Trip actions from a tapped live marker or public handoff marker. */
+@Composable
+internal fun DiscoveryTripsDialog(
+    title: String,
+    trips: List<Trip>,
+    onDismiss: () -> Unit,
+    onTripDetails: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+  val locale = LocalConfiguration.current.locales[0]
+  Dialog(onDismissRequest = onDismiss) {
+    MapFloatingSurface(modifier.fillMaxWidth().testTag(LiveMapTags.TRIP_DIALOG)) {
+      Column(Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+          IconButton(onDismiss, Modifier.testTag(LiveMapTags.CLOSE_TRIP_DIALOG)) {
+            Icon(
+                painterResource(R.drawable.ic_catalogue_close),
+                stringResource(R.string.trip_map_close),
+                Modifier.size(20.dp),
+            )
+          }
+        }
+        Column(
+            Modifier.weight(1f, fill = false)
+                .heightIn(max = 240.dp)
+                .verticalScroll(rememberScrollState())
+        ) {
+          trips.forEach { trip ->
+            MapSummaryAction(
+                trip.store.name,
+                stringResource(R.string.live_map_handoff, localizedPlaceName(trip.handoffLocation)),
+                stringResource(
+                    R.string.live_map_departure,
+                    formatTripDeparture(trip.scheduledAt, locale),
+                ),
+                { onTripDetails(trip.id) },
+                Modifier.testTag(LiveMapTags.TRIP + trip.id),
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun MapSummaryAction(
+    title: String,
+    subtitle: String?,
+    detail: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+  Row(
+      modifier
+          .fillMaxWidth()
+          .clickable(role = Role.Button, onClick = onClick)
+          .padding(horizontal = 12.dp, vertical = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    Column(Modifier.weight(1f)) {
+      Text(
+          title,
+          style = MaterialTheme.typography.titleSmall,
+          color = MaterialTheme.colorScheme.primary,
+      )
+      listOfNotNull(subtitle, detail).forEach { line ->
+        Text(
+            line,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+      }
+    }
+    Icon(
+        painterResource(R.drawable.substitution_chevron),
+        null,
+        Modifier.size(18.dp),
+        tint = MaterialTheme.colorScheme.primary,
+    )
   }
 }
 
@@ -147,6 +287,9 @@ internal fun LiveMapSummary(
 
 /** Stable selectors; full IDs stay in callbacks and semantics, never shortened for navigation. */
 object LiveMapTags {
+  const val HANDOFF = "live_map_handoff_"
+  const val TRIP_DIALOG = "live_map_trip_dialog"
+  const val CLOSE_TRIP_DIALOG = "live_map_close_trip_dialog"
   const val SUMMARY = "live_map_summary"
   const val MARKER = "live_map_marker_"
   const val GROUP = "live_map_group_"
@@ -155,3 +298,6 @@ object LiveMapTags {
   const val RETRY = "live_map_retry"
   const val ALL = "live_map_all"
 }
+
+private fun CommandoPosition.campusPosition() =
+    CAMPUS_MAP_PROJECTION.project(Location("", latitude, longitude))

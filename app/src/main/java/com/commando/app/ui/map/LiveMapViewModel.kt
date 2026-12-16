@@ -100,6 +100,7 @@ class LiveMapViewModel(
                   val eligible =
                       result.data.filter {
                         it.status == TripStatus.PUBLISHED &&
+                            !it.isFull &&
                             it.scheduledAt > now &&
                             it.ownerId != session.initialUserId
                       }
@@ -173,18 +174,26 @@ class LiveMapViewModel(
               fixes.onStart { emit(person) }.catch { emit(person.copy(positionUnavailable = true)) }
             }
     val live = if (updates.isEmpty()) flowOf(emptyList()) else combine(updates) { it.toList() }
-    combine(live, selectedPoint, ticks()) { commandos, point, now ->
+    combine(live, selectedPoint, ticks()) { commandos, point, _ ->
+          val now = clock.instant()
           val origin = point?.takeIf { it.hasValidCoordinates() } ?: CAMPUS_DISCOVERY_CENTER
-          val current =
-              commandos
-                  .map { it.copy(position = it.position?.takeIf { fix -> fix.isFresh(now) }) }
-                  .filter { person ->
-                    mode == LiveMapMode.TRACKING ||
-                        person.position?.let {
-                          distanceMeters(origin, Location("", it.latitude, it.longitude)) <=
-                              HANDOFF_RADIUS_METERS
-                        } == true
-                  }
+          val current = commandos.mapNotNull { person ->
+            val fix = person.position?.takeIf { it.isFresh(now) }
+            if (mode == LiveMapMode.TRACKING) return@mapNotNull person.copy(position = fix)
+            val nearbyFix = fix?.takeIf {
+              distanceMeters(origin, Location("", it.latitude, it.longitude)) <=
+                  HANDOFF_RADIUS_METERS
+            }
+            val nearbyTrips =
+                person.trips.filter {
+                  distanceMeters(origin, it.handoffLocation) <= HANDOFF_RADIUS_METERS
+                }
+            when {
+              nearbyFix != null -> person.copy(position = nearbyFix)
+              nearbyTrips.isNotEmpty() -> person.copy(trips = nearbyTrips, position = null)
+              else -> null
+            }
+          }
           LiveMapState.Content(mode, current, problem)
         }
         .collect { show(it, epoch) }

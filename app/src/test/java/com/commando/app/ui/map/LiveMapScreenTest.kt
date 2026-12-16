@@ -133,6 +133,49 @@ class LiveMapScreenTest {
   }
 
   @Test
+  fun discoveryHandoffMarkerOpensThePublicTripWithoutALiveFix() {
+    val secondTrip =
+        trip.copy(
+            id = "other",
+            ownerId = "bob",
+            handoffLocation = CAMPUS_DISCOVERY_CENTER.copy(latitude = 46.524),
+        )
+    state =
+        LiveMapState.Content(
+            LiveMapMode.DISCOVERY,
+            listOf(LiveCommando("alice", listOf(trip)), LiveCommando("bob", listOf(secondTrip))),
+        )
+    show()
+    compose.onNodeWithTag(LiveMapTags.SUMMARY).assertDoesNotExist()
+    compose.onNodeWithTag(LiveMapTags.TRIP_DIALOG).assertDoesNotExist()
+    compose.onNodeWithTag(LiveMapTags.MARKER + "alice").assertDoesNotExist()
+    val marker = compose.onNodeWithTag(LiveMapTags.HANDOFF + "alice")
+    marker.performClick()
+    compose.onNodeWithTag(LiveMapTags.TRIP_DIALOG).assertIsDisplayed()
+    compose.onNodeWithTag(LiveMapTags.TRIP + secondTrip.id).assertDoesNotExist()
+    compose.onNodeWithTag(LiveMapTags.CLOSE_TRIP_DIALOG).performClick()
+    compose.onNodeWithTag(LiveMapTags.TRIP_DIALOG).assertDoesNotExist()
+    marker.performClick()
+    compose.onNodeWithTag(LiveMapTags.TRIP + trip.id).performScrollTo().performClick()
+    compose.runOnIdle { assertEquals(trip.id, selected) }
+  }
+
+  @Test
+  fun sharedHandoffMarkerKeepsBothCommandosTripsReachable() {
+    val other = trip.copy(id = "other", ownerId = "bob")
+    state =
+        LiveMapState.Content(
+            LiveMapMode.DISCOVERY,
+            listOf(LiveCommando("alice", listOf(trip)), LiveCommando("bob", listOf(other))),
+        )
+    show()
+    compose.onNodeWithTag(LiveMapTags.HANDOFF + "alice").performClick()
+    compose.onNodeWithTag(LiveMapTags.TRIP + trip.id).assertIsDisplayed()
+    compose.onNodeWithTag(LiveMapTags.TRIP + other.id).performScrollTo().performClick()
+    compose.runOnIdle { assertEquals(other.id, selected) }
+  }
+
+  @Test
   @Config(qualifiers = "en-rUS-w917dp-h412dp-mdpi")
   fun discoveryTripLinksAndSummariesRemainReachableInLandscapeAndAfterModeChanges() {
     state =
@@ -142,6 +185,8 @@ class LiveMapScreenTest {
         )
     show()
     capture("discovery-landscape")
+    compose.onNodeWithTag(LiveMapTags.MARKER + "alice").performClick()
+    compose.onNodeWithTag(LiveMapTags.TRIP_DIALOG).assertIsDisplayed()
     compose.onNodeWithTag(LiveMapTags.TRIP + trip.id).performScrollTo().performClick()
     compose.runOnIdle {
       assertEquals(trip.id, selected)

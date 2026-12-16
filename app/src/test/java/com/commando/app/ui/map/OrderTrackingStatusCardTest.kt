@@ -14,7 +14,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.commando.app.R
 import com.commando.app.model.CommandoPosition
 import com.commando.app.ui.theme.CommandoTheme
+import java.time.Clock
 import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -29,6 +32,32 @@ class OrderTrackingStatusCardTest {
   private val fix = CommandoPosition(46.521, 6.566, 30.0, now.minusSeconds(15))
   private val context
     get() = InstrumentationRegistry.getInstrumentation().targetContext
+
+  @Test
+  fun displayedPositionBecomesLastKnownThenExpiresWithTheComposeClock() {
+    compose.mainClock.autoAdvance = false
+    val start = compose.mainClock.currentTime
+    val clock =
+        object : Clock() {
+          override fun getZone(): ZoneId = ZoneOffset.UTC
+
+          override fun withZone(zone: ZoneId): Clock = this
+
+          override fun instant(): Instant = now.plusMillis(compose.mainClock.currentTime - start)
+        }
+    val state = OrderTrackingState.Position(fix)
+    compose.setContent {
+      val time by positionStatusTime(fix, clock)
+      CommandoTheme { OrderTrackingStatusCard(orderTrackingPresentation(state, time), {}, {}) }
+    }
+
+    val status = compose.onNodeWithTag(OrderTrackingStatusTags.POSITION_STATUS)
+    status.assertTextEquals(context.getString(R.string.position_status_live))
+    compose.mainClock.advanceTimeBy(15_100)
+    status.assertTextEquals(context.getString(R.string.position_status_last_known))
+    compose.mainClock.advanceTimeBy(CommandoPosition.MAX_AGE.toMillis())
+    status.assertTextEquals(context.getString(R.string.order_tracking_unavailable))
+  }
 
   @Test
   fun liveCardShowsStatusAndAccuracyAndInvokesOnlyRecenter() {

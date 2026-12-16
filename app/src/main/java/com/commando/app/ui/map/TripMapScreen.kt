@@ -419,27 +419,35 @@ fun TripMapScreen(
         },
         onSummaryBounds = { summaryBounds = it },
     )
-    if (selectedDiscovery.isNotEmpty()) {
-      val title =
-          if (selectedDiscovery.size == 1) {
-            val index = discoveryPeople.indexOf(selectedDiscovery.single()) + 1
-            stringResource(R.string.live_map_commando, index)
-          } else stringResource(R.string.live_map_handoff_trips)
-      DiscoveryTripsDialog(
-          title,
-          selectedDiscovery.flatMap { it.trips },
-          onDismiss = { discoverySelection = arrayListOf() },
-          onTripDetails = { tripId ->
-            discoverySelection = arrayListOf()
-            onTripDetails(tripId)
-          },
-      )
-    }
+    SelectedDiscoveryDialog(
+        selectedDiscovery,
+        discoveryPeople,
+        onDismiss = { discoverySelection = arrayListOf() },
+        onTripDetails = { tripId ->
+          discoverySelection = arrayListOf()
+          onTripDetails(tripId)
+        },
+    )
     SnackbarHost(
         snackbar,
         Modifier.align(Alignment.TopCenter).padding(top = controlsHeight + 16.dp),
     )
   }
+}
+
+@Composable
+private fun SelectedDiscoveryDialog(
+    selected: List<LiveCommando>,
+    discovery: List<LiveCommando>,
+    onDismiss: () -> Unit,
+    onTripDetails: (String) -> Unit,
+) {
+  if (selected.isEmpty()) return
+  val title =
+      if (selected.size == 1)
+          stringResource(R.string.live_map_commando, discovery.indexOf(selected.single()) + 1)
+      else stringResource(R.string.live_map_handoff_trips)
+  DiscoveryTripsDialog(title, selected.flatMap { it.trips }, onDismiss, onTripDetails)
 }
 
 @Composable
@@ -761,7 +769,10 @@ private fun MapReliefToggle(
   }
 }
 
-private fun screenViewport(
+/**
+ * Chooses the campus projection from the measured viewport and falls back while it is unmeasured.
+ */
+internal fun screenViewport(
     camera: MapCamera,
     aspect: Double,
     useCampusMap: Boolean,

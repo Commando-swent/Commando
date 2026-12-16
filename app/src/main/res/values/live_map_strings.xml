@@ -5,7 +5,6 @@
     <string name="live_map_loading">Loading map…</string>
     <string name="live_map_error">The live map is unavailable. Retry to refresh your orders and nearby commandos.</string>
     <string name="live_map_retry">Retry</string>
-    <string name="live_map_tracking">Your deliveries</string>
     <string name="live_map_discovery">Nearby commandos</string>
     <string name="live_map_filters">Check your trip filters to discover nearby commandos.</string>
     <string name="live_map_empty">No available trips nearby.</string>

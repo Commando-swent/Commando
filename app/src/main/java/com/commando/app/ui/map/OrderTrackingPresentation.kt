@@ -8,6 +8,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import com.commando.app.R
 import com.commando.app.model.CommandoPosition
+import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import kotlin.math.ceil
@@ -61,18 +62,21 @@ internal fun CommandoPosition.isLive(now: Instant): Boolean =
 
 /** Refresh only at the two moments when the displayed status can change. */
 @Composable
-internal fun positionStatusTime(position: CommandoPosition?): State<Instant> =
-    key(position) {
-      produceState(Instant.now()) {
+internal fun positionStatusTime(
+    position: CommandoPosition?,
+    clock: Clock = Clock.systemUTC(),
+): State<Instant> =
+    key(position, clock) {
+      produceState(clock.instant()) {
         if (position == null || !position.isFresh(value)) return@produceState
         for (boundary in
             listOf(
                 position.capturedAt.plus(LIVE_POSITION_WINDOW),
                 position.capturedAt.plus(CommandoPosition.MAX_AGE),
             )) {
-          val remaining = Duration.between(Instant.now(), boundary)
+          val remaining = Duration.between(clock.instant(), boundary)
           if (remaining > Duration.ZERO) delay(remaining.toMillis() + 1)
-          value = Instant.now()
+          value = clock.instant()
         }
       }
     }

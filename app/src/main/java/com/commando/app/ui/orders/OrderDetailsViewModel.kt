@@ -111,6 +111,9 @@ data class RatingDialogState(
 }
 
 sealed class OrderDetailsUiState {
+  /** Only dated orders replace the whole panel when provider data is refreshed. */
+  internal fun requiresOrderReload() = this is Content && order.paymentDueAt != null
+
   data object Loading : OrderDetailsUiState()
 
   data class Content(
@@ -525,8 +528,7 @@ class OrderDetailsViewModel(
 
   /** Reloads dated orders with their payment when returning from another screen. */
   internal fun refreshOrderAndPayment() {
-    val content = mutableState.value as? OrderDetailsUiState.Content
-    if (content?.order?.paymentDueAt != null) load() else refreshProviderPayment()
+    if (mutableState.value.requiresOrderReload()) load() else refreshProviderPayment()
   }
 
   private fun load(

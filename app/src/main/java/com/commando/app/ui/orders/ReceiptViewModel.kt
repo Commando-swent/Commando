@@ -145,10 +145,13 @@ class ReceiptViewModel(
     }
   }
 
+  private fun canStartPhoto(content: OrderDetailsUiState.Content) =
+      content.canAttachReceipt && !state.value.loading && !state.value.saving
+
   /** Single-use picker token; losing eligibility invalidates every outstanding selection. */
   fun beginPhotoSelection(): String? {
     val current = activeContent() ?: return null
-    if (!current.canAttachReceipt || state.value.loading || state.value.saving) return null
+    if (!canStartPhoto(current)) return null
     return UUID.randomUUID().toString().also { selectionToken = it }
   }
 
@@ -156,8 +159,7 @@ class ReceiptViewModel(
   internal fun refreshOrderWhenReceiptIdle(refreshOrder: () -> Unit) {
     if (!valid()) return
     // Undated orders refresh only payment and never replace the receipt panel with Loading.
-    if ((details.value as? OrderDetailsUiState.Content)?.order?.paymentDueAt == null)
-        return refreshOrder()
+    if (!details.value.requiresOrderReload()) return refreshOrder()
     pendingOrderRefresh = refreshOrder
     finishOrderRefresh()
   }
@@ -181,7 +183,7 @@ class ReceiptViewModel(
     if (selectedBy != selectionToken) return
     selectionToken = null
     val current = activeContent() ?: return
-    if (!current.canAttachReceipt || state.value.loading || state.value.saving) return
+    if (!canStartPhoto(current)) return
     val tripId = current.trip.id
     mutable.value = state.value.copy(saving = true, failure = null)
     run(writing = true) {

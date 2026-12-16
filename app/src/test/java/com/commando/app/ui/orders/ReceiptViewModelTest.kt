@@ -337,6 +337,32 @@ class ReceiptViewModelTest {
   }
 
   @Test
+  fun resumeDuringInitialLoadingDoesNotQueueAStaleRefresh() = runTest {
+    details.value = OrderDetailsUiState.Loading
+    val vm = model()
+    runCurrent()
+    var refreshes = 0
+    vm.refreshOrderWhenReceiptIdle { refreshes++ }
+    assertEquals(1, refreshes)
+    assertEquals(0, reads)
+  }
+
+  @Test
+  fun tripChangeDuringEncodingRejectsTheOldPhoto() = runTest {
+    val vm = model()
+    runCurrent()
+    encode = {
+      val other = trip.copy(id = "other")
+      details.value = OrderDetailsUiState.Content(order.copy(tripId = other.id), other, user)
+      photo
+    }
+    vm.save(requireNotNull(vm.beginPhotoSelection()), source)
+    advanceUntilIdle()
+    assertEquals(0, writes)
+    assertNull(vm.state.value.image)
+  }
+
+  @Test
   fun undatedOrderRefreshesPaymentWhilePickerIsOpen() = runTest {
     details.value = OrderDetailsUiState.Content(OrderPaymentFixture.order, trip, user)
     val vm = model()
@@ -388,6 +414,7 @@ class ReceiptViewModelTest {
     var refreshes = 0
     repeat(2) { vm.refreshOrderWhenReceiptIdle { refreshes++ } }
     runCurrent()
+    assertNull(vm.beginPhotoSelection())
     assertEquals(0, refreshes)
     gate.complete(Unit)
     advanceUntilIdle()

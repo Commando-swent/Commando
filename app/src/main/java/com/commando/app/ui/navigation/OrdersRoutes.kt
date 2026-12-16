@@ -65,6 +65,7 @@ import com.commando.app.ui.orders.ReplacementProposalViewModel
 import com.commando.app.ui.orders.ReplacementSheet
 import com.commando.app.ui.orders.ShoppingChecklistScreen
 import com.commando.app.ui.orders.ShoppingChecklistViewModel
+import com.commando.app.ui.orders.requiresNegotiationReload
 import com.commando.app.ui.orders.withNegotiation
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
@@ -219,14 +220,7 @@ internal fun NavGraphBuilder.ordersRoutes(
             online,
             orders.sessionChanges,
             onConfirmed = { snapshot ->
-              // Re-reading identical terms on camera return must not restart the listener either.
-              val current = model.uiState.value as? OrderDetailsUiState.Content
-              if (
-                  receipt?.photoInProgress != true ||
-                      current?.order != snapshot.order ||
-                      current.trip != snapshot.trip
-              )
-                  model.retry()
+              if (receipt.requiresNegotiationReload(snapshot.order, snapshot.trip)) model.retry()
             },
         )
       }

@@ -277,6 +277,52 @@ class ReceiptViewModelTest {
   }
 
   @Test
+  fun onlyIdenticalNegotiationDataSkipsReloadDuringCapture() = runTest {
+    val vm = model()
+    runCurrent()
+    assertTrue(null.requiresNegotiationReload(order, trip))
+    assertTrue(vm.requiresNegotiationReload(order, trip))
+    val token = requireNotNull(vm.beginPhotoSelection())
+    assertFalse(vm.requiresNegotiationReload(order, trip))
+    assertTrue(vm.requiresNegotiationReload(order.copy(status = OrderStatus.CANCELLED), trip))
+    assertTrue(vm.requiresNegotiationReload(order, trip.copy(ownerId = "another")))
+    vm.cancelPhotoSelection(token)
+    assertTrue(vm.requiresNegotiationReload(order, trip))
+    details.value = OrderDetailsUiState.Loading
+    assertTrue(vm.requiresNegotiationReload(order, trip))
+  }
+
+  @Test
+  fun failedPickerConfirmationClearsDetailsButCancellationPropagates() = runTest {
+    val trips = FakeTripRepository(trip.ownerId, initialTrips = listOf(trip))
+    var failure: Exception? = null
+    val orders =
+        object :
+            OrderRepository by FakeOrderRepository(
+                { user },
+                listOf(order),
+                tripRepository = trips,
+            ) {
+          override fun observeOrder(orderId: String) = flowOf(null)
+
+          override suspend fun getOrderById(orderId: String): OrderResult<Order> {
+            failure?.let { throw it }
+            return RepositoryResult.Success(order)
+          }
+        }
+    val screen = OrderDetailsViewModel(order.id, orders, trips, { user }, sessions)
+    runCurrent()
+    failure = CancellationException()
+    screen.observeOrderUpdates(returningFromPicker = true)
+    runCurrent()
+    assertTrue(screen.uiState.value is OrderDetailsUiState.Content)
+    failure = IOException()
+    screen.observeOrderUpdates(returningFromPicker = true)
+    runCurrent()
+    assertEquals(OrderDetailsUiState.OfflineUnavailable, screen.uiState.value)
+  }
+
+  @Test
   fun pickerReturnReconfirmsInitialNullButLaterLossClearsTheReceipt() = runTest {
     val updates = MutableSharedFlow<OrderResult<Order>?>()
     val trips = FakeTripRepository(trip.ownerId, initialTrips = listOf(trip))
@@ -372,7 +418,7 @@ class ReceiptViewModelTest {
     val token = requireNotNull(vm.beginPhotoSelection())
     screen.cancel()
     vm.save(token, source)
-    val observer = screen.observeOrderUpdates()
+    val observer = screen.observeOrderUpdates(returningFromPicker = true)
     runCurrent()
     assertTrue((screen.uiState.value as OrderDetailsUiState.Content).isSaving)
     assertEquals(1, writes)

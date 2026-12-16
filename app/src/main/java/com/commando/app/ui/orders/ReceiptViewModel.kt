@@ -10,7 +10,9 @@ import androidx.lifecycle.viewModelScope
 import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.data.repository.orders.ReceiptRepository
+import com.commando.app.model.Order
 import com.commando.app.model.ProfilePhotoSource
+import com.commando.app.model.Trip
 import com.commando.app.ui.session.SessionGuard
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -174,6 +176,12 @@ class ReceiptViewModel(
   internal val photoInProgress: Boolean
     get() = selectionToken != null || state.value.saving
 
+  /** A refresh with identical server data must not restart observation during capture. */
+  internal fun matchesPendingPhoto(order: Order, trip: Trip): Boolean {
+    val current = details.value as? OrderDetailsUiState.Content ?: return false
+    return photoInProgress && current.order == order && current.trip == trip
+  }
+
   private fun finishOrderRefresh() {
     if (photoInProgress) return
     val refresh = pendingOrderRefresh ?: return
@@ -250,3 +258,7 @@ class ReceiptViewModel(
     else finishOrderRefresh()
   }
 }
+
+/** Without receipt support, negotiation confirmation always refreshes the order. */
+internal fun ReceiptViewModel?.requiresNegotiationReload(order: Order, trip: Trip) =
+    this?.matchesPendingPhoto(order, trip) != true

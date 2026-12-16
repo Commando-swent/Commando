@@ -396,7 +396,7 @@ class OrderDetailsViewModel(
   @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
   internal fun observeOrderUpdates(returningFromPicker: Boolean = false): Job =
       viewModelScope.launch {
-        var first = true
+        var pickerReturn = returningFromPicker
         combine(observationRetries, observationsAllowed, online ?: flowOf(true)) {
                 _,
                 allowed,
@@ -421,20 +421,25 @@ class OrderDetailsViewModel(
             .collectLatest { result ->
               // Firestore always emits null on subscription, even online. Reconfirm from the
               // server on picker return. A newer snapshot supersedes this read via collectLatest.
-              val reconfirm = first && returningFromPicker && result == null && !isOffline
-              first = false
-              applyObservedOrder(if (reconfirm) reconfirmOrder() else result)
+              val initial = pickerReturn
+              pickerReturn = false
+              applyObservedOrder(reconfirmOrder(result, initial))
             }
       }
 
-  private suspend fun reconfirmOrder(): OrderResult<Order>? =
-      try {
-        orderRepository.getOrderById(orderId)
-      } catch (cancelled: CancellationException) {
-        throw cancelled
-      } catch (_: Exception) {
-        null
-      }
+  private suspend fun reconfirmOrder(
+      result: OrderResult<Order>?,
+      pickerReturn: Boolean,
+  ): OrderResult<Order>? {
+    if (!pickerReturn || result != null || isOffline) return result
+    return try {
+      orderRepository.getOrderById(orderId)
+    } catch (cancelled: CancellationException) {
+      throw cancelled
+    } catch (_: Exception) {
+      null
+    }
+  }
 
   private suspend fun applyObservedOrder(result: OrderResult<Order>?) {
     if (endSessionIfChanged()) return

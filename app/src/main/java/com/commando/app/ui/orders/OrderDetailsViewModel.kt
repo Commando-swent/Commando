@@ -394,28 +394,47 @@ class OrderDetailsViewModel(
 
   /** Collected only by the visible route; cancellation removes the repository listener. */
   @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-  internal fun observeOrderUpdates(): Job = viewModelScope.launch {
-    combine(observationRetries, observationsAllowed, online ?: flowOf(true)) { _, allowed, connected
-          ->
-          allowed to connected
-        }
-        .flatMapLatest { (allowed, connected) ->
-          if (!allowed) emptyFlow()
-          else if (!connected) flowOf(null)
-          else
-              flow<OrderResult<Order>?> {
-                try {
-                  emitAll(orderRepository.observeOrder(orderId))
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                  throw cancelled
-                } catch (_: Exception) {
-                  emit(RepositoryResult.Error(OrderError.Unknown))
-                }
-              }
-        }
-        .distinctUntilChanged()
-        .collectLatest(::applyObservedOrder)
-  }
+  internal fun observeOrderUpdates(returningFromPicker: Boolean = false): Job =
+      viewModelScope.launch {
+        var first = true
+        combine(observationRetries, observationsAllowed, online ?: flowOf(true)) {
+                _,
+                allowed,
+                connected ->
+              allowed to connected
+            }
+            .flatMapLatest { (allowed, connected) ->
+              if (!allowed) emptyFlow()
+              else if (!connected) flowOf(null)
+              else
+                  flow<OrderResult<Order>?> {
+                    try {
+                      emitAll(orderRepository.observeOrder(orderId))
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                      throw cancelled
+                    } catch (_: Exception) {
+                      emit(RepositoryResult.Error(OrderError.Unknown))
+                    }
+                  }
+            }
+            .distinctUntilChanged()
+            .collectLatest { result ->
+              // Firestore always emits null on subscription, even online. Reconfirm from the
+              // server on picker return. A newer snapshot supersedes this read via collectLatest.
+              val reconfirm = first && returningFromPicker && result == null && !isOffline
+              first = false
+              applyObservedOrder(if (reconfirm) reconfirmOrder() else result)
+            }
+      }
+
+  private suspend fun reconfirmOrder(): OrderResult<Order>? =
+      try {
+        orderRepository.getOrderById(orderId)
+      } catch (cancelled: CancellationException) {
+        throw cancelled
+      } catch (_: Exception) {
+        null
+      }
 
   private suspend fun applyObservedOrder(result: OrderResult<Order>?) {
     if (endSessionIfChanged()) return

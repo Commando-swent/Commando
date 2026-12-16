@@ -277,6 +277,58 @@ class ReceiptViewModelTest {
   }
 
   @Test
+  fun pickerReturnReconfirmsInitialNullButLaterLossClearsTheReceipt() = runTest {
+    val updates = MutableSharedFlow<OrderResult<Order>?>()
+    val trips = FakeTripRepository(trip.ownerId, initialTrips = listOf(trip))
+    var lookups = 0
+    val orders =
+        object :
+            OrderRepository by FakeOrderRepository(
+                { user },
+                listOf(order),
+                tripRepository = trips,
+            ) {
+          override fun observeOrder(orderId: String) = updates
+
+          override suspend fun getOrderById(orderId: String): OrderResult<Order> {
+            lookups++
+            return RepositoryResult.Success(order)
+          }
+        }
+    val screen = OrderDetailsViewModel(order.id, orders, trips, { user }, sessions)
+    val vm =
+        ReceiptViewModel(
+            order.id,
+            { repository },
+            { user },
+            sessions,
+            screen.uiState,
+            { photo },
+            main.dispatcher,
+        )
+    runCurrent()
+    val token = requireNotNull(vm.beginPhotoSelection())
+    val observer = screen.observeOrderUpdates(returningFromPicker = vm.photoInProgress)
+    runCurrent()
+    val before = lookups
+    updates.emit(null)
+    runCurrent()
+    assertEquals(before + 1, lookups)
+    vm.save(token, source)
+    runCurrent()
+    assertEquals(1, writes)
+    assertNotNull(vm.state.value.image)
+    updates.emit(RepositoryResult.Success(order))
+    runCurrent()
+    updates.emit(null)
+    runCurrent()
+    assertFalse(vm.state.value.visible)
+    assertNull(vm.state.value.image)
+    assertEquals(before + 1, lookups)
+    observer.cancel()
+  }
+
+  @Test
   fun restartedObserverReconcilesChangedOrderWithoutCancellingUpload() =
       replayObservationDuringUpload(OrderStatus.READY_FOR_HANDOFF)
 

@@ -2,6 +2,7 @@ package com.commando.app.ui.navigation
 
 // AI assistance: Claude Code moved the order destinations out of CommandoApp (#378) and added
 // the replacement sheet to the shopping checklist (#655).
+// AI assistance: OpenAI Codex (receipt picker lifecycle).
 import android.os.Bundle
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
@@ -142,25 +143,7 @@ internal fun NavGraphBuilder.ordersRoutes(
               online = online,
           )
         }
-    LifecycleResumeEffect(model) {
-      val observation = model.observeOrderUpdates()
-      onPauseOrDispose { observation.cancel() }
-    }
     RefreshOrderAfterChat(entry, model)
-    val negotiationModel: OrderNegotiationViewModel? = negotiation?.let { integration ->
-      viewModel(viewModelStoreOwner = entry) {
-        OrderNegotiationViewModel(
-            orderId,
-            integration.repositoryFactory,
-            orders::currentUserId,
-            createSavedStateHandle(),
-            online,
-            orders.sessionChanges,
-            onConfirmed = { model.retry() },
-        )
-      }
-    }
-    negotiationModel?.let { RefreshOnResume(it, it::refresh) }
     val progress: DeliveryProgressViewModel? = deliveryFactory?.let { factory ->
       viewModel(viewModelStoreOwner = entry) {
         DeliveryProgressViewModel(
@@ -222,6 +205,33 @@ internal fun NavGraphBuilder.ordersRoutes(
             )
           }
         }
+    LifecycleResumeEffect(model, receipt) {
+      val observation = model.observeOrderUpdates(receipt?.photoInProgress == true)
+      onPauseOrDispose { observation.cancel() }
+    }
+    val negotiationModel: OrderNegotiationViewModel? = negotiation?.let { integration ->
+      viewModel(viewModelStoreOwner = entry) {
+        OrderNegotiationViewModel(
+            orderId,
+            integration.repositoryFactory,
+            orders::currentUserId,
+            createSavedStateHandle(),
+            online,
+            orders.sessionChanges,
+            onConfirmed = { snapshot ->
+              // Re-reading identical terms on camera return must not restart the listener either.
+              val current = model.uiState.value as? OrderDetailsUiState.Content
+              if (
+                  receipt?.photoInProgress != true ||
+                      current?.order != snapshot.order ||
+                      current.trip != snapshot.trip
+              )
+                  model.retry()
+            },
+        )
+      }
+    }
+    negotiationModel?.let { RefreshOnResume(it, it::refresh) }
     if (model.usesProvider) {
       RefreshProviderOrderOnResume(model, receipt, model::refreshOrderAndPayment)
     }

@@ -171,8 +171,11 @@ class ReceiptViewModel(
     finishOrderRefresh()
   }
 
+  internal val photoInProgress: Boolean
+    get() = selectionToken != null || state.value.saving
+
   private fun finishOrderRefresh() {
-    if (selectionToken != null || state.value.saving) return
+    if (photoInProgress) return
     val refresh = pendingOrderRefresh ?: return
     pendingOrderRefresh = null
     if (valid()) refresh()

@@ -43,6 +43,10 @@ Otherwise returning from the camera can remove the registered launcher or invali
 token before the photo is saved (#684). Cancellation releases the deferred reload; a successful
 upload runs it after server confirmation. A failed upload retains its error feedback until retry
 or a later resume. This can leave dated payment details stale until the next refresh.
-The visible order listener remains active. If a snapshot overlaps an order mutation or read,
+The listener restarts on resume. Its initial unconfirmed event also occurs online, so during
+attachment the app requests server confirmation. A newer snapshot supersedes that read.
+Subsequent unconfirmed events and actual connectivity loss still invalidate the receipt.
+A negotiation refresh returning the same order and trip skips a redundant reload during capture.
+If a snapshot overlaps an order mutation or read,
 its reconciliation read keeps the receipt panel mounted only when both versions allow attachment.
 Session loss, offline state and denied access still clear private state immediately.

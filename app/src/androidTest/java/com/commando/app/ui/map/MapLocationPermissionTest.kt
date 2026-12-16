@@ -1,6 +1,6 @@
 package com.commando.app.ui.map
 
-// AI assistance: OpenAI Codex.
+// AI assistance: OpenAI Codex. Claude Code for the CI focus recovery and diagnostics.
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.SystemClock
@@ -90,16 +90,7 @@ class MapLocationPermissionTest {
     }
     compose.onNodeWithTag(MapLocationTestTags.POSITION).assertDoesNotExist()
     assertEquals(0, reads)
-    // RESUMED alone does not guarantee that Android can display a permission request for us.
-    // Bring this existing test activity forward, without recreating its Compose content.
-    val component = compose.runOnUiThread { compose.activity.componentName.flattenToShortString() }
-    device.executeShellCommand("am start --activity-reorder-to-front -n $component")
-    compose.waitUntil(DEVICE_WAIT_MILLIS) {
-      compose.runOnUiThread {
-        compose.activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
-            compose.activity.hasWindowFocus()
-      }
-    }
+    focusTestActivity(device)
     val permissionWasGranted = hasLocationPermission()
     val locate = compose.onNodeWithTag(TripMapTestTags.LOCATE).assertIsDisplayed()
     locate.performSemanticsAction(SemanticsActions.OnClick) { it() }
@@ -112,7 +103,7 @@ class MapLocationPermissionTest {
       if (button != null) button.click()
       else
           assertTrue(
-              "Locate did not open the Android location permission dialog",
+              "Locate did not open the Android location permission dialog. ${focusReport(device)}",
               hasLocationPermission(),
           )
     }
@@ -121,7 +112,41 @@ class MapLocationPermissionTest {
     compose.onNodeWithTag(MapLocationTestTags.POSITION).assertIsDisplayed()
   }
 
+  /**
+   * RESUMED alone does not guarantee that Android can show a permission request for us, so bring
+   * this test activity forward without recreating its Compose content. On slow CI emulators a
+   * system dialog (for example "System UI isn't responding") can hold the focus: close it and
+   * retry. Focus is best effort; the permission dialog wait below reports what held the focus.
+   */
+  private fun focusTestActivity(device: UiDevice) {
+    val component = compose.runOnUiThread { compose.activity.componentName.flattenToShortString() }
+    repeat(FOCUS_ATTEMPTS) {
+      device.executeShellCommand("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS")
+      device.executeShellCommand("am start --activity-reorder-to-front -n $component")
+      val focused = runCatching {
+        compose.waitUntil(FOCUS_WAIT_MILLIS) {
+          compose.runOnUiThread {
+            compose.activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                compose.activity.hasWindowFocus()
+          }
+        }
+      }
+          .isSuccess
+      if (focused) return
+    }
+  }
+
+  /** The window that holds the focus, so a CI failure names the dialog that blocked the test. */
+  private fun focusReport(device: UiDevice): String =
+      device
+          .executeShellCommand("dumpsys window")
+          .lines()
+          .filter { "mCurrentFocus" in it || "mFocusedApp" in it }
+          .joinToString(" ") { it.trim() }
+
   private companion object {
+    const val FOCUS_ATTEMPTS = 3
+    const val FOCUS_WAIT_MILLIS = 5_000L
     const val DEVICE_WAIT_MILLIS = 15_000L
     val ALLOW_PERMISSION_BUTTON_ID: Pattern =
         Pattern.compile("[^:]+:id/permission_allow_(foreground_only_)?button")

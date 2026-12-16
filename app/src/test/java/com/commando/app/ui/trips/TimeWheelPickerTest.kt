@@ -130,6 +130,22 @@ class TimeWheelPickerTest {
     assertEquals(3, targetRow(selected = 3, target = 3f))
   }
 
+  @Test
+  fun dialogWithSeconds_returnsTheTimeInWholeMinutes() {
+    var picked: LocalTime? = null
+    composeTestRule.setContent {
+      TripTimePickerDialog(
+          LocalTime.of(17, 30, 40, 500),
+          onDismiss = {},
+          onTimePicked = { picked = it },
+      )
+    }
+
+    composeTestRule.onNodeWithText("OK").performClick()
+
+    composeTestRule.runOnIdle { assertEquals(LocalTime.of(17, 30), picked) }
+  }
+
   private fun setContent(is24Hour: Boolean) {
     // Compose only builds accessibility nodes while an accessibility service is running.
     Shadows.shadowOf(

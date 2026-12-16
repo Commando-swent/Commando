@@ -3,9 +3,11 @@ package com.commando.app.ui.orders
 // AI assistance: OpenAI Codex. #593 store sections, amounts and accessibility.
 // AI assistance: Claude Code; offline states (#621); proposed replacements (#655).
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -13,11 +15,16 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.unit.Density
 import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.model.ReplacementProposal
 import com.commando.app.model.ReplacementResponse
@@ -84,7 +91,8 @@ class ShoppingChecklistScreenTest {
     row(milk)
         .assertIsOff()
         .assert(hasText("Milk"))
-        .assert(hasText("Qty 2 · CHF 1.50 each"))
+        .assert(hasText("×2"))
+        .assert(hasText("CHF 1.50 each"))
         .assertContentDescriptionEquals("Milk, quantity 2, CHF 1.50 each, 0 purchased")
         .performClick()
     row(bread).assertIsOn().performClick()
@@ -124,7 +132,8 @@ class ShoppingChecklistScreenTest {
     compose.setContent {
       MaterialTheme { ShoppingChecklistScreen(state, { refreshes++ }, { _, _ -> }) }
     }
-    compose.onNodeWithText("No accepted orders on this trip yet.").assertIsDisplayed()
+    compose.onNodeWithText("Nothing to buy yet").assertIsDisplayed()
+    compose.onNodeWithText("Items will appear here once payment is confirmed.").assertIsDisplayed()
     tag(ShoppingChecklistTestTags.REFRESH).performClick()
     state = ShoppingChecklistUiState.Error(OrderError.Unknown)
     tag(ShoppingChecklistTestTags.ERROR).assertIsDisplayed()
@@ -149,8 +158,10 @@ class ShoppingChecklistScreenTest {
     }
     compose.onNodeWithText("Saved copy", substring = true).assertIsDisplayed()
     // The status is part of the row's description, so screen readers announce it with the item.
+    compose.onNode(hasScrollToIndexAction()).performScrollToKey(milk.key)
     val milkRow = tag(ShoppingChecklistTestTags.ITEM_PREFIX + milk.key)
     milkRow.assert(hasText("Syncing")).assert(hasContentDescription("Syncing", substring = true))
+    compose.onNode(hasScrollToIndexAction()).performScrollToKey(bread.key)
     tag(ShoppingChecklistTestTags.ITEM_PREFIX + bread.key).assert(hasText("Syncing").not())
     tag(ShoppingChecklistTestTags.OVERRIDDEN).assertDoesNotExist()
 
@@ -207,6 +218,8 @@ class ShoppingChecklistScreenTest {
         )
       }
     }
+    val list = compose.onNode(hasScrollToIndexAction())
+    list.performScrollToKey(onlyProposed.key)
     fun status(orderId: String) = tag(ShoppingChecklistTestTags.proposal(onlyProposed.key, orderId))
     status("a")
         .assertTextEquals(
@@ -219,11 +232,15 @@ class ShoppingChecklistScreenTest {
     // The row shows no quantity to buy, is neither counted nor checkable, and offers no
     // second proposal.
     row(onlyProposed).assertContentDescriptionEquals("Milk")
-    compose.onNodeWithText("Qty 0 · CHF 1.50 each", useUnmergedTree = true).assertDoesNotExist()
-    tag(ShoppingChecklistTestTags.PROGRESS).assertTextEquals("1 of 1 purchased")
+    compose.onNodeWithText("×0", useUnmergedTree = true).assertDoesNotExist()
+    tag(ShoppingChecklistTestTags.STORE_PROGRESS_PREFIX + "migros").assertDoesNotExist()
     row(onlyProposed).performClick()
     assertEquals(emptyList<Pair<String, Boolean>>(), toggles)
     tag(ShoppingChecklistTestTags.UNAVAILABLE_PREFIX + onlyProposed.key).assertDoesNotExist()
+    list.performScrollToIndex(0)
+    tag(ShoppingChecklistTestTags.PROGRESS).assertTextEquals("1 / 1")
+    tag(ShoppingChecklistTestTags.STORE_PROGRESS_PREFIX + "coop")
+        .assertTextEquals("1 of 1 purchased")
     tag(ShoppingChecklistTestTags.UNAVAILABLE_PREFIX + bread.key).performClick()
     assertEquals(listOf(bread.key), unavailable)
   }
@@ -242,11 +259,11 @@ class ShoppingChecklistScreenTest {
         )
       }
     }
-    // The quantity and price go under the name, so the action leaves the name its own line.
+    // The unit price stays under the name, separate from the action and quantity badge.
     fun bounds(text: String) =
         compose.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
     val name = bounds("Organic semi-skimmed milk 1 L")
-    val price = bounds("Qty 2 · CHF 1.50 each")
+    val price = bounds("CHF 1.50 each")
     val action =
         tag(ShoppingChecklistTestTags.UNAVAILABLE_PREFIX + longName.key)
             .assertIsDisplayed()
@@ -255,5 +272,95 @@ class ShoppingChecklistScreenTest {
     assertTrue(price.top >= name.bottom)
     assertEquals(name.left, price.left, 0f)
     assertTrue(name.right <= action.left && price.right <= action.left)
+  }
+
+  @Test
+  fun partialProductCountsOnlyOnceWhenFullyPurchased() {
+    val partial =
+        milk.copy(
+            purchasedQuantity = 1,
+            lines = listOf(ShoppingChecklistLine("a", 1, true), ShoppingChecklistLine("b", 1)),
+        )
+    var current by mutableStateOf(partial)
+    compose.setContent {
+      MaterialTheme {
+        ShoppingChecklistScreen(
+            ShoppingChecklistUiState.Content(listOf(current, bread), 600),
+            {},
+            { item, checked ->
+              current =
+                  item.copy(
+                      purchasedQuantity = if (checked) item.requiredQuantity else 0,
+                      lines = item.lines.map { it.copy(purchased = checked) },
+                  )
+            },
+        )
+      }
+    }
+    val store = tag(ShoppingChecklistTestTags.STORE_PROGRESS_PREFIX + "migros")
+    row(milk).assertIsOff().assert(hasText("1 of 2 bought"))
+    store.assertTextEquals("0 of 1 purchased")
+    tag(ShoppingChecklistTestTags.PROGRESS).assertTextEquals("1 / 2")
+    row(milk).performClick()
+    store.assertTextEquals("1 of 1 purchased")
+    tag(ShoppingChecklistTestTags.PROGRESS).assertTextEquals("2 / 2")
+    row(milk).assertIsOn().performClick()
+    store.assertTextEquals("0 of 1 purchased")
+    row(milk).assertIsOff().assert(hasText("1 of 2 bought").not())
+  }
+
+  @Test
+  @Config(qualifiers = "fr-rFR-w320dp-h560dp-mdpi")
+  fun largeTextKeepsUnavailableSeparateFromPurchase() {
+    val longName = milk.copy(name = "Lait entier biologique de montagne")
+    var opened: ShoppingChecklistItem? = null
+    compose.setContent {
+      MaterialTheme {
+        CompositionLocalProvider(
+            LocalDensity provides Density(LocalDensity.current.density, 1.5f)
+        ) {
+          ShoppingChecklistScreen(
+              ShoppingChecklistUiState.Content(listOf(longName), 300),
+              {},
+              { item, checked -> toggles += item.key to checked },
+              onItemUnavailable = { opened = it },
+          )
+        }
+      }
+    }
+    val action = tag(ShoppingChecklistTestTags.UNAVAILABLE_PREFIX + longName.key)
+    action.performScrollTo().assertIsDisplayed().performClick()
+    compose.runOnIdle {
+      assertEquals(longName, opened)
+      assertTrue(toggles.isEmpty())
+    }
+    row(longName).assert(hasText("×2")).assertIsOff()
+  }
+
+  @Test
+  fun onlyPendingDecisionsKeepTheTotalWithoutEmptyProgress() {
+    val waiting =
+        milk.copy(
+            requiredQuantity = 0,
+            lines = emptyList(),
+            proposals = listOf(proposal("a", "Soy milk", ReplacementStatus.PENDING)),
+        )
+    show(ShoppingChecklistUiState.Content(listOf(waiting), 300))
+    tag(ShoppingChecklistTestTags.TOTAL).assertIsDisplayed()
+    tag(ShoppingChecklistTestTags.PROGRESS).assertDoesNotExist()
+    tag(ShoppingChecklistTestTags.STORE_PROGRESS_PREFIX + "migros").assertDoesNotExist()
+    tag(ShoppingChecklistTestTags.proposal(waiting.key, "a")).assertIsDisplayed()
+  }
+
+  @Test
+  @Config(qualifiers = "fr-rFR-w320dp-h480dp-mdpi")
+  fun frenchEmptyExplainsConfirmedPayment() {
+    show(ShoppingChecklistUiState.Empty)
+    compose
+        .onNodeWithText("Les articles apparaîtront ici une fois le paiement confirmé.")
+        .performScrollTo()
+        .assertIsDisplayed()
+    tag(ShoppingChecklistTestTags.REFRESH).performScrollTo().performClick()
+    assertEquals(1, refreshes)
   }
 }

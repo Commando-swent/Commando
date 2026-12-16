@@ -88,7 +88,6 @@
     <string name="problem_notification">A participant reported a problem. Open the order.</string>
     <string name="problem_error">Could not confirm the report. Refresh before retrying.</string>
     <string name="earnings_title">Earnings</string>
-    <string name="earnings_total">Total earned: %1$s</string>
     <string name="earnings_empty">You have no settled orders yet.</string>
     <string name="earnings_unavailable">Earnings are temporarily unavailable.</string>
     <string name="earnings_refresh">Refresh</string>

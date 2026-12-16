@@ -68,6 +68,8 @@ class CheckoutViewModel(
   // Main-thread signals: coalesce notifications while preserving the sheet-completion notice.
   private var reloadRequested = false
   private var pendingProviderCompletion = false
+  // Last confirmed receipt for this order and session; cleared when the session ends.
+  private var confirmed: CheckoutUiState.Content? = null
 
   init {
     viewModelScope.launch {
@@ -216,25 +218,37 @@ class CheckoutViewModel(
     reloadRequested = true
     pendingProviderCompletion = pendingProviderCompletion || waitingForProvider
     loading.launch(viewModelScope, onStart = { mutableState.value = CheckoutUiState.Loading }) {
-      do {
-        reloadRequested = false
-        val state = fetch()
-        currentCoroutineContext().ensureActive()
-        if (endIfChanged()) return@launch
-        // A server change superseded this read. Reconcile before exposing actionable content.
-        if (!reloadRequested) {
-          mutableState.value =
-              if (
-                  state is CheckoutUiState.Content &&
-                      pendingProviderCompletion &&
-                      state.methodLocked
-              )
-                  state.copy(providerNeedsRefresh = true)
-              else state
-        }
-      } while (reloadRequested)
-      pendingProviderCompletion = false
+      reconcile()
     }
+  }
+
+  /** Reads until no server change superseded the last read, then publishes that read once. */
+  private suspend fun reconcile() {
+    do {
+      reloadRequested = false
+      val state = retainConfirmed(fetch())
+      currentCoroutineContext().ensureActive()
+      if (endIfChanged()) return
+      // A server change superseded this read. Reconcile before exposing actionable content.
+      if (!reloadRequested) {
+        mutableState.value =
+            if (state is CheckoutUiState.Content && pendingProviderCompletion && state.methodLocked)
+                state.copy(providerNeedsRefresh = true)
+            else state
+      }
+    } while (reloadRequested)
+    pendingProviderCompletion = false
+  }
+
+  /**
+   * Remembers a confirmed read for this order and session, including one superseded before it was
+   * shown, and restores it when a later read fails transiently. Sign-out, a missing order and an
+   * ineligible requester are never replaced by the retained receipt.
+   */
+  private fun retainConfirmed(state: CheckoutUiState): CheckoutUiState {
+    if (state is CheckoutUiState.Content && state.payment?.status == PaymentStatus.CONFIRMED)
+        confirmed = state
+    return if (state == CheckoutUiState.LoadFailed) confirmed ?: state else state
   }
 
   private suspend fun fetch(): CheckoutUiState {
@@ -324,6 +338,7 @@ class CheckoutViewModel(
   private fun endSession() {
     reloadRequested = false
     pendingProviderCompletion = false
+    confirmed = null
     presentations.tryReceive()
     providerOptions = null
     mutableState.value = CheckoutUiState.SessionEnded

@@ -680,7 +680,6 @@
     <string name="problem_notification">Un participant a signalé un problème. Ouvrez la commande.</string>
     <string name="problem_error">Signalement non confirmé. Actualisez avant de réessayer.</string>
     <string name="earnings_title">Gains</string>
-    <string name="earnings_total">Total gagné : %1$s</string>
     <string name="earnings_empty">Tu n’as pas encore de commande réglée.</string>
     <string name="earnings_unavailable">Les gains sont temporairement indisponibles.</string>
     <string name="earnings_refresh">Actualiser</string>

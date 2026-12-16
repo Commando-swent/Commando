@@ -59,3 +59,19 @@ handoff/receipt tests. `ktfmtCheck`, `:app:lintDebug`, `:app:assembleDebug` and
 `git diff --check` pass. The enlarged clock is decorative for accessibility; the
 full localized timestamp remains available once to screen readers. Time tiles
 stack when the font scale exceeds 130%.
+
+## Android journey follow-up
+
+The CI device (API 34, 320 × 640 at 160 dpi) failed `AppJourneyTest` at line 158:
+its handoff visibility assertion assumed the location was in the first viewport.
+The journey now scrolls to the exact handoff text before asserting visibility.
+The assertion and the rest of the journey are preserved.
+
+The complete instrumented `AppJourneyTest` passes locally: **1 test, 15.905 s**,
+on a separate fresh API 37 ARM emulator using the same 320 × 640 / 160 dpi
+viewport. It uses the existing injected fake repositories, not production OAuth
+or Firebase persistence. Normal `ktfmtCheck` and test-APK assembly pass.
+The local coverage APK initially could not start (missing JaCoCo Offline runtime);
+the native UI run used a temporary Gradle init script disabling coverage locally.
+No coverage setting, test assertion or CI configuration was disabled in the repo.
+CI must still validate the regular API 34 coverage-enabled build.

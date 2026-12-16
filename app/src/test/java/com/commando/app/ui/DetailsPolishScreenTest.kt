@@ -20,7 +20,9 @@ import com.commando.app.ui.orders.*
 import com.commando.app.ui.theme.CommandoTheme
 import com.commando.app.ui.trips.*
 import java.io.File
+import java.time.Clock
 import java.time.Instant
+import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -81,6 +83,12 @@ class DetailsPolishScreenTest {
   @Config(qualifiers = "fr-rFR-w320dp-h740dp-mdpi")
   fun orderLargeText() = renderOrder("order-large-fr", 2f)
 
+  @Test fun negotiatedOrderEnglish() = renderNegotiatedOrder("order-negotiation-en")
+
+  @Test
+  @Config(qualifiers = "fr-rFR-w412dp-h915dp-mdpi")
+  fun negotiatedOrderFrench() = renderNegotiatedOrder("order-negotiation-fr")
+
   @Test
   fun offCampusHandoffKeepsTheNameWithoutInventingACampusMarker() {
     page(1f) {
@@ -138,6 +146,38 @@ class DetailsPolishScreenTest {
         .performClick()
     compose.onNodeWithTag(OrderDetailsTestTags.KEEP_ORDER).assertIsDisplayed().performClick()
     compose.runOnIdle { assertEquals(false, cancelled) }
+  }
+
+  /**
+   * The normal route: the negotiation integration replaces the standalone commission panel and the
+   * public handoff map with the Commando's open counteroffer.
+   */
+  private fun renderNegotiatedOrder(name: String) {
+    val terms = OrderTerms(450, "Esplanade", time.plusSeconds(1800))
+    val negotiation =
+        OrderNegotiation(order, trip, OrderOffer(1, trip.ownerId, terms), OfferStatus.OPEN)
+    page(1f) {
+      OrderDetailsScreen(
+          OrderDetailsUiState.Content(order, trip, order.requesterId),
+          {},
+          {},
+          negotiation = {
+            OrderNegotiationPanel(
+                OrderNegotiationState.Content(negotiation, order.requesterId),
+                {},
+                {},
+                {},
+                clock = Clock.fixed(time.minusSeconds(3600), ZoneOffset.UTC),
+            )
+          },
+      )
+    }
+    capture(name)
+    compose.onNodeWithTag(DETAILS_HANDOFF_MAP_TAG).assertDoesNotExist()
+    compose.onNodeWithText("CHF 4.50").assertExists()
+    compose.onNodeWithText("Esplanade").assertExists()
+    compose.onNodeWithTag(NegotiationTestTags.ACCEPT).performScrollTo().assertIsDisplayed()
+    capture("$name-terms")
   }
 
   private fun page(fontScale: Float, content: @androidx.compose.runtime.Composable () -> Unit) {

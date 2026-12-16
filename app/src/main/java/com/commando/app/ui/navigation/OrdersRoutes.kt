@@ -223,10 +223,7 @@ internal fun NavGraphBuilder.ordersRoutes(
           }
         }
     if (model.usesProvider) {
-      RefreshOnResume(model) {
-        if (receipt == null) model.refreshOrderAndPayment()
-        else receipt.refreshOrderAfterPhoto(model::refreshOrderAndPayment)
-      }
+      RefreshProviderOrderOnResume(model, receipt, model::refreshOrderAndPayment)
     }
     receipt?.let { RefreshOnResume(it, it::refresh) }
     val replacements: ReplacementAnswerViewModel? =
@@ -486,6 +483,17 @@ private fun NavGraphBuilder.checkoutRoute(
           negotiationModel?.refresh()
         },
     )
+  }
+}
+
+@Composable
+internal fun RefreshProviderOrderOnResume(
+    key: Any,
+    receipt: ReceiptViewModel?,
+    refreshOrder: () -> Unit,
+) {
+  RefreshOnResume(key) {
+    if (receipt == null) refreshOrder() else receipt.refreshOrderAfterPhoto(refreshOrder)
   }
 }
 

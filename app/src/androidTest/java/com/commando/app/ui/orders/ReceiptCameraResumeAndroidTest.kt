@@ -39,6 +39,7 @@ import com.commando.app.model.OrderStatus
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
 import com.commando.app.ui.navigation.RefreshOnResume
+import com.commando.app.ui.navigation.RefreshProviderOrderOnResume
 import com.commando.app.ui.navigation.firestoreFields
 import com.commando.app.ui.navigation.firestoreFixture
 import com.commando.app.ui.navigation.orderJourneyClient
@@ -143,13 +144,13 @@ class ReceiptCameraResumeAndroidTest {
       compose.setContent {
         CommandoTheme {
           CompositionLocalProvider(LocalActivityResultRegistryOwner provides registryOwner) {
-            RefreshOnResume(model) {
-              if (request != 0)
-                  model.refreshOrderAfterPhoto {
-                    refreshes.incrementAndGet()
-                    details.value = OrderDetailsUiState.Loading
-                  }
+            RefreshProviderOrderOnResume(model, model) {
+              if (request != 0) {
+                refreshes.incrementAndGet()
+                details.value = OrderDetailsUiState.Loading
+              }
             }
+            RefreshOnResume(model, model::refresh)
             val current by details.collectAsState()
             if (current is OrderDetailsUiState.Content) ReceiptEntry(model)
           }

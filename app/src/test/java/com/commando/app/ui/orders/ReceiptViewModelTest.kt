@@ -399,13 +399,23 @@ class ReceiptViewModelTest {
     var refreshes = 0
     vm.refreshOrderAfterPhoto { refreshes++ }
     assertEquals(1, refreshes)
-    vm.beginPhotoSelection()
+    val token = requireNotNull(vm.beginPhotoSelection())
     vm.refreshOrderAfterPhoto { refreshes++ }
     user = "other"
-    vm.photoFailure()
+    vm.cancelPhotoSelection(token)
+    assertEquals(1, refreshes)
     vm.refreshOrderAfterPhoto { refreshes++ }
     assertEquals(1, refreshes)
     assertEquals(ReceiptState(), vm.state.value)
+  }
+
+  @Test
+  fun resumeBeforeTheFirstDetailsEmissionLoadsOnlyOnce() = runTest {
+    val vm = model()
+    vm.refresh()
+    assertEquals(0, reads)
+    advanceUntilIdle()
+    assertEquals(1, reads)
   }
 
   @Test

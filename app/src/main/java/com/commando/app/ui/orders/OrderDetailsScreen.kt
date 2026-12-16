@@ -22,8 +22,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -144,18 +142,7 @@ fun OrderDetailsScreen(
     replacements: (@Composable () -> Unit)? = null,
 ) {
   val colors = MaterialTheme.colorScheme
-  Column(
-      modifier
-          .fillMaxSize()
-          .background(
-              Brush.verticalGradient(
-                  0f to Color(0xFF0D1A08),
-                  0.4f to Color(0xFF1A2E0F),
-                  1f to colors.surfaceContainer,
-              )
-          )
-          .safeDrawingPadding()
-  ) {
+  Column(modifier.fillMaxSize().background(colors.background).safeDrawingPadding()) {
     // Back stays outside the viewport, including while loading or displaying an error.
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
@@ -464,10 +451,31 @@ private fun OrderDetailsContent(
 ) {
   val locale = LocalConfiguration.current.locales[0]
   OrderDetailsCard {
-    OrderDetailsSection(stringResource(R.string.order_details_trip))
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+      Box(
+          Modifier.size(52.dp)
+              .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(16.dp)),
+          contentAlignment = Alignment.Center,
+      ) {
+        Icon(
+            painterResource(R.drawable.ic_trip_shopping_bag),
+            null,
+            Modifier.size(28.dp),
+            tint = MaterialTheme.colorScheme.primary,
+        )
+      }
+      Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        OrderDetailsSection(stringResource(R.string.order_details_store))
+        Text(trip.store.name, style = MaterialTheme.typography.headlineSmall)
+      }
+    }
+    OrderDetailsDivider()
     val fields =
         listOfNotNull(
-            Triple(R.drawable.ic_trip_shopping_bag, R.string.order_details_store, trip.store.name),
             Triple(
                 R.drawable.ic_trip_calendar,
                 R.string.trip_details_shopping_time,
@@ -491,10 +499,17 @@ private fun OrderDetailsContent(
     OrderDetailsSection(stringResource(R.string.order_details_items))
     order.items.forEachIndexed { index, item ->
       if (index > 0) OrderDetailsDivider()
-      Box(
-          Modifier.fillMaxWidth().heightIn(min = 32.dp),
-          contentAlignment = Alignment.CenterStart,
+      Row(
+          Modifier.fillMaxWidth().heightIn(min = 40.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
       ) {
+        Icon(
+            painterResource(R.drawable.ic_catalogue_cart),
+            null,
+            Modifier.size(20.dp),
+            tint = MaterialTheme.colorScheme.primary,
+        )
         Text(
             stringResource(
                 R.string.order_details_item,
@@ -510,15 +525,18 @@ private fun OrderDetailsContent(
         )
       }
     }
-  }
-  if (!termsInNegotiation)
-      OrderDetailsCard {
+    if (!termsInNegotiation) {
+      OrderDetailsDivider()
+      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         OrderDetailsSection(stringResource(R.string.order_details_commission))
         Text(
             money(order.commissionCents),
-            style = MaterialTheme.typography.titleMedium.copy(fontSize = 26.sp, lineHeight = 35.sp),
+            color = MaterialTheme.colorScheme.primary,
+            style = MaterialTheme.typography.headlineMedium,
         )
       }
+    }
+  }
 }
 
 @Composable
@@ -743,13 +761,13 @@ internal fun OrderDetailsCard(
 ) {
   Card(
       modifier = modifier.fillMaxWidth(),
-      shape = RoundedCornerShape(20.dp),
+      shape = RoundedCornerShape(24.dp),
       colors =
           CardDefaults.cardColors(
-              containerColor = MaterialTheme.colorScheme.secondaryContainer,
+              containerColor = MaterialTheme.colorScheme.surfaceContainer,
               contentColor = MaterialTheme.colorScheme.onSurface,
           ),
-      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.33f)),
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
   ) {
     Column(
         Modifier.fillMaxWidth().padding(18.dp),
@@ -766,7 +784,7 @@ internal fun OrderDetailsSection(label: String) {
       label,
       Modifier.semantics { heading() },
       color = MaterialTheme.colorScheme.onSurfaceVariant,
-      style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+      style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
   )
 }
 

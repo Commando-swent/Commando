@@ -1,0 +1,138 @@
+package com.commando.app.ui
+
+// AI assistance: OpenAI Codex.
+import android.graphics.Bitmap
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.unit.Density
+import com.commando.app.R
+import com.commando.app.model.*
+import com.commando.app.ui.orders.*
+import com.commando.app.ui.theme.CommandoTheme
+import com.commando.app.ui.trips.*
+import java.io.File
+import java.time.Instant
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "en-rUS-w412dp-h915dp-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class DetailsPolishScreenTest {
+  @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+  private val time = Instant.parse("2026-12-16T16:30:00Z")
+  private val trip =
+      Trip(
+          "trip",
+          "owner",
+          Location("Migros EPFL", 46.52, 6.57),
+          time,
+          Location("Rolex Learning Center", 46.52, 6.57),
+          TripStatus.PUBLISHED,
+          time,
+          time,
+          capacity = 3,
+          acceptedOrderCount = 1,
+          returnAt = time.plusSeconds(3600),
+      )
+  private val order =
+      Order(
+          "order",
+          trip.id,
+          "requester",
+          listOf(
+              OrderItem("milk", "Oat milk", 220, 2),
+              OrderItem("bread", "Wholegrain bread", 180, 1),
+          ),
+          350,
+          OrderStatus.PENDING,
+          time,
+      )
+
+  @Test fun tripEnglish() = renderTrip("trip-en")
+
+  @Test @Config(qualifiers = "fr-rFR-w412dp-h915dp-mdpi") fun tripFrench() = renderTrip("trip-fr")
+
+  @Test fun orderEnglish() = renderOrder("order-en")
+
+  @Test
+  @Config(qualifiers = "fr-rFR-w412dp-h915dp-mdpi")
+  fun orderFrench() = renderOrder("order-fr")
+
+  @Test
+  @Config(qualifiers = "fr-rFR-w320dp-h740dp-mdpi")
+  fun tripLargeText() = renderTrip("trip-large-fr", 2f)
+
+  @Test
+  @Config(qualifiers = "fr-rFR-w320dp-h740dp-mdpi")
+  fun orderLargeText() = renderOrder("order-large-fr", 2f)
+
+  private fun renderTrip(name: String, fontScale: Float = 1f) {
+    var selected: String? = null
+    page(fontScale) {
+      TripDetailsScreen(TripDetailsUiState.Content(trip), {}, {}, { selected = it })
+    }
+    capture(name)
+    compose
+        .onNodeWithText(compose.activity.getString(R.string.trip_details_add_items))
+        .performScrollTo()
+        .assertIsDisplayed()
+        .assertIsEnabled()
+        .performClick()
+    compose.runOnIdle { assertEquals(trip.id, selected) }
+    capture("$name-action")
+  }
+
+  private fun renderOrder(name: String, fontScale: Float = 1f) {
+    var cancelled = false
+    page(fontScale) {
+      OrderDetailsScreen(
+          OrderDetailsUiState.Content(order, trip, order.requesterId),
+          {},
+          {},
+          onCancel = { cancelled = true },
+      )
+    }
+    capture(name)
+    compose
+        .onNodeWithTag(OrderDetailsTestTags.CANCEL)
+        .performScrollTo()
+        .assertIsDisplayed()
+        .performClick()
+    compose.onNodeWithTag(OrderDetailsTestTags.KEEP_ORDER).assertIsDisplayed().performClick()
+    compose.runOnIdle { assertEquals(false, cancelled) }
+  }
+
+  private fun page(fontScale: Float, content: @androidx.compose.runtime.Composable () -> Unit) {
+    compose.setContent {
+      val density = LocalDensity.current
+      CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
+        CommandoTheme { Surface(Modifier.fillMaxSize(), content = content) }
+      }
+    }
+  }
+
+  private fun capture(name: String) {
+    val target = File("build/reports/details-polish/$name.png")
+    checkNotNull(target.parentFile).mkdirs()
+    target.outputStream().use {
+      compose
+          .onRoot()
+          .captureToImage()
+          .asAndroidBitmap()
+          .compress(Bitmap.CompressFormat.PNG, 100, it)
+    }
+  }
+}

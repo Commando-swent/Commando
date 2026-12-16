@@ -280,7 +280,12 @@ class TripDetailsScreenTest {
     val opened = mutableListOf<String>()
     show(TripDetailsUiState.Content(trip), onAddItems = null, onViewOrders = { opened.add(it) })
     compose.onNodeWithText("Add items to this run").assertIsNotEnabled()
-    compose.onNodeWithText("View orders").assertIsDisplayed().assertIsEnabled().performClick()
+    compose
+        .onNodeWithText("View orders")
+        .performScrollTo()
+        .assertIsDisplayed()
+        .assertIsEnabled()
+        .performClick()
     compose.runOnIdle { assertEquals(listOf(trip.id), opened) }
   }
 
@@ -319,6 +324,7 @@ class TripDetailsScreenTest {
     compose.runOnIdle { assertEquals(emptyList<String>(), addedTripIds) }
     compose
         .onNodeWithText("Add items to this run")
+        .performScrollTo()
         .assertIsDisplayed()
         .assertTextEquals("Add items to this run")
         .assertIsEnabled()
@@ -332,6 +338,7 @@ class TripDetailsScreenTest {
     show(TripDetailsUiState.Content(trip), onAddItems = null)
     compose
         .onNodeWithText("Add items to this run")
+        .performScrollTo()
         .assertIsDisplayed()
         .assertIsNotEnabled()
         .performTouchInput { click() }

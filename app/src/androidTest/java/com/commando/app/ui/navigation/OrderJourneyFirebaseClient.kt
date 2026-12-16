@@ -216,14 +216,15 @@ private fun field(value: Any): JSONObject =
     }
 
 /**
- * Reopens the administrator's legacy checkout window (`stripeRequired: false`) for journeys that
- * accept orders through the SDK and pay with the simulation; the rules otherwise require Stripe.
+ * Opens the administrator's legacy checkout window (`stripeRequired: false`) for journeys that
+ * accept orders through the SDK and pay with the simulation. Closing it deletes the config, which
+ * restores the production default where the rules require Stripe.
  */
-internal fun openLegacyCheckoutWindow(host: String) =
+internal fun setLegacyCheckoutWindow(host: String, open: Boolean) =
     firestoreFixture(
         host,
         "paymentConfig/checkout",
-        firestoreFields(mapOf("stripeRequired" to false)),
+        if (open) firestoreFields(mapOf("stripeRequired" to false)) else null,
     )
 
 /** Admin fixture writes are confined to the demo emulator. */

@@ -280,9 +280,9 @@ class OrderFirestoreSecurityRulesEmulatorTest {
     }
   }
 
-  /** A legacy-accepted order cannot be self-paid once the config is removed. */
+  /** A legacy order can be neither self-paid nor handed off once the config is removed. */
   @Test
-  fun missingCheckoutConfigDeniesSimulatedPayment() = runTest {
+  fun missingCheckoutConfigDeniesSimulatedPaymentAndHandoff() = runTest {
     withClients("owner" to true, "requester" to true) { (owner, requester) ->
       val accepted = createOrder(requester, publish(owner))
       writeDecision(owner, accepted.id, "ACCEPTED")
@@ -309,6 +309,16 @@ class OrderFirestoreSecurityRulesEmulatorTest {
       }
       // Positive control: the same write is valid once the legacy window is explicitly open.
       pay()
+      deleteDocumentAsOwner(CHECKOUT_CONFIG_PATH)
+      try {
+        assertPermissionDenied("simulated handoff") {
+          writeDecision(owner, accepted.id, "READY_FOR_HANDOFF")
+        }
+      } finally {
+        setLegacyCheckoutWindow(open = true)
+      }
+      // Positive control: the legacy-paid order can be handed off while the window is open.
+      writeDecision(owner, accepted.id, "READY_FOR_HANDOFF")
     }
   }
 

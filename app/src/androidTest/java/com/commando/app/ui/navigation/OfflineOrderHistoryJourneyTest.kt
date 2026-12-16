@@ -1,6 +1,6 @@
 package com.commando.app.ui.navigation
 
-// AI assistance: OpenAI Codex.
+// AI assistance: OpenAI Codex; legacy checkout window option (#765): Claude Code.
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.annotation.StringRes
@@ -62,13 +62,19 @@ internal class OfflineOrderAccounts(
   }
 }
 
-internal suspend fun withOfflineOrderAccounts(block: suspend (OfflineOrderAccounts) -> Unit) {
+/**
+ * [legacyCheckout] opens the legacy checkout window; `false` keeps the default (Stripe required).
+ */
+internal suspend fun withOfflineOrderAccounts(
+    legacyCheckout: Boolean = true,
+    block: suspend (OfflineOrderAccounts) -> Unit,
+) {
   val host = InstrumentationRegistry.getArguments().getString("firebaseEmulatorHost")
   assumeTrue("Requires the Auth and Firestore emulators", !host.isNullOrBlank())
   val requester = orderJourneyClient(host!!)
   val owner = orderJourneyClient(host)
   try {
-    openLegacyCheckoutWindow(host)
+    setLegacyCheckoutWindow(host, legacyCheckout)
     requester.auth.signInCampusUser()
     owner.auth.signInCampusUser()
     block(OfflineOrderAccounts(requester, owner))

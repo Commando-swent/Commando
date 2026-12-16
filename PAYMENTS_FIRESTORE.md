@@ -237,9 +237,11 @@ as historical receipts; this rollout does not migrate legacy payments into Strip
 
 To finish an outstanding legacy order with an older build, an administrator may
 temporarily set `stripeRequired: false` with trusted access, then set it back to
-`true` or delete the document. The rules give clients no read or write access to
-`paymentConfig`. Emulator suites that exercise the legacy path open this
-window in their fixtures; the default is covered by production-rule tests.
+`true` or delete the document. Open it only while payment deadline enforcement
+is off: SDK acceptance would create undated orders (see `ORDERS_FIRESTORE.md`).
+The rules give clients no read or write access to `paymentConfig`. Emulator
+suites that exercise the legacy path open this window in their fixtures; the
+default is covered by production-rule tests.
 
 ## First authorized cancellation time (#488 / #646)
 

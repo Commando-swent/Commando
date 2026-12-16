@@ -1,6 +1,6 @@
 package com.commando.app.ui.navigation
 
-// AI assistance: Claude Code.
+// AI assistance: Claude Code; production checkout default (#765).
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
@@ -82,7 +82,8 @@ class StripePaymentJourneyTest {
         !host.isNullOrBlank() && !webhookSecret.isNullOrBlank(),
     )
     val stripe = EmulatorStripe(host!!, webhookSecret!!)
-    withOfflineOrderAccounts { accounts ->
+    // Runs under the production default: no legacy checkout window, Stripe is required.
+    withOfflineOrderAccounts(legacyCheckout = false) { accounts ->
       val ownerFunctions = accounts.owner.emulatorFunctions(host)
       val requesterFunctions = accounts.requester.emulatorFunctions(host)
       val ownerId = checkNotNull(accounts.owner.auth.currentUser).uid

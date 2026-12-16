@@ -113,3 +113,8 @@ internal object OrderTrackingStatusTags {
   const val POSITION_STATUS = "order_tracking_position_status"
   const val RETRY = "order_tracking_retry"
 }
+
+/** Identifies the tracked marker on the order map. */
+internal object OrderTrackingTestTags {
+  const val MARKER = "order_tracking_marker"
+}

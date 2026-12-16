@@ -5,9 +5,9 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -57,7 +57,7 @@ class LiveMapScreenTest {
   private var selected: String? = null
   private var retries = 0
 
-  private fun show() {
+  private fun show(useRelief: Boolean = false, mainMap: Boolean = false) {
     compose.setContent {
       CommandoTheme {
         TripMapScreen(
@@ -68,8 +68,9 @@ class LiveMapScreenTest {
             { selected = it },
             {},
             liveState = state,
+            onMapModeChange = if (mainMap) ({}) else null,
             onOrderDetails = { selected = it },
-            mapSurface = { Box(it) },
+            mapSurface = if (useRelief) null else ({ Box(it) }),
         )
       }
     }
@@ -78,7 +79,7 @@ class LiveMapScreenTest {
   private fun capture(name: String) {
     val image = compose.onRoot().captureToImage().asAndroidBitmap()
     val file = File("build/reports/live-map/$name.png")
-    file.parentFile.mkdirs()
+    file.parentFile?.mkdirs()
     file.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
   }
 
@@ -104,6 +105,25 @@ class LiveMapScreenTest {
     }
     compose.onNodeWithText(context.getString(R.string.live_map_filters)).assertExists()
     compose.onNodeWithText(context.getString(R.string.live_map_empty)).assertDoesNotExist()
+  }
+
+  @Test
+  fun mainMapDismissesStaleDiscoveryAndExplainsUnavailableLocation() {
+    val person = LiveCommando("alice", listOf(trip), position = fix)
+    state = LiveMapState.Content(LiveMapMode.DISCOVERY, listOf(person))
+    show(mainMap = true)
+    compose.onNodeWithTag(LiveMapTags.MARKER + person.ownerId).performClick()
+    compose.onNodeWithTag(LiveMapTags.TRIP_DIALOG).assertIsDisplayed()
+
+    compose.runOnIdle { state = LiveMapState.Content(LiveMapMode.DISCOVERY, emptyList()) }
+    compose.onNodeWithTag(LiveMapTags.TRIP_DIALOG).assertDoesNotExist()
+    compose.runOnIdle { state = LiveMapState.Content(LiveMapMode.DISCOVERY, listOf(person)) }
+    compose.onNodeWithTag(LiveMapTags.TRIP_DIALOG).assertDoesNotExist()
+    compose.onNodeWithTag(TripMapTestTags.LOCATE).performClick()
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    compose
+        .onNodeWithText(context.getString(R.string.trip_map_location_unavailable))
+        .assertIsDisplayed()
   }
 
   @Test
@@ -262,14 +282,6 @@ class LiveMapScreenTest {
     show()
     val marker = compose.onNodeWithTag(LiveMapTags.MARKER + "alice")
     fun markerX() = marker.fetchSemanticsNode().boundsInRoot.center.x
-    val pixels = marker.captureToImage().toPixelMap()
-    assertTrue(
-        (0 until pixels.height).any { y ->
-          (0 until pixels.width).any { x ->
-            pixels[x, y].toArgb() == com.commando.app.ui.theme.MapCommandoNeonGreen.toArgb()
-          }
-        }
-    )
     val initialX = markerX()
     compose.mainClock.autoAdvance = false
     compose.runOnIdle {
@@ -303,6 +315,111 @@ class LiveMapScreenTest {
     }
     compose.mainClock.advanceTimeByFrame()
     marker.assertDoesNotExist()
+  }
+
+  @Test
+  fun productionCampusMapPansWithOneFingerAndCanZoomFromTheControls() {
+    val person = LiveCommando("alice", listOf(trip), position = fix)
+    state = LiveMapState.Content(LiveMapMode.DISCOVERY, listOf(person))
+    show(useRelief = true)
+    val marker = compose.onNodeWithTag(LiveMapTags.MARKER + "alice")
+    val surface = compose.onNodeWithTag(TripMapTestTags.SURFACE)
+    val original = marker.fetchSemanticsNode().boundsInRoot.center
+    surface.performTouchInput {
+      swipe(Offset(width * .25f, height * .46f), Offset(width * .4f, height * .46f))
+    }
+    val panned = marker.fetchSemanticsNode().boundsInRoot.center
+    assertTrue(panned.x > original.x + 20f)
+    compose.onNodeWithTag(TripMapTestTags.ZOOM_IN).performClick()
+    val zoomed = marker.fetchSemanticsNode().boundsInRoot.center
+    assertTrue(zoomed.y < panned.y)
+    compose.onNodeWithTag(TripMapTestTags.ZOOM_OUT).performClick()
+    val zoomedBack = marker.fetchSemanticsNode().boundsInRoot.center
+    assertEquals(panned.x, zoomedBack.x, 2f)
+    assertEquals(panned.y, zoomedBack.y, 2f)
+    surface.performTouchInput { doubleClick(Offset(width * .3f, height * .5f)) }
+    assertTrue(marker.fetchSemanticsNode().boundsInRoot.center.y < zoomedBack.y)
+  }
+
+  @Test
+  @Config(qualifiers = "fr-rCH-w412dp-h917dp-mdpi")
+  fun campusOpensInPlanViewAndCanSwitchToRelief() {
+    val person =
+        LiveCommando("alice", listOf(trip), position = fix.copy(capturedAt = now.minusSeconds(18)))
+    state =
+        LiveMapState.Content(LiveMapMode.TRACKING, listOf(person.copy(orders = listOf(order("A")))))
+    show(useRelief = true)
+    val toggle = compose.onNodeWithTag(TripMapTestTags.RELIEF)
+    val marker = compose.onNodeWithTag(LiveMapTags.MARKER + "alice")
+    toggle.assertIsOff()
+    val planY = marker.fetchSemanticsNode().boundsInRoot.center.y
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    compose
+        .onNodeWithTag(LiveMapTags.POSITION_STATUS + "alice")
+        .assertTextEquals(context.getString(R.string.position_status_live))
+    compose.onNodeWithTag(LiveMapTags.ORDER + "A").assertTextContains(trip.store.name)
+    compose.onNodeWithTag(LiveMapTags.ORDER + "A").assertTextContains("Milk", substring = true)
+    capture("campus-overview")
+    toggle.performClick().assertIsOn()
+    assertTrue(kotlin.math.abs(marker.fetchSemanticsNode().boundsInRoot.center.y - planY) > 1f)
+    capture("campus-relief")
+    val surface = compose.onNodeWithTag(TripMapTestTags.SURFACE)
+    surface.performTouchInput {
+      val left = Offset(width * .34f, height * .61f)
+      val right = Offset(width * .66f, height * .61f)
+      down(0, left)
+      down(1, right)
+      for (i in 1..8) {
+        val delta = Offset(0f, -height * i / 48f)
+        updatePointerTo(0, left + delta)
+        updatePointerTo(1, right + delta)
+        move()
+      }
+      up(1)
+      up(0)
+    }
+    val defaultTilt = context.getString(R.string.trip_map_tilt_degrees, 35)
+    compose
+        .onNode(
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription) and
+                SemanticsMatcher("tilt changed") {
+                  val description = it.config[SemanticsProperties.StateDescription]
+                  description.startsWith(defaultTilt.substringBefore("35")) &&
+                      description != defaultTilt
+                },
+            useUnmergedTree = true,
+        )
+        .assertExists()
+    surface.performTouchInput {
+      val pivot = Offset(width * .5f, height * .53f)
+      val radius = width * .16f
+      down(0, pivot - Offset(radius, 0f))
+      down(1, pivot + Offset(radius, 0f))
+      for (i in 1..10) {
+        val radians = i * kotlin.math.PI / 20
+        val delta =
+            Offset(
+                radius * kotlin.math.cos(radians).toFloat(),
+                radius * kotlin.math.sin(radians).toFloat(),
+            )
+        updatePointerTo(0, pivot - delta)
+        updatePointerTo(1, pivot + delta)
+        move()
+      }
+      up(1)
+      up(0)
+    }
+    compose
+        .onNodeWithContentDescription(
+            context.getString(R.string.trip_map_rotated, 0).substringBefore("0"),
+            substring = true,
+        )
+        .assertExists()
+    toggle.performClick().assertIsOff()
+    compose.onNodeWithTag(TripMapTestTags.ZOOM_IN).performClick()
+    capture("campus-streets")
+    compose.onNodeWithTag(TripMapTestTags.ZOOM_IN).performClick()
+    capture("campus-buildings")
   }
 
   @Test

@@ -39,7 +39,6 @@ enum class CommandoScreens(
   MyOrders(title = R.string.my_orders_title, showBottomBar = true),
   OrderDetails(title = R.string.order_details_title),
   OrderChat(title = R.string.chat_title),
-  OrderTracking(title = R.string.order_tracking_title),
   /** Simulated requester payment for one accepted order; reached from its details. */
   Checkout(title = R.string.payment_title),
   /** Orders placed on one of the owner's trips; reached from that trip's details. */
@@ -61,8 +60,8 @@ enum class CommandoScreens(
           ReviewOrder -> "$name/{$TRIP_ID_ARGUMENT}?$EDIT_ORDER_ARGUMENT={$EDIT_ORDER_ARGUMENT}"
           OrderDetails,
           OrderChat,
-          OrderTracking,
           Checkout -> "$name/{$ORDER_ID_ARGUMENT}"
+          TripMap -> "$name?$ORDER_ID_ARGUMENT={$ORDER_ID_ARGUMENT}"
           else -> name
         }
 
@@ -99,7 +98,8 @@ enum class CommandoScreens(
     fun orderChatRoute(orderId: String): String = "${OrderChat.name}/${Uri.encode(orderId)}"
 
     /** Opens the selected order tracking map without carrying client-supplied owner IDs. */
-    fun orderTrackingRoute(orderId: String): String = "${OrderTracking.name}/${Uri.encode(orderId)}"
+    fun orderTrackingRoute(orderId: String): String =
+        "${TripMap.name}?$ORDER_ID_ARGUMENT=${Uri.encode(orderId)}"
 
     /** Encodes the opaque order ID once; consumers use Navigation's decoded string argument. */
     fun orderDetailsRoute(orderId: String): String = "${OrderDetails.name}/${Uri.encode(orderId)}"

@@ -25,7 +25,7 @@ import com.commando.app.data.repository.trips.TripRepositoryFirestore
 import com.commando.app.model.*
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.auth.GoogleCredentialClient
-import com.commando.app.ui.map.OrderTrackingTestTags
+import com.commando.app.ui.map.LiveMapTags
 import com.commando.app.ui.notifications.NotificationTestTags
 import com.commando.app.ui.orders.MyOrdersTestTags
 import com.commando.app.ui.orders.OrderDetailsTestTags
@@ -197,13 +197,14 @@ class SessionDependenciesTest {
   }
 
   @Test
-  fun notificationAndPositionRepositoriesAreCreatedOnlyWhenFirstNeeded() {
+  fun trackingCreatesThePositionRepositoryOnFirstUse() {
     show()
     click(AppTestTags.COMMANDO_MODE)
     click(AppTestTags.REQUESTER_MODE)
     click(AppTestTags.ORDERS_BUTTON)
     click(AppTestTags.PROFILE_BUTTON)
-    assertUids(emptyList(), notifications, positions, publicProfiles)
+    assertUids(emptyList(), notifications, publicProfiles)
+    assertUids(emptyList(), positions)
     scrollClick(NotificationTestTags.PREFERENCES)
     compose.onNodeWithTag(NotificationTestTags.NEW_ORDERS).assertIsDisplayed()
     back()
@@ -215,7 +216,7 @@ class SessionDependenciesTest {
     click(AppTestTags.ORDERS_BUTTON)
     click(MyOrdersTestTags.ORDER_CARD_PREFIX + order.id)
     click(OrderDetailsTestTags.TRACK)
-    compose.onNodeWithTag(OrderTrackingTestTags.MARKER).assertDoesNotExist()
+    compose.onNodeWithTag(LiveMapTags.MARKER + trip.ownerId).assertDoesNotExist()
     assertUids(listOf("alice"), positions)
   }
 }

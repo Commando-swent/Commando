@@ -931,7 +931,7 @@ class CommandoAppTest {
         .assert(hasText("CE building", substring = true))
     compose.onNodeWithTag(LiveMapTags.SUMMARY).assertIsDisplayed()
     compose.onNodeWithTag(MapTestTags.MARKER_PREFIX + secondTrip.id).assertDoesNotExist()
-    click(NavigationTestTags.MAP_LIST)
+    pressBack()
     assertFiltered()
     compose.onTripCard(firstTrip.id).performClick()
     assertTripDetails(firstTrip)
@@ -1004,7 +1004,7 @@ class CommandoAppTest {
       compose.onTripCard(coop.id).assertDoesNotExist()
     }
     assertMigrosOnly()
-    compose.onNodeWithTag(NavigationTestTags.OPEN_MAP).performClick()
+    compose.onNodeWithTag(NavigationTestTags.OPEN_MAP).assertIsDisplayed().performClick()
     compose.onNodeWithTag(LiveMapTags.SUMMARY).assertIsDisplayed()
     compose.onNodeWithTag(MapTestTags.MARKER_PREFIX + coop.id).assertDoesNotExist()
     pressBack()
@@ -1022,29 +1022,32 @@ class CommandoAppTest {
   }
 
   @Test
-  fun mapKeepsSharedChromeAndSwitchesToCommandoTrips() {
+  fun mapStaysOpenWhenSwitchingRolesAndTripsOpensTheNewRoleList() {
     show(FakeAuthRepository(alice), twoTrips(alice.uid))
     click(HomeTestTags.TRIP_ACTION)
     compose.onNodeWithTag(NavigationTestTags.OPEN_MAP).assertIsDisplayed().performClick()
     compose.onNodeWithTag(AppTestTags.TOP_BAR).assertIsDisplayed()
     compose.onNodeWithTag(AppTestTags.BOTTOM_BAR).assertIsDisplayed()
     click(AppTestTags.COMMANDO_MODE)
+    compose.onNodeWithTag(TripMapTestTags.NEARBY_MODE).assertIsDisplayed()
+    compose.onNodeWithTag(AppTestTags.MAP_BUTTON).assertIsSelected()
+    click(AppTestTags.TRIPS_BUTTON)
     assertScreen(MyTripsTestTags.SCREEN)
     compose.onNodeWithTag(AppTestTags.COMMANDO_MODE).assertIsSelected()
-    pressBack()
+    click(AppTestTags.HOME_BUTTON)
     assertScreen(NavigationTestTags.HOME_SCREEN)
-    compose.onNodeWithTag(TripMapTestTags.HEADER).assertDoesNotExist()
+    compose.onNodeWithTag(TripMapTestTags.NEARBY_MODE).assertDoesNotExist()
   }
 
   @Test
-  fun privateMapKeepsTripDetailsInTheListAndRefreshesOnReturn() {
+  fun nearbyMapReturnsToTheTripListAndKeepsDetailsAccessible() {
     show(FakeAuthRepository(alice), twoTrips(alice.uid))
     click(HomeTestTags.TRIP_ACTION)
     compose.onNodeWithTag(NavigationTestTags.OPEN_MAP).assertIsDisplayed().performClick()
     compose.onNodeWithTag(LiveMapTags.SUMMARY).assertIsDisplayed()
     compose.onNodeWithTag(LiveMapTags.TRIP + secondTrip.id).assertDoesNotExist()
-    compose.onNodeWithTag(TripMapTestTags.REFRESH).assertIsEnabled()
-    compose.onNodeWithTag(NavigationTestTags.MAP_LIST).assertIsDisplayed().performClick()
+    compose.onNodeWithTag(TripMapTestTags.NEARBY_MODE).assertIsSelected()
+    pressBack()
     for (trip in listOf(firstTrip, secondTrip)) {
       compose
           .onNode(hasScrollAction())
@@ -1207,7 +1210,7 @@ class CommandoAppTest {
     compose.onNodeWithTag(AppTestTags.HOME_BUTTON).assertIsSelected()
     compose.onNodeWithTag(AppTestTags.ORDERS_BUTTON).assertIsEnabled()
     compose.onNodeWithText("Orders").assertIsDisplayed()
-    compose.onNodeWithText("Map").assertDoesNotExist()
+    compose.onNodeWithTag(AppTestTags.MAP_BUTTON).assertIsDisplayed()
     assertScreen(NavigationTestTags.HOME_SCREEN)
     click(AppTestTags.COMMANDO_MODE)
     click(AppTestTags.PROFILE_BUTTON)

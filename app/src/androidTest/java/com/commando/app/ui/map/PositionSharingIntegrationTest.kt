@@ -22,7 +22,6 @@ import com.commando.app.model.*
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.home.*
 import com.commando.app.ui.navigation.*
-import com.commando.app.ui.orders.MyOrdersTestTags
 import com.commando.app.ui.orders.OrderDetailsTestTags
 import com.commando.app.ui.theme.CommandoTheme
 import java.io.File
@@ -118,9 +117,9 @@ class PositionSharingIntegrationTest {
   }
 
   @Test
-  fun requesterSeesTheSelectedOwnersSharedFixThenItsRemoval() {
+  fun requesterUsesTheSameMapForDiscoveryAndOrderTracking() {
     val now = Instant.now()
-    val trip = trip("shared-trip", "owner", now)
+    val trip = trip("shared-trip", "owner", now).copy(handoffLocation = CAMPUS_DISCOVERY_CENTER)
     val storage = MutableStateFlow<Map<String, CommandoPosition>>(emptyMap())
     val owner = FakeCommandoPositionRepository(MutableStateFlow("owner"), positions = storage)
     val viewer = FakeCommandoPositionRepository(MutableStateFlow("viewer"), positions = storage)
@@ -147,22 +146,34 @@ class PositionSharingIntegrationTest {
         )
       }
     }
-    compose.onNodeWithTag(AppTestTags.ORDERS_BUTTON).performClick()
-    compose.onNodeWithTag(MyOrdersTestTags.ORDER_CARD_PREFIX + order.id).performClick()
+    compose.onNodeWithTag(AppTestTags.MAP_BUTTON).performClick()
+    compose.onNodeWithTag(TripMapTestTags.NEARBY_MODE).performClick().assertIsSelected()
+    compose.onNodeWithTag(LiveMapTags.SUMMARY).assertDoesNotExist()
+    compose.onNodeWithTag(LiveMapTags.HANDOFF + "owner").assertIsDisplayed().performClick()
+    compose.onNodeWithTag(LiveMapTags.TRIP_DIALOG).assertIsDisplayed()
+    compose.onNodeWithTag(LiveMapTags.TRIP + trip.id).assertIsDisplayed()
+    compose.onNodeWithTag(LiveMapTags.CLOSE_TRIP_DIALOG).performClick()
+    compose.onNodeWithTag(TripMapTestTags.DELIVERIES_MODE).performClick().assertIsSelected()
+    compose.onNodeWithTag(LiveMapTags.ORDER + order.id).performScrollTo().performClick()
+    compose.onNodeWithTag(OrderDetailsTestTags.TRACK).assertIsDisplayed()
     compose.onNodeWithTag(OrderDetailsTestTags.TRACK).performClick()
-    compose.onNodeWithTag(OrderTrackingTestTags.MARKER).assertIsDisplayed()
-    compose.onNodeWithTag(OrderTrackingStatusTags.CARD).assertIsDisplayed()
-    compose
-        .onNodeWithText(compose.activity.getString(R.string.position_status_live))
-        .assertIsDisplayed()
+    compose.onNodeWithTag(TripMapTestTags.DELIVERIES_MODE).assertIsSelected()
+    compose.onNodeWithTag(TripMapTestTags.NEARBY_MODE).assertIsDisplayed()
+    compose.onNodeWithTag(LiveMapTags.MARKER + "owner").assertIsDisplayed()
+    compose.onNodeWithTag(LiveMapTags.SUMMARY).assertIsDisplayed()
+    compose.onNodeWithTag(LiveMapTags.POSITION_STATUS + "owner").assertIsDisplayed()
     screenshot("selected-order-tracking.png")
     runBlocking { owner.stopSharing() }
     compose.waitForIdle()
-    compose.onNodeWithTag(OrderTrackingTestTags.MARKER).assertDoesNotExist()
+    compose.onNodeWithTag(LiveMapTags.MARKER + "owner").assertDoesNotExist()
     compose
-        .onNodeWithText(compose.activity.getString(R.string.position_status_live))
-        .assertDoesNotExist()
-    compose.onNodeWithTag(OrderTrackingStatusTags.RETRY).assertIsDisplayed()
+        .onNodeWithTag(LiveMapTags.POSITION_STATUS + "owner")
+        .assertTextEquals(
+            InstrumentationRegistry.getInstrumentation()
+                .targetContext
+                .getString(R.string.live_map_position_missing)
+        )
+    compose.onNodeWithTag(LiveMapTags.ORDER + order.id).assertIsDisplayed()
     assertTrue(storage.value.isEmpty())
   }
 

@@ -45,6 +45,7 @@ fun AppScaffold(
     onOrders: (() -> Unit)? = null,
     snackbarHost: @Composable () -> Unit = {},
     isOnline: Boolean = true,
+    onMap: (() -> Unit)? = null,
     content: @Composable (PaddingValues) -> Unit,
 ) {
   Scaffold(
@@ -63,7 +64,7 @@ fun AppScaffold(
       },
       bottomBar = {
         if (currentScreen.showBottomBar) {
-          AppBottomBar(currentScreen, onHome, onProfile, onTrips, onOrders = onOrders)
+          AppBottomBar(currentScreen, onHome, onProfile, onTrips, onOrders, onMap)
         }
       },
       content = content,
@@ -192,6 +193,7 @@ private fun AppBottomBar(
     onProfile: () -> Unit,
     onTrips: () -> Unit,
     onOrders: (() -> Unit)?,
+    onMap: (() -> Unit)?,
 ) {
   val tabs = buildList {
     add(
@@ -209,11 +211,22 @@ private fun AppBottomBar(
             R.string.home_trips,
             AppTestTags.TRIPS_BUTTON,
             currentScreen == CommandoScreens.AvailableTrips ||
-                currentScreen == CommandoScreens.TripMap ||
+                (onMap == null && currentScreen == CommandoScreens.TripMap) ||
                 currentScreen == CommandoScreens.MyTrips,
             onTrips,
         )
     )
+    if (onMap != null) {
+      add(
+          AppTab(
+              R.drawable.ic_campus_map,
+              R.string.nav_map,
+              AppTestTags.MAP_BUTTON,
+              currentScreen == CommandoScreens.TripMap,
+              onMap,
+          )
+      )
+    }
     if (onOrders != null) {
       add(
           AppTab(
@@ -236,7 +249,7 @@ private fun AppBottomBar(
     )
   }
   BoxWithConstraints(Modifier.fillMaxWidth().testTag(AppTestTags.BOTTOM_BAR)) {
-    val tabsPerRow = if (tabs.size == 4 && stackNavigation()) 2 else tabs.size
+    val tabsPerRow = if (tabs.size >= 4 && stackNavigation()) (tabs.size + 1) / 2 else tabs.size
     val rows = tabs.chunked(tabsPerRow)
     Column {
       rows.forEachIndexed { index, row ->

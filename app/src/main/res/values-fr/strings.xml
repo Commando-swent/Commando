@@ -573,6 +573,7 @@
     <string name="position_sharing_live">Partage actif tant que l’application est au premier plan</string>
     <string name="position_sharing_stopping">Arrêt et suppression de votre position…</string>
     <string name="position_sharing_permission">Autorisez la localisation puis réactivez le partage.</string>
+    <string name="position_sharing_waiting_for_location">Recherche de votre position… Le partage démarre dès qu’elle est disponible.</string>
     <string name="position_sharing_location">Position indisponible. Réactivez le partage pour réessayer.</string>
     <string name="position_sharing_publish">Le partage a échoué. Réactivez-le pour réessayer.</string>
     <string name="position_sharing_stop">Votre position n’a pas pu être supprimée. Désactivez le partage pour réessayer.</string>
@@ -582,8 +583,16 @@
     <string name="order_tracking_error">Suivi indisponible. Réessayez.</string>
     <string name="order_tracking_unavailable">Le commando ne partage pas de position récente.</string>
     <string name="order_tracking_off_map">Le commando est en dehors du plan du campus.</string>
+    <string name="order_tracking_marker">Position du commando</string>
+    <string name="position_status_live">Position en direct</string>
+    <string name="position_status_last_known">Dernière position connue</string>
     <string name="order_tracking_recenter">Centrer sur le commando</string>
     <string name="order_tracking_context">Suivi de votre commande sélectionnée</string>
+    <string name="trip_map_zoom_in">Zoom avant</string>
+    <string name="trip_map_zoom_out">Zoom arrière</string>
+    <string name="trip_map_view_mode">Mode d’affichage de la carte</string>
+    <string name="trip_map_3d">3D</string>
+    <string name="trip_map_2d">2D</string>
     <string name="order_tracking_accuracy">Précision estimée : ±%1$d m</string>
     <string name="order_tracking_retry">Réessayer le suivi</string>
     <string name="rating_title">Évaluer votre commande</string>
@@ -682,12 +691,4 @@
     <string name="earnings_notification_body">Les gains de cette commande ont été envoyés sur ton compte Stripe.</string>
     <string name="earnings_activity">Historique des commandes</string>
     <string name="earnings_total_pending">Versements en attente : %1$s</string>
-    <string name="trip_map_zoom_in">Zoom avant</string>
-    <string name="trip_map_zoom_out">Zoom arrière</string>
-    <string name="trip_map_3d">3D</string>
-    <string name="trip_map_2d">2D</string>
-    <string name="position_sharing_waiting_for_location">Recherche de votre position… Le partage démarre dès qu’elle est disponible.</string>
-    <string name="position_status_live">Position en direct</string>
-    <string name="position_status_last_known">Dernière position connue</string>
-    <string name="order_tracking_marker">Position du commando</string>
 </resources>

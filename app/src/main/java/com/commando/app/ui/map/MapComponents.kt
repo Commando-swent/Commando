@@ -7,10 +7,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -115,19 +115,24 @@ internal fun MapMarker(
 
 /** Stable semantics for the real map and its Figma overlays. */
 object TripMapTestTags {
-  const val ZOOM_IN = "trackingZoomIn"
+  const val RELIEF = "trip_map_relief"
+  const val ZOOM_IN = "trip_map_zoom_in"
+  const val ZOOM_OUT = "trip_map_zoom_out"
   const val MARKER_LABEL_PREFIX = "trip_map_marker_label_"
   const val HEADER = "trip_map_header"
   const val EMPTY_REFRESH = "trip_map_empty_refresh"
   const val REFRESH = "trip_map_refresh"
   const val LOCATE = "trip_map_locate"
+  const val RECENTER_COMMANDO = "trip_map_recenter_commando"
+  const val NEARBY_MODE = "trip_map_nearby_mode"
+  const val DELIVERIES_MODE = "trip_map_deliveries_mode"
   const val STATUS = "trip_map_status"
   const val CLEAR_FILTER = "trip_map_clear_filter"
   const val SURFACE = "trip_map_surface"
   const val OFF_MAP_PREFIX = "trip_map_off_map_"
 }
 
-/** Header matches Figma's 380 × 78 panel; bars remain owned by AppScaffold. */
+/** Compact map header with separate navigation and refresh touch targets. */
 @Composable
 internal fun MapDiscoveryHeader(
     subtitle: String,
@@ -138,13 +143,15 @@ internal fun MapDiscoveryHeader(
     tracking: Boolean = false,
     @StringRes titleRes: Int? = null,
     showRefresh: Boolean = true,
+    backToPrevious: Boolean = tracking,
 ) {
   MapFloatingSurface(
       modifier.testTag(TripMapTestTags.HEADER),
+      cornerRadius = 18.dp,
       color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = .96f),
   ) {
     Row(
-        Modifier.heightIn(min = 78.dp).padding(start = 19.dp, end = 13.dp),
+        Modifier.heightIn(min = 64.dp).padding(start = 14.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -156,8 +163,8 @@ internal fun MapDiscoveryHeader(
                     else R.string.trip_map_discovery_title
             ),
             style = MaterialTheme.typography.titleMedium,
-            fontSize = 21.sp,
-            lineHeight = 28.sp,
+            fontSize = 19.sp,
+            lineHeight = 24.sp,
         )
         Text(
             subtitle,
@@ -167,46 +174,118 @@ internal fun MapDiscoveryHeader(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
-      Surface(
-          shape = RoundedCornerShape(20.dp),
-          color = MaterialTheme.colorScheme.background,
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-      ) {
-        Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-          Box(
-              Modifier.size(40.dp, 34.dp)
-                  .clickable(role = Role.Button, onClick = onList)
-                  .testTag(NavigationTestTags.MAP_LIST),
-              contentAlignment = Alignment.Center,
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        FilledTonalIconButton(
+            onClick = onList,
+            modifier = Modifier.size(48.dp).testTag(NavigationTestTags.MAP_LIST),
+            shape = RoundedCornerShape(13.dp),
+            colors =
+                IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ),
+        ) {
+          Icon(
+              painterResource(
+                  if (backToPrevious) R.drawable.ic_trip_arrow_left else R.drawable.map_list
+              ),
+              stringResource(if (backToPrevious) R.string.nav_back else R.string.nav_trip_list),
+              Modifier.size(19.dp),
+          )
+        }
+        if (showRefresh) {
+          IconButton(
+              onClick = onRefresh,
+              enabled = refreshEnabled,
+              modifier = Modifier.size(48.dp).testTag(TripMapTestTags.REFRESH),
           ) {
             Icon(
-                painterResource(
-                    if (tracking) R.drawable.ic_trip_arrow_left else R.drawable.map_list
+                painterResource(R.drawable.ic_map_refresh),
+                stringResource(
+                    if (tracking) R.string.order_tracking_refresh else R.string.trip_map_refresh,
                 ),
-                stringResource(if (tracking) R.string.nav_back else R.string.nav_trip_list),
-                Modifier.size(20.dp),
-                tint =
-                    if (tracking) MaterialTheme.colorScheme.onSurface
-                    else androidx.compose.ui.graphics.Color.Unspecified,
+                Modifier.size(19.dp),
             )
-          }
-          if (showRefresh) {
-            IconButton(
-                onClick = onRefresh,
-                enabled = refreshEnabled,
-                modifier = Modifier.size(40.dp, 34.dp).testTag(TripMapTestTags.REFRESH),
-            ) {
-              Icon(
-                  painterResource(R.drawable.ic_map_refresh),
-                  stringResource(
-                      if (tracking) R.string.order_tracking_refresh else R.string.trip_map_refresh,
-                  ),
-                  Modifier.size(20.dp),
-              )
-            }
           }
         }
       }
+    }
+  }
+}
+
+/** Switches the visible map data without changing destination or camera. */
+@Composable
+internal fun CampusMapModeSelector(
+    mode: LiveMapMode?,
+    onModeChange: (LiveMapMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+  val options =
+      listOf(
+          Triple(LiveMapMode.DISCOVERY, R.string.live_map_mode_nearby, TripMapTestTags.NEARBY_MODE),
+          Triple(
+              LiveMapMode.TRACKING,
+              R.string.live_map_mode_deliveries,
+              TripMapTestTags.DELIVERIES_MODE,
+          ),
+      )
+  Row(
+      modifier.fillMaxWidth().selectableGroup(),
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
+  ) {
+    options.forEach { (value, label, tag) ->
+      val selected = mode == value
+      Surface(
+          Modifier.weight(1f)
+              .testTag(tag)
+              .selectable(selected, role = Role.Tab, onClick = { onModeChange(value) }),
+          shape = CircleShape,
+          color =
+              if (selected) MaterialTheme.colorScheme.primaryContainer
+              else MaterialTheme.colorScheme.surface,
+          contentColor =
+              if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+              else MaterialTheme.colorScheme.onSurfaceVariant,
+      ) {
+        Box(
+            Modifier.heightIn(min = 48.dp).padding(horizontal = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+          Text(
+              stringResource(label),
+              style = MaterialTheme.typography.labelLarge,
+              textAlign = TextAlign.Center,
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+internal fun LocateMapButton(
+    onClick: () -> Unit,
+    loading: Boolean,
+    modifier: Modifier = Modifier,
+) {
+  Surface(
+      onClick = onClick,
+      enabled = !loading,
+      modifier = modifier.heightIn(min = 48.dp),
+      shape = RoundedCornerShape(16.dp),
+      color = MaterialTheme.colorScheme.primaryContainer,
+      contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+      shadowElevation = 4.dp,
+  ) {
+    Row(
+        Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+      else Icon(painterResource(R.drawable.map_locate), null, Modifier.size(20.dp))
+      Text(stringResource(R.string.trip_map_locate), style = MaterialTheme.typography.labelLarge)
     }
   }
 }
@@ -217,17 +296,25 @@ internal fun MapRoundAction(
     description: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    loading: Boolean = false,
 ) {
   Surface(
       onClick,
-      modifier.size(52.dp),
-      shape = CircleShape,
+      modifier.size(48.dp),
+      enabled = !loading,
+      shape = RoundedCornerShape(15.dp),
       color = MaterialTheme.colorScheme.surfaceContainerHigh,
       border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-      shadowElevation = 7.dp,
+      shadowElevation = 4.dp,
   ) {
     Box(contentAlignment = Alignment.Center) {
-      Image(painterResource(icon), stringResource(description), Modifier.size(24.dp))
+      if (loading) {
+        val label = stringResource(description)
+        CircularProgressIndicator(
+            Modifier.size(20.dp).semantics { contentDescription = label },
+            strokeWidth = 2.dp,
+        )
+      } else Icon(painterResource(icon), stringResource(description), Modifier.size(22.dp))
     }
   }
 }

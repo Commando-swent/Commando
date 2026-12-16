@@ -24,13 +24,13 @@ data class LiveCommando(
     val positionUnavailable: Boolean = false,
 )
 
-/** Discovery is entered only after a confirmed empty active-order set. */
+/** Campus exploration and private tracking are separate views of the same map. */
 enum class LiveMapMode {
   DISCOVERY,
   TRACKING,
 }
 
-/** Loading/unconfirmed data and failures never imply discovery. */
+/** Loading and error states apply to the visible map view. */
 sealed interface LiveMapState {
   data object Loading : LiveMapState
 
@@ -54,10 +54,18 @@ class LiveMapViewModel(
     private val selectedPoint: StateFlow<Location?> = MutableStateFlow(null),
     private val criteria: StateFlow<TripSearchCriteria> = MutableStateFlow(TripSearchCriteria()),
     private val clock: Clock = Clock.systemDefaultZone(),
+    initialMode: LiveMapMode? = null,
 ) : ViewModel() {
   private val session = SessionGuard(currentUserId)
   private val mutableState = MutableStateFlow<LiveMapState>(LiveMapState.Loading)
   val uiState = mutableState.asStateFlow()
+  private val requestedMode = MutableStateFlow(initialMode)
+  val selectedMode = requestedMode.asStateFlow()
+
+  fun selectMode(mode: LiveMapMode) {
+    if (!session.hasEnded()) requestedMode.value = mode
+  }
+
   private var observer: Job? = null
   private var generation = 0L
 
@@ -74,17 +82,24 @@ class LiveMapViewModel(
     observer = viewModelScope.launch {
       previous?.join()
       runUiOperation(onFailure = { _ -> show(LiveMapState.Unavailable, epoch) }) {
-        orders.observeMyOrders().collectLatest { result ->
+        requestedMode.collectLatest { mode ->
           show(LiveMapState.Loading, epoch)
-          when (result) {
-            null -> Unit
-            is RepositoryResult.Error -> show(LiveMapState.Unavailable, epoch)
-            is RepositoryResult.Success -> {
-              check(result.data.all { it.requesterId == session.initialUserId })
-              val active = result.data.filter { it.status.isActiveForTracking() }
-              if (active.isEmpty()) discover(epoch) else track(active, epoch)
-            }
-          }
+          if (mode == LiveMapMode.DISCOVERY) discover(epoch) else observeOrders(mode, epoch)
+        }
+      }
+    }
+  }
+
+  private suspend fun observeOrders(mode: LiveMapMode?, epoch: Long) {
+    orders.observeMyOrders().collectLatest { result ->
+      show(LiveMapState.Loading, epoch)
+      when (result) {
+        null -> Unit
+        is RepositoryResult.Error -> show(LiveMapState.Unavailable, epoch)
+        is RepositoryResult.Success -> {
+          check(result.data.all { it.requesterId == session.initialUserId })
+          val active = result.data.filter { it.status.isActiveForTracking() }
+          if (active.isEmpty() && mode == null) discover(epoch) else track(active, epoch)
         }
       }
     }

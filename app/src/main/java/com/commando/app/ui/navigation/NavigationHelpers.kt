@@ -38,6 +38,14 @@ internal fun NavHostController.openScreen(screen: CommandoScreens) {
   }
 }
 
+/** Opens the campus map, retaining the current view when its tab is already selected. */
+internal fun NavHostController.openCampusMap() {
+  val map = CommandoScreens.TripMap
+  if (currentDestination?.route != map.route && !popBackStack(map.route, inclusive = false)) {
+    openScreen(map)
+  }
+}
+
 /** Clears the previous edit cart when navigation leaves its flow; rotation retains the cart. */
 @Composable
 internal fun DiscardAbandonedEdit(orders: SessionOrderViewModel, editingOrderId: String?) {

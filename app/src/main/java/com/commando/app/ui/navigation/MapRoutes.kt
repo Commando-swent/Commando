@@ -24,10 +24,10 @@ import com.commando.app.data.repository.location.CommandoPositionRepository
 import com.commando.app.data.repository.trips.TripRepository
 import com.commando.app.ui.map.DiscoverySharingState
 import com.commando.app.ui.map.LiveMapHost
+import com.commando.app.ui.map.LiveMapMode
+import com.commando.app.ui.map.LiveMapState
 import com.commando.app.ui.map.LiveMapViewModel
 import com.commando.app.ui.map.MapLocationHost
-import com.commando.app.ui.map.OrderTrackingHost
-import com.commando.app.ui.map.OrderTrackingViewModel
 import com.commando.app.ui.map.PositionSharingState
 import com.commando.app.ui.map.PositionSharingViewModel
 import com.commando.app.ui.map.TripMapScreen
@@ -37,7 +37,7 @@ import com.commando.app.ui.orders.SessionOrderViewModel
 import com.commando.app.ui.trips.TripLocationFilterViewModel
 import kotlinx.coroutines.launch
 
-/** Registers the trip map, which shares its filters with the trip list, and order tracking. */
+/** A single map destination. An optional order ID focuses its private tracking view. */
 internal fun NavGraphBuilder.mapRoutes(
     navController: NavHostController,
     tripRepository: TripRepository,
@@ -45,8 +45,21 @@ internal fun NavGraphBuilder.mapRoutes(
     positions: Lazy<CommandoPositionRepository>,
     locationFilter: TripLocationFilterViewModel,
     userId: String,
+    locationProvider: DeviceLocationProvider?,
 ) {
-  composable(route = CommandoScreens.TripMap.name) { entry ->
+  composable(
+      route = CommandoScreens.TripMap.route,
+      arguments =
+          listOf(
+              navArgument(CommandoScreens.ORDER_ID_ARGUMENT) {
+                type = NavType.StringType
+                nullable = true
+                defaultValue = null
+              }
+          ),
+  ) { entry ->
+    val orderId = entry.arguments?.getString(CommandoScreens.ORDER_ID_ARGUMENT)
+    val selectedPoint by locationFilter.selected.collectAsState()
     val map: LiveMapViewModel =
         viewModel(viewModelStoreOwner = entry) {
           LiveMapViewModel(
@@ -57,12 +70,14 @@ internal fun NavGraphBuilder.mapRoutes(
               orders.sessionChanges,
               locationFilter.selected,
               locationFilter.criteria,
+              initialMode = LiveMapMode.TRACKING.takeIf { orderId != null },
           )
         }
-    val selectedPoint by locationFilter.selected.collectAsState()
-    LiveMapHost(map) { state, retry ->
-      MapLocationHost(orders.currentUserId() != userId, showOnOpen = true) { locationState, locate
-        ->
+    val mode by map.selectedMode.collectAsState()
+    MapLocationHost(orders.currentUserId() != userId, locationProvider, showOnOpen = true) {
+        location,
+        locate ->
+      LiveMapHost(map) { state, retry ->
         TripMapScreen(
             TripMapUiState.Content(emptyList()),
             retry,
@@ -70,38 +85,31 @@ internal fun NavGraphBuilder.mapRoutes(
             {},
             onTripDetails = { navController.navigate(CommandoScreens.tripDetailsRoute(it)) },
             onBack = { navController.popBackStack() },
-            selectedPoint = selectedPoint,
+            selectedPoint =
+                selectedPoint.takeIf {
+                  (mode ?: (state as? LiveMapState.Content)?.mode) == LiveMapMode.DISCOVERY
+                },
             onClearPoint = locationFilter::clear,
-            locationState = locationState,
+            locationState = location,
             onLocate = locate,
             liveState = state,
-            onOrderDetails = {
-              navController.navigate(CommandoScreens.orderDetailsRoute(it)) {
-                launchSingleTop = true
+            onOrderDetails = { id ->
+              val previous = navController.previousBackStackEntry
+              if (
+                  previous?.destination?.route == CommandoScreens.OrderDetails.route &&
+                      previous.arguments?.getString(CommandoScreens.ORDER_ID_ARGUMENT) == id
+              ) {
+                navController.popBackStack()
+              } else {
+                navController.openOrderDetails(id)
               }
             },
+            mapMode = mode,
+            onMapModeChange = map::selectMode,
+            focusedOrderId = orderId,
         )
       }
     }
-  }
-  composable(
-      route = CommandoScreens.OrderTracking.route,
-      arguments =
-          listOf(navArgument(CommandoScreens.ORDER_ID_ARGUMENT) { type = NavType.StringType }),
-  ) { entry ->
-    val orderId = requireNotNull(entry.arguments?.getString(CommandoScreens.ORDER_ID_ARGUMENT))
-    val model: OrderTrackingViewModel =
-        viewModel(viewModelStoreOwner = entry) {
-          OrderTrackingViewModel(
-              orderId,
-              orders.repository,
-              tripRepository,
-              positions.value,
-              orders::currentUserId,
-              orders.sessionChanges,
-          )
-        }
-    OrderTrackingHost(model, onBack = { navController.popBackStack() })
   }
 }
 

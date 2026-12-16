@@ -4,6 +4,7 @@ package com.commando.app.ui.map
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -16,6 +17,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -33,6 +35,8 @@ internal fun LiveCommandoMarkers(
     people: List<LiveCommando>,
     viewport: CampusMapViewport,
     onSelect: (List<String>) -> Unit,
+    selectedOwner: String?,
+    showStatus: Boolean = false,
     showHandoffs: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
@@ -51,8 +55,37 @@ internal fun LiveCommandoMarkers(
                     )
                     .testTag(LiveMapTags.MARKER + person.ownerId),
                 style = MapPositionPuckStyle.COMMANDO,
+                selected = selectedOwner == person.ownerId,
                 onClick = { onSelect(listOf(person.ownerId)) },
             )
+            if (showStatus && (people.size == 1 || selectedOwner == person.ownerId)) {
+              val badgeWidth = 128.dp.coerceAtMost(maxWidth)
+              val y = maxHeight * point.y.toFloat()
+              Box(
+                  Modifier.width(badgeWidth)
+                      .offset(
+                          x =
+                              (maxWidth * point.x.toFloat() - badgeWidth / 2).coerceIn(
+                                  0.dp,
+                                  maxWidth - badgeWidth,
+                              ),
+                          y = if (point.y > .78) y - 50.dp else y + 23.dp,
+                      ),
+                  contentAlignment = Alignment.TopCenter,
+              ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ) {
+                  LivePositionStatus(
+                      person.position,
+                      Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                          .testTag(LiveMapTags.POSITION_STATUS + person.ownerId),
+                      compact = true,
+                  )
+                }
+              }
+            }
           }
         }
       }
@@ -158,6 +191,8 @@ internal fun LiveMapSummary(
     onOrderDetails: (String) -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    focusedOrderId: String? = null,
 ) {
   val mode = (state as? LiveMapState.Content)?.mode
   val scroll = key(mode, selectedOwner) { rememberScrollState() }
@@ -165,10 +200,10 @@ internal fun LiveMapSummary(
     Column(
         Modifier.verticalScroll(scroll)
             .padding(
-                horizontal = 16.dp,
-                vertical = 16.dp,
+                horizontal = if (compact) 8.dp else 16.dp,
+                vertical = if (compact) 4.dp else 16.dp,
             ),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp),
     ) {
       when (state) {
         LiveMapState.Loading -> {
@@ -195,30 +230,56 @@ internal fun LiveMapSummary(
               }
           state.commandos.forEachIndexed { index, person ->
             if (selectedOwner == null || selectedOwner == person.ownerId) {
-              Column(Modifier.fillMaxWidth().testTag(LiveMapTags.GROUP + person.ownerId)) {
-                Text(
-                    stringResource(R.string.live_map_commando, index + 1),
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                if (state.mode == LiveMapMode.TRACKING) {
-                  LivePositionStatus(
-                      person.position,
-                      Modifier.testTag(LiveMapTags.POSITION_STATUS + person.ownerId),
-                  )
-                }
-                if (state.mode == LiveMapMode.TRACKING)
-                    person.orders.forEach { order ->
-                      TrackingOrderButton(
-                          order,
-                          person.trips.firstOrNull { it.id == order.tripId },
-                          { onOrderDetails(order.id) },
-                      )
-                    }
-              }
+              LiveMapPersonOrders(
+                  person,
+                  index + 1,
+                  tracking = state.mode == LiveMapMode.TRACKING,
+                  showTitle = !compact || (state.commandos.size > 1 && selectedOwner == null),
+                  compact = compact,
+                  focusedOrderId = focusedOrderId,
+                  onOrderDetails = onOrderDetails,
+              )
             }
           }
         }
       }
+    }
+  }
+}
+
+@Composable
+private fun LiveMapPersonOrders(
+    person: LiveCommando,
+    number: Int,
+    tracking: Boolean,
+    showTitle: Boolean,
+    compact: Boolean,
+    focusedOrderId: String?,
+    onOrderDetails: (String) -> Unit,
+) {
+  Column(Modifier.fillMaxWidth().testTag(LiveMapTags.GROUP + person.ownerId)) {
+    if (showTitle) {
+      Text(
+          stringResource(R.string.live_map_commando, number),
+          style = MaterialTheme.typography.titleSmall,
+      )
+    }
+    if (tracking) {
+      if (!compact || person.position?.campusPosition() == null) {
+        LivePositionStatus(
+            person.position,
+            Modifier.testTag(LiveMapTags.POSITION_STATUS + person.ownerId),
+        )
+      }
+      person.orders
+          .sortedBy { it.id != focusedOrderId }
+          .forEach { order ->
+            TrackingOrderButton(
+                order,
+                person.trips.firstOrNull { it.id == order.tripId },
+                { onOrderDetails(order.id) },
+            )
+          }
     }
   }
 }
@@ -287,6 +348,7 @@ private fun MapSummaryAction(
 private fun LivePositionStatus(
     position: CommandoPosition?,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
   val now by positionStatusTime(position)
   val fresh = position?.takeIf { it.isFresh(now) }
@@ -294,15 +356,18 @@ private fun LivePositionStatus(
       when {
         fresh == null -> R.string.live_map_position_missing
         fresh.campusPosition() == null -> R.string.order_tracking_off_map
-        fresh.isLive(now) -> R.string.position_status_live
+        fresh.isLive(now) ->
+            if (compact) R.string.live_map_live_badge else R.string.position_status_live
         else -> R.string.position_status_last_known
       }
   Text(
       stringResource(message),
       modifier,
       style = MaterialTheme.typography.bodySmall,
+      textAlign = if (compact) TextAlign.Center else null,
       color =
-          if (message == R.string.position_status_live) MaterialTheme.colorScheme.primary
+          if (message == R.string.position_status_live || message == R.string.live_map_live_badge)
+              MaterialTheme.colorScheme.primary
           else MaterialTheme.colorScheme.onSurfaceVariant,
   )
 }

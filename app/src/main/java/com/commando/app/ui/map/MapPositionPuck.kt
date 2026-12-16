@@ -26,6 +26,7 @@ internal val MAP_POSITION_TARGET = 48.dp
 
 /** Appearance of a location marker at a fixed screen size. */
 internal enum class MapPositionPuckStyle {
+  DEFAULT,
   DEVICE,
   COMMANDO,
 }
@@ -35,18 +36,20 @@ internal enum class MapPositionPuckStyle {
 internal fun MapPositionPuck(
     description: String,
     modifier: Modifier = Modifier,
-    style: MapPositionPuckStyle,
+    style: MapPositionPuckStyle = MapPositionPuckStyle.DEFAULT,
     selected: Boolean = false,
     onClick: (() -> Unit)? = null,
 ) {
   val scheme = MaterialTheme.colorScheme
   val accent =
       when (style) {
+        MapPositionPuckStyle.DEFAULT -> scheme.primary
         MapPositionPuckStyle.DEVICE -> MapDeviceLocationBlue
         MapPositionPuckStyle.COMMANDO -> MapCommandoNeonGreen
       }
   val coreRadius =
       when (style) {
+        MapPositionPuckStyle.DEFAULT -> 9.dp
         MapPositionPuckStyle.DEVICE -> 7.dp
         MapPositionPuckStyle.COMMANDO -> 10.5.dp
       }
@@ -72,6 +75,7 @@ internal fun MapPositionPuck(
       val rim = if (style == MapPositionPuckStyle.COMMANDO) Color.White else scheme.onSurface
       drawCircle(rim, radius + 2.5.dp.toPx())
       drawCircle(accent, radius)
+      if (style == MapPositionPuckStyle.DEFAULT) drawCircle(scheme.onPrimary, 2.4.dp.toPx())
     }
     if (style == MapPositionPuckStyle.COMMANDO) {
       Icon(

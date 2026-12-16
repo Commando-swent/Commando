@@ -24,7 +24,6 @@ import com.commando.app.ui.auth.GoogleCredentialClient
 import com.commando.app.ui.catalogue.CatalogueTestTags
 import com.commando.app.ui.home.HomeTestTags
 import com.commando.app.ui.map.LiveMapTags
-import com.commando.app.ui.map.TripMapTestTags
 import com.commando.app.ui.orders.MyOrdersTestTags
 import com.commando.app.ui.orders.ReviewOrderTags
 import com.commando.app.ui.profile.ProfileEditTestTags
@@ -147,9 +146,7 @@ class AppJourneyTest {
     compose.onNode(tripCard).assertDoesNotExist()
     scrollTripsTo(hasTestTag(AvailableTripsScreenTestTags.CLEAR_LOCATION)).performClick()
     scrollTripsTo(tripCard).assertIsDisplayed()
-    scrollTripsTo(hasTestTag(NavigationTestTags.OPEN_MAP))
     click(NavigationTestTags.OPEN_MAP)
-    compose.onNodeWithTag(TripMapTestTags.REFRESH).assertIsEnabled().performClick()
     compose.waitUntil(timeoutMillis = 15_000) {
       compose.onNodeWithTag(LiveMapTags.MARKER + trip.ownerId).isDisplayed()
     }
@@ -160,7 +157,7 @@ class AppJourneyTest {
     compose.onNodeWithTag(LiveMapTags.TRIP + trip.id).performClick()
     compose.onNodeWithText(trip.handoffLocation.name).assertIsDisplayed()
     back()
-    compose.onNodeWithTag(NavigationTestTags.MAP_LIST).assertIsDisplayed().performClick()
+    back()
     compose.onNode(tripCard).performClick()
     compose.onNodeWithText("Add items to this run").performScrollTo().performClick()
 

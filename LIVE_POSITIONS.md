@@ -52,17 +52,22 @@ shutdown; rotation retains consent. Normal sign-out awaits cleanup and failed de
 retryable. Returning from background requires a new explicit opt-in.
 
 The publisher checks owned trips each cycle and prioritizes IN_PROGRESS over future PUBLISHED.
-It waits 10 seconds between acquisition/publication cycles; network and acquisition time add to
-the interval. A network failure (trip fetch or position write) skips that cycle and the next one
+Foreground Android location callbacks can publish the first fresh fix immediately. The subscription
+requests fixes every second. During steady sharing, publications are at least three seconds apart,
+measured from the last successful write on Android’s monotonic clock. Fixes within that window
+are coalesced to the latest pending fix before the eligibility read. An explicit audience change
+replaces the former publication immediately. A provider with no first fix waits for a callback. An
+unavailable provider reports a location error.
+A 10-second fallback still checks eligibility and requests a fix when the source is quiet.
+A network failure (trip fetch or position write) skips that cycle and the next one
 retries; any other fetch failure stops sharing until explicit retry, rather than treating cached
 or unknown eligibility as authorization. Rules independently reject ineligible publication.
 
-Order Details exposes tracking only to the selected active order's requester. The tracking
-ViewModel resolves its persisted order/trip, then observes that owner with the order witness.
-The map renders one distinct marker, auto-centers the first fix, and supports recentering,
-pan/zoom, missing/out-of-campus feedback and explicit retry. Leaving/backgrounding clears
-coordinates and cancels the observation. Permission is needed to publish, not to view a
-commando's authorized shared position. Existing trip discovery remains unchanged.
+Order Details exposes tracking only to the selected active order's requester. The shortcut
+opens the same map as the navigation bar, selects My Orders and focuses the selected commando
+on the first available fix. Recentering preserves the zoom level. Leaving or backgrounding
+clears coordinates and cancels the observation. Viewing an authorized shared position requires
+no location permission from the requester.
 
 The sharing components are #271 / #274; this PR wires them into the application.
 
@@ -82,16 +87,19 @@ Upcoming-trip feeds also expire departures using the repository clock, even when
 Firestore snapshot changes; unconfirmed or replacement snapshots cancel the old timer.
 
 `LiveMapViewModel.start/stop` own listener lifetimes. Tracking retains closed-trip orders
-and every order link. Discovery starts only with confirmed orders and no active ones,
-applies the shared trip filters and uses a local clock to remove expired fixes without
-backend events. Session changes and retry cancel the former observers and reject late
+and every order link. The map initially shows My Orders when there is an active order and
+Nearby when there are no active orders. Users can switch modes on the map. Nearby shows
+upcoming published trips with available capacity and applies the shared trip filters. It
+uses a permitted live fix when nearby, or the published handoff when that is nearby and a
+live fix is unavailable. A local clock expires fixes without backend events. Session changes and retry cancel the former observers and reject late
 results. The ViewModel tries each distinct associated-trip witness without widening S5 access.
 
 Discovery uses **separate consent on every publication**: `publishForDiscovery` writes
 the existing single position and `commandoPositions/{uid}/discovery/consent` atomically.
 The latter contains `enabled`/`tripId` and a server `updatedAt` revision, readable by
 authenticated users. Each publication advances that revision so rapid opt-out/opt-in
-can restart a permission-revoked listener even if intermediate snapshots coalesce. Coordinate
+can restart a permission-revoked listener even if intermediate snapshots coalesce. A healthy
+listener stays attached across renewals for the same trip. Coordinate
 reads require enabled consent for the exact shared trip, still PUBLISHED and future.
 Ordinary `publish` atomically disables discovery; stopping deletes both documents.
 Rules require both position and consent to carry the same owned trip and the current

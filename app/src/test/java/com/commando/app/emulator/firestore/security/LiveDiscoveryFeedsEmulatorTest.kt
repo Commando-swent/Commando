@@ -80,6 +80,15 @@ class LiveDiscoveryFeedsEmulatorTest {
           updates.await { it == null }
           publisher.publishForDiscovery(trip.id, fix())
           updates.await { it != null }
+          val moved = fix().copy(longitude = 6.565)
+          publisher.publishForDiscovery(trip.id, moved)
+          val next = withTimeout(10_000) { updates.receiveAsFlow().first { it?.longitude != 6.56 } }
+          assertEquals(
+              "Renewed consent must not clear a confirmed fix",
+              moved.longitude,
+              next?.longitude,
+          )
+
           publisher.publish(trip.id, fix())
           updates.await { it == null }
           publisher.publishForDiscovery(trip.id, fix())

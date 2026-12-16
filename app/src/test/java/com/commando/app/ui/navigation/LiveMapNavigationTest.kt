@@ -4,6 +4,7 @@ package com.commando.app.ui.navigation
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.lifecycle.Lifecycle
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
 import com.commando.app.data.repository.*
 import com.commando.app.data.repository.common.RepositoryResult
@@ -75,7 +76,7 @@ class LiveMapNavigationTest {
           )
       )
 
-  private fun show() {
+  private fun showApp() {
     compose.setContent {
       CommandoTheme {
         CommandoApp(
@@ -105,12 +106,111 @@ class LiveMapNavigationTest {
         )
       }
     }
-    compose.onNodeWithTag(HomeTestTags.TRIP_ACTION).performClick()
-    compose.onNodeWithTag(NavigationTestTags.OPEN_MAP).performScrollTo().performClick()
+  }
+
+  private fun show(fromTrips: Boolean = true) {
+    showApp()
+    if (fromTrips) {
+      compose.onNodeWithTag(HomeTestTags.TRIP_ACTION).performClick()
+      compose.onNodeWithTag(NavigationTestTags.OPEN_MAP).assertIsDisplayed().performClick()
+    } else compose.onNodeWithTag(AppTestTags.MAP_BUTTON).performClick()
   }
 
   private fun back() = compose.runOnIdle {
     compose.activity.onBackPressedDispatcher.onBackPressed()
+  }
+
+  @Test
+  fun requesterHomeOpensTheSelectedOrdersTrackingMap() {
+    showApp()
+    compose.onNodeWithTag(HomeTestTags.TRACK_ORDER).performScrollTo().performClick()
+    compose.onNodeWithTag(AppTestTags.MAP_BUTTON).assertIsSelected()
+    compose.onNodeWithTag(LiveMapTags.MARKER + "alice").assertExists()
+    compose.onNodeWithTag(TripMapTestTags.DELIVERIES_MODE).assertIsSelected()
+    compose.onNodeWithTag(TripMapTestTags.NEARBY_MODE).assertExists()
+    compose.onNodeWithTag(LiveMapTags.ORDER + all.first().id).assertExists()
+    compose.onNodeWithTag(LiveMapTags.ORDER + all.last().id).assertDoesNotExist()
+    back()
+    compose.onNodeWithTag(HomeTestTags.TRACK_ORDER).assertExists()
+  }
+
+  @Test
+  fun requesterHomeStopsLocationObservationWhilePausedAndResumesIt() {
+    showApp()
+    compose.waitUntil(5_000) { coordinates.subscriptionCount.value == 1 }
+
+    compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+    compose.waitUntil(5_000) { coordinates.subscriptionCount.value == 0 }
+    compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+    compose.waitUntil(5_000) { coordinates.subscriptionCount.value == 1 }
+
+    compose.onNodeWithTag(AppTestTags.TRIPS_BUTTON).performClick()
+    compose.waitUntil(5_000) { coordinates.subscriptionCount.value == 0 }
+  }
+
+  @Test
+  @Config(qualifiers = "en-rUS-w915dp-h412dp-land-mdpi")
+  fun landscapePlacesTheMapControlsInAReachableRow() {
+    show(fromTrips = false)
+    val controls =
+        listOf(
+            TripMapTestTags.RELIEF,
+            TripMapTestTags.ZOOM_OUT,
+            TripMapTestTags.ZOOM_IN,
+            TripMapTestTags.LOCATE,
+        )
+    val positions = controls.map { tag ->
+      compose.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.center
+    }
+    assertTrue(positions.zipWithNext().all { (left, right) -> left.x < right.x })
+    compose.onNodeWithTag(TripMapTestTags.ZOOM_OUT).performClick().assertIsNotEnabled()
+    compose.onNodeWithTag(TripMapTestTags.ZOOM_IN).performClick()
+    compose.onNodeWithTag(TripMapTestTags.ZOOM_OUT).assertIsEnabled()
+    compose.onNodeWithTag(TripMapTestTags.RELIEF).performClick().assertIsOn()
+    compose.onNodeWithTag(TripMapTestTags.NEARBY_MODE).performClick().assertIsSelected()
+  }
+
+  @Test
+  fun mapTabOpensBothModesAndOrderFocusReturnsToTheSameMap() {
+    show(fromTrips = false)
+    compose.onNodeWithTag(AppTestTags.MAP_BUTTON).assertIsSelected()
+    compose.onNodeWithTag(TripMapTestTags.DELIVERIES_MODE).assertIsSelected()
+    compose.onNodeWithTag(TripMapTestTags.LOCATE).assertIsDisplayed()
+    compose
+        .onNodeWithText(compose.activity.getString(com.commando.app.R.string.trip_map_title))
+        .assertDoesNotExist()
+    val rail =
+        listOf(
+                TripMapTestTags.RELIEF,
+                TripMapTestTags.ZOOM_OUT,
+                TripMapTestTags.ZOOM_IN,
+                TripMapTestTags.LOCATE,
+            )
+            .map { compose.onNodeWithTag(it).fetchSemanticsNode().boundsInRoot.center }
+    assertTrue(rail.zipWithNext().all { (before, after) -> before.y < after.y })
+    assertTrue(rail.all { it.x == rail.first().x })
+
+    compose.onNodeWithTag(TripMapTestTags.NEARBY_MODE).performClick().assertIsSelected()
+    compose.onNodeWithTag(LiveMapTags.TRIP + other.id).assertDoesNotExist()
+    compose.onNodeWithTag(LiveMapTags.MARKER + other.ownerId).performClick()
+    compose.onNodeWithTag(LiveMapTags.TRIP + other.id).assertExists()
+    compose.onNodeWithTag(LiveMapTags.ORDER + all.first().id).assertDoesNotExist()
+    compose.onNodeWithTag(LiveMapTags.CLOSE_TRIP_DIALOG).performClick()
+
+    compose.onNodeWithTag(TripMapTestTags.DELIVERIES_MODE).performClick().assertIsSelected()
+    compose.onNodeWithTag(LiveMapTags.ORDER + all.first().id).performScrollTo().performClick()
+    compose.onNodeWithTag(OrderDetailsTestTags.TRACK).performClick()
+    compose.onNodeWithTag(AppTestTags.MAP_BUTTON).assertIsSelected()
+    compose.onNodeWithTag(LiveMapTags.MARKER + "alice").assertExists()
+    compose.onNodeWithTag(TripMapTestTags.LOCATE).assertIsDisplayed()
+    compose.onNodeWithTag(TripMapTestTags.RECENTER_COMMANDO).assertIsDisplayed().performClick()
+
+    compose.onNodeWithTag(AppTestTags.MAP_BUTTON).performClick()
+    compose.onNodeWithTag(TripMapTestTags.DELIVERIES_MODE).assertIsSelected()
+    compose.onNodeWithTag(LiveMapTags.MARKER + "alice").assertExists()
+    compose.onNodeWithTag(LiveMapTags.ORDER + all.first().id).performScrollTo().performClick()
+    compose.onNodeWithTag(OrderDetailsTestTags.TRACK).assertIsDisplayed()
+    compose.runOnIdle { assertEquals(all.first().id, lookups.last()) }
   }
 
   @Test
@@ -144,6 +244,7 @@ class LiveMapNavigationTest {
       feed.value = RepositoryResult.Success(all.map { it.copy(status = OrderStatus.DELIVERED) })
     }
     compose.onNodeWithTag(LiveMapTags.MARKER + "alice").assertDoesNotExist()
+    compose.onNodeWithTag(LiveMapTags.MARKER + other.ownerId).performClick()
     compose.onNodeWithTag(LiveMapTags.TRIP + other.id).performScrollTo().performClick()
     compose.onNodeWithText(other.store.name).assertExists()
     back()

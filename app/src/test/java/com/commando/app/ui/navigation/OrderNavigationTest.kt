@@ -43,7 +43,6 @@ import com.commando.app.ui.auth.GoogleCredentialClient
 import com.commando.app.ui.home.HomeTestTags
 import com.commando.app.ui.map.LiveMapTags
 import com.commando.app.ui.map.MapTestTags
-import com.commando.app.ui.map.OrderTrackingTestTags
 import com.commando.app.ui.map.PositionSharingTestTags
 import com.commando.app.ui.orders.MyOrdersTestTags
 import com.commando.app.ui.orders.OrderDetailsTestTags
@@ -286,10 +285,10 @@ class OrderNavigationTest {
     click(AppTestTags.ORDERS_BUTTON)
     card().performClick()
     click(OrderDetailsTestTags.TRACK)
-    compose.onNodeWithTag(OrderTrackingTestTags.MARKER).assertExists()
+    compose.onNodeWithTag(LiveMapTags.MARKER + "commando").assertExists()
     assertEquals("commando" to order.id, witness)
     compose.runOnIdle { fixes.value = null }
-    compose.onNodeWithTag(OrderTrackingTestTags.MARKER).assertDoesNotExist()
+    compose.onNodeWithTag(LiveMapTags.MARKER + "commando").assertDoesNotExist()
     back()
     compose.onNodeWithTag(OrderDetailsTestTags.TRACK).assertExists()
     compose.runOnIdle { assertEquals(0, fixes.subscriptionCount.value) }
@@ -405,7 +404,7 @@ class OrderNavigationTest {
     compose.onNodeWithTag(MapTestTags.MARKER_PREFIX + "sample-migros").assertDoesNotExist()
     compose.onNodeWithTag(MapTestTags.DETAILS).assertDoesNotExist()
     assertTrue(lookups.isEmpty())
-    click(NavigationTestTags.MAP_LIST)
+    back()
     compose.onNodeWithTag(NavigationTestTags.OPEN_MAP).assertIsDisplayed()
     back()
     compose.onNodeWithTag(NavigationTestTags.HOME_SCREEN).assertIsDisplayed()

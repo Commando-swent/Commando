@@ -2,17 +2,25 @@
 <resources>
     <string name="live_map_context">Carte du campus en direct</string>
     <string name="live_map_commando">Commando %1$d</string>
-    <string name="live_map_loading">Vérification de vos commandes actives…</string>
+    <string name="live_map_loading">Chargement de la carte…</string>
     <string name="live_map_error">La carte est indisponible. Réessayez pour actualiser vos commandes et les commandos à proximité.</string>
     <string name="live_map_retry">Réessayer</string>
-    <string name="live_map_tracking">Vos livraisons</string>
     <string name="live_map_discovery">Commandos à proximité</string>
     <string name="live_map_filters">Vérifiez vos filtres pour découvrir les commandos à proximité.</string>
-    <string name="live_map_empty">Aucun commando à proximité ne partage sa position.</string>
-    <string name="live_map_all">Afficher tous les commandos</string>
-    <string name="live_map_position_missing">Position indisponible — les détails restent accessibles.</string>
-    <string name="live_map_order">Commande %1$s</string>
+    <string name="live_map_empty">Aucun trajet disponible à proximité.</string>
+    <string name="live_map_position_missing">Position indisponible</string>
+    <string name="live_map_order_details">Voir la commande</string>
     <string name="live_map_trip">%1$s · %2$s</string>
     <string name="live_map_consent_title">Apparaître dans la découverte à proximité</string>
     <string name="live_map_consent_hint">Permettre aux utilisateurs connectés de vous découvrir. Disponible avant le départ lorsque le partage est actif ; désactivé par défaut.</string>
+    <string name="live_map_mode_nearby">À proximité</string>
+    <string name="live_map_mode_deliveries">Mes commandes</string>
+    <string name="live_map_tracking_hint">Suivez vos commandes actives.</string>
+    <string name="live_map_discovery_hint">Voyez les commandos qui partagent leur position.</string>
+    <string name="live_map_tracking_empty">Aucune commande active à suivre.</string>
+    <string name="live_map_live_badge">En direct</string>
+    <string name="live_map_all_orders">Toutes les commandes</string>
+    <string name="live_map_handoff">Remise · %1$s</string>
+    <string name="live_map_departure">Départ · %1$s</string>
+    <string name="live_map_handoff_trips">Trajets à ce point de remise</string>
 </resources>

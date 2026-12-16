@@ -33,4 +33,6 @@
     <string name="trip_map_shared">%1$d TRIPS AT THIS HANDOFF POINT</string>
     <string name="trip_map_sample_page">Show sample trip %1$d of %2$d: %3$s</string>
     <string name="order_tracking_refresh">Refresh tracking</string>
+    <string name="trip_map_rotated">Campus map · rotation %1$d°</string>
+    <string name="trip_map_tilt_degrees">Tilt %1$d°</string>
 </resources>

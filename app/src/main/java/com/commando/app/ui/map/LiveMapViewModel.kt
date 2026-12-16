@@ -24,13 +24,13 @@ data class LiveCommando(
     val positionUnavailable: Boolean = false,
 )
 
-/** Discovery is entered only after a confirmed empty active-order set. */
+/** Campus exploration and private tracking are separate views of the same map. */
 enum class LiveMapMode {
   DISCOVERY,
   TRACKING,
 }
 
-/** Loading/unconfirmed data and failures never imply discovery. */
+/** Loading and error states apply to the visible map view. */
 sealed interface LiveMapState {
   data object Loading : LiveMapState
 
@@ -54,10 +54,18 @@ class LiveMapViewModel(
     private val selectedPoint: StateFlow<Location?> = MutableStateFlow(null),
     private val criteria: StateFlow<TripSearchCriteria> = MutableStateFlow(TripSearchCriteria()),
     private val clock: Clock = Clock.systemDefaultZone(),
+    initialMode: LiveMapMode? = null,
 ) : ViewModel() {
   private val session = SessionGuard(currentUserId)
   private val mutableState = MutableStateFlow<LiveMapState>(LiveMapState.Loading)
   val uiState = mutableState.asStateFlow()
+  private val requestedMode = MutableStateFlow(initialMode)
+  val selectedMode = requestedMode.asStateFlow()
+
+  fun selectMode(mode: LiveMapMode) {
+    if (!session.hasEnded()) requestedMode.value = mode
+  }
+
   private var observer: Job? = null
   private var generation = 0L
 
@@ -74,17 +82,24 @@ class LiveMapViewModel(
     observer = viewModelScope.launch {
       previous?.join()
       runUiOperation(onFailure = { _ -> show(LiveMapState.Unavailable, epoch) }) {
-        orders.observeMyOrders().collectLatest { result ->
+        requestedMode.collectLatest { mode ->
           show(LiveMapState.Loading, epoch)
-          when (result) {
-            null -> Unit
-            is RepositoryResult.Error -> show(LiveMapState.Unavailable, epoch)
-            is RepositoryResult.Success -> {
-              check(result.data.all { it.requesterId == session.initialUserId })
-              val active = result.data.filter { it.status.isActiveForTracking() }
-              if (active.isEmpty()) discover(epoch) else track(active, epoch)
-            }
-          }
+          if (mode == LiveMapMode.DISCOVERY) discover(epoch) else observeOrders(mode, epoch)
+        }
+      }
+    }
+  }
+
+  private suspend fun observeOrders(mode: LiveMapMode?, epoch: Long) {
+    orders.observeMyOrders().collectLatest { result ->
+      show(LiveMapState.Loading, epoch)
+      when (result) {
+        null -> Unit
+        is RepositoryResult.Error -> show(LiveMapState.Unavailable, epoch)
+        is RepositoryResult.Success -> {
+          check(result.data.all { it.requesterId == session.initialUserId })
+          val active = result.data.filter { it.status.isActiveForTracking() }
+          if (active.isEmpty() && mode == null) discover(epoch) else track(active, epoch)
         }
       }
     }
@@ -100,6 +115,7 @@ class LiveMapViewModel(
                   val eligible =
                       result.data.filter {
                         it.status == TripStatus.PUBLISHED &&
+                            !it.isFull &&
                             it.scheduledAt > now &&
                             it.ownerId != session.initialUserId
                       }
@@ -173,18 +189,26 @@ class LiveMapViewModel(
               fixes.onStart { emit(person) }.catch { emit(person.copy(positionUnavailable = true)) }
             }
     val live = if (updates.isEmpty()) flowOf(emptyList()) else combine(updates) { it.toList() }
-    combine(live, selectedPoint, ticks()) { commandos, point, now ->
+    combine(live, selectedPoint, ticks()) { commandos, point, _ ->
+          val now = clock.instant()
           val origin = point?.takeIf { it.hasValidCoordinates() } ?: CAMPUS_DISCOVERY_CENTER
-          val current =
-              commandos
-                  .map { it.copy(position = it.position?.takeIf { fix -> fix.isFresh(now) }) }
-                  .filter { person ->
-                    mode == LiveMapMode.TRACKING ||
-                        person.position?.let {
-                          distanceMeters(origin, Location("", it.latitude, it.longitude)) <=
-                              HANDOFF_RADIUS_METERS
-                        } == true
-                  }
+          val current = commandos.mapNotNull { person ->
+            val fix = person.position?.takeIf { it.isFresh(now) }
+            if (mode == LiveMapMode.TRACKING) return@mapNotNull person.copy(position = fix)
+            val nearbyFix = fix?.takeIf {
+              distanceMeters(origin, Location("", it.latitude, it.longitude)) <=
+                  HANDOFF_RADIUS_METERS
+            }
+            val nearbyTrips =
+                person.trips.filter {
+                  distanceMeters(origin, it.handoffLocation) <= HANDOFF_RADIUS_METERS
+                }
+            when {
+              nearbyFix != null -> person.copy(position = nearbyFix)
+              nearbyTrips.isNotEmpty() -> person.copy(trips = nearbyTrips, position = null)
+              else -> null
+            }
+          }
           LiveMapState.Content(mode, current, problem)
         }
         .collect { show(it, epoch) }

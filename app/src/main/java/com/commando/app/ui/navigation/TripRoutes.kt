@@ -307,8 +307,6 @@ private fun AvailableTripsRoute(
       onTripSelected = { tripId ->
         navController.navigate(CommandoScreens.tripDetailsRoute(tripId))
       },
-      onOpenMap = {
-        navController.navigate(CommandoScreens.TripMap.name) { launchSingleTop = true }
-      },
+      onOpenMap = navController::openCampusMap,
   )
 }

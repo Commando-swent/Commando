@@ -85,9 +85,7 @@ fun PositionSharingCard(
         Switch(
             discovery == DiscoverySharingState.DISCOVERABLE,
             onDiscoveryToggle,
-            enabled =
-                state == PositionSharingState.Live &&
-                    discovery != DiscoverySharingState.UNAVAILABLE,
+            enabled = discovery.canToggleWhile(state),
             modifier =
                 Modifier.testTag(PositionSharingTestTags.DISCOVERY_TOGGLE).semantics {
                   contentDescription = discoveryTitle

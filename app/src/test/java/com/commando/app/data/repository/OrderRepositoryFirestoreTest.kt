@@ -169,18 +169,29 @@ class OrderRepositoryFirestoreTest {
             draft.copy(tripId = "path/trip"),
         )
         .forEach { assertEquals(error(OrderError.InvalidData), repository.createOrder(it)) }
-    source.trip = mapOf("status" to "PUBLISHED", "scheduledAt" to Timestamp(time.epochSecond, 0))
-    assertEquals(error(OrderError.InvalidData), repository.createOrder(draft))
+    source.trip =
+        mapOf(
+            "openOrderCount" to 0L,
+            "status" to "PUBLISHED",
+            "scheduledAt" to Timestamp(time.epochSecond, 0),
+        )
+    assertEquals(error(OrderError.TripUnavailable), repository.createOrder(draft))
     // An otherwise eligible trip must be published and have a usable departure timestamp.
     val eligible =
         mapOf(
             "ownerId" to "owner",
+            "openOrderCount" to 0L,
             "status" to "PUBLISHED",
             "scheduledAt" to Timestamp(time.epochSecond + 3600, 0),
         )
-    for (trip in listOf(eligible + ("status" to "DRAFT"), eligible - "scheduledAt")) {
+    for (trip in
+        listOf(
+            eligible + ("status" to "CANCELLED"),
+            eligible - "scheduledAt",
+            eligible - "openOrderCount",
+        )) {
       source.trip = trip
-      assertEquals(error(OrderError.InvalidData), repository.createOrder(draft))
+      assertEquals(error(OrderError.TripUnavailable), repository.createOrder(draft))
     }
     source.trip = null
     assertEquals(error(OrderError.NotFound), repository.createOrder(draft))
@@ -838,6 +849,7 @@ class OrderRepositoryFirestoreTest {
     var trip: Map<String, Any?>? =
         mapOf(
             "ownerId" to "owner",
+            "openOrderCount" to 0L,
             "status" to "PUBLISHED",
             "scheduledAt" to Timestamp(time.epochSecond + 3600, 0),
         )

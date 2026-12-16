@@ -240,8 +240,25 @@ class ReviewOrderTest {
   fun forbiddenCreationPreservesTheBasketAndOffersRecovery() =
       assertCreationFailure(
           OrderError.PermissionDenied,
-          com.commando.app.R.string.order_failure_help,
+          com.commando.app.R.string.order_access_denied,
       )
+
+  @Test
+  fun unavailableTripOffersAnotherTripWithoutResubmitting() {
+    fake.forcedError = OrderError.TripUnavailable
+    show()
+    compose.onNodeWithTag(ReviewOrderTags.COMMISSION).performScrollTo()
+    compose.onNodeWithTag(ReviewOrderTags.SUBMIT).performClick()
+    compose
+        .onNodeWithTag(ReviewOrderTags.ERROR)
+        .assertIsDisplayed()
+        .assertTextContains("This trip cannot accept new orders.", substring = true)
+    compose.onNodeWithTag(ReviewOrderTags.BROWSE).performClick()
+    compose.runOnIdle {
+      assertEquals(listOf("browse"), events)
+      assertEquals(2, shared.draft.value.items.single().quantity)
+    }
+  }
 
   private fun assertCreationFailure(failure: OrderError, message: Int) {
     fake.forcedError = failure

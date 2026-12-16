@@ -110,8 +110,14 @@ internal constructor(
     if (!sameSession(uid)) return failure(OrderError.NotAuthenticated)
     if (trip["ownerId"] == uid) return failure(OrderError.OwnTrip)
     val departure = trip["scheduledAt"] as? Timestamp
-    if (trip["status"] != "PUBLISHED" || departure == null || departure.toInstant() <= now()) {
-      return failure(OrderError.InvalidData)
+    // Older trips need a server-side backfill. Never assume they have zero open orders.
+    if (
+        trip["status"] != "PUBLISHED" ||
+            departure == null ||
+            departure.toInstant() <= now() ||
+            FIELD_OPEN_ORDER_COUNT !in trip
+    ) {
+      return failure(OrderError.TripUnavailable)
     }
     return sameIntent(decode(source.create(id, input.firestoreFields(uid))), input, uid)
   }

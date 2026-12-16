@@ -79,9 +79,11 @@ fun ReviewOrderRoute(
           .imePadding()
   ) {
     ReviewHeader(state, onBack)
+    val scroll = rememberScrollState()
+    LaunchedEffect(state.error) { if (state.error != null && !state.uncertain) scroll.scrollTo(0) }
     Column(
         Modifier.weight(1f)
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scroll)
             .padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -134,7 +136,7 @@ private fun ReviewError(state: ReviewOrderState) {
       if (state.tripMatches && state.hasTooManyProducts)
           stringResource(R.string.order_product_limit, MAX_ORDER_PRODUCTS)
       else stringResource(reviewErrorMessage(state)),
-      Modifier.testTag(ReviewOrderTags.ERROR),
+      Modifier.testTag(ReviewOrderTags.ERROR).semantics { liveRegion = LiveRegionMode.Polite },
       color = MaterialTheme.colorScheme.error,
   )
 }
@@ -148,8 +150,10 @@ private fun reviewErrorMessage(state: ReviewOrderState): Int {
     OrderError.OwnTrip -> R.string.order_own_trip_error
     OrderError.NotAuthenticated -> R.string.order_session_error
     is OrderError.AlreadyDecided -> R.string.order_edit_conflict
-    OrderError.InvalidData,
+    OrderError.TripUnavailable -> R.string.order_trip_unavailable
     OrderError.PermissionDenied ->
+        if (state.editing) R.string.order_edit_unavailable else R.string.order_access_denied
+    OrderError.InvalidData ->
         if (state.editing) R.string.order_edit_unavailable else R.string.order_failure_help
     else -> R.string.order_failure_help
   }
@@ -242,7 +246,8 @@ private fun ReviewTotals(state: ReviewOrderState) {
 private fun reviewActionTitle(state: ReviewOrderState): Int {
   val failure = state.error
   return when (failure) {
-    OrderError.OwnTrip -> R.string.my_orders_browse_trips
+    OrderError.OwnTrip,
+    OrderError.TripUnavailable -> R.string.my_orders_browse_trips
     is OrderError.AlreadyDecided -> R.string.order_view_saved
     else ->
         when {
@@ -270,9 +275,11 @@ private fun ReviewFooter(
   val c = MaterialTheme.colorScheme
   val order = state.order
   val error = state.error
+  val browse = error == OrderError.OwnTrip || error == OrderError.TripUnavailable
   val empty = state.draft.items.isEmpty()
   val enabled =
-      order != null ||
+      browse ||
+          order != null ||
           error is OrderError.AlreadyDecided ||
           (state.editable && empty) ||
           (!state.offline && (state.canRetryIntent || (state.editable && state.canSubmit)))
@@ -286,7 +293,7 @@ private fun ReviewFooter(
     Button(
         onClick = {
           when {
-            error == OrderError.OwnTrip -> onBrowseTrips()
+            browse -> onBrowseTrips()
             error is OrderError.AlreadyDecided -> onViewOrders(error.persistedOrder.id)
             order != null -> onViewOrders(order.id)
             empty -> onAddProducts()
@@ -297,10 +304,7 @@ private fun ReviewFooter(
         modifier =
             Modifier.fillMaxWidth()
                 .height(56.dp)
-                .testTag(
-                    if (error == OrderError.OwnTrip) ReviewOrderTags.BROWSE
-                    else ReviewOrderTags.SUBMIT
-                ),
+                .testTag(if (browse) ReviewOrderTags.BROWSE else ReviewOrderTags.SUBMIT),
         shape = RoundedCornerShape(28.dp),
         colors =
             ButtonDefaults.buttonColors(

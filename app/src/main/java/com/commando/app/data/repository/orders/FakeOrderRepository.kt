@@ -382,9 +382,8 @@ class FakeOrderRepository(
       is RepositoryResult.Error -> result.error
       is RepositoryResult.Success ->
           if (result.data.id == tripId && result.data.ownerId == userId) OrderError.OwnTrip
-          else if (result.data.id != tripId || result.data.status != TripStatus.PUBLISHED)
-              OrderError.InvalidData
-          else null
+          else if (result.data.id != tripId) OrderError.InvalidData
+          else if (result.data.status != TripStatus.PUBLISHED) OrderError.TripUnavailable else null
     }
   }
 

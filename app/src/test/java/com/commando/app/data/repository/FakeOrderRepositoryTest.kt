@@ -369,7 +369,7 @@ class FakeOrderRepositoryTest {
   fun creationOnTripThatIsNotPublishedIsInvalidAndStoresNothing() = runTest {
     for (status in TripStatus.entries - TripStatus.PUBLISHED) {
       val repository = FakeOrderRepository({ userId }, tripRepository = trips(status = status))
-      assertEquals(status.name, failure(OrderError.InvalidData), repository.createOrder(input))
+      assertEquals(status.name, failure(OrderError.TripUnavailable), repository.createOrder(input))
       assertTrue(repository.getMyOrders().data().isEmpty())
     }
     val published = FakeOrderRepository({ userId }, tripRepository = trips())

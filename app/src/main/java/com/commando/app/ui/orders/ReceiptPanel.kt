@@ -50,7 +50,8 @@ internal fun ReceiptEntry(model: ReceiptViewModel) {
   var cameraToken by rememberSaveable { mutableStateOf<String?>(null) }
   var galleryToken by rememberSaveable { mutableStateOf<String?>(null) }
   fun accept(token: String?, source: ProfilePhotoSource?) {
-    if (token != null && source != null) model.save(token, source)
+    if (token == null) return
+    if (source != null) model.save(token, source) else model.cancelPhotoSelection(token)
   }
   val camera =
       rememberLauncherForActivityResult(TakePicture()) { saved ->

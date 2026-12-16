@@ -280,14 +280,19 @@ class TripDetailsScreenTest {
     val opened = mutableListOf<String>()
     show(TripDetailsUiState.Content(trip), onAddItems = null, onViewOrders = { opened.add(it) })
     compose.onNodeWithText("Add items to this run").assertIsNotEnabled()
-    compose.onNodeWithText("View orders").assertIsDisplayed().assertIsEnabled().performClick()
+    compose
+        .onNodeWithText("View orders")
+        .performScrollTo()
+        .assertIsDisplayed()
+        .assertIsEnabled()
+        .performClick()
     compose.runOnIdle { assertEquals(listOf(trip.id), opened) }
   }
 
   @Test
   fun viewOrdersIsHiddenWithoutItsCallback() {
     show(TripDetailsUiState.Content(trip))
-    compose.onNodeWithText("Migros").assertIsDisplayed()
+    compose.onNodeWithText("Migros").performScrollTo().assertIsDisplayed()
     compose.onNodeWithText("View orders").assertDoesNotExist()
   }
 
@@ -308,17 +313,18 @@ class TripDetailsScreenTest {
   fun contentDisplaysTripDetailsAndAddItemsInvokesCallbackWithExactId() {
     val addedTripIds = mutableListOf<String>()
     show(TripDetailsUiState.Content(trip), onAddItems = { addedTripIds.add(it) })
-    compose.onNodeWithText("Migros").assertIsDisplayed()
+    compose.onNodeWithText("Migros").performScrollTo().assertIsDisplayed()
     val expectedDeparture =
         DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
             .withLocale(Locale.US)
             .withZone(ZoneId.of("UTC"))
             .format(departure)
     compose.onNodeWithText(expectedDeparture).assertIsDisplayed()
-    compose.onNodeWithText("EPFL").assertIsDisplayed()
+    compose.onNodeWithText("EPFL").performScrollTo().assertIsDisplayed()
     compose.runOnIdle { assertEquals(emptyList<String>(), addedTripIds) }
     compose
         .onNodeWithText("Add items to this run")
+        .performScrollTo()
         .assertIsDisplayed()
         .assertTextEquals("Add items to this run")
         .assertIsEnabled()
@@ -332,10 +338,11 @@ class TripDetailsScreenTest {
     show(TripDetailsUiState.Content(trip), onAddItems = null)
     compose
         .onNodeWithText("Add items to this run")
+        .performScrollTo()
         .assertIsDisplayed()
         .assertIsNotEnabled()
         .performTouchInput { click() }
-    compose.onNodeWithText("Migros").assertIsDisplayed()
+    compose.onNodeWithText("Migros").performScrollTo().assertIsDisplayed()
     compose.onNodeWithText("Add items to this run").assertIsNotEnabled()
     orderText(R.string.trip_details_ordering_offline).performScrollTo().assertIsDisplayed()
   }

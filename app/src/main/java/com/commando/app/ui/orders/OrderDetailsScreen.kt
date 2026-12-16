@@ -53,11 +53,16 @@ import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
 import com.commando.app.model.totalCents
 import com.commando.app.ui.chat.OrderChatEntry
+import com.commando.app.ui.components.DetailsHandoffMap
+import com.commando.app.ui.components.DetailsHero
+import com.commando.app.ui.components.DetailsTimeTile
 import com.commando.app.ui.theme.CommandoTheme
 import com.commando.app.ui.theme.RatingAmber
 import com.commando.app.ui.trips.formatTripDeparture
 import com.commando.app.ui.trips.localizedPlaceName
 import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 /** Stable action selectors, independent of the presentation language. */
 object OrderDetailsTestTags {
@@ -450,55 +455,24 @@ private fun OrderDetailsContent(
     handoff: (@Composable () -> Unit)? = null,
 ) {
   val locale = LocalConfiguration.current.locales[0]
-  OrderDetailsCard {
-    Row(
-        Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-      Box(
-          Modifier.size(52.dp)
-              .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(16.dp)),
-          contentAlignment = Alignment.Center,
-      ) {
-        Icon(
-            painterResource(R.drawable.ic_trip_shopping_bag),
-            null,
-            Modifier.size(28.dp),
-            tint = MaterialTheme.colorScheme.primary,
-        )
-      }
-      Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        OrderDetailsSection(stringResource(R.string.order_details_store))
-        Text(trip.store.name, style = MaterialTheme.typography.headlineSmall)
-      }
-    }
-    OrderDetailsDivider()
-    val fields =
-        listOfNotNull(
-            Triple(
-                R.drawable.ic_trip_calendar,
-                R.string.trip_details_shopping_time,
-                formatTripDeparture(trip.scheduledAt, locale),
-            ),
-            if (termsInNegotiation) null
-            else
-                Triple(
-                    R.drawable.ic_trip_map_pin,
-                    R.string.order_details_handoff,
-                    localizedPlaceName(trip.handoffLocation),
-                ),
-        )
-    fields.forEachIndexed { index, (icon, label, value) ->
-      if (index > 0) OrderDetailsDivider()
-      OrderDetailsField(icon, stringResource(label), value)
-    }
-  }
+  DetailsHero(
+      stringResource(R.string.order_details_store),
+      trip.store.name,
+      R.drawable.home_groceries,
+  )
+  DetailsTimeTile(
+      stringResource(R.string.trip_details_shopping_time),
+      formatTripDeparture(trip.scheduledAt, locale),
+      DateTimeFormatter.ofPattern("HH:mm", locale)
+          .withZone(ZoneId.systemDefault())
+          .format(trip.scheduledAt),
+      Modifier.fillMaxWidth(),
+  )
   handoff?.invoke()
   OrderDetailsCard {
     OrderDetailsSection(stringResource(R.string.order_details_items))
     order.items.forEachIndexed { index, item ->
-      if (index > 0) OrderDetailsDivider()
+      if (index > 0) OrderTicketDivider()
       Row(
           Modifier.fillMaxWidth().heightIn(min = 40.dp),
           verticalAlignment = Alignment.CenterVertically,
@@ -526,16 +500,36 @@ private fun OrderDetailsContent(
       }
     }
     if (!termsInNegotiation) {
-      OrderDetailsDivider()
-      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        OrderDetailsSection(stringResource(R.string.order_details_commission))
-        Text(
-            money(order.commissionCents),
-            color = MaterialTheme.colorScheme.primary,
-            style = MaterialTheme.typography.headlineMedium,
-        )
+      OrderTicketDivider()
+      Surface(
+          shape = RoundedCornerShape(20.dp),
+          color = MaterialTheme.colorScheme.primary,
+          contentColor = MaterialTheme.colorScheme.onPrimary,
+      ) {
+        Column(
+            Modifier.fillMaxWidth().padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          Text(
+              stringResource(R.string.order_details_commission),
+              Modifier.semantics { heading() },
+              style = MaterialTheme.typography.labelMedium,
+          )
+          Text(
+              money(order.commissionCents),
+              color = MaterialTheme.colorScheme.onPrimary,
+              style = MaterialTheme.typography.headlineLarge.copy(fontSize = 36.sp),
+          )
+        }
       }
     }
+  }
+  if (!termsInNegotiation) {
+    DetailsHandoffMap(
+        trip.handoffLocation,
+        stringResource(R.string.order_details_handoff),
+        localizedPlaceName(trip.handoffLocation),
+    )
   }
 }
 
@@ -832,32 +826,19 @@ internal fun OrderStatusBadge(status: OrderStatus, expiredUnpaid: Boolean = fals
 }
 
 @Composable
-private fun OrderDetailsField(icon: Int, label: String, value: String) {
-  Row(
-      Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(14.dp),
-  ) {
-    Box(
-        Modifier.size(40.dp)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-      Icon(
-          painterResource(icon),
-          null,
-          Modifier.size(24.dp),
-          tint = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-    }
-    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-      Text(
-          label,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
-      )
-      Text(value, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold))
-    }
+private fun OrderTicketDivider() {
+  val color = MaterialTheme.colorScheme.outlineVariant
+  androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(1.dp)) {
+    drawLine(
+        color,
+        androidx.compose.ui.geometry.Offset.Zero,
+        androidx.compose.ui.geometry.Offset(size.width, 0f),
+        strokeWidth = 1.dp.toPx(),
+        pathEffect =
+            androidx.compose.ui.graphics.PathEffect.dashPathEffect(
+                floatArrayOf(5.dp.toPx(), 5.dp.toPx())
+            ),
+    )
   }
 }
 

@@ -16,11 +16,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -32,7 +32,12 @@ import com.commando.app.model.ReliabilitySummary
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
 import com.commando.app.ui.components.CachedDataLabel
+import com.commando.app.ui.components.DetailsHandoffMap
+import com.commando.app.ui.components.DetailsHero
+import com.commando.app.ui.components.DetailsTimeTile
 import com.commando.app.ui.navigation.AppTestTags
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 /**
  * Details of the trip loaded by [viewModel]. [onAddItems] opens the catalogue (disabled when null);
@@ -135,11 +140,6 @@ fun TripDetailsScreen(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-      Text(
-          stringResource(R.string.trip_details_title),
-          Modifier.semantics { heading() },
-          style = MaterialTheme.typography.headlineSmall,
-      )
       when (state) {
         TripDetailsUiState.Loading -> TripDetailsLoading()
         is TripDetailsUiState.Content -> {
@@ -215,42 +215,36 @@ private fun TripDetailsContent(
     creator: @Composable () -> Unit,
 ) {
   val locale = LocalConfiguration.current.locales[0]
-  Surface(
-      modifier = Modifier.fillMaxWidth(),
-      shape = RoundedCornerShape(24.dp),
-      color = MaterialTheme.colorScheme.primaryContainer,
-      contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+  DetailsHero(
+      stringResource(R.string.trip_details_title),
+      tripStoreNames(trip),
+      R.drawable.home_scooter,
   ) {
-    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-      Icon(painterResource(R.drawable.ic_trip_shopping_bag), null, Modifier.size(32.dp))
-      Text(
-          tripStoreNames(trip),
-          Modifier.semantics { heading() },
-          style = MaterialTheme.typography.headlineMedium,
-      )
-      TripStatusBadge(trip)
-    }
+    TripStatusBadge(trip)
   }
-  TripDetailsCard {
-    TripDetailsField(
-        R.drawable.ic_trip_calendar,
-        stringResource(R.string.trip_details_shopping_time),
-        formatTripDeparture(trip.scheduledAt, locale),
-    )
-    trip.returnAt?.let {
-      TripDetailsField(
-          R.drawable.ic_trip_clock,
-          stringResource(R.string.trip_details_return),
-          formatTripDeparture(it, locale),
-      )
-    }
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-    TripDetailsField(
-        R.drawable.ic_trip_map_pin,
-        stringResource(R.string.trip_details_handoff),
-        localizedPlaceName(trip.handoffLocation),
-    )
-    tripAvailability(trip)?.let {
+  FlowRow(
+      Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+      maxItemsInEachRow = if (LocalDensity.current.fontScale > 1.3f) 1 else 2,
+  ) {
+    listOfNotNull(
+            R.string.trip_details_shopping_time to trip.scheduledAt,
+            trip.returnAt?.let { R.string.trip_details_return to it },
+        )
+        .forEach { (label, time) ->
+          DetailsTimeTile(
+              stringResource(label),
+              formatTripDeparture(time, locale),
+              DateTimeFormatter.ofPattern("HH:mm", locale)
+                  .withZone(ZoneId.systemDefault())
+                  .format(time),
+              Modifier.weight(1f),
+          )
+        }
+  }
+  tripAvailability(trip)?.let {
+    TripDetailsCard {
       TripDetailsField(
           R.drawable.ic_catalogue_cart,
           stringResource(R.string.trip_details_availability),
@@ -258,6 +252,11 @@ private fun TripDetailsContent(
       )
     }
   }
+  DetailsHandoffMap(
+      trip.handoffLocation,
+      stringResource(R.string.trip_details_handoff),
+      localizedPlaceName(trip.handoffLocation),
+  )
   creator()
 }
 

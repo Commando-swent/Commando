@@ -14,6 +14,8 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
 import com.commando.app.R
 import com.commando.app.model.*
+import com.commando.app.ui.components.DETAILS_HANDOFF_MAP_TAG
+import com.commando.app.ui.components.DetailsHandoffMap
 import com.commando.app.ui.orders.*
 import com.commando.app.ui.theme.CommandoTheme
 import com.commando.app.ui.trips.*
@@ -78,6 +80,29 @@ class DetailsPolishScreenTest {
   @Test
   @Config(qualifiers = "fr-rFR-w320dp-h740dp-mdpi")
   fun orderLargeText() = renderOrder("order-large-fr", 2f)
+
+  @Test
+  fun offCampusHandoffKeepsTheNameWithoutInventingACampusMarker() {
+    page(1f) {
+      DetailsHandoffMap(Location("Lausanne station", 46.516, 6.629), "Handoff", "Lausanne station")
+    }
+    compose.onNodeWithTag(DETAILS_HANDOFF_MAP_TAG).assertDoesNotExist()
+    compose.onNodeWithText("Lausanne station", useUnmergedTree = true).assertIsDisplayed()
+  }
+
+  @Test
+  fun negotiationDoesNotRevealTheTripHandoffMap() {
+    page(1f) {
+      OrderDetailsScreen(
+          OrderDetailsUiState.Content(order, trip, order.requesterId),
+          {},
+          {},
+          negotiation = { androidx.compose.material3.Text("Negotiation") },
+      )
+    }
+    compose.onNodeWithTag(DETAILS_HANDOFF_MAP_TAG).assertDoesNotExist()
+    compose.onNodeWithText(trip.handoffLocation.name).assertDoesNotExist()
+  }
 
   private fun renderTrip(name: String, fontScale: Float = 1f) {
     var selected: String? = null

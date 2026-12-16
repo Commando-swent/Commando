@@ -68,6 +68,7 @@ internal suspend fun withOfflineOrderAccounts(block: suspend (OfflineOrderAccoun
   val requester = orderJourneyClient(host!!)
   val owner = orderJourneyClient(host)
   try {
+    openLegacyCheckoutWindow(host)
     requester.auth.signInCampusUser()
     owner.auth.signInCampusUser()
     block(OfflineOrderAccounts(requester, owner))

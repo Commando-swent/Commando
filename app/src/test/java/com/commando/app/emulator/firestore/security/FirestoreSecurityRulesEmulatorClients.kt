@@ -1,7 +1,7 @@
 package com.commando.app.emulator.firestore.security
 
 // AI assistance: Claude Code for updateDocumentAsOwner (#233), moveOpenOrderCount (#449) and
-// verified campus accounts (#529).
+// verified campus accounts (#529), and the legacy checkout window fixture (#765).
 import com.commando.app.data.repository.parseEmulatorHostAndPort
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
@@ -52,6 +52,9 @@ internal suspend fun withClients(
     test: suspend (List<EmulatorClient>) -> Unit,
 ) {
   val (firestoreEndpoint, authEndpoint) = requireEmulatorEndpoints()
+  // Most suites exercise legacy SDK acceptance and simulated payments, which the rules deny unless
+  // an administrator reopens the window; tests of the default remove this config themselves.
+  setLegacyCheckoutWindow(open = true)
   val clients = mutableListOf<EmulatorClient>()
   try {
     configurations.mapTo(clients) { (name, authenticate) ->
@@ -185,6 +188,31 @@ internal fun updateDocumentAsOwner(documentPath: String, fields: Map<String, Any
           .put("currentDocument", JSONObject().put("exists", true))
   firestoreOwnerRequest("POST", ":commit", JSONObject().put("writes", JSONArray().put(write)))
 }
+
+/**
+ * Creates or replaces the whole document at [documentPath] as the emulator owner, bypassing the
+ * security rules.
+ */
+internal fun setDocumentAsOwner(documentPath: String, fields: Map<String, Any?>) {
+  val write =
+      JSONObject()
+          .put(
+              "update",
+              JSONObject()
+                  .put("name", "$DOCUMENTS_PATH/$documentPath")
+                  .put("fields", fields.toFirestoreFields()),
+          )
+  firestoreOwnerRequest("POST", ":commit", JSONObject().put("writes", JSONArray().put(write)))
+}
+
+/**
+ * Sets the administrator's `paymentConfig/checkout` flag: [open] allows legacy SDK acceptance and
+ * simulated checkout (`stripeRequired: false`); otherwise Stripe is required.
+ */
+internal fun setLegacyCheckoutWindow(open: Boolean) =
+    setDocumentAsOwner(CHECKOUT_CONFIG_PATH, mapOf("stripeRequired" to !open))
+
+internal const val CHECKOUT_CONFIG_PATH = "paymentConfig/checkout"
 
 /** Deletes the document at [documentPath] as the emulator owner, bypassing the security rules. */
 internal fun deleteDocumentAsOwner(documentPath: String) =

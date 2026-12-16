@@ -1,5 +1,5 @@
 // AI assistance: OpenAI Codex. Exercise the real Firestore transaction boundary with a fake Stripe.
-// AI assistance: Claude Code; skipped items (#655); answer window (#675).
+// AI assistance: Claude Code; skipped items (#655); answer window (#675); default Stripe checkout (#765).
 const assert = require("node:assert/strict");
 const { randomUUID, createHash } = require("node:crypto");
 const { after, before, test } = require("node:test");
@@ -188,9 +188,13 @@ test("a Stripe-only order refuses a simulated payment written by its verified re
   await config.set({ stripeRequired: true });
   try {
     assert.equal((await write()).status, 403);
-  } finally {
+    // Without an administrator's config, the rules require Stripe as well.
     await config.delete();
+    assert.equal((await write()).status, 403);
+  } finally {
+    await config.set({ stripeRequired: false });
   }
+  // Only an explicit legacy window admits the simulated write.
   assert.equal((await write()).status, 200);
 });
 

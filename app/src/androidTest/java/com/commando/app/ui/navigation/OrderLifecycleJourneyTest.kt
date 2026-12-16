@@ -74,6 +74,7 @@ class OrderLifecycleJourneyTest {
     val documentId = "lifecycle-${UUID.randomUUID()}"
     val product = Product("$storeId:$documentId", storeId, documentId, PRODUCT_PRICE_CENTS)
     try {
+      openLegacyCheckoutWindow(host)
       val requesterId = client.auth.signInCampusUser(requesterEmail, password)
       client.auth.signOut()
       val ownerId = client.auth.signInCampusUser(ownerEmail, password)

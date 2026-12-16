@@ -83,9 +83,9 @@ evidence. Its models do not contain private Stripe reservations or late-capture 
 the trip open-order counter, or atomic expiry events. A matching FAILED Stripe fixture therefore
 assumes definitive provider recovery; Functions and production-rule tests verify those guarantees.
 
-Before activating enforcement, complete the existing Stripe checkout
-cutover (`paymentConfig/checkout.stripeRequired: true`) so direct SDK acceptance cannot create an
-undated order. Keep that guard enabled while deadlines are enforced.
+Stripe checkout is required by default, so direct SDK acceptance cannot create an undated order.
+Keep it required while deadlines are enforced: do not set `paymentConfig/checkout.stripeRequired`
+to `false`.
 
 ## Shared Sprint 4 lifecycle contract
 

@@ -147,7 +147,6 @@ class AppJourneyTest {
     compose.onNode(tripCard).assertDoesNotExist()
     scrollTripsTo(hasTestTag(AvailableTripsScreenTestTags.CLEAR_LOCATION)).performClick()
     scrollTripsTo(tripCard).assertIsDisplayed()
-    scrollTripsTo(hasTestTag(NavigationTestTags.OPEN_MAP))
     click(NavigationTestTags.OPEN_MAP)
     compose.onNodeWithTag(TripMapTestTags.REFRESH).assertIsEnabled().performClick()
     compose.waitUntil(timeoutMillis = 15_000) {

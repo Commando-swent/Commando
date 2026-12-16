@@ -23,6 +23,7 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -924,7 +925,7 @@ class CommandoAppTest {
       compose.onNodeWithText(secondTrip.store.name).assertDoesNotExist()
     }
     assertFiltered()
-    compose.onNodeWithTag(NavigationTestTags.OPEN_MAP).performScrollTo().performClick()
+    compose.onNodeWithTag(NavigationTestTags.OPEN_MAP).assertIsDisplayed().performClick()
     compose
         .onNodeWithTag(TripMapTestTags.CLEAR_FILTER)
         .assert(hasText("CE building", substring = true))
@@ -1003,11 +1004,6 @@ class CommandoAppTest {
       compose.onTripCard(coop.id).assertDoesNotExist()
     }
     assertMigrosOnly()
-    // The expanded filter panel can scroll the list's first item (the map button) out of
-    // composition, so scroll the list itself back to it.
-    compose
-        .onNode(hasScrollToNodeAction())
-        .performScrollToNode(hasTestTag(NavigationTestTags.OPEN_MAP))
     compose.onNodeWithTag(NavigationTestTags.OPEN_MAP).performClick()
     compose.onNodeWithTag(LiveMapTags.SUMMARY).assertIsDisplayed()
     compose.onNodeWithTag(MapTestTags.MARKER_PREFIX + coop.id).assertDoesNotExist()
@@ -1029,7 +1025,7 @@ class CommandoAppTest {
   fun mapKeepsSharedChromeAndSwitchesToCommandoTrips() {
     show(FakeAuthRepository(alice), twoTrips(alice.uid))
     click(HomeTestTags.TRIP_ACTION)
-    compose.onNodeWithTag(NavigationTestTags.OPEN_MAP).performScrollTo().performClick()
+    compose.onNodeWithTag(NavigationTestTags.OPEN_MAP).assertIsDisplayed().performClick()
     compose.onNodeWithTag(AppTestTags.TOP_BAR).assertIsDisplayed()
     compose.onNodeWithTag(AppTestTags.BOTTOM_BAR).assertIsDisplayed()
     click(AppTestTags.COMMANDO_MODE)
@@ -1044,7 +1040,7 @@ class CommandoAppTest {
   fun privateMapKeepsTripDetailsInTheListAndRefreshesOnReturn() {
     show(FakeAuthRepository(alice), twoTrips(alice.uid))
     click(HomeTestTags.TRIP_ACTION)
-    compose.onNodeWithTag(NavigationTestTags.OPEN_MAP).performScrollTo().performClick()
+    compose.onNodeWithTag(NavigationTestTags.OPEN_MAP).assertIsDisplayed().performClick()
     compose.onNodeWithTag(LiveMapTags.SUMMARY).assertIsDisplayed()
     compose.onNodeWithTag(LiveMapTags.TRIP + secondTrip.id).assertDoesNotExist()
     compose.onNodeWithTag(TripMapTestTags.REFRESH).assertIsEnabled()
@@ -2003,9 +1999,22 @@ class CommandoAppTest {
   }
 
   private fun scrollTo(tag: String) {
-    compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag(tag))
-    // The expanded panel is taller than this screen, so also bring the node itself into view.
-    compose.onNodeWithTag(tag).performScrollTo()
+    val target = compose.onNodeWithTag(tag)
+    val list = compose.onNode(hasScrollToNodeAction())
+    if (!target.isDisplayed()) {
+      list.performScrollToNode(hasTestTag(tag))
+      target.performScrollTo()
+    }
+    val map =
+        compose.onAllNodesWithTag(NavigationTestTags.OPEN_MAP).fetchSemanticsNodes().singleOrNull()
+    val bounds = target.fetchSemanticsNode().boundsInRoot
+    if (map != null && map.boundsInRoot.contains(bounds.center)) {
+      // A visible control can still be behind the floating action.
+      list.performSemanticsAction(SemanticsActions.ScrollBy) {
+        it(0f, bounds.bottom - map.boundsInRoot.top + 1f)
+      }
+      target.assertIsDisplayed()
+    }
   }
 
   private fun scrollAndClick(tag: String) {

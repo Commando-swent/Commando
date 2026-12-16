@@ -106,7 +106,7 @@ class LiveMapNavigationTest {
       }
     }
     compose.onNodeWithTag(HomeTestTags.TRIP_ACTION).performClick()
-    compose.onNodeWithTag(NavigationTestTags.OPEN_MAP).performScrollTo().performClick()
+    compose.onNodeWithTag(NavigationTestTags.OPEN_MAP).assertIsDisplayed().performClick()
   }
 
   private fun back() = compose.runOnIdle {

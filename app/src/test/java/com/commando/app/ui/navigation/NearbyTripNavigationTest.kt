@@ -101,7 +101,7 @@ class NearbyTripNavigationTest {
     compose.onNodeWithTag(HomeTestTags.TRIP_ACTION).performClick()
     compose.onNodeWithTag(AvailableTripsScreenTestTags.LOCATION_FIELD).performClick()
     compose.onNodeWithText(point.name).performClick()
-    compose.onNodeWithTag(NavigationTestTags.OPEN_MAP).performScrollTo().performClick()
+    compose.onNodeWithTag(NavigationTestTags.OPEN_MAP).assertIsDisplayed().performClick()
     compose.onNodeWithTag(TripMapTestTags.LOCATE).performClick()
     compose.onNodeWithTag(MapLocationTestTags.POSITION).assertIsDisplayed()
     compose

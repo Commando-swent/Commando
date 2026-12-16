@@ -469,7 +469,6 @@
         <item quantity="other">Commission de %d commandes livrées</item>
     </plurals>
     <string name="trips_title">Trajets disponibles</string>
-    <string name="trips_subtitle">Les prochains trajets sur lesquels vous pouvez commander.</string>
     <string name="trips_loading">Chargement des trajets disponibles</string>
     <string name="trips_empty">Aucun trajet disponible pour le moment.</string>
     <string name="trips_error">Une erreur est survenue lors du chargement des trajets.</string>

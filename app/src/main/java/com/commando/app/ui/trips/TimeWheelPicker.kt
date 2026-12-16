@@ -77,18 +77,19 @@ private val BAND_SHAPE = RoundedCornerShape(12.dp)
  *
  * @param time the time shown in the middle row.
  * @param is24Hour shows hours 00 to 23; otherwise hours 1 to 12 plus an AM/PM wheel.
- * @param onTimeChange called with the new time each time a wheel moves to another row.
+ * @param onTimeChange called each time a wheel moves to another row, with an update that changes
+ *   only that wheel's part of the time. Apply it to the latest time, so that two wheels moving at
+ *   once both keep their part.
  */
 @Composable
 internal fun TimeWheelPicker(
     time: LocalTime,
     is24Hour: Boolean,
-    onTimeChange: (LocalTime) -> Unit,
+    onTimeChange: (update: (LocalTime) -> LocalTime) -> Unit,
     modifier: Modifier = Modifier,
 ) {
   val locale = LocalConfiguration.current.locales[0]
   val rowHeight = with(LocalDensity.current) { ROW_HEIGHT.toDp() }
-  val current by rememberUpdatedState(time)
   Box(modifier, contentAlignment = Alignment.Center) {
     Box(
         Modifier.fillMaxWidth()
@@ -105,8 +106,8 @@ internal fun TimeWheelPicker(
             description = R.string.create_trip_time_hour,
             tag = CreateTripScreenTestTags.HOUR_WHEEL,
             rowHeight = rowHeight,
-        ) {
-          onTimeChange(current.withHour(it))
+        ) { hour ->
+          onTimeChange { it.withHour(hour) }
         }
       } else {
         Wheel(
@@ -116,8 +117,8 @@ internal fun TimeWheelPicker(
             description = R.string.create_trip_time_hour,
             tag = CreateTripScreenTestTags.HOUR_WHEEL,
             rowHeight = rowHeight,
-        ) {
-          onTimeChange(current.withHour(current.hour - current.hour % HOURS_PER_PERIOD + it))
+        ) { hour ->
+          onTimeChange { it.withHour(it.hour - it.hour % HOURS_PER_PERIOD + hour) }
         }
       }
       Text(TIME_SEPARATOR, fontSize = ROW_TEXT_SIZE, fontWeight = FontWeight.Medium)
@@ -128,8 +129,8 @@ internal fun TimeWheelPicker(
           description = R.string.create_trip_time_minute,
           tag = CreateTripScreenTestTags.MINUTE_WHEEL,
           rowHeight = rowHeight,
-      ) {
-        onTimeChange(current.withMinute(it))
+      ) { minute ->
+        onTimeChange { it.withMinute(minute) }
       }
       if (!is24Hour) {
         val periods = remember(locale) { DateFormatSymbols.getInstance(locale).amPmStrings }
@@ -141,8 +142,8 @@ internal fun TimeWheelPicker(
             tag = CreateTripScreenTestTags.PERIOD_WHEEL,
             rowHeight = rowHeight,
             looping = false,
-        ) {
-          onTimeChange(current.withHour(current.hour % HOURS_PER_PERIOD + it * HOURS_PER_PERIOD))
+        ) { period ->
+          onTimeChange { it.withHour(it.hour % HOURS_PER_PERIOD + period * HOURS_PER_PERIOD) }
         }
       }
     }

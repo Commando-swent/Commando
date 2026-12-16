@@ -328,7 +328,7 @@ internal fun TripTimePickerDialog(
         TimeWheelPicker(
             time = time,
             is24Hour = DateFormat.is24HourFormat(LocalContext.current),
-            onTimeChange = { time = it },
+            onTimeChange = { update -> time = update(time) },
             modifier = Modifier.fillMaxWidth(),
         )
       },

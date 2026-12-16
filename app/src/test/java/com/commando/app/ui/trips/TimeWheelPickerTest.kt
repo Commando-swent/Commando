@@ -66,8 +66,24 @@ class TimeWheelPickerTest {
     wheel(CreateTripScreenTestTags.HOUR_WHEEL).assertState("Hour", "12")
   }
 
+  @Test
+  fun hourAndMinuteMovingTogether_keepBothParts() {
+    setContent(is24Hour = true)
+    composeTestRule.mainClock.autoAdvance = false
+
+    wheel(CreateTripScreenTestTags.HOUR_WHEEL).setProgress(18f)
+    wheel(CreateTripScreenTestTags.MINUTE_WHEEL).setProgress(35f)
+    composeTestRule.mainClock.autoAdvance = true
+
+    composeTestRule.runOnIdle { assertEquals(LocalTime.of(18, 35), time) }
+    wheel(CreateTripScreenTestTags.HOUR_WHEEL).assertState("Hour", "18")
+    wheel(CreateTripScreenTestTags.MINUTE_WHEEL).assertState("Minute", "35")
+  }
+
   private fun setContent(is24Hour: Boolean) {
-    composeTestRule.setContent { TimeWheelPicker(time, is24Hour, { time = it }) }
+    composeTestRule.setContent {
+      TimeWheelPicker(time, is24Hour, { update -> time = update(time) })
+    }
   }
 
   private fun wheel(tag: String) = composeTestRule.onNodeWithTag(tag)

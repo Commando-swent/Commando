@@ -3,7 +3,6 @@ package com.commando.app.ui.orders
 // AI assistance: OpenAI Codex. Device regression for the camera-result/resume upload race (#684).
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.net.Uri
 import androidx.activity.ComponentActivity
@@ -14,9 +13,13 @@ import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.core.app.ActivityOptionsCompat
 import androidx.lifecycle.Lifecycle
@@ -76,40 +79,9 @@ class ReceiptCameraResumeAndroidTest {
     val requester = orderJourneyClient(host)
     val ownerId = runBlocking { owner.auth.signInCampusUser() }
     val requesterId = runBlocking { requester.auth.signInCampusUser() }
-    val now = Instant.now()
-    val suffix = UUID.randomUUID().toString()
-    val trip =
-        Trip(
-            "receipt-trip-$suffix",
-            ownerId,
-            Location("Migros EPFL", 46.52, 6.63),
-            now,
-            Location("UX-P2 handoff", 46.52, 6.63),
-            TripStatus.PUBLISHED,
-            now,
-            now,
-        )
-    val order =
-        Order(
-            "receipt-order-$suffix",
-            trip.id,
-            requesterId,
-            listOf(OrderItem("pasta", "Pasta", 130, 1)),
-            100,
-            OrderStatus.ACCEPTED,
-            now,
-            paymentDueAt = now.plusSeconds(1800),
-        )
-    val content = OrderDetailsUiState.Content(order, trip, trip.ownerId)
-    // Isolated demo fixtures supply the accepted state normally established by negotiation.
-    firestoreFixture(host, "trips/${trip.id}", firestoreFields(mapOf("ownerId" to ownerId)))
-    firestoreFixture(
-        host,
-        "orders/${order.id}",
-        firestoreFields(
-            mapOf("tripId" to trip.id, "requesterId" to requesterId, "status" to "ACCEPTED")
-        ),
-    )
+    val content = acceptedOrder(host, ownerId, requesterId)
+    val order = content.order
+    val trip = content.trip
     val details = MutableStateFlow<OrderDetailsUiState>(content)
     val writes = AtomicInteger()
     val refreshes = AtomicInteger()
@@ -186,15 +158,7 @@ class ReceiptCameraResumeAndroidTest {
       compose.waitUntil(30_000) { model.state.value.canWrite && !model.state.value.loading }
       compose.onNodeWithText(context.getString(R.string.profile_photo_camera)).performClick()
       compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-      val image = Bitmap.createBitmap(600, 1200, Bitmap.Config.ARGB_8888)
-      try {
-        image.eraseColor(Color.RED)
-        context.contentResolver.openOutputStream(capture).use {
-          assertTrue(image.compress(Bitmap.CompressFormat.JPEG, 95, requireNotNull(it)))
-        }
-      } finally {
-        image.recycle()
-      }
+      writeCameraImage(capture)
       instrumentation.runOnMainSync { registry.dispatchResult(request, true) }
       compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
       compose.waitUntil(30_000) { writes.get() == 1 }
@@ -209,20 +173,20 @@ class ReceiptCameraResumeAndroidTest {
       }
       assertTrue(requesterReceipt is RepositoryResult.Success)
       assertArrayEquals(stored, (requesterReceipt as RepositoryResult.Success).data)
-      val decoded = BitmapFactory.decodeByteArray(stored, 0, requireNotNull(stored).size)
-      assertNotNull(decoded)
-      decoded.recycle()
       compose.runOnIdle { details.value = content }
       compose.waitUntil(30_000) { model.state.value.image != null && !model.state.value.loading }
-      compose.onNodeWithContentDescription(context.getString(R.string.receipt_image)).assertExists()
+      compose
+          .onNodeWithContentDescription(context.getString(R.string.receipt_image))
+          .assertIsDisplayed()
       assertEquals(1, writes.get())
-      val screenshot = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
-      try {
-        File(context.cacheDir, "receipt-camera-resume.png").outputStream().use {
-          screenshot.compress(Bitmap.CompressFormat.PNG, 100, it)
-        }
-      } finally {
-        screenshot.recycle()
+      File(context.cacheDir, "receipt-camera-resume.png").outputStream().use {
+        assertTrue(
+            compose
+                .onRoot()
+                .captureToImage()
+                .asAndroidBitmap()
+                .compress(Bitmap.CompressFormat.PNG, 100, it)
+        )
       }
     } finally {
       instrumentation.runOnMainSync { model.viewModelScope.cancel() }
@@ -236,5 +200,59 @@ class ReceiptCameraResumeAndroidTest {
       owner.app.delete()
       requester.app.delete()
     }
+  }
+
+  private fun writeCameraImage(capture: Uri) {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val image = Bitmap.createBitmap(600, 1200, Bitmap.Config.ARGB_8888)
+    try {
+      image.eraseColor(Color.RED)
+      context.contentResolver.openOutputStream(capture).use {
+        assertTrue(image.compress(Bitmap.CompressFormat.JPEG, 95, requireNotNull(it)))
+      }
+    } finally {
+      image.recycle()
+    }
+  }
+
+  private fun acceptedOrder(
+      host: String,
+      ownerId: String,
+      requesterId: String,
+  ): OrderDetailsUiState.Content {
+    val now = Instant.now()
+    val suffix = UUID.randomUUID().toString()
+    val trip =
+        Trip(
+            "receipt-trip-$suffix",
+            ownerId,
+            Location("Migros EPFL", 46.52, 6.63),
+            now,
+            Location("UX-P2 handoff", 46.52, 6.63),
+            TripStatus.PUBLISHED,
+            now,
+            now,
+        )
+    val order =
+        Order(
+            "receipt-order-$suffix",
+            trip.id,
+            requesterId,
+            listOf(OrderItem("pasta", "Pasta", 130, 1)),
+            100,
+            OrderStatus.ACCEPTED,
+            now,
+            paymentDueAt = now.plusSeconds(1800),
+        )
+    // Isolated demo fixtures supply the accepted state normally established by negotiation.
+    firestoreFixture(host, "trips/${trip.id}", firestoreFields(mapOf("ownerId" to ownerId)))
+    firestoreFixture(
+        host,
+        "orders/${order.id}",
+        firestoreFields(
+            mapOf("tripId" to trip.id, "requesterId" to requesterId, "status" to "ACCEPTED")
+        ),
+    )
+    return OrderDetailsUiState.Content(order, trip, trip.ownerId)
   }
 }

@@ -230,37 +230,56 @@ internal fun LiveMapSummary(
               }
           state.commandos.forEachIndexed { index, person ->
             if (selectedOwner == null || selectedOwner == person.ownerId) {
-              Column(Modifier.fillMaxWidth().testTag(LiveMapTags.GROUP + person.ownerId)) {
-                if (!compact || (state.commandos.size > 1 && selectedOwner == null)) {
-                  Text(
-                      stringResource(R.string.live_map_commando, index + 1),
-                      style = MaterialTheme.typography.titleSmall,
-                  )
-                }
-                if (
-                    state.mode == LiveMapMode.TRACKING &&
-                        (!compact || person.position?.campusPosition() == null)
-                ) {
-                  LivePositionStatus(
-                      person.position,
-                      Modifier.testTag(LiveMapTags.POSITION_STATUS + person.ownerId),
-                  )
-                }
-                if (state.mode == LiveMapMode.TRACKING)
-                    person.orders
-                        .sortedBy { it.id != focusedOrderId }
-                        .forEach { order ->
-                          TrackingOrderButton(
-                              order,
-                              person.trips.firstOrNull { it.id == order.tripId },
-                              { onOrderDetails(order.id) },
-                          )
-                        }
-              }
+              LiveMapPersonOrders(
+                  person,
+                  index + 1,
+                  tracking = state.mode == LiveMapMode.TRACKING,
+                  showTitle = !compact || (state.commandos.size > 1 && selectedOwner == null),
+                  compact = compact,
+                  focusedOrderId = focusedOrderId,
+                  onOrderDetails = onOrderDetails,
+              )
             }
           }
         }
       }
+    }
+  }
+}
+
+@Composable
+private fun LiveMapPersonOrders(
+    person: LiveCommando,
+    number: Int,
+    tracking: Boolean,
+    showTitle: Boolean,
+    compact: Boolean,
+    focusedOrderId: String?,
+    onOrderDetails: (String) -> Unit,
+) {
+  Column(Modifier.fillMaxWidth().testTag(LiveMapTags.GROUP + person.ownerId)) {
+    if (showTitle) {
+      Text(
+          stringResource(R.string.live_map_commando, number),
+          style = MaterialTheme.typography.titleSmall,
+      )
+    }
+    if (tracking) {
+      if (!compact || person.position?.campusPosition() == null) {
+        LivePositionStatus(
+            person.position,
+            Modifier.testTag(LiveMapTags.POSITION_STATUS + person.ownerId),
+        )
+      }
+      person.orders
+          .sortedBy { it.id != focusedOrderId }
+          .forEach { order ->
+            TrackingOrderButton(
+                order,
+                person.trips.firstOrNull { it.id == order.tripId },
+                { onOrderDetails(order.id) },
+            )
+          }
     }
   }
 }

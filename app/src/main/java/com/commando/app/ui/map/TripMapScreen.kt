@@ -299,194 +299,88 @@ fun TripMapScreen(
         }
       }
     }
-    Column(
+    MapScreenHeader(
+        state,
+        liveState,
+        visibleMode,
+        onMapModeChange?.let { changeMode ->
+          { mode ->
+            if (mode != visibleMode) {
+              focusRequested = false
+              selectedOwner = null
+              discoverySelection = arrayListOf()
+              changeMode(mode)
+            }
+          }
+        },
+        subtitle,
+        onBack,
+        onRefresh,
+        tracking != null,
+        trackingPresentation?.canRetry != true,
+        fix,
+        selectedPoint,
+        onClearPoint,
+        mapSurface == null,
+        zoomOut,
+        zoomIn,
+        reliefToggle,
         Modifier.fillMaxWidth().padding(16.dp).onGloballyPositioned {
           controlsBounds = it.boundsInRoot()
-        }
-    ) {
-      if (!mainMap)
-          MapDiscoveryHeader(
-              subtitle,
-              onBack,
-              onRefresh,
-              state != TripMapUiState.Loading &&
-                  state != TripMapUiState.SessionEnded &&
-                  liveState != LiveMapState.Loading,
-              Modifier.fillMaxWidth(),
-              tracking = tracking != null,
-              titleRes = liveState?.let { R.string.trip_map_title },
-              backToPrevious = tracking != null,
-              showRefresh = trackingPresentation?.canRetry != true,
-          )
-      if (onMapModeChange != null) {
-        CampusMapModeSelector(
-            visibleMode,
-            onModeChange = { mode ->
-              if (mode != visibleMode) {
-                focusRequested = false
-                selectedOwner = null
-                discoverySelection = arrayListOf()
-                onMapModeChange(mode)
-              }
-            },
-        )
-      }
-      if (!mainMap)
-          fix?.let {
-            Text(
-                stringResource(R.string.map_location_position, it.accuracyMeters.roundToInt()),
-                style = MaterialTheme.typography.labelSmall,
-            )
-          }
-      selectedPoint?.let {
-        TextButton(onClearPoint, Modifier.testTag(TripMapTestTags.CLEAR_FILTER)) {
-          Text(
-              stringResource(R.string.trip_map_clear_filter, localizedPlaceName(it)),
-              fontSize = 12.sp,
-          )
-        }
-      }
-      if (mapSurface == null && !mainMap) {
-        Row(
-            modifier = Modifier.align(Alignment.End).padding(top = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-          MapFloatingSurface(cornerRadius = 16.dp) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              zoomOut()
-              zoomIn()
-            }
-          }
-          reliefToggle()
-        }
-      }
-    }
+        },
+    )
     if (mainMap) {
-      val onLocatePressed: () -> Unit =
-          onLocate
-              ?: {
-                scope.launch { snackbar.showSnackbar(locationMessage) }
-                Unit
-              }
-      val locationAction: @Composable () -> Unit = {
-        MapRoundAction(
-            R.drawable.map_locate,
-            R.string.trip_map_locate,
-            onLocatePressed,
-            Modifier.testTag(TripMapTestTags.LOCATE),
-            loading = locationState == MapLocationUiState.Loading,
-        )
-      }
-      val selectedPosition = selectedPerson?.position?.campusPosition()
-      val trackingRecenter: @Composable () -> Unit = {
-        if (liveContent?.mode == LiveMapMode.TRACKING && selectedPosition != null) {
-          MapRoundAction(
-              R.drawable.ic_trip_map_pin,
-              R.string.order_tracking_recenter,
-              { camera = viewport.centeredAt(selectedPosition, camera.zoom) },
-              Modifier.testTag(TripMapTestTags.RECENTER_COMMANDO),
-          )
-        }
-      }
-      val rail =
-          Modifier.align(Alignment.TopEnd)
-              .padding(end = 16.dp, top = controlsHeight + 32.dp)
-              .onGloballyPositioned { railBounds = it.boundsInRoot() }
-      if (maxHeight >= 410.dp) {
-        Column(rail, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          if (mapSurface == null) {
-            reliefToggle()
-            MapFloatingSurface(cornerRadius = 16.dp) {
-              Column {
-                zoomOut()
-                zoomIn()
-              }
-            }
-          }
-          locationAction()
-          trackingRecenter()
-        }
-      } else {
-        Row(rail, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          if (mapSurface == null) {
-            reliefToggle()
-            MapFloatingSurface(cornerRadius = 16.dp) {
-              Row {
-                zoomOut()
-                zoomIn()
-              }
-            }
-          }
-          locationAction()
-          trackingRecenter()
-        }
-      }
-    }
-    if (
-        state == TripMapUiState.Empty ||
-            state is TripMapUiState.NoMatches ||
-            state is TripMapUiState.InvalidCriteria ||
-            state is TripMapUiState.Error ||
-            state == TripMapUiState.SessionEnded
-    ) {
-      Box(
-          Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background.copy(alpha = .32f))
+      MapActionRail(
+          vertical = maxHeight >= 410.dp,
+          showCampusControls = mapSurface == null,
+          onLocate =
+              onLocate
+                  ?: {
+                    scope.launch { snackbar.showSnackbar(locationMessage) }
+                    Unit
+                  },
+          locationLoading = locationState == MapLocationUiState.Loading,
+          selectedPosition =
+              selectedPerson?.position?.campusPosition().takeIf {
+                liveContent?.mode == LiveMapMode.TRACKING
+              },
+          onRecenter = { position -> camera = viewport.centeredAt(position, camera.zoom) },
+          zoomOut = zoomOut,
+          zoomIn = zoomIn,
+          reliefToggle = reliefToggle,
+          modifier =
+              Modifier.align(Alignment.TopEnd)
+                  .padding(end = 16.dp, top = controlsHeight + 32.dp)
+                  .onGloballyPositioned { railBounds = it.boundsInRoot() },
       )
     }
-    when (state) {
-      TripMapUiState.Loading -> {
-        MapMarkerSkeletons(Modifier.matchParentSize())
-        MapLoadingPill(
-            Modifier.align(Alignment.TopCenter).padding(top = 128.dp.coerceAtMost(maxHeight / 3))
-        )
-      }
-      is TripMapUiState.Content -> {
-        OffMapTripSelector(
-            groups,
-            state.selectedTrip != null,
-            viewport,
-            markerBounds,
-            viewportBounds,
-            controlsBounds,
-            selectorBounds,
-            onSelectTrip,
-            { selectorBounds = it },
-            Modifier.align(Alignment.BottomCenter).padding(16.dp, 60.dp).heightIn(max = cardLimit),
-        )
-        val trip = state.selectedTrip
-        if (trip != null) {
-          Column(
-              Modifier.align(Alignment.BottomCenter)
-                  .padding(16.dp)
-                  .fillMaxWidth()
-                  .heightIn(max = cardLimit),
-              horizontalAlignment = Alignment.End,
-              verticalArrangement = Arrangement.spacedBy(16.dp),
-          ) {
-            if (showLocateWithCard) locate()
-            MapTripPreview(
-                trip.mapSummary(selectedPoint = selectedPoint, devicePosition = fix),
-                state.selectedGroup.map {
-                  it.mapSummary(selectedPoint = selectedPoint, devicePosition = fix)
-                },
-                onSelectTrip,
-                onClearSelection,
-                { onTripDetails(trip.id) },
-                Modifier.fillMaxWidth().weight(1f, fill = false),
-            )
-          }
-        }
-      }
-      else ->
-          MapFeedbackCard(
-              state,
-              onRefresh,
-              Modifier.align(Alignment.Center)
-                  .padding(horizontal = 24.dp)
-                  .offset(y = mapFeedbackOffset(maxHeight, state))
-                  .heightIn(max = maxHeight - 16.dp),
-          )
+    TripMapStateOverlay(state, maxHeight, onRefresh) { details ->
+      OffMapTripSelector(
+          groups,
+          details.selectedTrip != null,
+          viewport,
+          markerBounds,
+          viewportBounds,
+          controlsBounds,
+          selectorBounds,
+          onSelectTrip,
+          { selectorBounds = it },
+          Modifier.align(Alignment.BottomCenter).padding(16.dp, 60.dp).heightIn(max = cardLimit),
+      )
+      SelectedTripPreview(
+          details,
+          selectedPoint,
+          fix,
+          onSelectTrip,
+          onClearSelection,
+          onTripDetails,
+          showLocateWithCard,
+          locate,
+          Modifier.align(Alignment.BottomCenter)
+              .padding(16.dp)
+              .fillMaxWidth()
+              .heightIn(max = cardLimit),
+      )
     }
     if (content?.selectedTrip == null) {
       TextButton(
@@ -502,60 +396,29 @@ fun TripMapScreen(
         )
       }
     }
-    when {
-      trackingPresentation != null -> {
-        Column(
-            Modifier.align(Alignment.BottomCenter)
-                .padding(start = 16.dp, end = 16.dp, bottom = 40.dp)
-                .heightIn(max = (maxHeight - controlsHeight - 56.dp).coerceAtLeast(0.dp))
-                .onGloballyPositioned { summaryBounds = it.boundsInRoot() },
-            horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          if (onLocate != null) locate()
-          OrderTrackingStatusCard(
-              trackingPresentation,
-              onRecenter = {
-                trackedFix?.campusPosition()?.let { camera = viewport.centeredAt(it, camera.zoom) }
-              },
-              onRetry = onRefresh,
-              recenterTag =
-                  if (onLocate != null) TripMapTestTags.RECENTER_COMMANDO
-                  else TripMapTestTags.LOCATE,
-          )
-        }
-      }
-      liveState != null -> {
-        Column(
-            Modifier.align(Alignment.BottomCenter)
-                .padding(start = 16.dp, end = 16.dp, bottom = 48.dp)
-                .fillMaxWidth()
-                .onGloballyPositioned { summaryBounds = it.boundsInRoot() },
-            horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          if (!mainMap) locate()
-          if (showLiveSummary) {
-            LiveMapSummary(
-                liveState,
-                visibleSelection,
-                {
-                  focusRequested = false
-                  selectedOwner = null
-                },
-                onOrderDetails,
-                onRefresh,
-                Modifier.fillMaxWidth().heightIn(max = liveCardLimit),
-                compact = mainMap,
-                focusedOrderId = focusedOrderId.takeIf { focusRequested },
-            )
-          }
-        }
-      }
-      content?.selectedTrip == null -> {
-        Box(Modifier.align(Alignment.BottomEnd).padding(16.dp)) { locate() }
-      }
-    }
+    TripMapBottomOverlay(
+        trackingPresentation,
+        liveState,
+        content?.selectedTrip != null,
+        mainMap,
+        onLocate != null,
+        locate,
+        onRecenter = {
+          trackedFix?.campusPosition()?.let { camera = viewport.centeredAt(it, camera.zoom) }
+        },
+        onRefresh = onRefresh,
+        onOrderDetails = onOrderDetails,
+        trackingCardLimit = (maxHeight - controlsHeight - 56.dp).coerceAtLeast(0.dp),
+        liveCardLimit = liveCardLimit,
+        showLiveSummary = showLiveSummary,
+        visibleSelection = visibleSelection,
+        focusedOrderId = focusedOrderId.takeIf { focusRequested },
+        onClearFocus = {
+          focusRequested = false
+          selectedOwner = null
+        },
+        onSummaryBounds = { summaryBounds = it },
+    )
     if (selectedDiscovery.isNotEmpty()) {
       val title =
           if (selectedDiscovery.size == 1) {
@@ -576,6 +439,281 @@ fun TripMapScreen(
         snackbar,
         Modifier.align(Alignment.TopCenter).padding(top = controlsHeight + 16.dp),
     )
+  }
+}
+
+@Composable
+private fun MapScreenHeader(
+    state: TripMapUiState,
+    liveState: LiveMapState?,
+    visibleMode: LiveMapMode?,
+    onMapModeChange: ((LiveMapMode) -> Unit)?,
+    subtitle: String,
+    onBack: () -> Unit,
+    onRefresh: () -> Unit,
+    isTracking: Boolean,
+    showRefresh: Boolean,
+    fix: DeviceLocation?,
+    selectedPoint: Location?,
+    onClearPoint: () -> Unit,
+    showCampusControls: Boolean,
+    zoomOut: @Composable () -> Unit,
+    zoomIn: @Composable () -> Unit,
+    reliefToggle: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+  val mainMap = onMapModeChange != null
+  Column(modifier) {
+    if (!mainMap)
+        MapDiscoveryHeader(
+            subtitle,
+            onBack,
+            onRefresh,
+            state != TripMapUiState.Loading &&
+                state != TripMapUiState.SessionEnded &&
+                liveState != LiveMapState.Loading,
+            Modifier.fillMaxWidth(),
+            tracking = isTracking,
+            titleRes = liveState?.let { R.string.trip_map_title },
+            backToPrevious = isTracking,
+            showRefresh = showRefresh,
+        )
+    if (onMapModeChange != null) {
+      CampusMapModeSelector(
+          visibleMode,
+          onModeChange = onMapModeChange,
+      )
+    }
+    if (!mainMap)
+        fix?.let {
+          Text(
+              stringResource(R.string.map_location_position, it.accuracyMeters.roundToInt()),
+              style = MaterialTheme.typography.labelSmall,
+          )
+        }
+    selectedPoint?.let {
+      TextButton(onClearPoint, Modifier.testTag(TripMapTestTags.CLEAR_FILTER)) {
+        Text(
+            stringResource(R.string.trip_map_clear_filter, localizedPlaceName(it)),
+            fontSize = 12.sp,
+        )
+      }
+    }
+    if (showCampusControls && !mainMap) {
+      Row(
+          modifier = Modifier.align(Alignment.End).padding(top = 8.dp),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+      ) {
+        MapFloatingSurface(cornerRadius = 16.dp) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            zoomOut()
+            zoomIn()
+          }
+        }
+        reliefToggle()
+      }
+    }
+  }
+}
+
+@Composable
+private fun MapActionRail(
+    vertical: Boolean,
+    showCampusControls: Boolean,
+    onLocate: () -> Unit,
+    locationLoading: Boolean,
+    selectedPosition: MapPosition?,
+    onRecenter: (MapPosition) -> Unit,
+    zoomOut: @Composable () -> Unit,
+    zoomIn: @Composable () -> Unit,
+    reliefToggle: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+  val locationAction: @Composable () -> Unit = {
+    MapRoundAction(
+        R.drawable.map_locate,
+        R.string.trip_map_locate,
+        onLocate,
+        Modifier.testTag(TripMapTestTags.LOCATE),
+        loading = locationLoading,
+    )
+  }
+  val trackingRecenter: @Composable () -> Unit = {
+    if (selectedPosition != null) {
+      MapRoundAction(
+          R.drawable.ic_trip_map_pin,
+          R.string.order_tracking_recenter,
+          { onRecenter(selectedPosition) },
+          Modifier.testTag(TripMapTestTags.RECENTER_COMMANDO),
+      )
+    }
+  }
+  if (vertical) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      if (showCampusControls) {
+        reliefToggle()
+        MapFloatingSurface(cornerRadius = 16.dp) {
+          Column {
+            zoomOut()
+            zoomIn()
+          }
+        }
+      }
+      locationAction()
+      trackingRecenter()
+    }
+  } else {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      if (showCampusControls) {
+        reliefToggle()
+        MapFloatingSurface(cornerRadius = 16.dp) {
+          Row {
+            zoomOut()
+            zoomIn()
+          }
+        }
+      }
+      locationAction()
+      trackingRecenter()
+    }
+  }
+}
+
+@Composable
+private fun BoxScope.TripMapStateOverlay(
+    state: TripMapUiState,
+    maxHeight: Dp,
+    onRefresh: () -> Unit,
+    content: @Composable (TripMapUiState.Content) -> Unit,
+) {
+  if (
+      state == TripMapUiState.Empty ||
+          state is TripMapUiState.NoMatches ||
+          state is TripMapUiState.InvalidCriteria ||
+          state is TripMapUiState.Error ||
+          state == TripMapUiState.SessionEnded
+  ) {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background.copy(alpha = .32f)))
+  }
+  when (state) {
+    TripMapUiState.Loading -> {
+      MapMarkerSkeletons(Modifier.matchParentSize())
+      MapLoadingPill(
+          Modifier.align(Alignment.TopCenter).padding(top = 128.dp.coerceAtMost(maxHeight / 3))
+      )
+    }
+    is TripMapUiState.Content -> content(state)
+    else ->
+        MapFeedbackCard(
+            state,
+            onRefresh,
+            Modifier.align(Alignment.Center)
+                .padding(horizontal = 24.dp)
+                .offset(y = mapFeedbackOffset(maxHeight, state))
+                .heightIn(max = maxHeight - 16.dp),
+        )
+  }
+}
+
+@Composable
+private fun SelectedTripPreview(
+    state: TripMapUiState.Content,
+    selectedPoint: Location?,
+    fix: DeviceLocation?,
+    onSelectTrip: (String) -> Unit,
+    onClearSelection: () -> Unit,
+    onTripDetails: (String) -> Unit,
+    showLocate: Boolean,
+    locate: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+  val trip = state.selectedTrip ?: return
+  Column(
+      modifier,
+      horizontalAlignment = Alignment.End,
+      verticalArrangement = Arrangement.spacedBy(16.dp),
+  ) {
+    if (showLocate) locate()
+    MapTripPreview(
+        trip.mapSummary(selectedPoint = selectedPoint, devicePosition = fix),
+        state.selectedGroup.map {
+          it.mapSummary(selectedPoint = selectedPoint, devicePosition = fix)
+        },
+        onSelectTrip,
+        onClearSelection,
+        { onTripDetails(trip.id) },
+        Modifier.fillMaxWidth().weight(1f, fill = false),
+    )
+  }
+}
+
+@Composable
+private fun BoxScope.TripMapBottomOverlay(
+    trackingPresentation: OrderTrackingPresentation?,
+    liveState: LiveMapState?,
+    tripSelected: Boolean,
+    mainMap: Boolean,
+    canLocate: Boolean,
+    locate: @Composable () -> Unit,
+    onRecenter: () -> Unit,
+    onRefresh: () -> Unit,
+    onOrderDetails: (String) -> Unit,
+    trackingCardLimit: Dp,
+    liveCardLimit: Dp,
+    showLiveSummary: Boolean,
+    visibleSelection: String?,
+    focusedOrderId: String?,
+    onClearFocus: () -> Unit,
+    onSummaryBounds: (Rect) -> Unit,
+) {
+  when {
+    trackingPresentation != null -> {
+      Column(
+          Modifier.align(Alignment.BottomCenter)
+              .padding(start = 16.dp, end = 16.dp, bottom = 40.dp)
+              .heightIn(max = trackingCardLimit)
+              .onGloballyPositioned { onSummaryBounds(it.boundsInRoot()) },
+          horizontalAlignment = Alignment.End,
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        if (canLocate) locate()
+        OrderTrackingStatusCard(
+            trackingPresentation,
+            onRecenter = onRecenter,
+            onRetry = onRefresh,
+            recenterTag =
+                if (canLocate) TripMapTestTags.RECENTER_COMMANDO else TripMapTestTags.LOCATE,
+        )
+      }
+    }
+    liveState != null -> {
+      Column(
+          Modifier.align(Alignment.BottomCenter)
+              .padding(start = 16.dp, end = 16.dp, bottom = 48.dp)
+              .fillMaxWidth()
+              .onGloballyPositioned { onSummaryBounds(it.boundsInRoot()) },
+          horizontalAlignment = Alignment.End,
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        if (!mainMap) locate()
+        if (showLiveSummary) {
+          LiveMapSummary(
+              liveState,
+              visibleSelection,
+              onClearFocus,
+              onOrderDetails,
+              onRefresh,
+              Modifier.fillMaxWidth().heightIn(max = liveCardLimit),
+              compact = mainMap,
+              focusedOrderId = focusedOrderId,
+          )
+        }
+      }
+    }
+    !tripSelected -> {
+      Box(Modifier.align(Alignment.BottomEnd).padding(16.dp)) { locate() }
+    }
   }
 }
 

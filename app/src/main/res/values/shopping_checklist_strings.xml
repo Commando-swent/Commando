@@ -18,7 +18,6 @@
     </plurals>
     <string name="shopping_checklist_quantity">×%1$d</string>
     <string name="shopping_checklist_price">%1$s each</string>
-    <string name="shopping_checklist_partial">%1$d of %2$d bought</string>
     <plurals name="shopping_checklist_item_description">
         <item quantity="one">%1$s, quantity %2$d, %3$s each, %4$d purchased</item>
         <item quantity="other">%1$s, quantity %2$d, %3$s each, %4$d purchased</item>

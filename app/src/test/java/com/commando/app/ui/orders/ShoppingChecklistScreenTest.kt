@@ -298,7 +298,7 @@ class ShoppingChecklistScreenTest {
       }
     }
     val store = tag(ShoppingChecklistTestTags.STORE_PROGRESS_PREFIX + "migros")
-    row(milk).assertIsOff().assert(hasText("1 of 2 bought"))
+    row(milk).assertIsOff().assert(hasText("1 of 2 purchased"))
     store.assertTextEquals("0 of 1 purchased")
     tag(ShoppingChecklistTestTags.PROGRESS).assertTextEquals("1 / 2")
     row(milk).performClick()
@@ -306,7 +306,7 @@ class ShoppingChecklistScreenTest {
     tag(ShoppingChecklistTestTags.PROGRESS).assertTextEquals("2 / 2")
     row(milk).assertIsOn().performClick()
     store.assertTextEquals("0 of 1 purchased")
-    row(milk).assertIsOff().assert(hasText("1 of 2 bought").not())
+    row(milk).assertIsOff().assert(hasText("1 of 2 purchased").not())
   }
 
   @Test

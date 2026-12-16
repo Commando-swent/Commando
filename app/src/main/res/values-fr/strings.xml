@@ -567,7 +567,6 @@
     </plurals>
     <string name="shopping_checklist_quantity">×%1$d</string>
     <string name="shopping_checklist_price">%1$s l\'unité</string>
-    <string name="shopping_checklist_partial">Dans le panier : %1$d / %2$d</string>
     <plurals name="shopping_checklist_item_description">
         <item quantity="one">%1$s, quantité %2$d, %3$s l\'unité, %4$d acheté</item>
         <item quantity="many">%1$s, quantité %2$d, %3$s l\'unité, %4$d achetés</item>

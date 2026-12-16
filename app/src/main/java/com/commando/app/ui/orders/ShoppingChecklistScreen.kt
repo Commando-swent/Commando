@@ -269,12 +269,16 @@ private fun ChecklistContent(
   }
 }
 
-/** Count completed products, excluding rows that contain only substitutions or skips. */
+/** Only products with eligible lines contribute to either the trip or store counter. */
+private class ProductProgress(items: List<ShoppingChecklistItem>) {
+  val total = items.count { it.lines.isNotEmpty() }
+  val bought = items.count { it.purchased }
+}
+
 @Composable
 private fun ShoppingSummary(state: ShoppingChecklistUiState.Content) {
   val colors = MaterialTheme.colorScheme
-  val total = state.items.count { it.lines.isNotEmpty() }
-  val bought = state.items.count { it.purchased }
+  val progress = ProductProgress(state.items)
   Column(
       Modifier.fillMaxWidth()
           .background(colors.secondaryContainer, RoundedCornerShape(28.dp))
@@ -283,7 +287,7 @@ private fun ShoppingSummary(state: ShoppingChecklistUiState.Content) {
   ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
       Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (total > 0) {
+        if (progress.total > 0) {
           Text(
               stringResource(R.string.shopping_checklist_products),
               style = MaterialTheme.typography.labelSmall,
@@ -294,13 +298,14 @@ private fun ShoppingSummary(state: ShoppingChecklistUiState.Content) {
               horizontalArrangement = Arrangement.spacedBy(10.dp),
           ) {
             Text(
-                stringResource(R.string.shopping_checklist_count, bought, total),
+                stringResource(R.string.shopping_checklist_count, progress.bought, progress.total),
                 Modifier.testTag(ShoppingChecklistTestTags.PROGRESS),
                 style = MaterialTheme.typography.headlineLarge,
                 color = colors.onSurface,
             )
             Text(
-                NumberFormat.getPercentInstance().format(bought.toDouble() / total),
+                NumberFormat.getPercentInstance()
+                    .format(progress.bought.toDouble() / progress.total),
                 style = MaterialTheme.typography.labelLarge,
                 color = colors.primary,
             )
@@ -316,9 +321,9 @@ private fun ShoppingSummary(state: ShoppingChecklistUiState.Content) {
       if (LocalDensity.current.fontScale <= 1.3f)
           Image(painterResource(R.drawable.home_groceries), null, Modifier.size(88.dp))
     }
-    if (total > 0)
+    if (progress.total > 0)
         LinearProgressIndicator(
-            progress = { bought.toFloat() / total },
+            progress = { progress.bought.toFloat() / progress.total },
             modifier = Modifier.fillMaxWidth().height(8.dp),
             trackColor = colors.outlineVariant,
             gapSize = 0.dp,
@@ -330,8 +335,7 @@ private fun ShoppingSummary(state: ShoppingChecklistUiState.Content) {
 @Composable
 private fun StoreHeading(storeId: String, items: List<ShoppingChecklistItem>) {
   val colors = MaterialTheme.colorScheme
-  val total = items.count { it.lines.isNotEmpty() }
-  val bought = items.count { it.purchased }
+  val progress = ProductProgress(items)
   FlowRow(
       Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 16.dp, bottom = 8.dp),
       horizontalArrangement = Arrangement.SpaceBetween,
@@ -343,9 +347,14 @@ private fun StoreHeading(storeId: String, items: List<ShoppingChecklistItem>) {
         color = colors.onBackground,
         style = MaterialTheme.typography.titleMedium,
     )
-    if (total > 0)
+    if (progress.total > 0)
         Text(
-            pluralStringResource(R.plurals.shopping_checklist_progress, bought, bought, total),
+            pluralStringResource(
+                R.plurals.shopping_checklist_progress,
+                progress.bought,
+                progress.bought,
+                progress.total,
+            ),
             Modifier.testTag(ShoppingChecklistTestTags.STORE_PROGRESS_PREFIX + storeId),
             color = colors.primary,
             style = MaterialTheme.typography.labelMedium,
@@ -401,8 +410,6 @@ private fun ChecklistRowContent(
     onUnavailable: (() -> Unit)?,
     onPurchasedChange: (Boolean) -> Unit,
 ) {
-  val colors = MaterialTheme.colorScheme
-  val syncingText = stringResource(R.string.shopping_checklist_syncing)
   val checkable = item.lines.isNotEmpty()
   val row =
       Modifier.fillMaxWidth().testTag(ShoppingChecklistTestTags.ITEM_PREFIX + item.key).semantics {
@@ -421,56 +428,68 @@ private fun ChecklistRowContent(
     Column {
       Row(verticalAlignment = Alignment.CenterVertically) {
         if (checkable) Checkbox(checked = item.purchased, onCheckedChange = null)
-        Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-          Text(
-              item.name,
-              color = if (item.purchased) colors.onSurfaceVariant else colors.onSurface,
-              style = MaterialTheme.typography.labelLarge,
-              textDecoration = if (item.purchased) TextDecoration.LineThrough else null,
-          )
-          item.sizeText?.let {
-            Text(it, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-          }
-          if (checkable) {
-            Text(
-                stringResource(R.string.shopping_checklist_price, money(item.unitPriceCents)),
-                color = colors.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall,
-            )
-            if (item.purchasedQuantity > 0 && !item.purchased)
-                Text(
-                    stringResource(
-                        R.string.shopping_checklist_partial,
-                        item.purchasedQuantity,
-                        item.requiredQuantity,
-                    ),
-                    color = colors.primary,
-                    style = MaterialTheme.typography.labelMedium,
-                )
-          }
-          if (syncing)
-              Text(
-                  syncingText,
-                  color = colors.onSurfaceVariant,
-                  style = MaterialTheme.typography.bodySmall,
-              )
-        }
-        if (checkable)
-            Text(
-                stringResource(R.string.shopping_checklist_quantity, item.requiredQuantity),
-                Modifier.background(
-                        if (item.purchased) colors.secondaryContainer else colors.primary,
-                        RoundedCornerShape(10.dp),
-                    )
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                color = if (item.purchased) colors.onSecondaryContainer else colors.onPrimary,
-                style = MaterialTheme.typography.labelLarge,
-            )
+        ProductDetails(item, syncing, Modifier.weight(1f))
+        if (checkable) QuantityBadge(item)
         if (!stacked && onUnavailable != null) UnavailableAction(item, onUnavailable)
       }
       if (stacked && onUnavailable != null) UnavailableAction(item, onUnavailable)
     }
   }
+}
+
+@Composable
+private fun ProductDetails(item: ShoppingChecklistItem, syncing: Boolean, modifier: Modifier) {
+  val colors = MaterialTheme.colorScheme
+  Column(modifier.padding(horizontal = 8.dp)) {
+    Text(
+        item.name,
+        color = if (item.purchased) colors.onSurfaceVariant else colors.onSurface,
+        style = MaterialTheme.typography.labelLarge,
+        textDecoration = if (item.purchased) TextDecoration.LineThrough else null,
+    )
+    item.sizeText?.let {
+      Text(it, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+    }
+    if (item.lines.isNotEmpty()) {
+      Text(
+          stringResource(R.string.shopping_checklist_price, money(item.unitPriceCents)),
+          color = colors.onSurfaceVariant,
+          style = MaterialTheme.typography.bodySmall,
+      )
+      if (item.purchasedQuantity > 0 && !item.purchased)
+          Text(
+              pluralStringResource(
+                  R.plurals.shopping_checklist_progress,
+                  item.purchasedQuantity.toInt(),
+                  item.purchasedQuantity,
+                  item.requiredQuantity,
+              ),
+              color = colors.primary,
+              style = MaterialTheme.typography.labelMedium,
+          )
+    }
+    if (syncing)
+        Text(
+            stringResource(R.string.shopping_checklist_syncing),
+            color = colors.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+        )
+  }
+}
+
+@Composable
+private fun QuantityBadge(item: ShoppingChecklistItem) {
+  val colors = MaterialTheme.colorScheme
+  Text(
+      stringResource(R.string.shopping_checklist_quantity, item.requiredQuantity),
+      Modifier.background(
+              if (item.purchased) colors.secondaryContainer else colors.primary,
+              RoundedCornerShape(10.dp),
+          )
+          .padding(horizontal = 10.dp, vertical = 5.dp),
+      color = if (item.purchased) colors.onSecondaryContainer else colors.onPrimary,
+      style = MaterialTheme.typography.labelLarge,
+  )
 }
 
 @Composable

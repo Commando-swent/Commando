@@ -42,3 +42,6 @@ val ChatOutline = Color(0xFF566047)
 val ChatAvatarContainer = Color(0xFF4D3A1E)
 val ChatAvatarOutline = Color(0xFFF0C58A)
 val ChatAvatarText = Color(0xFFF8DDB4)
+
+/** Location dot on the campus map, distinct from the green commando markers. */
+internal val MapDeviceLocationBlue = Color(0xFF1A73E8)

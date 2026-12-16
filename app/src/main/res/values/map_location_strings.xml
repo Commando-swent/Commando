@@ -11,5 +11,5 @@
     </plurals>
     <string name="map_location_distance">≈ %1$d m · straight line</string>
     <string name="map_location_nearby_distance">Nearby · ≈ %1$d m straight line</string>
-    <string name="map_location_position">Approximate position · accuracy ± %1$d m</string>
+    <string name="map_location_position">Your location · accuracy ± %1$d m</string>
 </resources>

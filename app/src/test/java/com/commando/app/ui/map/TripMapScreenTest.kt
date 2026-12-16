@@ -91,6 +91,22 @@ class TripMapScreenTest {
   }
 
   @Test
+  fun viewportFallsBackForAnUnmeasuredOrNonCampusSurface() {
+    val camera = MapCamera()
+    for (aspect in listOf(0.0, Double.POSITIVE_INFINITY)) {
+      assertEquals(
+          CampusMapViewport(camera, false),
+          screenViewport(camera, aspect, true, true, 0f, 0f),
+      )
+    }
+    assertEquals(CampusMapViewport(camera, false), screenViewport(camera, 2.0, false, true, 0f, 0f))
+    assertEquals(
+        CampusMapViewport(camera, true, 2.0, 15f, 20f),
+        screenViewport(camera, 2.0, true, true, 15f, 20f),
+    )
+  }
+
+  @Test
   fun vectorMapRendersAndSupportsBothZoomControlsAndDoubleTap() {
     show(useVectorMap = true)
     val surface = compose.onNodeWithTag(TripMapTestTags.SURFACE)
@@ -402,6 +418,11 @@ class TripMapScreenTest {
     val fix = DeviceLocation(point.latitude, point.longitude, 150f, 1000)
     locate = { requests++ }
     show()
+    repeat(2) {
+      compose.onNodeWithTag(TripMapTestTags.SURFACE).performTouchInput {
+        doubleClick(Offset(center.x - 80, center.y + 160))
+      }
+    }
     compose.onNodeWithTag(TripMapTestTags.LOCATE).performClick()
     assertEquals(1, requests)
     compose.runOnIdle {
@@ -463,19 +484,32 @@ class TripMapScreenTest {
   }
 
   @Test
-  fun cameraPanMovesTheDotAndNewFixRecentersIt() {
+  fun cameraPanMovesTheDotAndNewFixRecentersItAtTheSameZoom() {
     val fix = DeviceLocation(point.latitude, point.longitude, 150f, 1000)
-    locationState = MapLocationUiState.Resolved(DeviceLocationResult.Available(fix))
-    show()
+    show(useVectorMap = true)
     val surface = compose.onNodeWithTag(TripMapTestTags.SURFACE)
+    val zoomIn = compose.onNodeWithTag(TripMapTestTags.ZOOM_IN)
+    repeat(5) { zoomIn.performClick() }
+    zoomIn.assertIsNotEnabled()
+    compose.runOnIdle {
+      locationState = MapLocationUiState.Resolved(DeviceLocationResult.Available(fix))
+    }
+    zoomIn.assertIsNotEnabled()
+    val dot = compose.onNodeWithTag(MapLocationTestTags.POSITION)
+    val markerPixels = dot.captureToImage().toPixelMap()
+    val markerColor = markerPixels[markerPixels.width / 2, markerPixels.height / 2]
+    val blue = com.commando.app.ui.theme.MapDeviceLocationBlue
+    assertEquals(blue.red, markerColor.red, .07f)
+    assertEquals(blue.green, markerColor.green, .07f)
+    assertEquals(blue.blue, markerColor.blue, .07f)
     val before =
         compose.onNodeWithTag(MapLocationTestTags.POSITION).fetchSemanticsNode().boundsInRoot.center
     surface.performTouchInput {
-      swipe(Offset(center.x, center.y + 90), Offset(center.x - 60, center.y + 90))
+      swipe(Offset(center.x - 80, center.y + 160), Offset(center.x - 20, center.y + 160))
     }
     val after =
         compose.onNodeWithTag(MapLocationTestTags.POSITION).fetchSemanticsNode().boundsInRoot.center
-    assertTrue("Dot before=$before after=$after", after.x < before.x - 10)
+    assertTrue("Dot before=$before after=$after", after.x > before.x + 10)
     compose.runOnIdle {
       locationState =
           MapLocationUiState.Resolved(
@@ -484,21 +518,26 @@ class TripMapScreenTest {
     }
     val recentered =
         compose.onNodeWithTag(MapLocationTestTags.POSITION).fetchSemanticsNode().boundsInRoot.center
-    assertEquals(before.x, recentered.x, 1f)
-    assertEquals(before.y, recentered.y, 1f)
+    val center = surface.fetchSemanticsNode().boundsInRoot.center
+    assertEquals(center.x, recentered.x, 1f)
+    assertEquals(center.y, recentered.y, 1f)
+    zoomIn.assertIsNotEnabled()
   }
 
   @Test
   fun recenteringKeepsTripsOutsideTheNewViewportSelectable() {
     val far = trip.copy(id = "edge", handoffLocation = Location("Campus edge", 46.525, 6.572))
     state = TripMapUiState.Content(listOf(far))
-    locationState =
-        MapLocationUiState.Resolved(
-            DeviceLocationResult.Available(
-                DeviceLocation(point.latitude, point.longitude, 150f, 1000)
-            )
-        )
     show()
+    compose.onNodeWithTag(TripMapTestTags.SURFACE).performTouchInput { doubleClick(center) }
+    compose.runOnIdle {
+      locationState =
+          MapLocationUiState.Resolved(
+              DeviceLocationResult.Available(
+                  DeviceLocation(point.latitude, point.longitude, 150f, 1000)
+              )
+          )
+    }
     compose.onNodeWithTag(MapTestTags.MARKER_PREFIX + far.id).assertDoesNotExist()
     compose.onNodeWithTag(TripMapTestTags.OFF_MAP_PREFIX + far.id).performScrollTo().performClick()
     compose.onNodeWithTag(MapTestTags.DETAILS).performScrollTo().performClick()
@@ -577,13 +616,18 @@ class TripMapScreenTest {
             )
         )
     show(restoration = restoration)
+    repeat(2) {
+      compose.onNodeWithTag(TripMapTestTags.SURFACE).performTouchInput {
+        doubleClick(Offset(center.x - 80, center.y + 160))
+      }
+    }
     val dot = compose.onNodeWithTag(MapLocationTestTags.POSITION)
     val initial = dot.fetchSemanticsNode().boundsInRoot.center
     compose.onNodeWithTag(TripMapTestTags.SURFACE).performTouchInput {
-      swipe(Offset(center.x, center.y + 90), Offset(center.x - 60, center.y + 90))
+      swipe(Offset(center.x, center.y + 90), Offset(center.x + 60, center.y + 90))
     }
     val before = dot.fetchSemanticsNode().boundsInRoot.center
-    assertTrue(before.x < initial.x - 10)
+    assertTrue(before.x > initial.x + 10)
     restoration.emulateSavedInstanceStateRestore()
     val after = dot.fetchSemanticsNode().boundsInRoot.center
     assertEquals(before.x, after.x, 1f)

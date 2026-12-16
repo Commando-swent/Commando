@@ -28,8 +28,8 @@ internal fun mapLocationFeedback(state: MapLocationUiState): String? {
               DeviceLocationResult.Failure -> R.string.map_location_failure
               is DeviceLocationResult.Available ->
                   when {
-                    !result.location.canIdentifyNearbyTrips() -> R.string.map_location_imprecise
                     result.location.campusPosition() == null -> R.string.map_location_outside
+                    !result.location.canIdentifyNearbyTrips() -> R.string.map_location_imprecise
                     else -> return null
                   }
             }

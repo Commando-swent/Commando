@@ -25,6 +25,7 @@ import com.commando.app.data.location.DeviceLocationProvider
 internal fun MapLocationHost(
     sessionEnded: Boolean,
     provider: DeviceLocationProvider? = null,
+    showOnOpen: Boolean = false,
     content: @Composable (MapLocationUiState, () -> Unit) -> Unit,
 ) {
   val context = LocalContext.current
@@ -34,6 +35,10 @@ internal fun MapLocationHost(
   val state by model.uiState.collectAsState()
   val lifecycle = LocalLifecycleOwner.current.lifecycle
   val ended by rememberUpdatedState(sessionEnded)
+  val loadOnResume by rememberUpdatedState(showOnOpen)
+  fun hasPermission() =
+      ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+          PackageManager.PERMISSION_GRANTED
   var attached by remember { mutableStateOf(true) }
   var permissionPending by rememberSaveable { mutableStateOf(false) }
   val canRequest = {
@@ -47,7 +52,18 @@ internal fun MapLocationHost(
   DisposableEffect(model, lifecycle, activity) {
     attached = true
     val observer = LifecycleEventObserver { _, event ->
-      if (event == Lifecycle.Event.ON_RESUME) model.refreshLocationValidity()
+      if (event == Lifecycle.Event.ON_RESUME) {
+        model.refreshLocationValidity()
+        if (
+            loadOnResume &&
+                !ended &&
+                !permissionPending &&
+                hasPermission() &&
+                model.uiState.value == MapLocationUiState.Idle
+        ) {
+          model.request(true, recenter = false)
+        }
+      }
       if (event == Lifecycle.Event.ON_STOP && activity?.isChangingConfigurations != true) {
         permissionPending = false
         model.stop()
@@ -71,11 +87,7 @@ internal fun MapLocationHost(
   }
   content(if (sessionEnded) MapLocationUiState.Idle else state) {
     if (canRequest() && state != MapLocationUiState.Loading) {
-      if (
-          ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
-              PackageManager.PERMISSION_GRANTED
-      )
-          model.request(true)
+      if (hasPermission()) model.request(true)
       else if (!permissionPending) {
         permissionPending = true
         permission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)

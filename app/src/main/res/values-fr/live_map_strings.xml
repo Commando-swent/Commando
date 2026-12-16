@@ -24,6 +24,4 @@
     <string name="live_map_handoff">Remise · %1$s</string>
     <string name="live_map_departure">Départ · %1$s</string>
     <string name="live_map_handoff_trips">Trajets à ce point de remise</string>
-    <string name="live_map_all">Afficher tous les commandos</string>
-    <string name="live_map_order">Commande %1$s</string>
 </resources>

@@ -55,9 +55,6 @@ import kotlinx.coroutines.launch
 /** Geographic extent shared by the bundled drawing and the marker projection. */
 internal val CAMPUS_MAP_PROJECTION = CampusMapProjection(46.516, 46.526, 6.559, 6.573)
 
-private val DEVICE_POSITION_DIAMETER = 24.dp
-private val DEVICE_POSITION_INSET = 5.dp
-private const val DEVICE_POSITION_HALO_ALPHA = 0.25f
 
 /** Full-viewport map with the Figma header, list/map switch and floating trip/state cards. */
 @Composable

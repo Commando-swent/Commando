@@ -154,7 +154,7 @@ class HomeScreenTest {
     text(R.string.home_find_another_trip).assertIsDisplayed()
     text(R.string.home_open_order).performClick()
     compose
-        .onNodeWithText(compose.activity.getString(R.string.home_active_orders, 2))
+        .onNodeWithText(compose.activity.resources.getQuantityString(R.plurals.home_active_orders, 2, 2))
         .performScrollTo()
         .performClick()
     compose.runOnIdle {

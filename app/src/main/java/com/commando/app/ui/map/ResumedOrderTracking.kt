@@ -23,8 +23,3 @@ internal fun rememberResumedOrderTracking(model: OrderTrackingViewModel): OrderT
   }
   return model.uiState.collectAsState().value
 }
-
-/** Stable selectors for the selected-order map. */
-object OrderTrackingTestTags {
-  const val MARKER = "order_tracking_marker"
-}

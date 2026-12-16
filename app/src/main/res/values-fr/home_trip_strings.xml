@@ -8,5 +8,8 @@
     <string name="home_order_step_handoff">Remise</string>
     <string name="home_order_step_current">Étape actuelle</string>
     <string name="home_order_step_complete">Étape terminée</string>
-    <string name="home_active_orders">%1$d commandes en cours · Tout afficher</string>
+    <plurals name="home_active_orders">
+        <item quantity="one">%1$d commande en cours · Tout afficher</item>
+        <item quantity="other">%1$d commandes en cours · Tout afficher</item>
+    </plurals>
 </resources>

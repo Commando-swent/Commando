@@ -19,6 +19,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -83,7 +84,7 @@ internal fun HomeRequesterOrders(
           onClick = onViewAllOrders,
           modifier = Modifier.align(Alignment.CenterHorizontally),
       ) {
-        Text(stringResource(R.string.home_active_orders, activeOrderCount))
+        Text(pluralStringResource(R.plurals.home_active_orders, activeOrderCount, activeOrderCount))
       }
     }
     if (onFindTrip != null) {

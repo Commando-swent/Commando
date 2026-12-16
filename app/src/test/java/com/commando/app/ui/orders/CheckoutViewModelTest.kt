@@ -26,6 +26,7 @@ import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -88,6 +89,9 @@ class CheckoutViewModelTest {
       PaymentRepository by stored, ProviderCheckout {
     val attempts = mutableListOf<Pair<String, PaymentMethod>>()
     var storedPayment: Payment? = null
+    var nextReadGate: CompletableDeferred<Unit>? = null
+    var paymentReads = 0
+    val updates = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     var loseResponse = false
     var cancellations = 0
     var available: PaymentResult<StripeCheckoutOptions> =
@@ -107,7 +111,15 @@ class CheckoutViewModelTest {
       return available
     }
 
-    override suspend fun getPayment(orderId: String) = RepositoryResult.Success(storedPayment)
+    override fun changes(orderId: String) = updates
+
+    override suspend fun getPayment(orderId: String): PaymentResult<Payment?> {
+      paymentReads++
+      val snapshot = storedPayment
+      val gate = nextReadGate.also { nextReadGate = null }
+      gate?.await()
+      return RepositoryResult.Success(snapshot)
+    }
 
     override suspend fun cancelAttempt(orderId: String): PaymentResult<Unit> {
       cancellations++
@@ -312,6 +324,85 @@ class CheckoutViewModelTest {
     vm.refresh()
     advanceUntilIdle()
     assertEquals(PaymentStatus.CONFIRMED, vm.content().status)
+  }
+
+  @Test
+  fun serverConfirmationDuringAReadIsCoalescedIntoOneFreshRead() = runTest {
+    val provider = SandboxPayments(payments())
+    provider.storedPayment =
+        payment(PaymentStatus.PENDING, PaymentMethod.CARD).copy(provider = "stripe")
+    val gate = CompletableDeferred<Unit>().also { provider.nextReadGate = it }
+    val vm = viewModel(provider)
+    runCurrent()
+    provider.storedPayment =
+        payment(PaymentStatus.CONFIRMED, PaymentMethod.CARD).copy(provider = "stripe")
+    repeat(4) {
+      provider.updates.emit(Unit)
+      runCurrent()
+    }
+    gate.complete(Unit)
+    runCurrent()
+    assertEquals(PaymentStatus.CONFIRMED, vm.content().status)
+    assertEquals(2, provider.paymentReads)
+    assertTrue(provider.attempts.isEmpty())
+  }
+
+  @Test
+  fun sheetCompletionDuringAReadRetainsItsReconciliationNotice() = runTest {
+    val provider = SandboxPayments(payments())
+    provider.storedPayment =
+        payment(PaymentStatus.PENDING, PaymentMethod.CARD).copy(provider = "stripe")
+    val vm = viewModel(provider)
+    runCurrent()
+    val gate = CompletableDeferred<Unit>().also { provider.nextReadGate = it }
+    vm.refresh()
+    runCurrent()
+    vm.providerReturned(failed = false, completed = true)
+    vm.refresh()
+    gate.complete(Unit)
+    runCurrent()
+    assertEquals(PaymentStatus.PENDING, vm.content().status)
+    assertTrue(vm.content().providerNeedsRefresh)
+    assertFalse(vm.content().canResumeProvider)
+    assertEquals(3, provider.paymentReads)
+    assertTrue(provider.attempts.isEmpty())
+  }
+
+  @Test
+  fun queuedConfirmationCannotRestoreCheckoutAfterAccountChange() = runTest {
+    val provider = SandboxPayments(payments())
+    provider.storedPayment =
+        payment(PaymentStatus.PENDING, PaymentMethod.CARD).copy(provider = "stripe")
+    val gate = CompletableDeferred<Unit>().also { provider.nextReadGate = it }
+    val vm = viewModel(provider)
+    runCurrent()
+    provider.updates.emit(Unit)
+    user = "another-account"
+    sessions.value = user
+    runCurrent()
+    gate.complete(Unit)
+    runCurrent()
+    vm.refresh()
+    assertEquals(CheckoutUiState.SessionEnded, vm.uiState.value)
+    assertEquals(1, provider.paymentReads)
+    assertTrue(provider.attempts.isEmpty())
+  }
+
+  @Test
+  fun queuedRefreshRecoversWhenThePreviousReadFails() = runTest {
+    val provider = SandboxPayments(payments())
+    val gate = CompletableDeferred<Unit>().also { provider.nextReadGate = it }
+    val vm = viewModel(provider)
+    runCurrent()
+    provider.storedPayment =
+        payment(PaymentStatus.CONFIRMED, PaymentMethod.CARD).copy(provider = "stripe")
+    provider.updates.emit(Unit)
+    runCurrent()
+    gate.completeExceptionally(IllegalStateException("Transient read failure"))
+    runCurrent()
+    assertEquals(PaymentStatus.CONFIRMED, vm.content().status)
+    assertEquals(2, provider.paymentReads)
+    assertTrue(provider.attempts.isEmpty())
   }
 
   @Test

@@ -65,6 +65,9 @@ class CheckoutViewModel(
   internal val usesProvider = provider != null
   private var providerFailed = false
   private val loading = LoadingGuard()
+  // Main-thread signals: coalesce notifications while preserving the sheet-completion notice.
+  private var reloadRequested = false
+  private var pendingProviderCompletion = false
 
   init {
     viewModelScope.launch {
@@ -210,14 +213,27 @@ class CheckoutViewModel(
 
   private fun load(waitingForProvider: Boolean = false) {
     if (endIfChanged()) return
+    reloadRequested = true
+    pendingProviderCompletion = pendingProviderCompletion || waitingForProvider
     loading.launch(viewModelScope, onStart = { mutableState.value = CheckoutUiState.Loading }) {
-      val state = fetch()
-      currentCoroutineContext().ensureActive()
-      if (!endIfChanged())
+      do {
+        reloadRequested = false
+        val state = fetch()
+        currentCoroutineContext().ensureActive()
+        if (endIfChanged()) return@launch
+        // A server change superseded this read. Reconcile before exposing actionable content.
+        if (!reloadRequested) {
           mutableState.value =
-              if (state is CheckoutUiState.Content && waitingForProvider && state.methodLocked)
+              if (
+                  state is CheckoutUiState.Content &&
+                      pendingProviderCompletion &&
+                      state.methodLocked
+              )
                   state.copy(providerNeedsRefresh = true)
               else state
+        }
+      } while (reloadRequested)
+      pendingProviderCompletion = false
     }
   }
 
@@ -306,6 +322,8 @@ class CheckoutViewModel(
   }
 
   private fun endSession() {
+    reloadRequested = false
+    pendingProviderCompletion = false
     presentations.tryReceive()
     providerOptions = null
     mutableState.value = CheckoutUiState.SessionEnded

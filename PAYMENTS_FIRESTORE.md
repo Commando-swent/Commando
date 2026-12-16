@@ -1,4 +1,10 @@
-# Simulated payment and refund persistence
+# Payment and refund persistence
+
+The current Android checkout uses trusted Stripe sandbox callables. The first sections
+below describe the historical client-simulation adapter and its compatibility window;
+they do not describe the current provider checkout. See “Sandbox checkout cutover”
+before changing the deployed configuration. Transfers go to connected test balances,
+and no real bank payment is supported.
 
 The shared repository processes simulated payments and refunds without accepting
 amounts, identities or credentials from the caller. No real money is transferred.
@@ -61,8 +67,9 @@ commands before paid cancellation is activated. Existing confirmed refunds remai
 Stripe Connect is the provider for the S8 sandbox. The platform creates a CHF
 PaymentIntent and binds the accepted order to the verified Swiss connected
 account of its trip owner. The funds flow uses separate charges and transfers.
-The S8 charge is on the platform test account. The backend records the intended
-beneficiary and transfer group for the S9 transfer and bank payout.
+The charge is on the platform test account. On confirmed delivery, the payout
+triggers reserve and reconcile a transfer to the connected test balance using the
+recorded beneficiary and transfer group. This is not a real bank disbursement.
 
 The backend calculates the amount from the persisted accepted order items and
 commission in integer cents. If the negotiation work changes how its accepted
@@ -85,10 +92,11 @@ passes the replay window, the operation requires reconciliation rather than a
 new Stripe charge. The app resets private checkout or onboarding state on
 session changes.
 
-A signed event or authenticated server retrieval can reconcile an intent only
+A signed event or authenticated server retrieval can reconcile the reserved intent only
 when it matches the reserved currency, amount, method, beneficiary and operation.
-`CONFIRMED` requires the full CHF amount to have been received and ends retries
-for that payment. A decline keeps the same intent available for retry. A canceled
+Only a signed success event can write `CONFIRMED`; authenticated retrieval alone
+does not confirm a successful charge. Confirmation requires the full CHF amount
+to have been received and ends retries for that payment. A decline keeps the same intent available for retry. A canceled
 intent becomes `FAILED`. Retrying an accepted order after cancellation checks the
 order and beneficiary again before creating a replacement intent. Events for the
 canceled attempt cannot change its replacement.

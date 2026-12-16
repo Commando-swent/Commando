@@ -10,6 +10,7 @@
     <string name="home_order_step_complete">Étape terminée</string>
     <plurals name="home_active_orders">
         <item quantity="one">%1$d commande en cours · Tout afficher</item>
+        <item quantity="many">%1$d de commandes en cours · Tout afficher</item>
         <item quantity="other">%1$d commandes en cours · Tout afficher</item>
     </plurals>
 </resources>

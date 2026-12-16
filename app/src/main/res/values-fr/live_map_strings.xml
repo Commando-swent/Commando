@@ -14,14 +14,8 @@
     <string name="live_map_trip">%1$s · %2$s</string>
     <string name="live_map_consent_title">Apparaître dans la découverte à proximité</string>
     <string name="live_map_consent_hint">Permettre aux utilisateurs connectés de vous découvrir. Disponible avant le départ lorsque le partage est actif ; désactivé par défaut.</string>
-    <string name="live_map_mode_nearby">À proximité</string>
-    <string name="live_map_mode_deliveries">Mes commandes</string>
-    <string name="live_map_tracking_hint">Suivez vos commandes actives.</string>
-    <string name="live_map_discovery_hint">Voyez les commandos qui partagent leur position.</string>
     <string name="live_map_tracking_empty">Aucune commande active à suivre.</string>
-    <string name="live_map_live_badge">En direct</string>
     <string name="live_map_all_orders">Toutes les commandes</string>
     <string name="live_map_handoff">Remise · %1$s</string>
     <string name="live_map_departure">Départ · %1$s</string>
-    <string name="live_map_handoff_trips">Trajets à ce point de remise</string>
 </resources>

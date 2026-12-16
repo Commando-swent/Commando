@@ -9,5 +9,16 @@
     <string name="home_publish_another_trip">Publish another trip</string>
     <string name="home_trip_loading">Loading your current trip…</string>
     <string name="home_trip_error">Unable to load your current trip. Please try again.</string>
-    <string name="home_current_order">Current order</string>
+    <string name="home_current_order">Track my order</string>
+    <string name="home_open_order">Open order</string>
+    <string name="home_find_another_trip">Find another trip</string>
+    <string name="home_order_step_confirmation">Confirmation</string>
+    <string name="home_order_step_shopping">Shopping</string>
+    <string name="home_order_step_handoff">Handoff</string>
+    <string name="home_order_step_current">Current step</string>
+    <string name="home_order_step_complete">Completed step</string>
+    <plurals name="home_active_orders">
+        <item quantity="one">%1$d active order · See all</item>
+        <item quantity="other">%1$d active orders · See all</item>
+    </plurals>
 </resources>

@@ -93,7 +93,10 @@ import com.commando.app.ui.chat.OrderChatViewModel
 import com.commando.app.ui.home.HomeScreen
 import com.commando.app.ui.home.HomeTripUiState
 import com.commando.app.ui.home.HomeViewModel
+import com.commando.app.ui.map.OrderTrackingState
 import com.commando.app.ui.map.PositionSharingCard
+import com.commando.app.ui.map.rememberResumedOrderTracking
+import com.commando.app.ui.orders.MyOrdersUiState
 import com.commando.app.ui.orders.MyOrdersViewModel
 import com.commando.app.ui.orders.OrderNegotiationIntegration
 import com.commando.app.ui.profile.AppLanguage
@@ -421,7 +424,7 @@ private fun AuthenticatedApp(
         startDestination = CommandoScreens.Home.name,
         modifier = Modifier.padding(padding),
     ) {
-      composable(route = CommandoScreens.Home.name) {
+      composable(route = CommandoScreens.Home.name) { entry ->
         var tripState: HomeTripUiState = HomeTripUiState.Empty
         var onRetry: () -> Unit = {}
         if (appUiState.mode == AppMode.Commando) {
@@ -433,15 +436,33 @@ private fun AuthenticatedApp(
         }
         val requester = appUiState.mode == AppMode.Requester
         if (requester) RefreshMyOrdersWhileVisible(myOrders)
+        val requesterOrders =
+            if (requester) myOrders.uiState.collectAsStateWithLifecycle().value.forRequester(userId)
+            else null
+        val trackableOrderId =
+            (requesterOrders as? MyOrdersUiState.Content)
+                ?.takeIf { it.confirmedAt == null }
+                ?.activeOrders
+                ?.firstOrNull()
+                ?.takeIf { it.trip?.id == it.order.tripId }
+                ?.order
+                ?.id
+        val orderPosition =
+            if (trackableOrderId == null) null
+            else
+                key(trackableOrderId) {
+                  val model =
+                      orderTrackingModel(entry, trackableOrderId, orders, tripRepository, positions)
+                  (rememberResumedOrderTracking(model) as? OrderTrackingState.Position)?.fix
+                }
         HomeScreen(
             mode = appUiState.mode,
-            requesterOrders =
-                if (requester) {
-                  myOrders.uiState.collectAsStateWithLifecycle().value.forRequester(userId)
-                } else null,
+            requesterOrders = requesterOrders,
+            orderPosition = orderPosition,
             onRetryOrders = myOrders::retry,
             onViewOrder = navController::openOrderDetails,
             onViewAllOrders = { navController.openScreen(CommandoScreens.MyOrders) },
+            onTrackOrder = navController::openOrderTracking,
             tripState = tripState,
             onRetry = onRetry,
             sharingControl = {

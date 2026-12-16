@@ -164,6 +164,7 @@ fun TripMapScreen(
         viewport,
         { from, to, zoom -> camera = viewport.copy(camera = camera).gesture(from, to, zoom) },
         onViewportBounds = { viewportBounds = it },
+        labelOcclusions = markerLabelOcclusions(markerBounds.values, viewportBounds),
         trackedPosition = trackedFix,
         liveCommandos = liveContent?.commandos.orEmpty(),
         onSelectCommando = { selectedOwner = it },
@@ -579,6 +580,7 @@ private fun MapTripCanvas(
     trackedPosition: CommandoPosition? = null,
     liveCommandos: List<LiveCommando> = emptyList(),
     onSelectCommando: (String) -> Unit = {},
+    labelOcclusions: List<Rect> = emptyList(),
     onMarkerBounds: (String, Rect) -> Unit,
 ) {
   val camera = viewport.camera
@@ -598,18 +600,37 @@ private fun MapTripCanvas(
             )
           }
           .pointerInput(Unit) {
-            detectTransformGestures { from, pan, zoom, _ ->
-              val end = from + pan
+            detectTransformGestures { centroid, pan, zoom, _ ->
+              val to = centroid + pan
               updateCamera(
-                  MapPosition(from.x.toDouble() / size.width, from.y.toDouble() / size.height),
-                  MapPosition(end.x.toDouble() / size.width, end.y.toDouble() / size.height),
+                  MapPosition(
+                      centroid.x.toDouble() / size.width,
+                      centroid.y.toDouble() / size.height,
+                  ),
+                  MapPosition(to.x.toDouble() / size.width, to.y.toDouble() / size.height),
                   zoom,
               )
             }
           }
           .onGloballyPositioned { onViewportBounds(it.boundsInRoot()) }
   ) {
-    if (mapSurface == null) CampusVectorMap(viewport, Modifier.matchParentSize())
+    if (mapSurface == null)
+        CampusVectorMap(
+            viewport,
+            Modifier.matchParentSize(),
+            listOfNotNull(
+                devicePosition?.campusPosition(),
+                trackedPosition?.let {
+                  CAMPUS_MAP_PROJECTION.project(Location("", it.latitude, it.longitude))
+                },
+            ) +
+                liveCommandos.mapNotNull { person ->
+                  person.position?.let {
+                    CAMPUS_MAP_PROJECTION.project(Location("", it.latitude, it.longitude))
+                  }
+                },
+            labelOcclusions = labelOcclusions,
+        )
     else
         mapSurface(
             Modifier.matchParentSize().graphicsLayer {

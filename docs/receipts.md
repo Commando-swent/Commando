@@ -36,3 +36,10 @@ difference creates only the final-amount event; neither event contains private i
 Issue #572 explicitly allows one receipt photo on one or more orders. The repository retains that capability; the current UI attaches to the selected order only. Every participant of an attached order can see the complete, unredacted image, including any other purchases visible on the paper receipt. There is no per-line allocation or automatic redaction. Do not introduce a multi-order UI without explicitly explaining this disclosure and confirming the intended recipients. Where a ticket contains unrelated purchases, the Commando should select/crop a photo showing only the relevant evidence before uploading it.
 
 Receipt camera capture uses `TakePicture` with a private cache FileProvider URI, not the preview thumbnail contract. The receipt encoder reuses the existing decoder/scaler with its own 1600-pixel greyscale limits and bounded JPEG compression; profile/product photos retain their existing defaults. Successful encoding deletes app-owned camera captures; cancelled captures are deleted immediately, and abandoned cache captures expire after 24 hours when the camera is next opened. No OCR or real provider operation is involved.
+
+Order Details defers its provider resume reload while a receipt picker or upload is outstanding.
+Otherwise returning from the camera can remove the registered launcher or invalidate its single-use
+token before the photo is saved (#684). Cancellation releases the deferred reload; a successful
+upload runs it after server confirmation. A failed upload retains its error feedback until retry
+or a later resume. Account changes, offline state and observed eligibility loss still invalidate
+the selection and cancel unfinished work immediately.

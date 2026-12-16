@@ -271,6 +271,163 @@ class ReceiptViewModelTest {
   }
 
   @Test
+  fun orderResumeWaitsForThePickerAndConfirmedUpload() = runTest {
+    val vm = model()
+    advanceUntilIdle()
+    val selection = requireNotNull(vm.beginPhotoSelection())
+    val gate = CompletableDeferred<Unit>()
+    write = {
+      gate.await()
+      RepositoryResult.Success(Unit)
+    }
+    var refreshes = 0
+    vm.refreshOrderAfterPhoto {
+      refreshes++
+      details.value = OrderDetailsUiState.Loading
+    }
+    runCurrent()
+    assertEquals(0, refreshes)
+    vm.save(selection, source)
+    runCurrent()
+    assertEquals(1, writes)
+    assertEquals(0, refreshes)
+    gate.complete(Unit)
+    advanceUntilIdle()
+    assertEquals(1, refreshes)
+  }
+
+  @Test
+  fun resumeAfterTheResultWaitsForSavingAndCoalescesRefreshes() = runTest {
+    val vm = model()
+    advanceUntilIdle()
+    val gate = CompletableDeferred<Unit>()
+    write = {
+      gate.await()
+      RepositoryResult.Success(Unit)
+    }
+    vm.save(requireNotNull(vm.beginPhotoSelection()), source)
+    var refreshes = 0
+    repeat(2) { vm.refreshOrderAfterPhoto { refreshes++ } }
+    runCurrent()
+    assertEquals(0, refreshes)
+    gate.complete(Unit)
+    advanceUntilIdle()
+    assertEquals(1, refreshes)
+    assertEquals(1, writes)
+  }
+
+  @Test
+  fun cancelledPickerReleasesTheRefreshWithoutUploading() = runTest {
+    val vm = model()
+    advanceUntilIdle()
+    val selection = requireNotNull(vm.beginPhotoSelection())
+    var refreshes = 0
+    vm.refreshOrderAfterPhoto { refreshes++ }
+    vm.cancelPhotoSelection("older-selection")
+    assertEquals(0, refreshes)
+    vm.cancelPhotoSelection(selection)
+    vm.cancelPhotoSelection(selection)
+    assertEquals(1, refreshes)
+    vm.refresh()
+    advanceUntilIdle()
+    assertEquals(2, reads)
+    assertEquals(0, writes)
+  }
+
+  @Test
+  fun failedSaveDoesNotLetResumeEraseItsFeedback() = runTest {
+    val vm = model()
+    advanceUntilIdle()
+    val selection = requireNotNull(vm.beginPhotoSelection())
+    vm.refreshOrderAfterPhoto { details.value = OrderDetailsUiState.Loading }
+    write = { RepositoryResult.Error(OrderError.Unknown) }
+    vm.save(selection, source)
+    advanceUntilIdle()
+    assertEquals(ReceiptFailure.Save(OrderError.Unknown), vm.state.value.failure)
+  }
+
+  @Test
+  fun failedUploadKeepsFeedbackAndAllowsANewResumeOrSelection() = runTest {
+    val vm = model()
+    advanceUntilIdle()
+    val selection = requireNotNull(vm.beginPhotoSelection())
+    var refreshes = 0
+    vm.refreshOrderAfterPhoto { refreshes++ }
+    encode = { throw IOException("Unreadable camera capture") }
+    vm.save(selection, source)
+    advanceUntilIdle()
+    assertEquals(0, refreshes)
+    assertTrue(vm.state.value.failed)
+    vm.refreshOrderAfterPhoto { refreshes++ }
+    assertEquals(1, refreshes)
+    assertNotNull(vm.beginPhotoSelection())
+    assertEquals(0, writes)
+  }
+
+  @Test
+  fun pickerLaunchFailureKeepsFeedbackWithoutADeferredReload() = runTest {
+    val vm = model()
+    advanceUntilIdle()
+    vm.beginPhotoSelection()
+    var refreshes = 0
+    vm.refreshOrderAfterPhoto { refreshes++ }
+    vm.photoFailure()
+    assertEquals(0, refreshes)
+    assertTrue(vm.state.value.failed)
+  }
+
+  @Test
+  fun losingEligibilityDropsTheDeferredRefreshAndLatePhoto() = runTest {
+    val vm = model()
+    advanceUntilIdle()
+    val selection = requireNotNull(vm.beginPhotoSelection())
+    var refreshes = 0
+    vm.refreshOrderAfterPhoto { refreshes++ }
+    details.value = (details.value as OrderDetailsUiState.Content).copy(live = false)
+    advanceUntilIdle()
+    vm.cancelPhotoSelection(selection)
+    vm.save(selection, source)
+    advanceUntilIdle()
+    assertEquals(0, refreshes)
+    assertEquals(0, writes)
+  }
+
+  @Test
+  fun idleResumeRefreshesImmediatelyButEndedSessionsDoNot() = runTest {
+    val vm = model()
+    advanceUntilIdle()
+    var refreshes = 0
+    vm.refreshOrderAfterPhoto { refreshes++ }
+    assertEquals(1, refreshes)
+    vm.beginPhotoSelection()
+    vm.refreshOrderAfterPhoto { refreshes++ }
+    user = "other"
+    vm.photoFailure()
+    vm.refreshOrderAfterPhoto { refreshes++ }
+    assertEquals(1, refreshes)
+    assertEquals(ReceiptState(), vm.state.value)
+  }
+
+  @Test
+  fun resumeReceiptRefreshDoesNotDiscardAnOutstandingPickerResult() = runTest {
+    val vm = model()
+    advanceUntilIdle()
+    val selection = requireNotNull(vm.beginPhotoSelection())
+    val gate = CompletableDeferred<Unit>()
+    load = {
+      gate.await()
+      RepositoryResult.Success(null)
+    }
+    vm.refresh()
+    vm.save(selection, source)
+    runCurrent()
+    gate.complete(Unit)
+    advanceUntilIdle()
+    assertEquals(1, writes)
+    assertNotNull(vm.state.value.image)
+  }
+
+  @Test
   fun duplicateTapsDoNotUploadTwice() = runTest {
     val gate = CompletableDeferred<Unit>()
     write = {

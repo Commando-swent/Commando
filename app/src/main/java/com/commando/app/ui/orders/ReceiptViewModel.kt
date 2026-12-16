@@ -71,6 +71,7 @@ class ReceiptViewModel(
   private val mutable = MutableStateFlow(ReceiptState())
   val state = mutable.asStateFlow()
   private var selectionToken: String? = null
+  private var pendingOrderRefresh: (() -> Unit)? = null
   private var job: Job? = null
   private var generation = 0
 
@@ -94,6 +95,7 @@ class ReceiptViewModel(
   private fun clear() {
     generation++
     selectionToken = null
+    pendingOrderRefresh = null
     job?.cancel()
     job = null
     mutable.value = ReceiptState()
@@ -126,7 +128,13 @@ class ReceiptViewModel(
 
   /** Reloads persisted evidence, including after an uncertain write, without repeating it. */
   fun refresh() {
-    if (activeContent() == null || !state.value.visible || job?.isActive == true) return
+    if (
+        activeContent() == null ||
+            !state.value.visible ||
+            job?.isActive == true ||
+            selectionToken != null
+    )
+        return
     mutable.value = state.value.copy(loading = true, failure = null)
     run {
       val result = repository.load(orderId)
@@ -147,6 +155,27 @@ class ReceiptViewModel(
     val current = activeContent() ?: return null
     if (!current.canAttachReceipt() || state.value.loading || state.value.saving) return null
     return UUID.randomUUID().toString().also { selectionToken = it }
+  }
+
+  /** A resume reload must not remove the picker launcher or cancel its in-flight upload. */
+  internal fun refreshOrderAfterPhoto(refreshOrder: () -> Unit) {
+    if (!valid()) return
+    pendingOrderRefresh = refreshOrder
+    finishOrderRefresh()
+  }
+
+  /** Cancelling an older picker cannot release a newer selection's resume guard. */
+  internal fun cancelPhotoSelection(selectedBy: String) {
+    if (selectedBy != selectionToken) return
+    selectionToken = null
+    finishOrderRefresh()
+  }
+
+  private fun finishOrderRefresh() {
+    if (selectionToken != null || state.value.saving) return
+    val refresh = pendingOrderRefresh ?: return
+    pendingOrderRefresh = null
+    if (valid()) refresh()
   }
 
   /** Consumes the picker token and rechecks current eligibility immediately before the write. */
@@ -178,6 +207,7 @@ class ReceiptViewModel(
   /** Displays recoverable picker/camera failures with the same feedback as image failures. */
   fun photoFailure() {
     selectionToken = null
+    pendingOrderRefresh = null
     if (activeContent() != null && state.value.visible)
         mutable.value = state.value.copy(failure = ReceiptFailure.Save(OrderError.Unknown))
   }
@@ -203,8 +233,15 @@ class ReceiptViewModel(
                         else ReceiptFailure.Load(OrderError.Unknown)
                 )
       } finally {
-        if (started == generation && valid())
-            mutable.value = state.value.copy(loading = false, saving = false)
+        if (started == generation && valid()) {
+          mutable.value = state.value.copy(loading = false, saving = false)
+          if (writing) {
+            // Keep save feedback visible; a later resume can refresh normally. The active order
+            // observer still invalidates the receipt immediately on revoked eligibility.
+            if (state.value.failure is ReceiptFailure.Save) pendingOrderRefresh = null
+            else finishOrderRefresh()
+          }
+        }
       }
     }
   }

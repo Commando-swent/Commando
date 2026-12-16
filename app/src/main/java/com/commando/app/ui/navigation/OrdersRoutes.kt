@@ -147,7 +147,6 @@ internal fun NavGraphBuilder.ordersRoutes(
       onPauseOrDispose { observation.cancel() }
     }
     RefreshOrderAfterChat(entry, model)
-    if (model.usesProvider) RefreshOnResume(model, model::refreshOrderAndPayment)
     val negotiationModel: OrderNegotiationViewModel? = negotiation?.let { integration ->
       viewModel(viewModelStoreOwner = entry) {
         OrderNegotiationViewModel(
@@ -223,6 +222,12 @@ internal fun NavGraphBuilder.ordersRoutes(
             )
           }
         }
+    if (model.usesProvider) {
+      RefreshOnResume(model) {
+        if (receipt == null) model.refreshOrderAndPayment()
+        else receipt.refreshOrderAfterPhoto(model::refreshOrderAndPayment)
+      }
+    }
     receipt?.let { RefreshOnResume(it, it::refresh) }
     val replacements: ReplacementAnswerViewModel? =
         callbacks.replacementFactory?.let { factory ->

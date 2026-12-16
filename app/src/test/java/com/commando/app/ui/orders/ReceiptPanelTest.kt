@@ -159,6 +159,7 @@ class ReceiptPanelTest {
     label(R.string.profile_photo_camera).performClick()
     label(R.string.profile_photo_gallery).performClick()
     verify(exactly = 0) { model.save(any(), any()) }
+    verify(exactly = 2) { model.cancelPhotoSelection("owner") }
   }
 
   @Test

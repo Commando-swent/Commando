@@ -54,6 +54,15 @@ enum class DiscoverySharingState {
   DISCOVERABLE,
 }
 
+/** Discovery can be switched off while its previous publication is still visible. */
+internal fun DiscoverySharingState.canToggleWhile(sharing: PositionSharingState): Boolean =
+    when (this) {
+      DiscoverySharingState.UNAVAILABLE -> false
+      DiscoverySharingState.PRIVATE -> sharing == PositionSharingState.Live
+      DiscoverySharingState.DISCOVERABLE ->
+          sharing == PositionSharingState.Live || sharing == PositionSharingState.WaitingForLocation
+    }
+
 /**
  * Publishes only with explicit consent. Eligibility is rechecked each publication cycle; a network
  * failure skips that cycle, and other failures stop sharing until the user retries.
@@ -117,12 +126,10 @@ class PositionSharingViewModel(
   fun setDiscoveryEnabled(enabled: Boolean) {
     viewModelScope.launch {
       transitions.withLock {
-        if (
-            session.hasEnded() ||
-                mutableState.value != PositionSharingState.Live ||
-                mutableDiscovery.value == DiscoverySharingState.UNAVAILABLE
-        )
-            return@withLock
+        val discovery = mutableDiscovery.value
+        if (session.hasEnded() || !discovery.canToggleWhile(mutableState.value)) return@withLock
+        if (enabled == (discovery == DiscoverySharingState.DISCOVERABLE)) return@withLock
+        if (!enabled) discoveryConsent = false
         worker?.cancelAndJoin()
         worker = null
         if (dirty) return@withLock
@@ -166,36 +173,17 @@ class PositionSharingViewModel(
         var nextPublicationAt = elapsedMillis()
         while (true) {
           currentCoroutineContext().ensureActive()
-          // Coalesce new fixes before touching the backend. A terminal provider event can still
-          // stop sharing immediately if it is the event that woke the publisher.
-          if (update is DeviceLocationResult.Available) {
-            val remaining = nextPublicationAt - elapsedMillis()
-            if (remaining > 0) {
-              delay(remaining)
-              update = updates.tryReceive().getOrNull() ?: update
+          update = coalesceFix(update, updates, nextPublicationAt)
+          try {
+            val trip = loadTripToShare()
+            val location = update ?: requestLocation(updates)
+            publishPosition(trip, location, lastCaptureMillis, update != null)?.let { capture ->
+              lastCaptureMillis = capture
+              lastTripId = trip.id
+              nextPublicationAt = elapsedMillis() + MIN_PUBLICATION_SPACING_MILLIS
             }
-          }
-          val result = trips.getMyTrips()
-          if (result == RepositoryResult.Error(TripError.NetworkError)) {
+          } catch (_: PositionUnavailableException) {
             pinnedTripId = pinnedTripId ?: lastTripId
-          } else {
-            val owned =
-                (result as? RepositoryResult.Success)?.data
-                    ?: throw SharingFailure(SharingFailureReason.PUBLISH)
-            val trip =
-                tripToShare(owned, pinnedTripId)
-                    ?: throw SharingFailure(SharingFailureReason.NO_TRIP)
-            try {
-              val location = update ?: requestLocation(updates)
-              publishPosition(trip, location, lastCaptureMillis, update != null)?.let {
-                  captureMillis ->
-                lastCaptureMillis = captureMillis
-                lastTripId = trip.id
-                nextPublicationAt = elapsedMillis() + MIN_PUBLICATION_SPACING_MILLIS
-              }
-            } catch (_: PositionUnavailableException) {
-              pinnedTripId = pinnedTripId ?: lastTripId
-            }
           }
           // A new fix wakes the publisher. A quiet source still checks eligibility and retries.
           update =
@@ -217,6 +205,28 @@ class PositionSharingViewModel(
       }
     }
   }
+
+  private suspend fun coalesceFix(
+      update: DeviceLocationResult?,
+      updates: ReceiveChannel<DeviceLocationResult>,
+      nextPublicationAt: Long,
+  ): DeviceLocationResult? {
+    val remaining = nextPublicationAt - elapsedMillis()
+    if (update !is DeviceLocationResult.Available || remaining <= 0) return update
+    delay(remaining)
+    return updates.tryReceive().getOrNull() ?: update
+  }
+
+  private suspend fun loadTripToShare(): Trip =
+      when (val result = trips.getMyTrips()) {
+        is RepositoryResult.Success ->
+            tripToShare(result.data, pinnedTripId)
+                ?: throw SharingFailure(SharingFailureReason.NO_TRIP)
+        is RepositoryResult.Error -> {
+          if (result.error == TripError.NetworkError) throw PositionUnavailableException()
+          throw SharingFailure(SharingFailureReason.PUBLISH)
+        }
+      }
 
   /** A foreground fix can satisfy the request while Android's one-shot read is still pending. */
   private suspend fun requestLocation(

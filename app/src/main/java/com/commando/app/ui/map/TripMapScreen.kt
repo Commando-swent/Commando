@@ -30,6 +30,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -484,8 +486,12 @@ private fun MapCameraControls(
     ) {
       Text(stringResource(R.string.trip_map_zoom_in))
     }
-    TextButton(onClick = onToggleRelief) {
-      Text(stringResource(if (relief) R.string.trip_map_3d else R.string.trip_map_2d))
+    val viewMode = stringResource(if (relief) R.string.trip_map_3d else R.string.trip_map_2d)
+    TextButton(
+        onClick = onToggleRelief,
+        modifier = Modifier.semantics { stateDescription = viewMode },
+    ) {
+      Text(viewMode)
     }
   }
 }

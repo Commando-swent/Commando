@@ -498,6 +498,45 @@ class PositionSharingViewModelTest {
   }
 
   @Test
+  fun discoveryCanBeRevokedWhileWaitingForAnotherFix() = modelTest {
+    val updates = MutableSharedFlow<DeviceLocationResult>()
+    val source =
+        object : DeviceLocationProvider {
+          override suspend fun currentLocation() = result
+
+          override fun locationUpdates() = updates
+        }
+    val vm = model(source)
+    vm.start(true)
+    runCurrent()
+    vm.setDiscoveryEnabled(true)
+    runCurrent()
+    assertEquals(DiscoverySharingState.DISCOVERABLE, vm.discoveryState.value)
+    assertNotNull(positions.current)
+
+    val nextFix = result
+    result = DeviceLocationResult.NoFix
+    updates.emit(result)
+    runCurrent()
+    assertEquals(PositionSharingState.WaitingForLocation, vm.uiState.value)
+    assertNotNull(positions.current)
+    val stopsBeforeWithdrawal = positions.stops
+
+    vm.setDiscoveryEnabled(false)
+    runCurrent()
+    assertEquals(PositionSharingState.WaitingForLocation, vm.uiState.value)
+    assertEquals(DiscoverySharingState.UNAVAILABLE, vm.discoveryState.value)
+    assertEquals(stopsBeforeWithdrawal + 1, positions.stops)
+    assertNull(positions.current)
+
+    updates.emit(nextFix)
+    runCurrent()
+    assertEquals(PositionSharingState.Live, vm.uiState.value)
+    assertEquals(DiscoverySharingState.PRIVATE, vm.discoveryState.value)
+    assertEquals(1, positions.discoveryWrites)
+  }
+
+  @Test
   fun departureRevokesConsentAndUncertainWritesKeepTheStopWarning() = modelTest {
     val vm = model()
     vm.start(true)

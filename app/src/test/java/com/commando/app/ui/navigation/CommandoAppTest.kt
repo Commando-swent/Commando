@@ -105,6 +105,7 @@ import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Source
 import com.google.firebase.functions.FirebaseFunctions
@@ -689,6 +690,7 @@ class CommandoAppTest {
     compose.runOnIdle { assertTrue(ratingIds.isEmpty()) }
     compose.onTripCard(secondTrip.id).performClick()
     assertTripDetails(secondTrip)
+    compose.runOnIdle { assertEquals(listOf(secondTrip.id), requestedIds) }
     compose.runOnIdle { assertEquals(listOf(secondTrip.ownerId), ratingIds) }
     compose.onNodeWithText(firstTrip.store.name).assertDoesNotExist()
     compose.onNodeWithText(firstTrip.handoffLocation.name).assertDoesNotExist()
@@ -703,14 +705,14 @@ class CommandoAppTest {
         .assertIsEnabled()
         .performClick()
     assertCatalogue()
+    compose.runOnIdle { assertEquals(List(2) { secondTrip.id }, requestedIds) }
     compose.runOnIdle { assertEquals(listOf(secondTrip.ownerId), ratingIds) }
     click(CatalogueTestTags.BACK)
     assertTripDetails(secondTrip)
     compose.runOnIdle { assertEquals(List(2) { secondTrip.ownerId }, ratingIds) }
     compose.onNodeWithText("Add items").assertDoesNotExist()
-    // Returning must preserve the Details ViewModel rather than loading another entry; the
-    // Catalogue loads the same trip once for its own header.
-    compose.runOnIdle { assertEquals(listOf(secondTrip.id, secondTrip.id), requestedIds) }
+    // The retained Details model refreshes on resume; Catalogue owns its separate header read.
+    compose.runOnIdle { assertEquals(List(3) { secondTrip.id }, requestedIds) }
     compose
         .onNodeWithText("Add items to this run")
         .performScrollTo()
@@ -720,8 +722,8 @@ class CommandoAppTest {
     pressBack()
     assertTripDetails(secondTrip)
     compose.onNodeWithText("Add items").assertDoesNotExist()
-    // Reopening the Catalogue creates a new entry, which loads the same trip once more.
-    compose.runOnIdle { assertEquals(List(3) { secondTrip.id }, requestedIds) }
+    // Reopening Catalogue reads its header once, then returning refreshes the same trip again.
+    compose.runOnIdle { assertEquals(List(5) { secondTrip.id }, requestedIds) }
     click(AppTestTags.BACK_BUTTON)
     assertAvailableTripsRestored()
 
@@ -735,8 +737,8 @@ class CommandoAppTest {
     pressBack()
     assertAvailableTripsRestored()
     compose.runOnIdle {
-      // The first three are the Details and the two Catalogue lookups of the opaque trip.
-      assertEquals(List(3) { secondTrip.id } + listOf(firstTrip.id, secondTrip.id), requestedIds)
+      // Five reads cover Details, both Catalogue headers and both resumed Details refreshes.
+      assertEquals(List(5) { secondTrip.id } + listOf(firstTrip.id, secondTrip.id), requestedIds)
       // The list reloads on every resume: one load on entry plus one per return from Details.
       assertEquals(List(5) { secondTrip.ownerId }, ratingIds)
       assertEquals(4, trips.upcomingLoads)
@@ -1420,6 +1422,7 @@ class CommandoAppTest {
     val cleared = TaskCompletionSource<Void>()
     val firestore =
         mockk<FirebaseFirestore> {
+          every { firestoreSettings } returns FirebaseFirestoreSettings.Builder().build()
           every { waitForPendingWrites() } returns Tasks.forResult(null)
           every { terminate() } returns Tasks.forResult(null)
           every { clearPersistence() } returns cleared.task
@@ -1505,6 +1508,7 @@ class CommandoAppTest {
   fun signingBackInWithTheSameAccountRecordsItAgain() = runTest {
     val firestore =
         mockk<FirebaseFirestore> {
+          every { firestoreSettings } returns FirebaseFirestoreSettings.Builder().build()
           every { waitForPendingWrites() } returns Tasks.forResult(null)
           every { terminate() } returns Tasks.forResult(null)
           every { clearPersistence() } returns Tasks.forResult(null)
@@ -1532,6 +1536,7 @@ class CommandoAppTest {
     val checked = TaskCompletionSource<Void>()
     val firestore =
         mockk<FirebaseFirestore> {
+          every { firestoreSettings } returns FirebaseFirestoreSettings.Builder().build()
           every { waitForPendingWrites() } returns checked.task
           every { terminate() } returns Tasks.forResult(null)
           every { clearPersistence() } returns Tasks.forResult(null)

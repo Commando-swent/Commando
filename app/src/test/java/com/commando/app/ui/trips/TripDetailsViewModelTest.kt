@@ -52,6 +52,87 @@ class TripDetailsViewModelTest {
   @get:Rule val mainDispatcherRule = MainDispatcherRule()
 
   @Test
+  fun navigationCanDeferTheInitialReadUntilResume() = runTest {
+    val vm = TripDetailsViewModel(repository, trip.id, loadImmediately = false)
+    advanceUntilIdle()
+    assertTrue(repository.requestedIds.isEmpty())
+    assertEquals(TripDetailsUiState.Loading, vm.uiState.value)
+    vm.refresh()
+    advanceUntilIdle()
+    assertEquals(listOf(trip.id), repository.requestedIds)
+    assertEquals(trip, content(vm).trip)
+  }
+
+  @Test
+  fun resumeWithAnOpenConfirmationKeepsItWithoutReading() = runTest {
+    val vm = TripDetailsViewModel(repository, trip.id)
+    runCurrent()
+    vm.requestTransition(TripTransition.CLOSE)
+    vm.refresh()
+    runCurrent()
+    assertEquals(TripTransition.CLOSE, content(vm).pendingTransition)
+    assertEquals(listOf(trip.id), repository.requestedIds)
+  }
+
+  @Test
+  fun resumeKeepsLiveContentWhileReadingAndOnNetworkError() = runTest {
+    val vm = TripDetailsViewModel(repository, trip.id, cache = SessionCache { "owner" })
+    runCurrent()
+    val before = content(vm)
+    val gate = CompletableDeferred<Unit>()
+    repository.gate = gate
+    repository.result = RepositoryResult.Error(TripError.NetworkError)
+    vm.refresh()
+    runCurrent()
+    assertEquals(before, vm.uiState.value)
+    gate.complete(Unit)
+    runCurrent()
+    assertEquals(before, vm.uiState.value)
+    assertEquals(listOf(trip.id, trip.id), repository.requestedIds)
+  }
+
+  @Test
+  fun resumeAcceptsAChangedRemoteStatus() = runTest {
+    val vm = TripDetailsViewModel(repository, trip.id)
+    runCurrent()
+    val updated = trip.copy(status = TripStatus.IN_PROGRESS)
+    repository.result = RepositoryResult.Success(updated)
+    vm.refresh()
+    runCurrent()
+    assertEquals(updated, content(vm).trip)
+  }
+
+  @Test
+  fun failedResumeOfCachedContentKeepsItsConfirmationTime() = runTest {
+    val cache = SessionCache { "owner" }
+    cache.put(tripDetailsKey(trip.id), trip, now)
+    repository.result = RepositoryResult.Error(TripError.NetworkError)
+    val vm = TripDetailsViewModel(repository, trip.id, cache = cache)
+    runCurrent()
+    vm.refresh()
+    runCurrent()
+    assertEquals(now, content(vm).cachedAt)
+  }
+
+  @Test
+  fun confirmedTransitionWinsOverAReadAlreadyStartedOnResume() = runTest {
+    val vm = TripDetailsViewModel(repository, trip.id)
+    runCurrent()
+    val gate = CompletableDeferred<Unit>()
+    repository.gate = gate
+    repository.result = RepositoryResult.Success(trip)
+    vm.refresh()
+    runCurrent()
+    vm.requestTransition(TripTransition.CLOSE)
+    vm.confirmTransition()
+    runCurrent()
+    assertEquals(TripStatus.IN_PROGRESS, content(vm).trip.status)
+    gate.complete(Unit)
+    runCurrent()
+    assertEquals(TripStatus.IN_PROGRESS, content(vm).trip.status)
+  }
+
+  @Test
   fun confirmedOwnerTransitionReplacesSavedTripAfterDisconnect() = runTest {
     val online = MutableStateFlow(true)
     val cache = SessionCache { "owner" }

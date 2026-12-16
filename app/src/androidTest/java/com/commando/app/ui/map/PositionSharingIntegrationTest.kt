@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
+import com.commando.app.R
 import com.commando.app.data.location.*
 import com.commando.app.data.repository.*
 import com.commando.app.data.repository.location.FakeCommandoPositionRepository
@@ -151,12 +152,16 @@ class PositionSharingIntegrationTest {
     compose.onNodeWithTag(OrderDetailsTestTags.TRACK).performClick()
     compose.onNodeWithTag(OrderTrackingTestTags.MARKER).assertIsDisplayed()
     compose.onNodeWithTag(OrderTrackingStatusTags.CARD).assertIsDisplayed()
-    compose.onNodeWithTag(OrderTrackingStatusTags.AGE).assertIsDisplayed()
+    compose
+        .onNodeWithText(compose.activity.getString(R.string.position_status_live))
+        .assertIsDisplayed()
     screenshot("selected-order-tracking.png")
     runBlocking { owner.stopSharing() }
     compose.waitForIdle()
     compose.onNodeWithTag(OrderTrackingTestTags.MARKER).assertDoesNotExist()
-    compose.onNodeWithTag(OrderTrackingStatusTags.AGE).assertDoesNotExist()
+    compose
+        .onNodeWithText(compose.activity.getString(R.string.position_status_live))
+        .assertDoesNotExist()
     compose.onNodeWithTag(OrderTrackingStatusTags.RETRY).assertIsDisplayed()
     assertTrue(storage.value.isEmpty())
   }

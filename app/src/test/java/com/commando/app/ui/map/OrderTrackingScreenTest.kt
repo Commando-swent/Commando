@@ -48,17 +48,18 @@ class OrderTrackingScreenTest {
             OrderTrackingState.Position(null) to R.string.order_tracking_unavailable,
             OrderTrackingState.Position(fix.copy(latitude = 0.0)) to
                 R.string.order_tracking_off_map,
-            OrderTrackingState.Position(fix) to R.string.order_tracking_live,
+            OrderTrackingState.Position(fix.copy(capturedAt = fix.capturedAt.minusSeconds(40))) to
+                R.string.position_status_last_known,
+            OrderTrackingState.Position(fix) to R.string.position_status_live,
         )
     for ((next, message) in cases) {
       compose.runOnIdle { state = next }
       compose.onAllNodesWithText(context.getString(message)).onFirst().assertExists()
       compose.onNodeWithTag(OrderTrackingStatusTags.CARD).assertExists()
-      if (next == OrderTrackingState.Position(fix))
-          compose.onNodeWithTag(TripMapTestTags.LOCATE).performClick()
+      val hasCampusFix = next is OrderTrackingState.Position && next.fix?.campusPosition() != null
+      if (hasCampusFix) compose.onNodeWithTag(TripMapTestTags.LOCATE).performClick()
       else compose.onNodeWithTag(TripMapTestTags.LOCATE).assertDoesNotExist()
-      if (next == OrderTrackingState.Position(fix))
-          compose.onNodeWithTag(OrderTrackingTestTags.MARKER).assertExists()
+      if (hasCampusFix) compose.onNodeWithTag(OrderTrackingTestTags.MARKER).assertExists()
       else compose.onNodeWithTag(OrderTrackingTestTags.MARKER).assertDoesNotExist()
     }
     compose.onNodeWithTag(TripMapTestTags.REFRESH).performClick()

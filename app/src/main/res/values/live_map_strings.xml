@@ -10,11 +10,12 @@
     <string name="live_map_filters">Check your trip filters to discover nearby commandos.</string>
     <string name="live_map_empty">No available trips nearby.</string>
     <string name="live_map_position_missing">Position unavailable</string>
+    <string name="live_map_order_details">View order</string>
     <string name="live_map_trip">%1$s · %2$s</string>
     <string name="live_map_consent_title">Appear in nearby discovery</string>
     <string name="live_map_consent_hint">Let signed-in users discover you. Available while sharing an upcoming trip; off by default.</string>
+    <string name="live_map_tracking_empty">No active orders to track.</string>
+    <string name="live_map_all_orders">All orders</string>
     <string name="live_map_handoff">Handoff · %1$s</string>
     <string name="live_map_departure">Departure · %1$s</string>
-    <string name="live_map_all">Show all commandos</string>
-    <string name="live_map_order">Order %1$s</string>
 </resources>

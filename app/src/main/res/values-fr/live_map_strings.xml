@@ -10,11 +10,12 @@
     <string name="live_map_filters">Vérifiez vos filtres pour découvrir les commandos à proximité.</string>
     <string name="live_map_empty">Aucun trajet disponible à proximité.</string>
     <string name="live_map_position_missing">Position indisponible</string>
+    <string name="live_map_order_details">Voir la commande</string>
     <string name="live_map_trip">%1$s · %2$s</string>
     <string name="live_map_consent_title">Apparaître dans la découverte à proximité</string>
     <string name="live_map_consent_hint">Permettre aux utilisateurs connectés de vous découvrir. Disponible avant le départ lorsque le partage est actif ; désactivé par défaut.</string>
+    <string name="live_map_tracking_empty">Aucune commande active à suivre.</string>
+    <string name="live_map_all_orders">Toutes les commandes</string>
     <string name="live_map_handoff">Remise · %1$s</string>
     <string name="live_map_departure">Départ · %1$s</string>
-    <string name="live_map_all">Afficher tous les commandos</string>
-    <string name="live_map_order">Commande %1$s</string>
 </resources>

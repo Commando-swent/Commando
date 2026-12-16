@@ -45,3 +45,6 @@ val ChatAvatarText = Color(0xFFF8DDB4)
 
 /** Location dot on the campus map, distinct from the green commando markers. */
 internal val MapDeviceLocationBlue = Color(0xFF1A73E8)
+
+/** Live commando marker on the campus map. */
+internal val MapCommandoNeonGreen = Color(0xFFA4FF41)

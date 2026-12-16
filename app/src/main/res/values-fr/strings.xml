@@ -583,15 +583,9 @@
     <string name="order_tracking_error">Suivi indisponible. Réessayez.</string>
     <string name="order_tracking_unavailable">Le commando ne partage pas de position récente.</string>
     <string name="order_tracking_off_map">Le commando est en dehors du plan du campus.</string>
-    <string name="order_tracking_live">Position du commando en direct</string>
     <string name="order_tracking_recenter">Centrer sur le commando</string>
     <string name="order_tracking_context">Suivi de votre commande sélectionnée</string>
     <string name="order_tracking_accuracy">Précision estimée : ±%1$d m</string>
-    <plurals name="order_tracking_age">
-        <item quantity="one">Position relevée il y a %1$d seconde</item>
-        <item quantity="many">Position relevée il y a %1$d secondes</item>
-        <item quantity="other">Position relevée il y a %1$d secondes</item>
-    </plurals>
     <string name="order_tracking_retry">Réessayer le suivi</string>
     <string name="rating_title">Évaluer votre commande</string>
     <string name="rating_prompt">Comment était votre expérience avec ce commando ?</string>
@@ -694,4 +688,7 @@
     <string name="trip_map_3d">3D</string>
     <string name="trip_map_2d">2D</string>
     <string name="position_sharing_waiting_for_location">Recherche de votre position… Le partage démarre dès qu’elle est disponible.</string>
+    <string name="position_status_live">Position en direct</string>
+    <string name="position_status_last_known">Dernière position connue</string>
+    <string name="order_tracking_marker">Position du commando</string>
 </resources>

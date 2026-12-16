@@ -48,7 +48,8 @@ import com.commando.app.R
 import java.text.DateFormatSymbols
 import java.time.LocalTime
 import kotlin.math.abs
-import kotlin.math.roundToInt
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
@@ -191,7 +192,7 @@ private fun Wheel(
                 progressBarRangeInfo =
                     ProgressBarRangeInfo(selected.toFloat(), 0f..(count - 1).toFloat(), count - 2)
                 setProgress { target ->
-                  val value = target.roundToInt().coerceIn(0, count - 1)
+                  val value = targetRow(selected, target).coerceIn(0, count - 1)
                   scope.launch { listState.animateScrollToItem(middle - selected + value) }
                   true
                 }
@@ -212,6 +213,18 @@ private fun Wheel(
     }
   }
 }
+
+/**
+ * Row that a TalkBack adjustment to [target] selects, moving at least one row away from [selected].
+ * Android's increment can be smaller than one row (0.05 on the two-row AM/PM wheel), so rounding
+ * alone would keep the current row.
+ */
+internal fun targetRow(selected: Int, target: Float): Int =
+    when {
+      target > selected -> ceil(target).toInt()
+      target < selected -> floor(target).toInt()
+      else -> selected
+    }
 
 /** Index of the row whose centre is closest to the middle of the wheel. */
 private fun LazyListState.middleRow(): Int {

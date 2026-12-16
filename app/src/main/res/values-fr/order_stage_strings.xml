@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- AI assistance: Claude Code. En-têtes par état de la fiche commande. -->
+    <string name="order_stage_negotiating_title">Mettons-nous d\'accord</string>
+    <string name="order_stage_negotiating_requester">Vérifiez votre panier et les conditions. Chacun de vous peut répondre ou faire une contre-proposition.</string>
+    <string name="order_stage_negotiating_owner">Vérifiez le panier et les conditions. Chacun de vous peut répondre ou faire une contre-proposition.</string>
+    <string name="order_stage_payment_due_title">Paiement à effectuer</string>
+    <string name="order_stage_payment_due_requester">Votre commande a été acceptée. Réglez le total convenu pour la confirmer.</string>
+    <string name="order_stage_payment_due_owner">Le demandeur n\'a pas encore payé. Vous pourrez préparer la remise une fois le paiement confirmé.</string>
+    <string name="order_stage_payment_overdue_title">Délai de paiement dépassé</string>
+    <string name="order_stage_payment_overdue_requester">Aucun paiement n\'a été confirmé avant l\'échéance. La commande reste ouverte jusqu\'à sa vérification ou sa clôture.</string>
+    <string name="order_stage_payment_overdue_owner">Aucun paiement n\'a été confirmé avant l\'échéance. Vérifiez le paiement ou clôturez la commande ci-dessous.</string>
+    <string name="order_stage_payment_checking_title">Vérification du paiement</string>
+    <string name="order_stage_payment_checking_requester">Le résultat du paiement n\'est pas encore confirmé. Ne payez pas une seconde fois pendant la vérification.</string>
+    <string name="order_stage_payment_checking_owner">Le résultat du paiement n\'est pas encore confirmé. Attendez-le avant de préparer la commande.</string>
+    <string name="order_stage_confirmed_title">Commande confirmée</string>
+    <string name="order_stage_confirmed_requester">Votre paiement est confirmé. Les nouvelles de votre commando s\'affichent ici.</string>
+    <string name="order_stage_confirmed_owner">Le paiement est confirmé. Partagez l\'avancement et indiquez quand la commande est prête.</string>
+    <string name="order_stage_accepted_title">Commande acceptée</string>
+    <string name="order_stage_accepted_requester">Votre commando a accepté cette commande. Ses nouvelles s\'affichent ici.</string>
+    <string name="order_stage_accepted_owner">Vous avez accepté cette commande. Partagez l\'avancement au fur et à mesure.</string>
+    <string name="order_stage_handoff_title">Prête à être remise</string>
+    <string name="order_stage_handoff_requester">Retrouvez votre commando au point de remise. Confirmez la réception seulement une fois vos articles en main.</string>
+    <string name="order_stage_handoff_owner">Retrouvez le demandeur au point de remise. Il confirmera une fois les articles reçus.</string>
+    <string name="order_stage_delivered_title">Livrée</string>
+    <string name="order_stage_delivered_requester">Vous avez confirmé la réception. Voici le récapitulatif de votre commande.</string>
+    <string name="order_stage_delivered_owner">Le demandeur a confirmé la réception. Voici le récapitulatif de la commande.</string>
+    <string name="order_stage_cancelled_title">Commande annulée</string>
+    <string name="order_stage_cancelled_body">Cette commande est close. L\'état d\'un éventuel paiement ou remboursement figure ci-dessous.</string>
+    <string name="order_stage_rejected_title">Commande refusée</string>
+    <string name="order_stage_rejected_body">Cette demande n\'a pas été acceptée. Elle est close et ne demande plus d\'action.</string>
+    <string name="order_stage_expired_title">Délai de paiement expiré</string>
+    <string name="order_stage_expired_requester">Cette commande a été close car aucun paiement n\'a été confirmé à temps.</string>
+    <string name="order_stage_expired_owner">Cette commande a été close car le paiement du demandeur n\'a pas été confirmé à temps.</string>
+    <string name="order_stage_amount_label">Total accepté</string>
+    <string name="order_stage_step">Étape %1$d sur %2$d · %3$s</string>
+    <string name="order_stage_step_terms">Conditions</string>
+    <string name="order_stage_step_payment">Paiement</string>
+    <string name="order_stage_step_preparation">Préparation</string>
+    <string name="order_stage_step_handoff">Remise</string>
+    <string name="order_stage_all_done">Toutes les étapes sont terminées</string>
+    <string name="order_stage_closed">Commande close</string>
+</resources>

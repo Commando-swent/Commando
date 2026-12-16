@@ -2,7 +2,8 @@ package com.commando.app.ui.orders
 
 // AI assistance: OpenAI Codex (#407 refund feedback).
 
-// AI assistance: Claude Code (#147, Commando cancellation #402); OpenAI Codex (cancellation dialog
+// AI assistance: Claude Code (#147, Commando cancellation #402, per-state presentation); OpenAI
+// Codex (cancellation dialog
 // and KDoc).
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
@@ -15,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -54,8 +56,6 @@ import com.commando.app.model.TripStatus
 import com.commando.app.model.totalCents
 import com.commando.app.ui.chat.OrderChatEntry
 import com.commando.app.ui.components.DetailsHandoffMap
-import com.commando.app.ui.components.DetailsHero
-import com.commando.app.ui.components.DetailsTimeTile
 import com.commando.app.ui.theme.CommandoTheme
 import com.commando.app.ui.theme.RatingAmber
 import com.commando.app.ui.trips.formatTripDeparture
@@ -175,6 +175,7 @@ fun OrderDetailsScreen(
             style = MaterialTheme.typography.titleMedium.copy(fontSize = 26.sp, lineHeight = 35.sp),
         )
       }
+      // The persisted status stays pinned above the scrolling stage content.
       when (state) {
         is OrderDetailsUiState.Content ->
             OrderStatusBadge(state.order.status, state.order.expiredUnpaid)
@@ -189,27 +190,12 @@ fun OrderDetailsScreen(
             .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-      if (state is OrderDetailsUiState.Content && state.canTrack) {
-        FilledTonalButton(
-            onClick = onTrack,
-            modifier = Modifier.fillMaxWidth().testTag(OrderDetailsTestTags.TRACK),
-            shape = RoundedCornerShape(14.dp),
-            colors =
-                ButtonDefaults.filledTonalButtonColors(
-                    containerColor = colors.primaryContainer,
-                    contentColor = colors.onPrimaryContainer,
-                ),
-        ) {
-          Icon(painterResource(R.drawable.ic_campus_map), null, Modifier.size(19.dp))
-          Spacer(Modifier.width(8.dp))
-          Text(stringResource(R.string.order_tracking_title))
-        }
-      }
       notice?.let { Text(it, color = colors.error, style = MaterialTheme.typography.bodyMedium) }
       when (state) {
         is OrderDetailsUiState.Content -> {
+          val stage = state.stage()
           state.cachedAt?.let { com.commando.app.ui.components.CachedDataLabel(it) }
-          // A saved copy disables every server action (#621); say why instead of hiding it.
+          // A saved copy disables every server action (#621); say why before the stage header.
           if (!state.live) {
             Text(
                 stringResource(R.string.order_details_copy_actions),
@@ -220,46 +206,85 @@ fun OrderDetailsScreen(
                 style = MaterialTheme.typography.bodyMedium,
             )
           }
-          OrderDetailsContent(
-              state.order,
-              state.trip,
-              termsInNegotiation = negotiation != null,
-              handoff = handoff,
-          )
-          if (state.order.paymentDueAt == null) negotiation?.invoke()
-          delivery?.invoke()
-          replacements?.invoke()
-          problem?.invoke()
-          receipt?.invoke()
-          OrderPaymentSection(
-              state,
-              onPay.takeIf { negotiation == null },
-              onPaymentRefresh,
-              onExpire,
-              onRefundRefresh,
-          )
-          if (state.order.paymentDueAt != null) negotiation?.invoke()
-          if (onChat != null && state.isChatParticipant) OrderChatEntry(state, onChat)
-          OrderRatingFeedback(state, ratingState)
-          // A requester edit advances the order revision and supersedes any open offer.
-          if (state.canEdit && onEdit != null) {
-            OutlinedButton(
-                onClick = onEdit,
-                enabled = !state.isSaving,
-                modifier = Modifier.fillMaxWidth().testTag(OrderDetailsTestTags.EDIT),
-            ) {
-              Text(stringResource(R.string.order_edit))
+          OrderStageHero(state, stage)
+          val termsInNegotiation = negotiation != null
+          // Keys keep drafts, dialogs and camera results when a stage change reorders sections.
+          orderSections(stage).forEach { section ->
+            key(section) {
+              when (section) {
+                OrderSection.TRACK ->
+                    if (state.canTrack) {
+                      FilledTonalButton(
+                          onClick = onTrack,
+                          modifier =
+                              Modifier.fillMaxWidth()
+                                  .heightIn(min = 52.dp)
+                                  .testTag(OrderDetailsTestTags.TRACK),
+                          shape = RoundedCornerShape(26.dp),
+                          colors =
+                              ButtonDefaults.filledTonalButtonColors(
+                                  containerColor = colors.primaryContainer,
+                                  contentColor = colors.onPrimaryContainer,
+                              ),
+                      ) {
+                        Icon(painterResource(R.drawable.ic_campus_map), null, Modifier.size(19.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.order_tracking_title))
+                      }
+                    }
+                // Payment information precedes the negotiation entry whenever a deadline exists.
+                OrderSection.TERMS -> {
+                  if (state.order.paymentDueAt == null) negotiation?.invoke()
+                  OrderPaymentSection(
+                      state,
+                      onPay.takeIf { negotiation == null },
+                      onPaymentRefresh,
+                      onExpire,
+                      onRefundRefresh,
+                  )
+                  if (state.order.paymentDueAt != null) negotiation?.invoke()
+                }
+                OrderSection.ITEMS -> OrderItemsCard(state.order, termsInNegotiation)
+                OrderSection.TRIP -> OrderTripSummary(state.trip)
+                OrderSection.HANDOFF -> handoff?.invoke()
+                OrderSection.MAP ->
+                    if (!termsInNegotiation)
+                        DetailsHandoffMap(
+                            state.trip.handoffLocation,
+                            stringResource(R.string.order_details_handoff),
+                            localizedPlaceName(state.trip.handoffLocation),
+                        )
+                OrderSection.DELIVERY -> delivery?.invoke()
+                OrderSection.REPLACEMENTS -> replacements?.invoke()
+                OrderSection.PROBLEM -> problem?.invoke()
+                OrderSection.RECEIPT -> receipt?.invoke()
+                OrderSection.CHAT ->
+                    if (onChat != null && state.isChatParticipant) OrderChatEntry(state, onChat)
+                OrderSection.RATING -> OrderRatingFeedback(state, ratingState)
+                // A requester edit advances the order revision and supersedes any open offer.
+                OrderSection.EDIT ->
+                    if (state.canEdit && onEdit != null) {
+                      OutlinedButton(
+                          onClick = onEdit,
+                          enabled = !state.isSaving,
+                          modifier = Modifier.fillMaxWidth().testTag(OrderDetailsTestTags.EDIT),
+                      ) {
+                        Text(stringResource(R.string.order_edit))
+                      }
+                    }
+                OrderSection.ACTIONS ->
+                    OrderStatusActions(
+                        state,
+                        onDecision,
+                        onMarkReadyForHandoff,
+                        onCancel,
+                        onConfirmReceipt,
+                        onPaymentRefresh ?: onRefundRefresh,
+                        decisionsManaged = negotiation != null,
+                    )
+              }
             }
           }
-          OrderStatusActions(
-              state,
-              onDecision,
-              onMarkReadyForHandoff,
-              onCancel,
-              onConfirmReceipt,
-              onPaymentRefresh ?: onRefundRefresh,
-              decisionsManaged = negotiation != null,
-          )
         }
         OrderDetailsUiState.OfflineUnavailable ->
             OrderDetailsMessage(true, onRetry, R.string.offline_no_copy)
@@ -447,28 +472,56 @@ private fun OrderStatusActions(
   }
 }
 
+/** Store and shopping time; the large clock repeats the accessible full timestamp. */
 @Composable
-private fun OrderDetailsContent(
-    order: Order,
-    trip: Trip,
-    termsInNegotiation: Boolean,
-    handoff: (@Composable () -> Unit)? = null,
-) {
+private fun OrderTripSummary(trip: Trip) {
   val locale = LocalConfiguration.current.locales[0]
-  DetailsHero(
-      stringResource(R.string.order_details_store),
-      trip.store.name,
-      R.drawable.home_groceries,
-  )
-  DetailsTimeTile(
-      stringResource(R.string.trip_details_shopping_time),
-      formatTripDeparture(trip.scheduledAt, locale),
-      DateTimeFormatter.ofPattern("HH:mm", locale)
-          .withZone(ZoneId.systemDefault())
-          .format(trip.scheduledAt),
-      Modifier.fillMaxWidth(),
-  )
-  handoff?.invoke()
+  val colors = MaterialTheme.colorScheme
+  Surface(shape = RoundedCornerShape(24.dp), color = colors.surfaceContainer) {
+    Row(
+        Modifier.fillMaxWidth().padding(18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+      Box(
+          Modifier.size(48.dp).background(colors.primaryContainer, CircleShape),
+          contentAlignment = Alignment.Center,
+      ) {
+        Icon(
+            painterResource(R.drawable.ic_catalogue_store),
+            null,
+            Modifier.size(22.dp),
+            tint = colors.onPrimaryContainer,
+        )
+      }
+      Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            stringResource(R.string.order_details_store),
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant,
+        )
+        Text(trip.store.name, style = MaterialTheme.typography.titleMedium)
+        Text(
+            formatTripDeparture(trip.scheduledAt, locale),
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant,
+        )
+      }
+      Text(
+          DateTimeFormatter.ofPattern("HH:mm", locale)
+              .withZone(ZoneId.systemDefault())
+              .format(trip.scheduledAt),
+          Modifier.clearAndSetSemantics {},
+          style =
+              MaterialTheme.typography.headlineMedium.copy(fontSize = 30.sp, lineHeight = 36.sp),
+          color = colors.primary,
+      )
+    }
+  }
+}
+
+@Composable
+private fun OrderItemsCard(order: Order, termsInNegotiation: Boolean) {
   OrderDetailsCard {
     OrderDetailsSection(stringResource(R.string.order_details_items))
     order.items.forEachIndexed { index, item ->
@@ -501,35 +554,23 @@ private fun OrderDetailsContent(
     }
     if (!termsInNegotiation) {
       OrderTicketDivider()
-      Surface(
-          shape = RoundedCornerShape(20.dp),
-          color = MaterialTheme.colorScheme.primary,
-          contentColor = MaterialTheme.colorScheme.onPrimary,
+      Row(
+          Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+          verticalAlignment = Alignment.CenterVertically,
       ) {
-        Column(
-            Modifier.fillMaxWidth().padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-          Text(
-              stringResource(R.string.order_details_commission),
-              Modifier.semantics { heading() },
-              style = MaterialTheme.typography.labelMedium,
-          )
-          Text(
-              money(order.commissionCents),
-              color = MaterialTheme.colorScheme.onPrimary,
-              style = MaterialTheme.typography.headlineLarge.copy(fontSize = 36.sp),
-          )
-        }
+        Text(
+            stringResource(R.string.order_details_commission),
+            Modifier.weight(1f).semantics { heading() },
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelMedium,
+        )
+        Text(
+            money(order.commissionCents),
+            color = MaterialTheme.colorScheme.primary,
+            style = MaterialTheme.typography.titleMedium.copy(fontSize = 22.sp),
+        )
       }
     }
-  }
-  if (!termsInNegotiation) {
-    DetailsHandoffMap(
-        trip.handoffLocation,
-        stringResource(R.string.order_details_handoff),
-        localizedPlaceName(trip.handoffLocation),
-    )
   }
 }
 

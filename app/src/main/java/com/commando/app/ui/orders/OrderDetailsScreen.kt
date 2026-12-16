@@ -192,100 +192,28 @@ fun OrderDetailsScreen(
     ) {
       notice?.let { Text(it, color = colors.error, style = MaterialTheme.typography.bodyMedium) }
       when (state) {
-        is OrderDetailsUiState.Content -> {
-          val stage = state.stage()
-          state.cachedAt?.let { com.commando.app.ui.components.CachedDataLabel(it) }
-          // A saved copy disables every server action (#621); say why before the stage header.
-          if (!state.live) {
-            Text(
-                stringResource(R.string.order_details_copy_actions),
-                Modifier.testTag(OrderDetailsTestTags.COPY_ACTIONS).semantics {
-                  liveRegion = LiveRegionMode.Polite
-                },
-                color = colors.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
+        is OrderDetailsUiState.Content ->
+            OrderDetailsContent(
+                state,
+                onDecision,
+                onMarkReadyForHandoff,
+                onCancel,
+                onEdit,
+                onConfirmReceipt,
+                onTrack,
+                onChat,
+                ratingState,
+                onPay,
+                onRefundRefresh,
+                negotiation,
+                delivery,
+                problem,
+                onPaymentRefresh,
+                receipt,
+                handoff,
+                onExpire,
+                replacements,
             )
-          }
-          OrderStageHero(state, stage)
-          val termsInNegotiation = negotiation != null
-          // Keys keep drafts, dialogs and camera results when a stage change reorders sections.
-          orderSections(stage).forEach { section ->
-            key(section) {
-              when (section) {
-                OrderSection.TRACK ->
-                    if (state.canTrack) {
-                      FilledTonalButton(
-                          onClick = onTrack,
-                          modifier =
-                              Modifier.fillMaxWidth()
-                                  .heightIn(min = 52.dp)
-                                  .testTag(OrderDetailsTestTags.TRACK),
-                          shape = RoundedCornerShape(26.dp),
-                          colors =
-                              ButtonDefaults.filledTonalButtonColors(
-                                  containerColor = colors.primaryContainer,
-                                  contentColor = colors.onPrimaryContainer,
-                              ),
-                      ) {
-                        Icon(painterResource(R.drawable.ic_campus_map), null, Modifier.size(19.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.order_tracking_title))
-                      }
-                    }
-                // Payment information precedes the negotiation entry whenever a deadline exists.
-                OrderSection.TERMS -> {
-                  if (state.order.paymentDueAt == null) negotiation?.invoke()
-                  OrderPaymentSection(
-                      state,
-                      onPay.takeIf { negotiation == null },
-                      onPaymentRefresh,
-                      onExpire,
-                      onRefundRefresh,
-                  )
-                  if (state.order.paymentDueAt != null) negotiation?.invoke()
-                }
-                OrderSection.ITEMS -> OrderItemsCard(state.order, termsInNegotiation)
-                OrderSection.TRIP -> OrderTripSummary(state.trip)
-                OrderSection.HANDOFF -> handoff?.invoke()
-                OrderSection.MAP ->
-                    if (!termsInNegotiation)
-                        DetailsHandoffMap(
-                            state.trip.handoffLocation,
-                            stringResource(R.string.order_details_handoff),
-                            localizedPlaceName(state.trip.handoffLocation),
-                        )
-                OrderSection.DELIVERY -> delivery?.invoke()
-                OrderSection.REPLACEMENTS -> replacements?.invoke()
-                OrderSection.PROBLEM -> problem?.invoke()
-                OrderSection.RECEIPT -> receipt?.invoke()
-                OrderSection.CHAT ->
-                    if (onChat != null && state.isChatParticipant) OrderChatEntry(state, onChat)
-                OrderSection.RATING -> OrderRatingFeedback(state, ratingState)
-                // A requester edit advances the order revision and supersedes any open offer.
-                OrderSection.EDIT ->
-                    if (state.canEdit && onEdit != null) {
-                      OutlinedButton(
-                          onClick = onEdit,
-                          enabled = !state.isSaving,
-                          modifier = Modifier.fillMaxWidth().testTag(OrderDetailsTestTags.EDIT),
-                      ) {
-                        Text(stringResource(R.string.order_edit))
-                      }
-                    }
-                OrderSection.ACTIONS ->
-                    OrderStatusActions(
-                        state,
-                        onDecision,
-                        onMarkReadyForHandoff,
-                        onCancel,
-                        onConfirmReceipt,
-                        onPaymentRefresh ?: onRefundRefresh,
-                        decisionsManaged = negotiation != null,
-                    )
-              }
-            }
-          }
-        }
         OrderDetailsUiState.OfflineUnavailable ->
             OrderDetailsMessage(true, onRetry, R.string.offline_no_copy)
         OrderDetailsUiState.Loading -> OrderDetailsSkeleton()
@@ -317,6 +245,128 @@ fun OrderDetailsScreen(
   }
   if (state is OrderDetailsUiState.Content && ratingState.visible)
       RatingDialog(ratingState, onRatingScore, onRatingComment, onRatingSubmit, onRatingDismiss)
+}
+
+/** Stage header and the stage's sections; split out to keep each composable readable. */
+@Composable
+private fun OrderDetailsContent(
+    state: OrderDetailsUiState.Content,
+    onDecision: (OrderDecision) -> Unit,
+    onMarkReadyForHandoff: () -> Unit,
+    onCancel: () -> Unit,
+    onEdit: (() -> Unit)?,
+    onConfirmReceipt: () -> Unit,
+    onTrack: () -> Unit,
+    onChat: (() -> Unit)?,
+    ratingState: RatingDialogState,
+    onPay: (() -> Unit)?,
+    onRefundRefresh: () -> Unit,
+    negotiation: (@Composable () -> Unit)?,
+    delivery: (@Composable () -> Unit)?,
+    problem: (@Composable () -> Unit)?,
+    onPaymentRefresh: (() -> Unit)?,
+    receipt: (@Composable () -> Unit)?,
+    handoff: (@Composable () -> Unit)?,
+    onExpire: () -> Unit,
+    replacements: (@Composable () -> Unit)?,
+) {
+  val stage = state.stage()
+  state.cachedAt?.let { com.commando.app.ui.components.CachedDataLabel(it) }
+  // A saved copy disables every server action (#621); say why before the stage header.
+  if (!state.live) {
+    Text(
+        stringResource(R.string.order_details_copy_actions),
+        Modifier.testTag(OrderDetailsTestTags.COPY_ACTIONS).semantics {
+          liveRegion = LiveRegionMode.Polite
+        },
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodyMedium,
+    )
+  }
+  OrderStageHero(state, stage)
+  val termsInNegotiation = negotiation != null
+  // Keys keep drafts, dialogs and camera results when a stage change reorders sections.
+  orderSections(stage).forEach { section ->
+    key(section) {
+      when (section) {
+        OrderSection.TRACK -> if (state.canTrack) OrderTrackButton(onTrack)
+        // Payment information precedes the negotiation entry whenever a deadline exists.
+        OrderSection.TERMS -> {
+          if (state.order.paymentDueAt == null) negotiation?.invoke()
+          OrderPaymentSection(
+              state,
+              onPay.takeIf { negotiation == null },
+              onPaymentRefresh,
+              onExpire,
+              onRefundRefresh,
+          )
+          if (state.order.paymentDueAt != null) negotiation?.invoke()
+        }
+        OrderSection.ITEMS -> OrderItemsCard(state.order, termsInNegotiation)
+        OrderSection.TRIP -> OrderTripSummary(state.trip)
+        OrderSection.HANDOFF -> handoff?.invoke()
+        OrderSection.MAP -> if (!termsInNegotiation) OrderHandoffMap(state)
+        OrderSection.DELIVERY -> delivery?.invoke()
+        OrderSection.REPLACEMENTS -> replacements?.invoke()
+        OrderSection.PROBLEM -> problem?.invoke()
+        OrderSection.RECEIPT -> receipt?.invoke()
+        OrderSection.CHAT ->
+            if (onChat != null && state.isChatParticipant) OrderChatEntry(state, onChat)
+        OrderSection.RATING -> OrderRatingFeedback(state, ratingState)
+        // A requester edit advances the order revision and supersedes any open offer.
+        OrderSection.EDIT -> if (state.canEdit && onEdit != null) OrderEditButton(state, onEdit)
+        OrderSection.ACTIONS ->
+            OrderStatusActions(
+                state,
+                onDecision,
+                onMarkReadyForHandoff,
+                onCancel,
+                onConfirmReceipt,
+                onPaymentRefresh ?: onRefundRefresh,
+                decisionsManaged = negotiation != null,
+            )
+      }
+    }
+  }
+}
+
+@Composable
+private fun OrderTrackButton(onTrack: () -> Unit) {
+  val colors = MaterialTheme.colorScheme
+  FilledTonalButton(
+      onClick = onTrack,
+      modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag(OrderDetailsTestTags.TRACK),
+      shape = RoundedCornerShape(26.dp),
+      colors =
+          ButtonDefaults.filledTonalButtonColors(
+              containerColor = colors.primaryContainer,
+              contentColor = colors.onPrimaryContainer,
+          ),
+  ) {
+    Icon(painterResource(R.drawable.ic_campus_map), null, Modifier.size(19.dp))
+    Spacer(Modifier.width(8.dp))
+    Text(stringResource(R.string.order_tracking_title))
+  }
+}
+
+@Composable
+private fun OrderHandoffMap(state: OrderDetailsUiState.Content) {
+  DetailsHandoffMap(
+      state.trip.handoffLocation,
+      stringResource(R.string.order_details_handoff),
+      localizedPlaceName(state.trip.handoffLocation),
+  )
+}
+
+@Composable
+private fun OrderEditButton(state: OrderDetailsUiState.Content, onEdit: () -> Unit) {
+  OutlinedButton(
+      onClick = onEdit,
+      enabled = !state.isSaving,
+      modifier = Modifier.fillMaxWidth().testTag(OrderDetailsTestTags.EDIT),
+  ) {
+    Text(stringResource(R.string.order_edit))
+  }
 }
 
 @Composable
@@ -604,7 +654,9 @@ private fun OrderPaymentStatus(
   OrderDetailsCard {
     OrderDetailsSection(stringResource(R.string.payment_status_label))
     Text(
-        paymentStatusText(stored, readFailed = payment !is RepositoryResult.Success),
+        // Same validated state as the stage header: an untrusted confirmation is never "Paid".
+        if (state.hasUnverifiedConfirmation()) stringResource(R.string.payment_status_unverified)
+        else paymentStatusText(stored, readFailed = payment !is RepositoryResult.Success),
         Modifier.testTag(OrderDetailsTestTags.PAYMENT_STATUS).semantics {
           liveRegion = LiveRegionMode.Polite
         },

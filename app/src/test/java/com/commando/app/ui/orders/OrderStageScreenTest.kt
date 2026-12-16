@@ -203,6 +203,57 @@ class OrderStageScreenTest {
     compose.onNodeWithTag(OrderDetailsTestTags.PAY).assertDoesNotExist()
   }
 
+  @Test
+  fun retainedConfirmationAfterAFailedRefreshIsUnverifiedInHeaderAndCard() {
+    val state = content(due, payment = paid).copy(paymentRefreshError = PaymentError.UNKNOWN)
+    page { OrderDetailsScreen(state, {}, {}) }
+    assertPaymentUnverified()
+  }
+
+  @Test
+  fun confirmationFailingTheAmountCheckIsUnverifiedInHeaderAndCard() {
+    page {
+      OrderDetailsScreen(
+          content(due, payment = paid.copy(amountCents = paid.amountCents - 1)),
+          {},
+          {},
+      )
+    }
+    assertPaymentUnverified()
+  }
+
+  @Test
+  fun savedCopyFromTheCacheSaysPaymentStatusReturnsOnline() {
+    // Mirrors OrderDetailsViewModel.cachedDetails(): no payment read, not live, with a save time.
+    val cached =
+        OrderDetailsUiState.Content(
+            due,
+            trip,
+            due.requesterId,
+            live = false,
+            cachedAt = time,
+            deadlinePassed = false,
+        )
+    assertEquals(OrderStage.PAYMENT_OFFLINE, cached.stage())
+    page { OrderDetailsScreen(cached, {}, {}, onPay = {}) }
+    compose
+        .onNodeWithTag(OrderStageTestTags.TITLE)
+        .assertTextEquals(string(R.string.order_stage_payment_offline_title))
+    compose.onNodeWithText(string(R.string.order_stage_payment_checking_title)).assertDoesNotExist()
+    compose.onNodeWithTag(OrderDetailsTestTags.PAY).assertDoesNotExist()
+  }
+
+  private fun assertPaymentUnverified() {
+    compose
+        .onNodeWithTag(OrderStageTestTags.TITLE)
+        .assertTextEquals(string(R.string.order_stage_payment_checking_title))
+    compose
+        .onNodeWithTag(OrderDetailsTestTags.PAYMENT_STATUS)
+        .performScrollTo()
+        .assertTextEquals(string(R.string.payment_status_unverified))
+    compose.onNodeWithText("Paid with", substring = true).assertDoesNotExist()
+  }
+
   @Test fun capturesEnglish() = captureAll("en")
 
   @Test @Config(qualifiers = "fr-rFR-w412dp-h915dp-mdpi") fun capturesFrench() = captureAll("fr")
@@ -237,6 +288,14 @@ class OrderStageScreenTest {
             "payment-overdue" to content(due, deadlinePassed = true),
             "payment-checking" to
                 content(due, payment = paid.copy(status = PaymentStatus.UNCERTAIN)),
+            "payment-offline" to
+                OrderDetailsUiState.Content(
+                    due,
+                    trip,
+                    due.requesterId,
+                    live = false,
+                    cachedAt = time,
+                ),
             "confirmed" to content(due, payment = paid),
             "confirmed-owner" to content(due, viewer = trip.ownerId, payment = paid),
             "handoff" to content(due.copy(status = OrderStatus.READY_FOR_HANDOFF), payment = paid),

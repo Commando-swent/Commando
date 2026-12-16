@@ -65,6 +65,7 @@
     <string name="payment_status_failed">Payment unsuccessful</string>
     <string name="payment_status_uncertain">Payment not confirmed yet</string>
     <string name="payment_status_unavailable">Payment status unavailable</string>
+    <string name="payment_status_unverified">Last seen as paid, not verified yet</string>
     <string name="payment_open_checkout">Pay %1$s</string>
     <string name="payment_open_status">View payment</string>
     <string name="payment_resume_provider">Resume payment</string>

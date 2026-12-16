@@ -57,6 +57,8 @@ internal enum class OrderStage {
   PAYMENT_OVERDUE,
   /** ACCEPTED while the payment read is missing, failing, unresolved or does not match. */
   PAYMENT_CHECKING,
+  /** ACCEPTED shown from a saved copy, which carries no payment read and cannot refresh one. */
+  PAYMENT_OFFLINE,
   /** ACCEPTED with a confirmed payment matching this order's identity, amount and provider. */
   CONFIRMED,
   /** ACCEPTED where this order uses no payment step (no deadline and no payment read). */
@@ -103,8 +105,11 @@ internal fun OrderDetailsUiState.Content.stage(): OrderStage =
 private fun OrderDetailsUiState.Content.acceptedStage(): OrderStage {
   val read = payment
   if (read == null)
-      return if (order.paymentDueAt == null && !providerCheckout) OrderStage.ACCEPTED
-      else OrderStage.PAYMENT_CHECKING
+      return when {
+        order.paymentDueAt == null && !providerCheckout -> OrderStage.ACCEPTED
+        !live -> OrderStage.PAYMENT_OFFLINE
+        else -> OrderStage.PAYMENT_CHECKING
+      }
   // A failed read or a retained copy after a failed refresh is never shown as a success.
   if (read !is RepositoryResult.Success || paymentRefreshError != null)
       return OrderStage.PAYMENT_CHECKING
@@ -121,6 +126,15 @@ private fun OrderDetailsUiState.Content.acceptedStage(): OrderStage {
         else OrderStage.PAYMENT_CHECKING
   }
 }
+
+/**
+ * True when the payment read holds a confirmation that [stage] does not trust: it is retained after
+ * a failed refresh or fails the order, amount or provider check. The payment card then labels it as
+ * unverified so it never contradicts the header.
+ */
+internal fun OrderDetailsUiState.Content.hasUnverifiedConfirmation(): Boolean =
+    (payment as? RepositoryResult.Success)?.data?.status == PaymentStatus.CONFIRMED &&
+        stage() == OrderStage.PAYMENT_CHECKING
 
 /**
  * Section order for [stage]. Payment information always stays before the negotiation entry when a
@@ -141,7 +155,8 @@ internal fun orderSections(stage: OrderStage): List<OrderSection> {
             )
         OrderStage.PAYMENT_DUE,
         OrderStage.PAYMENT_OVERDUE,
-        OrderStage.PAYMENT_CHECKING ->
+        OrderStage.PAYMENT_CHECKING,
+        OrderStage.PAYMENT_OFFLINE ->
             listOf(
                 OrderSection.TERMS,
                 OrderSection.ACTIONS,
@@ -226,6 +241,13 @@ private fun OrderStage.copy(): StageCopy =
               R.string.order_stage_payment_checking_owner,
               R.drawable.order_spinner,
           )
+      OrderStage.PAYMENT_OFFLINE ->
+          StageCopy(
+              R.string.order_stage_payment_offline_title,
+              R.string.order_stage_payment_offline_body,
+              R.string.order_stage_payment_offline_body,
+              R.drawable.order_bag,
+          )
       OrderStage.CONFIRMED ->
           StageCopy(
               R.string.order_stage_confirmed_title,
@@ -294,7 +316,8 @@ private fun OrderStage.stepIndex(): Int? =
       OrderStage.NEGOTIATING -> 0
       OrderStage.PAYMENT_DUE,
       OrderStage.PAYMENT_OVERDUE,
-      OrderStage.PAYMENT_CHECKING -> 1
+      OrderStage.PAYMENT_CHECKING,
+      OrderStage.PAYMENT_OFFLINE -> 1
       OrderStage.CONFIRMED,
       OrderStage.ACCEPTED -> 2
       OrderStage.HANDOFF -> 3
@@ -388,7 +411,8 @@ internal fun OrderStageHero(state: OrderDetailsUiState.Content, stage: OrderStag
 private fun OrderStage.showsAmount(): Boolean =
     this == OrderStage.PAYMENT_DUE ||
         this == OrderStage.PAYMENT_OVERDUE ||
-        this == OrderStage.PAYMENT_CHECKING
+        this == OrderStage.PAYMENT_CHECKING ||
+        this == OrderStage.PAYMENT_OFFLINE
 
 /** The order's stored total; payment status is described separately and never implied here. */
 @Composable

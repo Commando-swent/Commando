@@ -13,6 +13,8 @@
     <string name="order_stage_payment_checking_title">Vérification du paiement</string>
     <string name="order_stage_payment_checking_requester">Le résultat du paiement n\'est pas encore confirmé. Ne payez pas une seconde fois pendant la vérification.</string>
     <string name="order_stage_payment_checking_owner">Le résultat du paiement n\'est pas encore confirmé. Attendez-le avant de préparer la commande.</string>
+    <string name="order_stage_payment_offline_title">Statut du paiement disponible en ligne</string>
+    <string name="order_stage_payment_offline_body">Cette copie enregistrée ne peut pas vérifier le paiement. Son statut s\'affichera quand vous serez de nouveau en ligne.</string>
     <string name="order_stage_confirmed_title">Commande confirmée</string>
     <string name="order_stage_confirmed_requester">Votre paiement est confirmé. Les nouvelles de votre commando s\'affichent ici.</string>
     <string name="order_stage_confirmed_owner">Le paiement est confirmé. Partagez l\'avancement et indiquez quand la commande est prête.</string>

@@ -13,6 +13,8 @@
     <string name="order_stage_payment_checking_title">Checking the payment</string>
     <string name="order_stage_payment_checking_requester">The payment result is not confirmed yet. Don\'t pay again while it is being checked.</string>
     <string name="order_stage_payment_checking_owner">The payment result is not confirmed yet. Wait for it before preparing the order.</string>
+    <string name="order_stage_payment_offline_title">Payment status available online</string>
+    <string name="order_stage_payment_offline_body">This saved copy can\'t check the payment. Its status will appear when you\'re back online.</string>
     <string name="order_stage_confirmed_title">Order confirmed</string>
     <string name="order_stage_confirmed_requester">Your payment is confirmed. Your commando\'s updates appear here.</string>
     <string name="order_stage_confirmed_owner">The payment is confirmed. Share progress and mark the order ready once you have it.</string>

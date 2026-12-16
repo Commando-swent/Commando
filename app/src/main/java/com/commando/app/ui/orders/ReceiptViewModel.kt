@@ -233,16 +233,17 @@ class ReceiptViewModel(
                         else ReceiptFailure.Load(OrderError.Unknown)
                 )
       } finally {
-        if (started == generation && valid()) {
-          mutable.value = state.value.copy(loading = false, saving = false)
-          if (writing) {
-            // Keep save feedback visible; a later resume can refresh normally. The active order
-            // observer still invalidates the receipt immediately on revoked eligibility.
-            if (state.value.failure is ReceiptFailure.Save) pendingOrderRefresh = null
-            else finishOrderRefresh()
-          }
-        }
+        finishRequest(started, writing)
       }
     }
+  }
+
+  private fun finishRequest(started: Int, writing: Boolean) {
+    if (started != generation || !valid()) return
+    mutable.value = state.value.copy(loading = false, saving = false)
+    if (!writing) return
+    // A reload would hide the save error. The next resume can refresh normally.
+    if (state.value.failure is ReceiptFailure.Save) pendingOrderRefresh = null
+    else finishOrderRefresh()
   }
 }

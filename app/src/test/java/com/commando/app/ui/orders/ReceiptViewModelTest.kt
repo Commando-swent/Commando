@@ -3,9 +3,13 @@ package com.commando.app.ui.orders
 import android.graphics.Bitmap
 import com.commando.app.MainDispatcherRule
 import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.FakeOrderRepository
 import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderRepository
 import com.commando.app.data.repository.orders.OrderResult
 import com.commando.app.data.repository.orders.ReceiptRepository
+import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.model.Order
 import com.commando.app.model.OrderStatus
 import com.commando.app.model.ProfilePhotoSource
 import java.io.ByteArrayOutputStream
@@ -16,6 +20,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -39,7 +44,8 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ReceiptViewModelTest {
   @get:Rule val main = MainDispatcherRule()
-  private val order = OrderPaymentFixture.order
+  private val order =
+      OrderPaymentFixture.order.copy(paymentDueAt = java.time.Instant.parse("2099-01-01T00:00:00Z"))
   private val trip = OrderPaymentFixture.trip
   private var user: String? = trip.ownerId
   private val sessions = MutableSharedFlow<String?>()
@@ -271,6 +277,79 @@ class ReceiptViewModelTest {
   }
 
   @Test
+  fun restartedObserverReconcilesChangedOrderWithoutCancellingUpload() =
+      replayObservationDuringUpload(OrderStatus.READY_FOR_HANDOFF)
+
+  @Test
+  fun cancellationSnapshotInvalidatesUploadBeforeReconciliationCompletes() =
+      replayObservationDuringUpload(OrderStatus.CANCELLED)
+
+  private fun replayObservationDuringUpload(status: OrderStatus) = runTest {
+    val trips = FakeTripRepository(trip.ownerId, initialTrips = listOf(trip))
+    val observed = order.copy(status = status)
+    val cancel = CompletableDeferred<OrderResult<Order>>()
+    val reread = CompletableDeferred<OrderResult<Order>>()
+    val orders =
+        object :
+            OrderRepository by FakeOrderRepository(
+                { user },
+                listOf(order),
+                tripRepository = trips,
+            ) {
+          override suspend fun cancelAcceptedOrder(orderId: String) = cancel.await()
+
+          override fun observeOrder(orderId: String) = flowOf(RepositoryResult.Success(observed))
+
+          override suspend fun getOrderById(orderId: String) =
+              if (cancel.isCompleted) reread.await() else RepositoryResult.Success(order)
+        }
+    val screen = OrderDetailsViewModel(order.id, orders, trips, { user }, sessions)
+    val vm =
+        ReceiptViewModel(
+            order.id,
+            { repository },
+            { user },
+            sessions,
+            screen.uiState,
+            { photo },
+            main.dispatcher,
+        )
+    val upload = CompletableDeferred<OrderResult<Unit>>()
+    write = { upload.await() }
+    runCurrent()
+    val token = requireNotNull(vm.beginPhotoSelection())
+    screen.cancel()
+    vm.save(token, source)
+    val observer = screen.observeOrderUpdates()
+    runCurrent()
+    assertTrue((screen.uiState.value as OrderDetailsUiState.Content).isSaving)
+    assertEquals(1, writes)
+    cancel.complete(RepositoryResult.Error(OrderError.NetworkError))
+    runCurrent()
+    assertEquals(status == OrderStatus.READY_FOR_HANDOFF, vm.state.value.saving)
+    reread.complete(RepositoryResult.Success(observed))
+    runCurrent()
+    assertEquals(observed, (screen.uiState.value as OrderDetailsUiState.Content).order)
+    upload.complete(RepositoryResult.Success(Unit))
+    advanceUntilIdle()
+    assertEquals(status == OrderStatus.READY_FOR_HANDOFF, vm.state.value.image != null)
+    observer.cancel()
+  }
+
+  @Test
+  fun undatedOrderRefreshesPaymentWhilePickerIsOpen() = runTest {
+    details.value = OrderDetailsUiState.Content(OrderPaymentFixture.order, trip, user)
+    val vm = model()
+    runCurrent()
+    val token = requireNotNull(vm.beginPhotoSelection())
+    var refreshes = 0
+    vm.refreshOrderWhenReceiptIdle { refreshes++ }
+    assertEquals(1, refreshes)
+    vm.cancelPhotoSelection(token)
+    assertEquals(1, refreshes)
+  }
+
+  @Test
   fun orderResumeWaitsForThePickerAndConfirmedUpload() = runTest {
     val vm = model()
     advanceUntilIdle()
@@ -281,7 +360,7 @@ class ReceiptViewModelTest {
       RepositoryResult.Success(Unit)
     }
     var refreshes = 0
-    vm.refreshOrderAfterPhoto {
+    vm.refreshOrderWhenReceiptIdle {
       refreshes++
       details.value = OrderDetailsUiState.Loading
     }
@@ -307,7 +386,7 @@ class ReceiptViewModelTest {
     }
     vm.save(requireNotNull(vm.beginPhotoSelection()), source)
     var refreshes = 0
-    repeat(2) { vm.refreshOrderAfterPhoto { refreshes++ } }
+    repeat(2) { vm.refreshOrderWhenReceiptIdle { refreshes++ } }
     runCurrent()
     assertEquals(0, refreshes)
     gate.complete(Unit)
@@ -322,7 +401,7 @@ class ReceiptViewModelTest {
     advanceUntilIdle()
     val selection = requireNotNull(vm.beginPhotoSelection())
     var refreshes = 0
-    vm.refreshOrderAfterPhoto { refreshes++ }
+    vm.refreshOrderWhenReceiptIdle { refreshes++ }
     vm.cancelPhotoSelection("older-selection")
     assertEquals(0, refreshes)
     vm.cancelPhotoSelection(selection)
@@ -339,7 +418,7 @@ class ReceiptViewModelTest {
     val vm = model()
     advanceUntilIdle()
     val selection = requireNotNull(vm.beginPhotoSelection())
-    vm.refreshOrderAfterPhoto { details.value = OrderDetailsUiState.Loading }
+    vm.refreshOrderWhenReceiptIdle { details.value = OrderDetailsUiState.Loading }
     write = { RepositoryResult.Error(OrderError.Unknown) }
     vm.save(selection, source)
     advanceUntilIdle()
@@ -352,13 +431,13 @@ class ReceiptViewModelTest {
     advanceUntilIdle()
     val selection = requireNotNull(vm.beginPhotoSelection())
     var refreshes = 0
-    vm.refreshOrderAfterPhoto { refreshes++ }
+    vm.refreshOrderWhenReceiptIdle { refreshes++ }
     encode = { throw IOException("Unreadable camera capture") }
     vm.save(selection, source)
     advanceUntilIdle()
     assertEquals(0, refreshes)
     assertTrue(vm.state.value.failed)
-    vm.refreshOrderAfterPhoto { refreshes++ }
+    vm.refreshOrderWhenReceiptIdle { refreshes++ }
     assertEquals(1, refreshes)
     assertNotNull(vm.beginPhotoSelection())
     assertEquals(0, writes)
@@ -370,7 +449,7 @@ class ReceiptViewModelTest {
     advanceUntilIdle()
     vm.beginPhotoSelection()
     var refreshes = 0
-    vm.refreshOrderAfterPhoto { refreshes++ }
+    vm.refreshOrderWhenReceiptIdle { refreshes++ }
     vm.photoFailure()
     assertEquals(0, refreshes)
     assertTrue(vm.state.value.failed)
@@ -382,7 +461,7 @@ class ReceiptViewModelTest {
     advanceUntilIdle()
     val selection = requireNotNull(vm.beginPhotoSelection())
     var refreshes = 0
-    vm.refreshOrderAfterPhoto { refreshes++ }
+    vm.refreshOrderWhenReceiptIdle { refreshes++ }
     details.value = (details.value as OrderDetailsUiState.Content).copy(live = false)
     advanceUntilIdle()
     vm.cancelPhotoSelection(selection)
@@ -397,14 +476,14 @@ class ReceiptViewModelTest {
     val vm = model()
     advanceUntilIdle()
     var refreshes = 0
-    vm.refreshOrderAfterPhoto { refreshes++ }
+    vm.refreshOrderWhenReceiptIdle { refreshes++ }
     assertEquals(1, refreshes)
     val token = requireNotNull(vm.beginPhotoSelection())
-    vm.refreshOrderAfterPhoto { refreshes++ }
+    vm.refreshOrderWhenReceiptIdle { refreshes++ }
     user = "other"
     vm.cancelPhotoSelection(token)
     assertEquals(1, refreshes)
-    vm.refreshOrderAfterPhoto { refreshes++ }
+    vm.refreshOrderWhenReceiptIdle { refreshes++ }
     assertEquals(1, refreshes)
     assertEquals(ReceiptState(), vm.state.value)
   }

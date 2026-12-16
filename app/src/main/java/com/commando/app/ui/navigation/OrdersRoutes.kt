@@ -482,6 +482,7 @@ private fun NavGraphBuilder.checkoutRoute(
   }
 }
 
+/** Refreshes provider data on resume without interrupting attachment on dated orders. */
 @Composable
 internal fun RefreshProviderOrderOnResume(
     key: Any,
@@ -489,7 +490,7 @@ internal fun RefreshProviderOrderOnResume(
     refreshOrder: () -> Unit,
 ) {
   RefreshOnResume(key) {
-    if (receipt == null) refreshOrder() else receipt.refreshOrderAfterPhoto(refreshOrder)
+    if (receipt == null) refreshOrder() else receipt.refreshOrderWhenReceiptIdle(refreshOrder)
   }
 }
 

@@ -144,6 +144,12 @@ sealed class OrderDetailsUiState {
               order.tripId == trip.id &&
               order.requesterId != trip.ownerId
 
+    /** A live trip owner can attach photos through handoff, until delivery. */
+    internal val canAttachReceipt: Boolean
+      get() =
+          isEligibleOwner &&
+              order.status in listOf(OrderStatus.ACCEPTED, OrderStatus.READY_FOR_HANDOFF)
+
     /** Requester-only entry point; the tracking repository independently checks access. */
     val canTrack: Boolean
       get() =
@@ -542,7 +548,16 @@ class OrderDetailsViewModel(
     // Set before launching so rapid retries cannot start simultaneous loads.
     invalidateRatingRead()
     invalidatePaymentRead()
-    mutableState.value = OrderDetailsUiState.Loading
+    // The resumed listener can race an order mutation. Keep the picker and upload alive only
+    // while both snapshots still authorize this owner. The server read still decides the final
+    // state.
+    if (
+        confirmedFallback == null ||
+            !confirmedFallback.first.canAttachReceipt ||
+            !confirmedFallback.second.canAttachReceipt
+    ) {
+      mutableState.value = OrderDetailsUiState.Loading
+    }
     val job =
         viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
           val state = fetchOrder().withConfirmedFallback(confirmedFallback)

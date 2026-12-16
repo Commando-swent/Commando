@@ -10,7 +10,6 @@ import androidx.lifecycle.viewModelScope
 import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.data.repository.orders.ReceiptRepository
-import com.commando.app.model.OrderStatus
 import com.commando.app.model.ProfilePhotoSource
 import com.commando.app.ui.session.SessionGuard
 import java.util.UUID
@@ -83,7 +82,7 @@ class ReceiptViewModel(
         if (!valid() || current == null) clear()
         else {
           val first = !state.value.visible
-          val writable = current.canAttachReceipt()
+          val writable = current.canAttachReceipt
           if (!writable) selectionToken = null
           mutable.value = state.value.copy(visible = true, canWrite = writable)
           if (first) refresh()
@@ -117,10 +116,6 @@ class ReceiptViewModel(
             it.order.id == orderId
       }
 
-  private fun OrderDetailsUiState.Content.canAttachReceipt() =
-      viewerId == trip.ownerId &&
-          order.status in listOf(OrderStatus.ACCEPTED, OrderStatus.READY_FOR_HANDOFF)
-
   private fun activeContent(): OrderDetailsUiState.Content? {
     if (!valid()) return null
     return visibleContent(details.value).also { if (it == null) clear() }
@@ -153,13 +148,16 @@ class ReceiptViewModel(
   /** Single-use picker token; losing eligibility invalidates every outstanding selection. */
   fun beginPhotoSelection(): String? {
     val current = activeContent() ?: return null
-    if (!current.canAttachReceipt() || state.value.loading || state.value.saving) return null
+    if (!current.canAttachReceipt || state.value.loading || state.value.saving) return null
     return UUID.randomUUID().toString().also { selectionToken = it }
   }
 
   /** A resume reload must not remove the picker launcher or cancel its in-flight upload. */
-  internal fun refreshOrderAfterPhoto(refreshOrder: () -> Unit) {
+  internal fun refreshOrderWhenReceiptIdle(refreshOrder: () -> Unit) {
     if (!valid()) return
+    // Undated orders refresh only payment and never replace the receipt panel with Loading.
+    if ((details.value as? OrderDetailsUiState.Content)?.order?.paymentDueAt == null)
+        return refreshOrder()
     pendingOrderRefresh = refreshOrder
     finishOrderRefresh()
   }
@@ -183,14 +181,14 @@ class ReceiptViewModel(
     if (selectedBy != selectionToken) return
     selectionToken = null
     val current = activeContent() ?: return
-    if (!current.canAttachReceipt() || state.value.loading || state.value.saving) return
+    if (!current.canAttachReceipt || state.value.loading || state.value.saving) return
     val tripId = current.trip.id
     mutable.value = state.value.copy(saving = true, failure = null)
     run(writing = true) {
       val bytes = encode(source)
       currentCoroutineContext().ensureActive()
       val latest = activeContent() ?: return@run
-      if (!latest.canAttachReceipt() || latest.trip.id != tripId) return@run
+      if (!latest.canAttachReceipt || latest.trip.id != tripId) return@run
       val result = repository.save(tripId, listOf(orderId), bytes)
       currentCoroutineContext().ensureActive()
       if (result is RepositoryResult.Error) {

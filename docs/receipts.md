@@ -37,9 +37,12 @@ Issue #572 explicitly allows one receipt photo on one or more orders. The reposi
 
 Receipt camera capture uses `TakePicture` with a private cache FileProvider URI, not the preview thumbnail contract. The receipt encoder reuses the existing decoder/scaler with its own 1600-pixel greyscale limits and bounded JPEG compression; profile/product photos retain their existing defaults. Successful encoding deletes app-owned camera captures; cancelled captures are deleted immediately, and abandoned cache captures expire after 24 hours when the camera is next opened. No OCR or real provider operation is involved.
 
-Order Details defers its provider resume reload while a receipt picker or upload is outstanding.
+On resume, undated orders refresh payment immediately. Dated orders defer their full reload
+while a receipt picker or upload is outstanding.
 Otherwise returning from the camera can remove the registered launcher or invalidate its single-use
 token before the photo is saved (#684). Cancellation releases the deferred reload; a successful
 upload runs it after server confirmation. A failed upload retains its error feedback until retry
-or a later resume. Account changes, offline state and observed eligibility loss still invalidate
-the selection and cancel unfinished work immediately.
+or a later resume. This can leave dated payment details stale until the next refresh.
+The visible order listener remains active. If a snapshot overlaps an order mutation or read,
+its reconciliation read keeps the receipt panel mounted only when both versions allow attachment.
+Session loss, offline state and denied access still clear private state immediately.

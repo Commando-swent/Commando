@@ -10,6 +10,7 @@ import com.commando.app.data.repository.payments.PaymentError
 import com.commando.app.data.repository.payments.PaymentRepository
 import com.commando.app.data.repository.payments.ProviderCheckout
 import com.commando.app.data.repository.payments.StripeCheckoutOptions
+import com.commando.app.data.repository.trips.TripError
 import com.commando.app.data.repository.trips.TripRepository
 import com.commando.app.model.OrderStatus
 import com.commando.app.model.Payment
@@ -244,13 +245,17 @@ class CheckoutViewModel(
 
   /**
    * Remembers a confirmed read for this order and session, including one superseded before it was
-   * shown, and restores it when a later read fails transiently. Sign-out, a missing order and an
-   * ineligible requester are never replaced by the retained receipt.
+   * shown, and restores it only when a later read fails transiently. Access denial
+   * ([accessDenied]), sign-out, a missing order and an ineligible requester clear it instead.
    */
   private fun retainConfirmed(state: CheckoutUiState): CheckoutUiState {
-    if (state is CheckoutUiState.Content && state.payment?.status == PaymentStatus.CONFIRMED)
-        confirmed = state
-    return if (state == CheckoutUiState.LoadFailed) confirmed ?: state else state
+    when {
+      state is CheckoutUiState.Content && state.payment?.status == PaymentStatus.CONFIRMED ->
+          confirmed = state
+      state == CheckoutUiState.LoadFailed -> return confirmed ?: state
+      state !is CheckoutUiState.Content -> confirmed = null
+    }
+    return state
   }
 
   private suspend fun fetch(): CheckoutUiState {
@@ -261,6 +266,7 @@ class CheckoutViewModel(
               return when (result.error) {
                 OrderError.NotFound -> CheckoutUiState.NotFound
                 OrderError.NotAuthenticated -> CheckoutUiState.SessionEnded
+                OrderError.PermissionDenied -> accessDenied()
                 else -> CheckoutUiState.LoadFailed
               }
           null -> return CheckoutUiState.LoadFailed
@@ -269,7 +275,10 @@ class CheckoutViewModel(
     val trip =
         when (val result = guarded { tripRepository.getTripById(order.tripId) }) {
           is RepositoryResult.Success -> result.data
-          else -> return CheckoutUiState.LoadFailed
+          is RepositoryResult.Error ->
+              return if (result.error == TripError.PermissionDenied) accessDenied()
+              else CheckoutUiState.LoadFailed
+          null -> return CheckoutUiState.LoadFailed
         }
     // Same rule as Order Details' Pay entry: never charge against a mismatched trip.
     if (trip.id != order.tripId) return CheckoutUiState.Ineligible
@@ -315,8 +324,20 @@ class CheckoutViewModel(
   }
 
   private fun paymentLoadFailure(error: PaymentError): CheckoutUiState =
-      if (error == PaymentError.NOT_AUTHENTICATED) CheckoutUiState.SessionEnded
-      else CheckoutUiState.LoadFailed
+      when (error) {
+        PaymentError.NOT_AUTHENTICATED -> CheckoutUiState.SessionEnded
+        PaymentError.PERMISSION_DENIED -> accessDenied()
+        else -> CheckoutUiState.LoadFailed
+      }
+
+  /**
+   * The server refused access: drop the retained receipt so neither this denial nor a later
+   * transient failure can show it again. The screen keeps its existing retryable failure state.
+   */
+  private fun accessDenied(): CheckoutUiState {
+    confirmed = null
+    return CheckoutUiState.LoadFailed
+  }
 
   /**
    * Converts unexpected repository exceptions to null without swallowing cancellation. Kept local:

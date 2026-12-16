@@ -425,6 +425,19 @@ class CheckoutViewModelTest {
     assertTrue(vm.second.attempts.isEmpty())
   }
 
+  @Test
+  fun queuedAccessDenialHidesTheConfirmedReceiptEvenAfterALaterTransientFailure() = runTest {
+    val (vm, provider) = confirmedReadFollowedByFailingRead(PaymentError.PERMISSION_DENIED)
+    assertEquals(CheckoutUiState.LoadFailed, vm.uiState.value)
+    provider.readFailure = PaymentError.UNKNOWN
+    provider.failingReads += 3
+    vm.refresh()
+    runCurrent()
+    assertEquals(CheckoutUiState.LoadFailed, vm.uiState.value)
+    assertEquals(3, provider.paymentReads)
+    assertTrue(provider.attempts.isEmpty())
+  }
+
   /** The first read returns CONFIRMED while a server update queues a second read that fails. */
   private suspend fun kotlinx.coroutines.test.TestScope.confirmedReadFollowedByFailingRead(
       failure: PaymentError

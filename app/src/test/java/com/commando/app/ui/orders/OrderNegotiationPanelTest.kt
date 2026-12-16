@@ -17,6 +17,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
+import com.commando.app.R
 import com.commando.app.model.*
 import com.commando.app.ui.theme.CommandoTheme
 import java.io.File
@@ -53,26 +54,33 @@ class OrderNegotiationPanelTest {
 
   private fun show(
       override: OrderNegotiationState? = null,
+      fontScale: Float = 1f,
       clock: Clock = Clock.fixed(NegotiationFixture.now, ZoneOffset.UTC),
       restoration: StateRestorationTester? = null,
       current: () -> OrderNegotiationState = { override ?: state.value },
   ) {
     val content: @Composable () -> Unit = {
-      CommandoTheme {
-        Column(
-            Modifier.fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp)
-        ) {
-          OrderNegotiationPanel(
-              current(),
-              proposals::add,
-              decisions::add,
-              {},
-              onCheckout = { order, _ -> checkout += order },
-              clock = clock,
-          )
+      val density = androidx.compose.ui.platform.LocalDensity.current
+      androidx.compose.runtime.CompositionLocalProvider(
+          androidx.compose.ui.platform.LocalDensity provides
+              androidx.compose.ui.unit.Density(density.density, fontScale)
+      ) {
+        CommandoTheme {
+          Column(
+              Modifier.fillMaxSize()
+                  .background(MaterialTheme.colorScheme.background)
+                  .verticalScroll(rememberScrollState())
+                  .padding(16.dp)
+          ) {
+            OrderNegotiationPanel(
+                current(),
+                proposals::add,
+                decisions::add,
+                {},
+                onCheckout = { order, _ -> checkout += order },
+                clock = clock,
+            )
+          }
         }
       }
     }
@@ -153,6 +161,80 @@ class OrderNegotiationPanelTest {
     val expected = original.offer.terms.copy(feeCents = 450, location = "Esplanade")
     assertEquals(listOf(expected), proposals)
   }
+
+  @Test
+  fun acceptLabelsTheOfferedFee() {
+    show()
+    tag(NegotiationTestTags.ACCEPT)
+        .assertTextEquals(
+            string(R.string.negotiation_accept_for, money(original.offer.terms.feeCents))
+        )
+  }
+
+  @Test
+  fun feeStepperChangesOnlyTheProposedFee() {
+    show()
+    tag(NegotiationTestTags.SUGGEST).performScrollTo().performClick()
+    val step = money(FEE_STEP_CENTS)
+    repeat(2) {
+      compose
+          .onNodeWithContentDescription(string(R.string.negotiation_fee_increase, step))
+          .performClick()
+    }
+    compose
+        .onNodeWithContentDescription(string(R.string.negotiation_fee_decrease, step))
+        .performClick()
+    tag(NegotiationTestTags.SEND).performScrollTo().performClick()
+    val expected =
+        original.offer.terms.copy(feeCents = original.offer.terms.feeCents + FEE_STEP_CENTS)
+    assertEquals(listOf(expected), proposals)
+  }
+
+  @Test
+  fun quickAmountSelectsThatFee() {
+    show()
+    tag(NegotiationTestTags.SUGGEST).performScrollTo().performClick()
+    val amount = original.offer.terms.feeCents + QUICK_FEE_DELTAS_CENTS.last()
+    compose.onNodeWithText(money(amount)).performClick()
+    tag(NegotiationTestTags.SEND).performScrollTo().performClick()
+    assertEquals(listOf(original.offer.terms.copy(feeCents = amount)), proposals)
+  }
+
+  @Test
+  fun stepperCannotGoBelowZero() {
+    val free =
+        original.copy(offer = original.offer.copy(terms = original.offer.terms.copy(feeCents = 0)))
+    state.value = state.value.copy(snapshot = free)
+    show()
+    tag(NegotiationTestTags.SUGGEST).performScrollTo().performClick()
+    compose
+        .onNodeWithContentDescription(
+            string(R.string.negotiation_fee_decrease, money(FEE_STEP_CENTS))
+        )
+        .assertIsNotEnabled()
+  }
+
+  @Test
+  fun requesterCounterofferCaptures() {
+    state.value = state.value.copy(snapshot = counter, viewerId = original.order.requesterId)
+    show()
+    capture("panel-requester-counter-en")
+    tag(NegotiationTestTags.SUGGEST).performScrollTo().performClick()
+    capture("sheet-counter-en")
+  }
+
+  @Test
+  @Config(qualifiers = "fr-rFR-w320dp-h640dp")
+  fun largeFrenchTextKeepsActionsReachable() {
+    state.value = state.value.copy(snapshot = counter, viewerId = original.order.requesterId)
+    show(fontScale = 2f)
+    capture("panel-requester-counter-large-fr")
+    tag(NegotiationTestTags.ACCEPT).performScrollTo().assertIsDisplayed()
+    tag(NegotiationTestTags.SUGGEST).performScrollTo().assertIsDisplayed()
+  }
+
+  private fun string(id: Int, vararg args: Any) =
+      org.robolectric.RuntimeEnvironment.getApplication().getString(id, *args)
 
   @Test
   fun editorRejectsInvalidCentsWithoutSubmitting() {

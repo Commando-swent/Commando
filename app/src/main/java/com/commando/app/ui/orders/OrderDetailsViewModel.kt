@@ -111,6 +111,9 @@ data class RatingDialogState(
 }
 
 sealed class OrderDetailsUiState {
+  /** Only dated orders replace the whole panel when provider data is refreshed. */
+  internal fun requiresOrderReload() = this is Content && order.paymentDueAt != null
+
   data object Loading : OrderDetailsUiState()
 
   data class Content(
@@ -143,6 +146,12 @@ sealed class OrderDetailsUiState {
               viewerId == trip.ownerId &&
               order.tripId == trip.id &&
               order.requesterId != trip.ownerId
+
+    /** A live trip owner can attach photos through handoff, until delivery. */
+    internal val canAttachReceipt: Boolean
+      get() =
+          isEligibleOwner &&
+              order.status in listOf(OrderStatus.ACCEPTED, OrderStatus.READY_FOR_HANDOFF)
 
     /** Requester-only entry point; the tracking repository independently checks access. */
     val canTrack: Boolean
@@ -385,27 +394,51 @@ class OrderDetailsViewModel(
 
   /** Collected only by the visible route; cancellation removes the repository listener. */
   @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-  internal fun observeOrderUpdates(): Job = viewModelScope.launch {
-    combine(observationRetries, observationsAllowed, online ?: flowOf(true)) { _, allowed, connected
-          ->
-          allowed to connected
-        }
-        .flatMapLatest { (allowed, connected) ->
-          if (!allowed) emptyFlow()
-          else if (!connected) flowOf(null)
-          else
-              flow<OrderResult<Order>?> {
-                try {
-                  emitAll(orderRepository.observeOrder(orderId))
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                  throw cancelled
-                } catch (_: Exception) {
-                  emit(RepositoryResult.Error(OrderError.Unknown))
-                }
-              }
-        }
-        .distinctUntilChanged()
-        .collectLatest(::applyObservedOrder)
+  internal fun observeOrderUpdates(returningFromPicker: Boolean = false): Job =
+      viewModelScope.launch {
+        var pickerReturn = returningFromPicker
+        combine(observationRetries, observationsAllowed, online ?: flowOf(true)) {
+                _,
+                allowed,
+                connected ->
+              allowed to connected
+            }
+            .flatMapLatest { (allowed, connected) ->
+              if (!allowed) emptyFlow()
+              else if (!connected) flowOf(null)
+              else
+                  flow<OrderResult<Order>?> {
+                    try {
+                      emitAll(orderRepository.observeOrder(orderId))
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                      throw cancelled
+                    } catch (_: Exception) {
+                      emit(RepositoryResult.Error(OrderError.Unknown))
+                    }
+                  }
+            }
+            .distinctUntilChanged()
+            .collectLatest { result ->
+              // Firestore always emits null on subscription, even online. Reconfirm from the
+              // server on picker return. A newer snapshot supersedes this read via collectLatest.
+              val initial = pickerReturn
+              pickerReturn = false
+              applyObservedOrder(reconfirmOrder(result, initial))
+            }
+      }
+
+  private suspend fun reconfirmOrder(
+      result: OrderResult<Order>?,
+      pickerReturn: Boolean,
+  ): OrderResult<Order>? {
+    if (!pickerReturn || result != null || isOffline) return result
+    return try {
+      orderRepository.getOrderById(orderId)
+    } catch (cancelled: CancellationException) {
+      throw cancelled
+    } catch (_: Exception) {
+      null
+    }
   }
 
   private suspend fun applyObservedOrder(result: OrderResult<Order>?) {
@@ -519,8 +552,7 @@ class OrderDetailsViewModel(
 
   /** Reloads dated orders with their payment when returning from another screen. */
   internal fun refreshOrderAndPayment() {
-    val content = mutableState.value as? OrderDetailsUiState.Content
-    if (content?.order?.paymentDueAt != null) load() else refreshProviderPayment()
+    if (mutableState.value.requiresOrderReload()) load() else refreshProviderPayment()
   }
 
   private fun load(
@@ -542,7 +574,16 @@ class OrderDetailsViewModel(
     // Set before launching so rapid retries cannot start simultaneous loads.
     invalidateRatingRead()
     invalidatePaymentRead()
-    mutableState.value = OrderDetailsUiState.Loading
+    // The resumed listener can race an order mutation. Keep the picker and upload alive only
+    // while both snapshots still authorize this owner. The server read still decides the final
+    // state.
+    if (
+        confirmedFallback == null ||
+            !confirmedFallback.first.canAttachReceipt ||
+            !confirmedFallback.second.canAttachReceipt
+    ) {
+      mutableState.value = OrderDetailsUiState.Loading
+    }
     val job =
         viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
           val state = fetchOrder().withConfirmedFallback(confirmedFallback)

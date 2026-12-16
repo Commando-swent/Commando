@@ -36,3 +36,17 @@ difference creates only the final-amount event; neither event contains private i
 Issue #572 explicitly allows one receipt photo on one or more orders. The repository retains that capability; the current UI attaches to the selected order only. Every participant of an attached order can see the complete, unredacted image, including any other purchases visible on the paper receipt. There is no per-line allocation or automatic redaction. Do not introduce a multi-order UI without explicitly explaining this disclosure and confirming the intended recipients. Where a ticket contains unrelated purchases, the Commando should select/crop a photo showing only the relevant evidence before uploading it.
 
 Receipt camera capture uses `TakePicture` with a private cache FileProvider URI, not the preview thumbnail contract. The receipt encoder reuses the existing decoder/scaler with its own 1600-pixel greyscale limits and bounded JPEG compression; profile/product photos retain their existing defaults. Successful encoding deletes app-owned camera captures; cancelled captures are deleted immediately, and abandoned cache captures expire after 24 hours when the camera is next opened. No OCR or real provider operation is involved.
+
+On resume, undated orders refresh payment immediately. Dated orders defer their full reload
+while a receipt picker or upload is outstanding.
+Otherwise returning from the camera can remove the registered launcher or invalidate its single-use
+token before the photo is saved (#684). Cancellation releases the deferred reload; a successful
+upload runs it after server confirmation. A failed upload retains its error feedback until retry
+or a later resume. This can leave dated payment details stale until the next refresh.
+The listener restarts on resume. Its initial unconfirmed event also occurs online, so during
+attachment the app requests server confirmation. A newer snapshot supersedes that read.
+Subsequent unconfirmed events and actual connectivity loss still invalidate the receipt.
+A negotiation refresh returning the same order and trip skips a redundant reload during capture.
+If a snapshot overlaps an order mutation or read,
+its reconciliation read keeps the receipt panel mounted only when both versions allow attachment.
+Session loss, offline state and denied access still clear private state immediately.

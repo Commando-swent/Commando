@@ -10,8 +10,9 @@ import androidx.lifecycle.viewModelScope
 import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.data.repository.orders.ReceiptRepository
-import com.commando.app.model.OrderStatus
+import com.commando.app.model.Order
 import com.commando.app.model.ProfilePhotoSource
+import com.commando.app.model.Trip
 import com.commando.app.ui.session.SessionGuard
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -71,6 +72,7 @@ class ReceiptViewModel(
   private val mutable = MutableStateFlow(ReceiptState())
   val state = mutable.asStateFlow()
   private var selectionToken: String? = null
+  private var pendingOrderRefresh: (() -> Unit)? = null
   private var job: Job? = null
   private var generation = 0
 
@@ -82,7 +84,7 @@ class ReceiptViewModel(
         if (!valid() || current == null) clear()
         else {
           val first = !state.value.visible
-          val writable = current.canAttachReceipt()
+          val writable = current.canAttachReceipt
           if (!writable) selectionToken = null
           mutable.value = state.value.copy(visible = true, canWrite = writable)
           if (first) refresh()
@@ -94,6 +96,7 @@ class ReceiptViewModel(
   private fun clear() {
     generation++
     selectionToken = null
+    pendingOrderRefresh = null
     job?.cancel()
     job = null
     mutable.value = ReceiptState()
@@ -115,10 +118,6 @@ class ReceiptViewModel(
             it.order.id == orderId
       }
 
-  private fun OrderDetailsUiState.Content.canAttachReceipt() =
-      viewerId == trip.ownerId &&
-          order.status in listOf(OrderStatus.ACCEPTED, OrderStatus.READY_FOR_HANDOFF)
-
   private fun activeContent(): OrderDetailsUiState.Content? {
     if (!valid()) return null
     return visibleContent(details.value).also { if (it == null) clear() }
@@ -126,7 +125,13 @@ class ReceiptViewModel(
 
   /** Reloads persisted evidence, including after an uncertain write, without repeating it. */
   fun refresh() {
-    if (activeContent() == null || !state.value.visible || job?.isActive == true) return
+    if (
+        activeContent() == null ||
+            !state.value.visible ||
+            job?.isActive == true ||
+            selectionToken != null
+    )
+        return
     mutable.value = state.value.copy(loading = true, failure = null)
     run {
       val result = repository.load(orderId)
@@ -142,11 +147,46 @@ class ReceiptViewModel(
     }
   }
 
+  private fun canStartPhoto(content: OrderDetailsUiState.Content) =
+      content.canAttachReceipt && !state.value.loading && !state.value.saving
+
   /** Single-use picker token; losing eligibility invalidates every outstanding selection. */
   fun beginPhotoSelection(): String? {
     val current = activeContent() ?: return null
-    if (!current.canAttachReceipt() || state.value.loading || state.value.saving) return null
+    if (!canStartPhoto(current)) return null
     return UUID.randomUUID().toString().also { selectionToken = it }
+  }
+
+  /** A resume reload must not remove the picker launcher or cancel its in-flight upload. */
+  internal fun refreshOrderWhenReceiptIdle(refreshOrder: () -> Unit) {
+    if (!valid()) return
+    // Undated orders refresh only payment and never replace the receipt panel with Loading.
+    if (!details.value.requiresOrderReload()) return refreshOrder()
+    pendingOrderRefresh = refreshOrder
+    finishOrderRefresh()
+  }
+
+  /** Cancelling an older picker cannot release a newer selection's resume guard. */
+  internal fun cancelPhotoSelection(selectedBy: String) {
+    if (selectedBy != selectionToken) return
+    selectionToken = null
+    finishOrderRefresh()
+  }
+
+  internal val photoInProgress: Boolean
+    get() = selectionToken != null || state.value.saving
+
+  /** A refresh with identical server data must not restart observation during capture. */
+  internal fun matchesPendingPhoto(order: Order, trip: Trip): Boolean {
+    val current = details.value as? OrderDetailsUiState.Content ?: return false
+    return photoInProgress && current.order == order && current.trip == trip
+  }
+
+  private fun finishOrderRefresh() {
+    if (photoInProgress) return
+    val refresh = pendingOrderRefresh ?: return
+    pendingOrderRefresh = null
+    if (valid()) refresh()
   }
 
   /** Consumes the picker token and rechecks current eligibility immediately before the write. */
@@ -154,14 +194,14 @@ class ReceiptViewModel(
     if (selectedBy != selectionToken) return
     selectionToken = null
     val current = activeContent() ?: return
-    if (!current.canAttachReceipt() || state.value.loading || state.value.saving) return
+    if (!canStartPhoto(current)) return
     val tripId = current.trip.id
     mutable.value = state.value.copy(saving = true, failure = null)
     run(writing = true) {
       val bytes = encode(source)
       currentCoroutineContext().ensureActive()
       val latest = activeContent() ?: return@run
-      if (!latest.canAttachReceipt() || latest.trip.id != tripId) return@run
+      if (!latest.canAttachReceipt || latest.trip.id != tripId) return@run
       val result = repository.save(tripId, listOf(orderId), bytes)
       currentCoroutineContext().ensureActive()
       if (result is RepositoryResult.Error) {
@@ -178,6 +218,7 @@ class ReceiptViewModel(
   /** Displays recoverable picker/camera failures with the same feedback as image failures. */
   fun photoFailure() {
     selectionToken = null
+    pendingOrderRefresh = null
     if (activeContent() != null && state.value.visible)
         mutable.value = state.value.copy(failure = ReceiptFailure.Save(OrderError.Unknown))
   }
@@ -203,9 +244,26 @@ class ReceiptViewModel(
                         else ReceiptFailure.Load(OrderError.Unknown)
                 )
       } finally {
-        if (started == generation && valid())
-            mutable.value = state.value.copy(loading = false, saving = false)
+        finishRequest(started, writing)
       }
     }
   }
+
+  private fun finishRequest(started: Int, writing: Boolean) {
+    if (started != generation || !valid()) return
+    mutable.value = state.value.copy(loading = false, saving = false)
+    if (!writing) return
+    // A reload would hide the save error. The next resume can refresh normally.
+    if (state.value.failure is ReceiptFailure.Save) pendingOrderRefresh = null
+    else finishOrderRefresh()
+  }
+}
+
+/** Without receipt support, negotiation confirmation always refreshes the order. */
+internal fun ReceiptViewModel?.refreshAfterNegotiation(
+    order: Order,
+    trip: Trip,
+    refresh: () -> Unit,
+) {
+  if (this?.matchesPendingPhoto(order, trip) != true) refresh()
 }

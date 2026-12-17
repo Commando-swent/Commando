@@ -1,6 +1,7 @@
 package com.commando.app.ui.navigation
 
-// AI assistance: OpenAI Codex; verified campus accounts (#529): Claude Code.
+// AI assistance: OpenAI Codex; verified campus accounts (#529) and the legacy checkout window
+// (#765): Claude Code.
 import androidx.test.platform.app.InstrumentationRegistry
 import com.commando.app.data.repository.catalogue.productSearchTerms
 import com.commando.app.model.Order
@@ -190,6 +191,7 @@ internal fun firestoreFields(values: Map<String, Any>): JSONObject =
 private fun field(value: Any): JSONObject =
     when (value) {
       is String -> stringField(value)
+      is Boolean -> JSONObject().put("booleanValue", value)
       is Int -> integerField(value.toLong())
       is Instant -> JSONObject().put("timestampValue", value.toString())
       is Map<*, *> ->
@@ -212,6 +214,18 @@ private fun field(value: Any): JSONObject =
               )
       else -> error("Unsupported fixture field")
     }
+
+/**
+ * Opens the administrator's legacy checkout window (`stripeRequired: false`) for journeys that
+ * accept orders through the SDK and pay with the simulation. Closing it deletes the config, which
+ * restores the production default where the rules require Stripe.
+ */
+internal fun setLegacyCheckoutWindow(host: String, open: Boolean) =
+    firestoreFixture(
+        host,
+        "paymentConfig/checkout",
+        if (open) firestoreFields(mapOf("stripeRequired" to false)) else null,
+    )
 
 /** Admin fixture writes are confined to the demo emulator. */
 internal fun firestoreFixture(host: String, document: String, fields: JSONObject?) {

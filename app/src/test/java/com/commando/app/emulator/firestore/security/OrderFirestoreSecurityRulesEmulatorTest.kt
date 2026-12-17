@@ -4,6 +4,7 @@ package com.commando.app.emulator.firestore.security
 // cancellation (#401), its race with handoff readiness and the open-order counter fixtures (#449):
 // Claude Code; order intent reuse (#620): Claude Code.
 // AI assistance: OpenAI Codex for payment deadline rules regressions (#603).
+// AI assistance: Claude Code for the default Stripe checkout requirement (#765).
 import com.commando.app.data.repository.*
 import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.common.field
@@ -243,10 +244,15 @@ class OrderFirestoreSecurityRulesEmulatorTest {
       assertEquals(PaymentStatus.CONFIRMED, (payment as RepositoryResult.Success).data.status)
       val pending = createOrder(requester, tripId)
 
-      createDocumentAsOwner("paymentConfig", "checkout", mapOf("stripeRequired" to true))
+      setLegacyCheckoutWindow(open = false)
       try {
-        assertPermissionDenied {
-          owner.firestore.collection("paymentConfig").document("checkout").delete().await()
+        for (client in listOf(owner, requester)) {
+          val config = client.firestore.document(CHECKOUT_CONFIG_PATH)
+          assertPermissionDenied("config read") { config.get().await() }
+          assertPermissionDenied("config write") {
+            config.set(mapOf("stripeRequired" to false)).await()
+          }
+          assertPermissionDenied("config delete") { config.delete().await() }
         }
         assertPermissionDenied { writeDecision(owner, pending.id, "ACCEPTED") }
         assertPermissionDenied {
@@ -254,8 +260,91 @@ class OrderFirestoreSecurityRulesEmulatorTest {
         }
         writeDecision(owner, pending.id, "REJECTED")
       } finally {
-        deleteDocumentAsOwner("paymentConfig/checkout")
+        setLegacyCheckoutWindow(open = true)
       }
+    }
+  }
+
+  /** Without an administrator's config, the rules require Stripe: nothing can be self-confirmed. */
+  @Test
+  fun missingCheckoutConfigDeniesSdkAcceptance() = runTest {
+    withClients("owner" to true, "requester" to true) { (owner, requester) ->
+      val pending = createOrder(requester, publish(owner))
+      deleteDocumentAsOwner(CHECKOUT_CONFIG_PATH)
+      try {
+        assertPermissionDenied { writeDecision(owner, pending.id, "ACCEPTED") }
+        writeDecision(owner, pending.id, "REJECTED")
+      } finally {
+        setLegacyCheckoutWindow(open = true)
+      }
+    }
+  }
+
+  /** A legacy order can be neither self-paid nor handed off once the config is removed. */
+  @Test
+  fun missingCheckoutConfigDeniesSimulatedPaymentAndHandoff() = runTest {
+    withClients("owner" to true, "requester" to true) { (owner, requester) ->
+      val accepted = createOrder(requester, publish(owner))
+      writeDecision(owner, accepted.id, "ACCEPTED")
+      val pay = suspend {
+        requester.firestore
+            .collection("payments")
+            .document(accepted.id)
+            .set(
+                mapOf(
+                    "orderId" to accepted.id,
+                    "requesterId" to accepted.requesterId,
+                    "amountCents" to accepted.totalCents.toLong(),
+                    "method" to "CARD",
+                    "status" to "CONFIRMED",
+                )
+            )
+            .await()
+      }
+      deleteDocumentAsOwner(CHECKOUT_CONFIG_PATH)
+      try {
+        assertPermissionDenied { pay() }
+      } finally {
+        setLegacyCheckoutWindow(open = true)
+      }
+      // Positive control: the same write is valid once the legacy window is explicitly open.
+      pay()
+      deleteDocumentAsOwner(CHECKOUT_CONFIG_PATH)
+      try {
+        assertPermissionDenied("simulated handoff") {
+          writeDecision(owner, accepted.id, "READY_FOR_HANDOFF")
+        }
+      } finally {
+        setLegacyCheckoutWindow(open = true)
+      }
+      // Positive control: the legacy-paid order can be handed off while the window is open.
+      writeDecision(owner, accepted.id, "READY_FOR_HANDOFF")
+    }
+  }
+
+  /** Only an explicit Boolean `false` opens the legacy window; any other value requires Stripe. */
+  @Test
+  fun malformedCheckoutConfigDeniesSdkAcceptance() = runTest {
+    withClients("owner" to true, "requester" to true) { (owner, requester) ->
+      val pending = createOrder(requester, publish(owner))
+      try {
+        for (config in
+            listOf(
+                emptyMap(),
+                mapOf("stripeRequired" to null),
+                mapOf("stripeRequired" to "false"),
+                mapOf("stripeRequired" to 0L),
+            )) {
+          setDocumentAsOwner(CHECKOUT_CONFIG_PATH, config)
+          assertPermissionDenied("acceptance with $config") {
+            writeDecision(owner, pending.id, "ACCEPTED")
+          }
+        }
+      } finally {
+        setLegacyCheckoutWindow(open = true)
+      }
+      // Positive control: the explicit `false` window admits the same acceptance.
+      writeDecision(owner, pending.id, "ACCEPTED")
     }
   }
 

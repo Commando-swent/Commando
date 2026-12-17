@@ -227,20 +227,21 @@ never returned as a cancellation refund.
 
 ### Sandbox checkout cutover
 
-1. Deploy the backend and its Firestore rules first. With
-   `paymentConfig/checkout.stripeRequired` unset, older builds may still use
-   SDK acceptance and simulated checkout for legacy orders. Negotiated Stripe
-   orders already reject simulated writes.
-2. Coordinate a checkout pause with sandbox testers before enabling the Android
-   checkout from #587. Finish or close outstanding accepted legacy orders with
-   the old build before switching off the legacy acceptance and payment paths. Completed simulated payments remain readable as historical
-   receipts. This rollout does not migrate legacy payments into Stripe.
-3. At the coordinated cutover, set `stripeRequired: true` on
-   `paymentConfig/checkout` using trusted administrator access. The rules then
-   deny SDK acceptance, simulated payment writes and simulated handoff, including
-   from older builds. Order rejection remains available. The updated Android
-   build uses the negotiation callable for acceptance and Stripe for checkout.
-   Do not enable #587 while the compatibility window is still open.
+Stripe checkout is required by default. The rules deny SDK acceptance, simulated
+payment writes and simulated handoff unless `paymentConfig/checkout.stripeRequired`
+is explicitly `false`. A missing, malformed or `true` config keeps Stripe required,
+so a project that never set the flag cannot let a requester self-confirm a payment.
+Order rejection remains available. The Android build uses the negotiation callable
+for acceptance and Stripe for checkout. Completed simulated payments remain readable
+as historical receipts; this rollout does not migrate legacy payments into Stripe.
+
+To finish an outstanding legacy order with an older build, an administrator may
+temporarily set `stripeRequired: false` with trusted access, then set it back to
+`true` or delete the document. Open it only while payment deadline enforcement
+is off: SDK acceptance would create undated orders (see `ORDERS_FIRESTORE.md`).
+The rules give clients no read or write access to `paymentConfig`. Emulator
+suites that exercise the legacy path open this window in their fixtures; the
+default is covered by production-rule tests.
 
 ## First authorized cancellation time (#488 / #646)
 

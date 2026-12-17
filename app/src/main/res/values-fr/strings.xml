@@ -721,6 +721,7 @@
     <string name="commando_trip_hint_on_the_way">Les demandeurs sont prévenus de votre arrivée</string>
     <plurals name="commando_trip_hint_handover">
         <item quantity="one">%1$d commande remise sur %2$d</item>
+        <item quantity="many">%1$d commandes remises sur %2$d</item>
         <item quantity="other">%1$d commandes remises sur %2$d</item>
     </plurals>
     <string name="commando_trip_hint_can_end">Toutes les commandes sont réglées</string>

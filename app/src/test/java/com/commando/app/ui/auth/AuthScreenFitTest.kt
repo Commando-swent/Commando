@@ -43,9 +43,10 @@ class AuthScreenFitTest {
 
   private fun assertSignUpFits() {
     lateinit var view: View
+    val viewModel = AuthViewModel(FakeAuthRepository())
     compose.setContent {
       view = LocalView.current
-      CommandoTheme { AuthRoute(AuthViewModel(FakeAuthRepository()), { null }, {}, {}, {}) }
+      CommandoTheme { AuthRoute(viewModel, { null }, {}, {}, {}) }
     }
     // A 48 dp status bar and a 24 dp navigation bar, as on a gesture-navigation phone.
     compose.runOnUiThread {

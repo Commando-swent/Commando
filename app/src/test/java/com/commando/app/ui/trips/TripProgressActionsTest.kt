@@ -48,14 +48,16 @@ class TripProgressActionsTest {
     assertEquals(2, advances)
     assertEquals(1, delays)
   }
+
   @Test
   fun detailsReportHandoverCountsAndGuardOfflineActions() {
-    val arriving = OwnerTripProgressState(
-        CommandoTripStep.ARRIVED,
-        orderCount = 3,
-        deliveredCount = 1,
-        online = true,
-    )
+    val arriving =
+        OwnerTripProgressState(
+            CommandoTripStep.ARRIVED,
+            orderCount = 3,
+            deliveredCount = 1,
+            online = true,
+        )
     val state = mutableStateOf(arriving)
     compose.setContent {
       CommandoTheme {
@@ -80,5 +82,4 @@ class TripProgressActionsTest {
     next.assertDoesNotExist()
     compose.onNodeWithTag(CommandoTripTestTags.STATUS_CHIP).assertIsDisplayed()
   }
-
 }

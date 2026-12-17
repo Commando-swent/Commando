@@ -9,7 +9,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -254,11 +253,15 @@ private fun TimeTile(
   }
 }
 
-/** Every meeting point as a chip, so the choice is visible without opening a menu. */
+/**
+ * Every meeting point as a chip in one row that scrolls sideways, like the day chips, so the whole
+ * form fits on one phone screen.
+ */
 @Composable
 internal fun HandoffChips(selected: Location?, enabled: Boolean, onSelect: (Location) -> Unit) {
-  FlowRow(
-      Modifier.testTag(CreateTripScreenTestTags.HANDOFF_LOCATION_FIELD),
+  Row(
+      Modifier.horizontalScroll(rememberScrollState())
+          .testTag(CreateTripScreenTestTags.HANDOFF_LOCATION_FIELD),
       horizontalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     TripLocations.handoffPoints.forEach { point ->

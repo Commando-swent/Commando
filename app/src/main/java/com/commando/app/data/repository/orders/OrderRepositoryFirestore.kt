@@ -109,20 +109,42 @@ internal constructor(
     val trip = source.getTrip(input.tripId) ?: return failure(OrderError.NotFound)
     if (!sameSession(uid)) return failure(OrderError.NotAuthenticated)
     if (trip["ownerId"] == uid) return failure(OrderError.OwnTrip)
-    val departure = trip["scheduledAt"] as? Timestamp
-    // Older trips need a server-side backfill. Never assume they have zero open orders.
-    if (
-        trip["status"] != "PUBLISHED" ||
-            departure == null ||
-            departure.toInstant() <= now() ||
-            FIELD_OPEN_ORDER_COUNT !in trip
-    ) {
-      return failure(OrderError.TripUnavailable)
-    }
-    return sameIntent(decode(source.create(id, input.firestoreFields(uid))), input, uid)
+    if (!acceptsOrders(trip)) return failure(OrderError.TripUnavailable)
+    val created =
+        try {
+          source.create(id, input.firestoreFields(uid))
+        } catch (error: FirebaseFirestoreException) {
+          if (error.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) throw error
+          if (!sameSession(uid)) return failure(OrderError.NotAuthenticated)
+          // The trip may have closed between validation and the transaction. Never replay the
+          // write.
+          return failure(deniedCreationError(input.tripId))
+        }
+    return sameIntent(decode(created), input, uid)
   }
 
-  /** An order already stored under the intent's ID is a success only if it resolves this intent. */
+  private fun acceptsOrders(trip: Map<String, Any?>): Boolean {
+    val departure = trip["scheduledAt"] as? Timestamp ?: return false
+    // Older trips need a server-side backfill. Never assume they have zero open orders.
+    return trip["status"] == TripStatus.PUBLISHED.name &&
+        departure.toInstant() > now() &&
+        FIELD_OPEN_ORDER_COUNT in trip
+  }
+
+  private suspend fun deniedCreationError(tripId: String): OrderError {
+    val latest =
+        try {
+          source.getTrip(tripId)
+        } catch (cancelled: CancellationException) {
+          throw cancelled
+        } catch (_: Exception) {
+          // A failed diagnostic read does not change the original, definitive refusal.
+          return OrderError.PermissionDenied
+        }
+    return if (latest == null || !acceptsOrders(latest)) OrderError.TripUnavailable
+    else OrderError.PermissionDenied
+  }
+
   private suspend fun sameIntent(stored: OrderResult<Order>, input: OrderDraft, uid: String) =
       when {
         stored !is RepositoryResult.Success -> stored

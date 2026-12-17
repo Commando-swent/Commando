@@ -319,7 +319,8 @@ class TripLifecycleFirestoreSecurityRulesEmulatorTest {
       val denied = RepositoryResult.Error(OrderError.PermissionDenied)
       assertEquals(denied, orders(requester).cancelOrder(order.id))
       val placed = orders(requester).createOrder(OrderDraft(empty, listOf(ITEM)))
-      assertTrue(placed !is RepositoryResult.Success)
+      assertEquals(RepositoryResult.Error(OrderError.TripUnavailable), placed)
+      assertTrue(ordersOf(owner, empty).isEmpty())
 
       updateDocumentAsOwner("trips/$trip", mapOf("openOrderCount" to 1L)) // tools/trip-counters
       assertTrue(orders(requester).cancelOrder(order.id) is RepositoryResult.Success)

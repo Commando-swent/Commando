@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -80,14 +81,19 @@ fun ReviewOrderRoute(
   ) {
     ReviewHeader(state, onBack)
     val scroll = rememberScrollState()
-    LaunchedEffect(state.error) { if (state.error != null && !state.uncertain) scroll.scrollTo(0) }
+    val errorMessage = visibleReviewError(state)
+    var lastError by rememberSaveable { mutableStateOf<Int?>(null) }
+    LaunchedEffect(errorMessage) {
+      if (errorMessage != null && errorMessage != lastError) scroll.scrollTo(0)
+      lastError = errorMessage
+    }
     Column(
         Modifier.weight(1f)
             .verticalScroll(scroll)
             .padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-      ReviewError(state)
+      if (errorMessage != null) ReviewError(errorMessage)
       if (trip.id == state.draft.tripId) ReviewTrip(trip, tripSubtitle)
       ReviewItems(
           state,
@@ -124,18 +130,21 @@ private fun ReviewHeader(state: ReviewOrderState, onBack: () -> Unit) {
 }
 
 /** Displays validation or repository feedback, preserving the product-limit message priority. */
+@StringRes
+private fun visibleReviewError(state: ReviewOrderState): Int? =
+    when {
+      state.order != null || state.uncertain -> null
+      !state.tripMatches -> R.string.order_invalid_error
+      state.hasTooManyProducts -> R.string.order_product_limit
+      state.error != null -> reviewErrorMessage(state)
+      else -> null
+    }
+
 @Composable
-private fun ReviewError(state: ReviewOrderState) {
-  if (
-      state.order != null ||
-          state.uncertain ||
-          (state.error == null && state.tripMatches && !state.hasTooManyProducts)
-  )
-      return
+private fun ReviewError(@StringRes message: Int) {
   Text(
-      if (state.tripMatches && state.hasTooManyProducts)
-          stringResource(R.string.order_product_limit, MAX_ORDER_PRODUCTS)
-      else stringResource(reviewErrorMessage(state)),
+      if (message == R.string.order_product_limit) stringResource(message, MAX_ORDER_PRODUCTS)
+      else stringResource(message),
       Modifier.testTag(ReviewOrderTags.ERROR).semantics { liveRegion = LiveRegionMode.Polite },
       color = MaterialTheme.colorScheme.error,
   )
@@ -145,7 +154,6 @@ private fun ReviewError(state: ReviewOrderState) {
 @StringRes
 private fun reviewErrorMessage(state: ReviewOrderState): Int {
   val failure = state.error
-  if (!state.tripMatches) return R.string.order_invalid_error
   return when (failure) {
     OrderError.OwnTrip -> R.string.order_own_trip_error
     OrderError.NotAuthenticated -> R.string.order_session_error

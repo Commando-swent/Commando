@@ -328,7 +328,7 @@
     <string name="order_offline_help">Vous êtes hors ligne. Votre panier est conservé ; envoyez-le une fois reconnecté.</string>
     <string name="order_uncertain_help">Nous n’avons pas pu confirmer votre commande. Elle est peut-être déjà envoyée : réessayez pour vérifier, elle ne sera pas envoyée deux fois.</string>
     <string name="order_trip_unavailable">Ce trajet ne peut pas recevoir de nouvelles commandes. Choisissez un autre trajet.</string>
-    <string name="order_access_denied">Le serveur a refusé la commande. Vérifiez que votre compte campus est validé. Vos articles sont conservés.</string>
+    <string name="order_access_denied">Nous n’avons pas pu passer cette commande. Le trajet a peut-être changé. Vos articles sont conservés.</string>
     <string name="order_failure_help">Vos articles sont conservés. Corrigez votre commande ou réessayez.</string>
     <string name="order_increase">Augmenter la quantité de %1$s</string>
     <string name="order_decrease">Diminuer la quantité de %1$s ; retirer à une unité</string>

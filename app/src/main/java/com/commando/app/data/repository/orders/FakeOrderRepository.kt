@@ -380,10 +380,16 @@ class FakeOrderRepository(
     return when (val result = lookupTrip(tripId, userId)) {
       null -> null
       is RepositoryResult.Error -> result.error
-      is RepositoryResult.Success ->
-          if (result.data.id == tripId && result.data.ownerId == userId) OrderError.OwnTrip
-          else if (result.data.id != tripId) OrderError.InvalidData
-          else if (result.data.status != TripStatus.PUBLISHED) OrderError.TripUnavailable else null
+      is RepositoryResult.Success -> {
+        val trip = result.data
+        when {
+          trip.id != tripId -> OrderError.InvalidData
+          trip.ownerId == userId -> OrderError.OwnTrip
+          trip.status != TripStatus.PUBLISHED || trip.scheduledAt <= now() ->
+              OrderError.TripUnavailable
+          else -> null
+        }
+      }
     }
   }
 

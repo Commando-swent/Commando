@@ -23,7 +23,7 @@
     <string name="order_uncertain_help">We could not confirm your order. It may already be sent: retry to check, it will not be sent twice.</string>
     <string name="order_submit_help">Demo only · orders stay in memory</string>
     <string name="order_trip_unavailable">This trip cannot accept new orders. Choose another trip.</string>
-    <string name="order_access_denied">The server denied this order. Check that your campus account is verified. Your items are kept.</string>
+    <string name="order_access_denied">We couldn’t place this order. The trip may have changed. Your items are kept.</string>
     <string name="order_failure_help">Your items are kept. Correct your order or retry.</string>
     <string name="order_increase">Increase %1$s quantity</string>
     <string name="order_decrease">Decrease %1$s quantity; remove at one</string>

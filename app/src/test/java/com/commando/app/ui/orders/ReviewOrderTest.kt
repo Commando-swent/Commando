@@ -2,6 +2,7 @@ package com.commando.app.ui.orders
 
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.lifecycle.SavedStateHandle
 import com.commando.app.data.repository.*
@@ -244,6 +245,22 @@ class ReviewOrderTest {
       )
 
   @Test
+  fun productLimitScrollsOnceAndRestoringTheScreenKeepsTheNewScrollPosition() {
+    repeat(MAX_ORDER_PRODUCTS) { shared.addItem(OrderItem("p$it", "Product $it", 100, 1)) }
+    vm = ReviewOrderViewModel(fake, shared, intents = OrderIntents(SavedStateHandle(), null))
+    val restoration = StateRestorationTester(compose)
+    restoration.setContent { CommandoTheme { ReviewOrderRoute(vm, trip, {}, {}, {}) } }
+    val commission = compose.onNodeWithTag(ReviewOrderTags.COMMISSION)
+    commission.performScrollTo()
+    compose.runOnIdle { shared.addItem(OrderItem("extra", "Extra", 100, 1)) }
+    compose.onNodeWithTag(ReviewOrderTags.ERROR).assertIsDisplayed()
+    commission.performScrollTo().assertIsDisplayed()
+    restoration.emulateSavedInstanceStateRestore()
+    commission.assertIsDisplayed()
+    compose.onNodeWithTag(ReviewOrderTags.ERROR).assertIsNotDisplayed()
+  }
+
+  @Test
   fun unavailableTripOffersAnotherTripWithoutResubmitting() {
     fake.forcedError = OrderError.TripUnavailable
     show()
@@ -257,6 +274,7 @@ class ReviewOrderTest {
     compose.runOnIdle {
       assertEquals(listOf("browse"), events)
       assertEquals(2, shared.draft.value.items.single().quantity)
+      assertEquals(150, shared.draft.value.commissionCents)
     }
   }
 

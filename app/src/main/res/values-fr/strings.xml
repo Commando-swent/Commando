@@ -696,4 +696,5 @@
     <string name="earnings_sandbox_title">Mode test Stripe</string>
     <string name="earnings_sandbox_body">Les transferts utilisent des fonds de test. Aucun argent n’est envoyé sur un compte bancaire.</string>
     <string name="earnings_total_label">Total des commandes réglées · fonds de test</string>
+    <string name="trip_details_title">Détails du trajet</string>
 </resources>

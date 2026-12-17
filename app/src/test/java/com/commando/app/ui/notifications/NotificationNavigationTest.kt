@@ -242,7 +242,7 @@ class NotificationNavigationTest {
     openInbox()
     node(NotificationTestTags.LIST).assertIsDisplayed()
     node(NotificationTestTags.READ + notice.event.id).performScrollTo().performClick()
-    node(NotificationTestTags.SETTINGS).performScrollTo().performClick()
+    node(NotificationTestTags.SETTINGS).performClick()
     node(NotificationTestTags.NEW_ORDERS).performScrollTo().assertIsDisplayed()
     compose.runOnIdle {
       assertFalse(saved.isCompleted)

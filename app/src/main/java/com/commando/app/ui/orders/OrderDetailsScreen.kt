@@ -8,6 +8,7 @@ package com.commando.app.ui.orders
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -23,6 +24,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
@@ -146,11 +148,13 @@ fun OrderDetailsScreen(
     onExpire: () -> Unit = {},
     replacements: (@Composable () -> Unit)? = null,
 ) {
+  val compact = state is OrderDetailsUiState.Content && state.showsLiveOffer(negotiation != null)
   val colors = MaterialTheme.colorScheme
   Column(modifier.fillMaxSize().background(colors.background).safeDrawingPadding()) {
     // Back stays outside the viewport, including while loading or displaying an error.
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+        Modifier.fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = if (compact) 4.dp else 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Row(
@@ -169,16 +173,24 @@ fun OrderDetailsScreen(
           )
         }
         Text(
-            stringResource(R.string.order_details_title),
-            Modifier.weight(1f).semantics { heading() },
+            stringResource(
+                if (compact) R.string.negotiation_order else R.string.order_details_title
+            ),
+            Modifier.weight(1f)
+                .then(if (compact) Modifier.testTag(OrderStageTestTags.TITLE) else Modifier)
+                .semantics { heading() },
             color = colors.onSurface,
-            style = MaterialTheme.typography.titleMedium.copy(fontSize = 26.sp, lineHeight = 35.sp),
+            style =
+                if (compact) MaterialTheme.typography.titleMedium
+                else
+                    MaterialTheme.typography.titleMedium.copy(fontSize = 26.sp, lineHeight = 35.sp),
         )
+        if (compact) OrderStatusBadge(OrderStatus.PENDING, false)
       }
-      // The persisted status stays pinned above the scrolling stage content.
+      // The compact offer header keeps the pending status alongside the title.
       when (state) {
         is OrderDetailsUiState.Content ->
-            OrderStatusBadge(state.order.status, state.order.expiredUnpaid)
+            if (!compact) OrderStatusBadge(state.order.status, state.order.expiredUnpaid)
         OrderDetailsUiState.Loading -> OrderDetailsPlaceholder(Modifier.width(92.dp).height(30.dp))
         else -> Unit
       }
@@ -283,16 +295,19 @@ private fun OrderDetailsContent(
         style = MaterialTheme.typography.bodyMedium,
     )
   }
-  OrderStageHero(state, stage)
   val termsInNegotiation = negotiation != null
+  val compact = state.showsLiveOffer(termsInNegotiation)
+  if (!compact) OrderStageHero(state, stage)
   // Keys keep drafts, dialogs and camera results when a stage change reorders sections.
   orderSections(stage).forEach { section ->
     key(section) {
       when (section) {
-        OrderSection.TRACK -> if (state.canTrack) OrderTrackButton(onTrack)
+        OrderSection.TRACK -> if (!compact && state.canTrack) OrderTrackButton(onTrack)
         // Payment information precedes the negotiation entry whenever a deadline exists.
         OrderSection.TERMS -> {
-          if (state.order.paymentDueAt == null) negotiation?.invoke()
+          if (compact) {
+            Column(Modifier.testTag(OrderStageTestTags.stage(stage.name))) { negotiation?.invoke() }
+          } else if (state.order.paymentDueAt == null) negotiation?.invoke()
           OrderPaymentSection(
               state,
               onPay.takeIf { negotiation == null },
@@ -303,7 +318,8 @@ private fun OrderDetailsContent(
           if (state.order.paymentDueAt != null) negotiation?.invoke()
         }
         OrderSection.ITEMS -> OrderItemsCard(state.order, termsInNegotiation)
-        OrderSection.TRIP -> OrderTripSummary(state.trip)
+        OrderSection.TRIP ->
+            OrderTripSummary(state.trip, onTrack.takeIf { compact && state.canTrack })
         OrderSection.HANDOFF -> handoff?.invoke()
         OrderSection.MAP -> if (!termsInNegotiation) OrderHandoffMap(state)
         OrderSection.DELIVERY -> delivery?.invoke()
@@ -522,14 +538,63 @@ private fun OrderStatusActions(
   }
 }
 
+private fun OrderDetailsUiState.Content.showsLiveOffer(enabled: Boolean) =
+    enabled && live && order.status == OrderStatus.PENDING && order.paymentDueAt == null
+
+@Composable
+private fun TripTrackingHeader(onTrackTrip: () -> Unit) {
+  Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    OrderDetailsSection(stringResource(R.string.order_details_trip))
+
+    Spacer(Modifier.weight(1f))
+    val trackingLabel = stringResource(R.string.order_tracking_title)
+    Row(
+        Modifier.testTag(OrderDetailsTestTags.TRACK)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .clickable(role = Role.Button, onClick = onTrackTrip)
+            .semantics { contentDescription = trackingLabel }
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+      Icon(
+          painterResource(R.drawable.ic_campus_map),
+          null,
+          Modifier.size(17.dp),
+          tint = MaterialTheme.colorScheme.primary,
+      )
+      Text(
+          stringResource(R.string.negotiation_track),
+          color = MaterialTheme.colorScheme.primary,
+          style = MaterialTheme.typography.labelLarge,
+      )
+    }
+  }
+}
+
 /** Store and shopping time; the large clock repeats the accessible full timestamp. */
 @Composable
-private fun OrderTripSummary(trip: Trip) {
+private fun OrderTripSummary(trip: Trip, onTrackTrip: (() -> Unit)?) {
   val locale = LocalConfiguration.current.locales[0]
   val colors = MaterialTheme.colorScheme
-  Surface(shape = RoundedCornerShape(24.dp), color = colors.surfaceContainer) {
+  Card(
+      shape = RoundedCornerShape(24.dp),
+      colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
+  ) {
+    if (onTrackTrip != null) {
+      Box(Modifier.padding(start = 18.dp, end = 18.dp, top = 12.dp)) {
+        TripTrackingHeader(onTrackTrip)
+      }
+    }
     Row(
-        Modifier.fillMaxWidth().padding(18.dp),
+        Modifier.fillMaxWidth()
+            .padding(
+                start = 18.dp,
+                end = 18.dp,
+                top = if (onTrackTrip == null) 18.dp else 10.dp,
+                bottom = 18.dp,
+            ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {

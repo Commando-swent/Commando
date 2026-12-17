@@ -116,29 +116,32 @@ internal class HomeDashboardViewModel(
           if (!connected || rows.isEmpty()) flowOf(requesterState(state, rows, emptyMap()))
           else
               channelFlow {
-                rows.forEach { row ->
-                  launch {
-                    orders.observeOrder(row.order.id).collect { result ->
-                      val confirmed = (result as? RepositoryResult.Success)?.data
-                      if (
-                          confirmed != null &&
-                              session.orders.currentUserId() == userId &&
-                              shouldRefreshHomeOrder(userId, row.order, confirmed)
-                      ) {
-                        val version = confirmed.revision to confirmed.status
-                        if (requested[confirmed.id] != version) {
-                          requested[confirmed.id] = version
-                          myOrders.retry()
-                        }
-                      }
-                    }
-                  }
-                }
+                rows.forEach { row -> launch { observeRequesterOrder(row.order, requested) } }
                 orderUpdates(rows.map(MyOrderRow::order), requester = true).collect { labels ->
                   send(requesterState(state, rows, labels))
                 }
               }
         }
+  }
+
+  private suspend fun observeRequesterOrder(
+      current: Order,
+      requested: MutableMap<String, Pair<Int, OrderStatus>>,
+  ) {
+    orders.observeOrder(current.id).collect { result ->
+      val confirmed = (result as? RepositoryResult.Success)?.data
+      if (
+          confirmed != null &&
+              session.orders.currentUserId() == userId &&
+              shouldRefreshHomeOrder(userId, current, confirmed)
+      ) {
+        val version = confirmed.revision to confirmed.status
+        if (requested[confirmed.id] != version) {
+          requested[confirmed.id] = version
+          myOrders.retry()
+        }
+      }
+    }
   }
 
   private fun requesterState(

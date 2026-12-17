@@ -10,12 +10,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.commando.app.model.*
 import com.commando.app.ui.theme.CommandoTheme
@@ -148,10 +151,42 @@ class OrderNegotiationPanelTest {
     show()
     tag(NegotiationTestTags.SUGGEST).performScrollTo().performClick()
     tag(NegotiationTestTags.FEE).performTextReplacement("4,50")
+    tag(NegotiationTestTags.EDIT_HANDOFF).performScrollTo().performClick()
     tag(NegotiationTestTags.LOCATION).performTextReplacement("Esplanade")
-    tag(NegotiationTestTags.SEND).performScrollTo().performClick()
+    tag(NegotiationTestTags.SEND).performClick()
     val expected = original.offer.terms.copy(feeCents = 450, location = "Esplanade")
     assertEquals(listOf(expected), proposals)
+  }
+
+  @Test
+  fun feeStepperChangesOnlyTheDraftUntilTheCounterofferIsSent() {
+    show()
+    tag(NegotiationTestTags.SUGGEST).performScrollTo().performClick()
+    tag(NegotiationTestTags.FEE_UP).performClick()
+    tag(NegotiationTestTags.FEE_UP).performClick()
+    tag(NegotiationTestTags.FEE_DOWN).performClick()
+    tag(NegotiationTestTags.FEE).assertTextContains("3.50")
+    assertTrue(proposals.isEmpty())
+    capture("counteroffer-editor-en")
+    tag(NegotiationTestTags.SEND).performClick()
+    assertEquals(listOf(original.offer.terms.copy(feeCents = 350)), proposals)
+  }
+
+  @Test
+  fun feeStepperStopsAtTheRepresentableAmountBounds() {
+    show()
+    tag(NegotiationTestTags.SUGGEST).performScrollTo().performClick()
+    tag(NegotiationTestTags.FEE_DOWN).assertIsNotEnabled()
+    tag(NegotiationTestTags.FEE).performTextReplacement("2.99")
+    tag(NegotiationTestTags.SEND).assertIsNotEnabled()
+    tag(NegotiationTestTags.FEE_DOWN).assertIsNotEnabled()
+    tag(NegotiationTestTags.FEE).performTextReplacement("3.20")
+    tag(NegotiationTestTags.FEE_DOWN).performClick()
+    tag(NegotiationTestTags.FEE).assertTextContains("3.00")
+    tag(NegotiationTestTags.FEE_DOWN).assertIsNotEnabled()
+    tag(NegotiationTestTags.FEE).performTextReplacement("21474836.47")
+    tag(NegotiationTestTags.FEE_UP).assertIsNotEnabled()
+    assertTrue(proposals.isEmpty())
   }
 
   @Test
@@ -160,6 +195,7 @@ class OrderNegotiationPanelTest {
     tag(NegotiationTestTags.SUGGEST).performScrollTo().performClick()
     tag(NegotiationTestTags.FEE).performTextReplacement("1.005")
     tag(NegotiationTestTags.SEND).assertIsNotEnabled()
+    compose.onNodeWithText("Enter a valid CHF amount with up to two decimal places.").assertExists()
     assertTrue(proposals.isEmpty())
   }
 
@@ -170,6 +206,31 @@ class OrderNegotiationPanelTest {
     compose.onNodeWithText("Frais de livraison").assertExists()
     tag(NegotiationTestTags.SUGGEST).performScrollTo().assertIsDisplayed()
     capture("panel-owner-fr")
+    tag(NegotiationTestTags.SUGGEST).performClick()
+    tag(NegotiationTestTags.SEND).assertIsDisplayed()
+    capture("counteroffer-editor-fr")
+  }
+
+  @Test
+  @Config(qualifiers = "fr-rFR-w320dp-h640dp-mdpi")
+  fun largeTextKeepsCurrencyAndSendReachable() {
+    compose.setContent {
+      CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+        CommandoTheme {
+          OrderOfferSheet(
+              original,
+              original.trip.ownerId,
+              {},
+              {},
+              Clock.fixed(NegotiationFixture.now, ZoneOffset.UTC),
+          )
+        }
+      }
+    }
+    compose.onNodeWithText("CHF").performScrollTo().assertIsDisplayed()
+    tag(NegotiationTestTags.FEE_UP).performScrollTo().performClick()
+    tag(NegotiationTestTags.SEND).assertIsDisplayed()
+    tag(NegotiationTestTags.FEE).assertTextContains("3,50")
   }
 
   @Test
@@ -248,9 +309,10 @@ class OrderNegotiationPanelTest {
   fun unchangedDateSelectionPreservesTheHandoffInstant() {
     show()
     tag(NegotiationTestTags.SUGGEST).performScrollTo().performClick()
+    tag(NegotiationTestTags.EDIT_HANDOFF).performScrollTo().performClick()
     tag(NegotiationTestTags.DATE).performClick()
     compose.onNodeWithText("OK").performClick()
-    tag(NegotiationTestTags.SEND).performScrollTo().performClick()
+    tag(NegotiationTestTags.SEND).performClick()
     assertEquals(listOf(original.offer.terms), proposals)
   }
 
@@ -258,9 +320,10 @@ class OrderNegotiationPanelTest {
   fun unchangedTimeSelectionPreservesTheHandoffInstant() {
     show()
     tag(NegotiationTestTags.SUGGEST).performScrollTo().performClick()
+    tag(NegotiationTestTags.EDIT_HANDOFF).performScrollTo().performClick()
     tag(NegotiationTestTags.TIME).performClick()
     compose.onNodeWithText("OK").performClick()
-    tag(NegotiationTestTags.SEND).performScrollTo().performClick()
+    tag(NegotiationTestTags.SEND).performClick()
     assertEquals(listOf(original.offer.terms), proposals)
   }
 
@@ -428,6 +491,7 @@ class OrderNegotiationPanelTest {
       }
     }
     tag(NegotiationTestTags.FEE).performTextReplacement("4.50")
+    tag(NegotiationTestTags.EDIT_HANDOFF).performScrollTo().performClick()
     tag(NegotiationTestTags.LOCATION).performTextReplacement("Draft location")
     content = change(content)
     restoration.emulateSavedInstanceStateRestore()
@@ -468,7 +532,6 @@ class OrderNegotiationPanelTest {
     val clock = MutableClock()
     show(clock = clock)
     tag(NegotiationTestTags.SUGGEST).performScrollTo().performClick()
-    tag(NegotiationTestTags.SEND).performScrollTo()
     compose.runOnIdle { clock.time = original.offer.terms.at }
     tag(NegotiationTestTags.SEND).performClick()
     assertTrue(proposals.isEmpty())
@@ -544,6 +607,7 @@ class OrderNegotiationPanelTest {
   fun blankMeetingLocationCannotBeSubmitted() {
     show()
     tag(NegotiationTestTags.SUGGEST).performScrollTo().performClick()
+    tag(NegotiationTestTags.EDIT_HANDOFF).performScrollTo().performClick()
     tag(NegotiationTestTags.LOCATION).performTextReplacement(" ")
     tag(NegotiationTestTags.SEND).assertIsNotEnabled()
   }

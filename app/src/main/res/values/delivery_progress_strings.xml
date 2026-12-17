@@ -1,0 +1,9 @@
+<resources>
+    <string name="delivery_not_started">Not started</string>
+    <string name="delivery_action_start">Start shopping</string>
+    <string name="delivery_action_leave">I’m on my way</string>
+    <string name="delivery_action_arrived">I’ve arrived</string>
+    <string name="delivery_action_delay">Report delay</string>
+    <string name="delivery_action_resume">Resume delivery</string>
+    <string name="delivery_change_stage">Change stage</string>
+</resources>

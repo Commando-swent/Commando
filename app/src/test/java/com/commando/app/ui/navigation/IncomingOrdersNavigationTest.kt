@@ -314,6 +314,13 @@ class IncomingOrdersNavigationTest {
     card().performClick()
     compose
         .onNodeWithTag(
+            com.commando.app.ui.orders.DeliveryProgressTestTags.stage(DeliveryStage.ON_THE_WAY)
+        )
+        .performScrollTo()
+        .performClick()
+    compose.runOnIdle { assertEquals(DeliveryStage.ON_THE_WAY, selected) }
+    compose
+        .onNodeWithTag(
             com.commando.app.ui.orders.DeliveryProgressTestTags.stage(DeliveryStage.ARRIVED)
         )
         .performScrollTo()

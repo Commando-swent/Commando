@@ -30,8 +30,7 @@ class EmailVerificationSecurityRulesEmulatorTest {
   fun anyVerifiedAccountWritesWhileUnverifiedOnesOnlyReadAndDelete() = runTest {
     withClients("campus" to false, "unverified" to false, "outsider" to false, "other" to true) {
         (campus, unverified, outsider, requester) ->
-      // The rule ignores case, whatever the provider stores in the token.
-      campus.auth.signInNewUser("Upper-${UUID.randomUUID()}@EPFL.CH")
+      campus.auth.signInNewUser("campus-${UUID.randomUUID()}@epfl.ch")
       unverified.auth.signInNewUser(verified = false)
       outsider.auth.signInNewUser("outsider-${UUID.randomUUID()}@gmail.com")
       val trip = (trips(campus).publishTrip(newTrip) as RepositoryResult.Success).data
@@ -71,17 +70,9 @@ class EmailVerificationSecurityRulesEmulatorTest {
   /** Covers trips, orders, chat, payments, positions and profile/preferences writes. */
   @Test
   fun coreWritesNeedAVerifiedEmailOfAnyDomain() = runTest {
-    val clients = listOf("campus", "unverified", "gmail", "sub", "suffix", "prefix")
+    val clients = listOf("campus", "unverified", "gmail")
     withClients(*clients.map { it to false }.toTypedArray()) { all ->
-      val emails =
-          listOf(
-              "@epfl.ch",
-              "@epfl.ch",
-              "@gmail.com",
-              "@sub.epfl.ch",
-              "@epfl.ch.evil.com",
-              "@notepfl.ch",
-          )
+      val emails = listOf("@epfl.ch", "@epfl.ch", "@gmail.com")
       all.zip(emails).forEachIndexed { index, (client, domain) ->
         client.auth.signInNewUser("x-${UUID.randomUUID()}$domain", verified = index != 1)
       }

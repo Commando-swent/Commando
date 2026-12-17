@@ -338,7 +338,7 @@ class SubstitutionSecurityRulesEmulatorTest {
   }
 
   @Test
-  fun preferenceWriteNeedsAVerifiedCampusAccount() = runTest {
+  fun preferenceWriteNeedsAVerifiedEmail() = runTest {
     withOrder(OrderStatus.PENDING) { s ->
       assertWriteRequiresVerifiedEmail(s.requester) { actor ->
         s.ref(actor, "substitutionPreferences", documentKey(milk)).set(preferenceFields()).await()
@@ -684,7 +684,7 @@ class SubstitutionSecurityRulesEmulatorTest {
   }
 
   @Test
-  fun skipNeedsAVerifiedCampusAccount() = runTest {
+  fun skipNeedsAVerifiedEmail() = runTest {
     withOrder(OrderStatus.ACCEPTED) { s ->
       s.seedSkipPreference(milk)
       assertWriteRequiresVerifiedEmail(s.owner) { actor ->
@@ -836,7 +836,7 @@ class SubstitutionSecurityRulesEmulatorTest {
   }
 
   @Test
-  fun proposalNeedsAVerifiedCampusAccount() = runTest {
+  fun proposalNeedsAVerifiedEmail() = runTest {
     withOrder(OrderStatus.ACCEPTED) { s ->
       assertWriteRequiresVerifiedEmail(s.owner) { actor -> s.proposalBatch(actor).commit().await() }
     }
@@ -1186,7 +1186,7 @@ class SubstitutionSecurityRulesEmulatorTest {
   }
 
   @Test
-  fun answerNeedsAVerifiedCampusAccount() = runTest {
+  fun answerNeedsAVerifiedEmail() = runTest {
     withOrder(OrderStatus.ACCEPTED) { s ->
       s.seedProposal()
       assertWriteRequiresVerifiedEmail(s.requester) { actor ->

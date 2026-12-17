@@ -127,7 +127,7 @@ class FakeAuthRepository(initialUser: AuthUser? = null) : AuthRepository {
   }
 
   companion object {
-    /** A user allowed into the app: a verified `uid@epfl.ch` address (#529). */
+    /** A user allowed into the app: a verified address, here `uid@epfl.ch` (any domain works). */
     fun campusUser(uid: String, displayName: String? = null) =
         AuthUser(uid, displayName, "$uid@epfl.ch", isEmailVerified = true)
   }

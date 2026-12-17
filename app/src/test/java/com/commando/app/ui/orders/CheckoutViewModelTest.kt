@@ -17,7 +17,9 @@ import com.commando.app.data.repository.payments.ProviderCheckout
 import com.commando.app.data.repository.payments.StripeCheckoutAttempt
 import com.commando.app.data.repository.payments.StripeCheckoutOptions
 import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.data.repository.trips.TripError
 import com.commando.app.data.repository.trips.TripRepository
+import com.commando.app.data.repository.trips.TripResult
 import com.commando.app.model.*
 import com.commando.app.ui.orders.OrderPaymentFixture.order
 import com.commando.app.ui.orders.OrderPaymentFixture.payment
@@ -455,6 +457,69 @@ class CheckoutViewModelTest {
     gate.complete(Unit)
     runCurrent()
     return vm to provider
+  }
+
+  /** Order and trip reads succeed until a test swaps in a failure for later refreshes. */
+  private class SwitchableReads {
+    var orderRead: () -> OrderResult<Order> = { RepositoryResult.Success(order) }
+    var tripRead: () -> TripResult<Trip> = { RepositoryResult.Success(trip) }
+  }
+
+  /** Loads a stored CONFIRMED receipt, then makes the next order or trip read fail. */
+  private fun kotlinx.coroutines.test.TestScope.confirmedReceiptThenFailingRead(
+      fail: SwitchableReads.() -> Unit
+  ): CheckoutViewModel {
+    val reads = SwitchableReads()
+    val provider = payments(payment(PaymentStatus.CONFIRMED, PaymentMethod.CARD))
+    val vm =
+        CheckoutViewModel(
+            order.id,
+            object : OrderRepository by FakeOrderRepository({ user }, listOf(order)) {
+              override suspend fun getOrderById(orderId: String) = reads.orderRead()
+            },
+            object :
+                TripRepository by FakeTripRepository(trip.ownerId, initialTrips = listOf(trip)) {
+              override suspend fun getTripById(tripId: String) = reads.tripRead()
+            },
+            { provider },
+            { user },
+        )
+    advanceUntilIdle()
+    assertEquals(PaymentStatus.CONFIRMED, vm.content().payment?.status)
+    reads.fail()
+    vm.refresh()
+    advanceUntilIdle()
+    return vm
+  }
+
+  @Test
+  fun orderAccessDenialHidesTheConfirmedReceipt() = runTest {
+    val vm = confirmedReceiptThenFailingRead {
+      orderRead = { RepositoryResult.Error(OrderError.PermissionDenied) }
+    }
+    assertEquals(CheckoutUiState.LoadFailed, vm.uiState.value)
+  }
+
+  @Test
+  fun tripAccessDenialHidesTheConfirmedReceipt() = runTest {
+    val vm = confirmedReceiptThenFailingRead {
+      tripRead = { RepositoryResult.Error(TripError.PermissionDenied) }
+    }
+    assertEquals(CheckoutUiState.LoadFailed, vm.uiState.value)
+  }
+
+  @Test
+  fun transientTripErrorKeepsTheConfirmedReceipt() = runTest {
+    val vm = confirmedReceiptThenFailingRead {
+      tripRead = { RepositoryResult.Error(TripError.NetworkError) }
+    }
+    assertEquals(PaymentStatus.CONFIRMED, vm.content().payment?.status)
+  }
+
+  @Test
+  fun crashedTripReadKeepsTheConfirmedReceipt() = runTest {
+    val vm = confirmedReceiptThenFailingRead { tripRead = { error("connection reset") } }
+    assertEquals(PaymentStatus.CONFIRMED, vm.content().payment?.status)
   }
 
   @Test

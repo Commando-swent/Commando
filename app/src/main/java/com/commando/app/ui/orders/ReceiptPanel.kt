@@ -11,11 +11,20 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.TakePicture
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -24,9 +33,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -139,12 +150,34 @@ fun ReceiptPanel(
     modifier: Modifier = Modifier,
 ) {
   if (!state.visible) return
-  OrderDetailsCard(modifier) {
-    OrderDetailsSection(stringResource(R.string.receipt_title))
+  OrderDetailsCard(modifier, contentPadding = 12.dp, spacing = 4.dp) {
+    val idle = !state.loading && !state.saving
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+      Text(
+          stringResource(R.string.receipt_title),
+          Modifier.weight(1f),
+          style = MaterialTheme.typography.titleSmall,
+      )
+      IconButton(onRefresh, enabled = idle) {
+        Icon(
+            painterResource(R.drawable.ic_map_refresh),
+            stringResource(R.string.receipt_refresh),
+            Modifier.size(20.dp),
+        )
+      }
+    }
     if (state.loading || state.saving) {
-      CircularProgressIndicator()
-      Text(stringResource(if (state.saving) R.string.receipt_saving else R.string.receipt_loading))
-    } else if (state.image == null && !state.failed) Text(stringResource(R.string.receipt_absent))
+      Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+        Text(
+            stringResource(if (state.saving) R.string.receipt_saving else R.string.receipt_loading)
+        )
+      }
+    } else if (state.image == null && !state.failed && !state.canWrite)
+        Text(stringResource(R.string.receipt_absent), style = MaterialTheme.typography.bodySmall)
     state.image?.let {
       Image(
           it,
@@ -162,14 +195,37 @@ fun ReceiptPanel(
             Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             color = MaterialTheme.colorScheme.error,
         )
-    val idle = !state.loading && !state.saving
-    TextButton(onRefresh, enabled = idle) { Text(stringResource(R.string.receipt_refresh)) }
     if (state.canWrite) {
-      OutlinedButton(onCamera, enabled = idle) {
-        Text(stringResource(R.string.profile_photo_camera))
-      }
-      OutlinedButton(onGallery, enabled = idle) {
-        Text(stringResource(R.string.profile_photo_gallery))
+      val actionPadding = PaddingValues(horizontal = 12.dp)
+      FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilledTonalButton(
+            onCamera,
+            enabled = idle,
+            contentPadding = actionPadding,
+        ) {
+          Icon(
+              painterResource(R.drawable.profile_camera),
+              null,
+              Modifier.size(16.dp),
+          )
+          Spacer(Modifier.width(6.dp))
+          Text(
+              stringResource(R.string.profile_photo_camera),
+              style = MaterialTheme.typography.labelMedium,
+          )
+        }
+        TextButton(onGallery, enabled = idle, contentPadding = actionPadding) {
+          Icon(
+              painterResource(R.drawable.profile_gallery),
+              null,
+              Modifier.size(16.dp),
+          )
+          Spacer(Modifier.width(6.dp))
+          Text(
+              stringResource(R.string.profile_photo_gallery),
+              style = MaterialTheme.typography.labelMedium,
+          )
+        }
       }
     }
   }

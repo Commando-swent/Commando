@@ -35,6 +35,7 @@ import com.commando.app.ui.orders.HandoffDetailsTestTags
 import com.commando.app.ui.orders.IncomingOrdersTestTags
 import com.commando.app.ui.orders.ShoppingChecklistTestTags
 import com.commando.app.ui.theme.CommandoTheme
+import com.commando.app.ui.trips.CommandoTripTestTags
 import com.commando.app.ui.trips.MyTripsTestTags
 import java.time.Instant
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -307,11 +308,39 @@ class IncomingOrdersNavigationTest {
   }
 
   @Test
+  fun ownerMapOpensTripDetailsBeforeChangingProgress() {
+    deliveryEnabled = true
+    status = OrderStatus.ACCEPTED
+    show()
+    click(AppTestTags.COMMANDO_MODE)
+    click(AppTestTags.MAP_BUTTON)
+    val tags = CommandoTripTestTags
+    compose.onNodeWithTag(tags.MAP_PILL).assertIsDisplayed()
+    compose.onNodeWithText("Route preview").assertDoesNotExist()
+    compose.onNodeWithText(trip.store.name).assertIsDisplayed()
+    compose.onNodeWithTag(tags.NEXT_ACTION).assertDoesNotExist()
+    compose.onNodeWithTag(tags.REPORT_DELAY).assertDoesNotExist()
+    compose.onNodeWithText("Manage my trip").performClick()
+    compose.onNodeWithText("Close to new orders").performScrollTo().performClick()
+    compose.onNodeWithText("Close this trip?").assertExists()
+    click(com.commando.app.ui.trips.TripOwnerTestTags.CONFIRM)
+    compose.onNodeWithTag(tags.NEXT_ACTION).performScrollTo().performClick()
+    compose.runOnIdle { assertEquals(DeliveryStage.ON_THE_WAY, selected) }
+  }
+
+  @Test
   fun acceptedOrderOwnerUpdatesConfirmedDeliveryProgress() {
     deliveryEnabled = true
     status = OrderStatus.ACCEPTED
     openIncomingOrders()
     card().performClick()
+    compose
+        .onNodeWithTag(
+            com.commando.app.ui.orders.DeliveryProgressTestTags.stage(DeliveryStage.ON_THE_WAY)
+        )
+        .performScrollTo()
+        .performClick()
+    compose.runOnIdle { assertEquals(DeliveryStage.ON_THE_WAY, selected) }
     compose
         .onNodeWithTag(
             com.commando.app.ui.orders.DeliveryProgressTestTags.stage(DeliveryStage.ARRIVED)
@@ -359,11 +388,19 @@ class IncomingOrdersNavigationTest {
     openIncomingOrders()
     card().performClick()
     compose
+        .onNodeWithTag(com.commando.app.ui.orders.OrderProblemTestTags.EXPAND)
+        .performScrollTo()
+        .performClick()
+    compose
         .onNodeWithTag(com.commando.app.ui.orders.OrderProblemTestTags.DESCRIPTION)
         .performScrollTo()
         .performTextInput("Missing milk")
     compose
         .onNodeWithTag(com.commando.app.ui.orders.OrderProblemTestTags.SUBMIT)
+        .performScrollTo()
+        .performClick()
+    compose
+        .onNodeWithTag(com.commando.app.ui.orders.OrderProblemTestTags.REFERENCE)
         .performScrollTo()
         .performClick()
     compose.onNodeWithText("Reference: " + order.id).assertExists()
@@ -401,6 +438,10 @@ class IncomingOrdersNavigationTest {
         RepositoryResult.Success(OrderProblem(order.id, ProblemType.OTHER, "Issue", true))
     openIncomingOrders()
     card().performClick()
+    compose
+        .onNodeWithTag(com.commando.app.ui.orders.OrderProblemTestTags.REFERENCE)
+        .performScrollTo()
+        .performClick()
     compose.onNodeWithText("Reference: " + order.id).performScrollTo().assertIsDisplayed()
     compose
         .onNodeWithTag(com.commando.app.ui.orders.OrderProblemTestTags.SUBMIT)

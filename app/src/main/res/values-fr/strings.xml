@@ -668,6 +668,10 @@
     <string name="delivery_offline">Hors ligne — actualisez après reconnexion.</string>
     <string name="delivery_error">Suivi non confirmé. Réessayez.</string>
     <string name="delivery_waiting">En attente du suivi confirmé.</string>
+    <string name="delivery_not_started">Pas encore commencé</string>
+    <string name="delivery_action_leave">Je suis en route</string>
+    <string name="delivery_action_resume">Reprendre la livraison</string>
+    <string name="delivery_change_stage">Changer d’étape</string>
     <string name="delivery_arrival_body">Votre Commando est sur place. Ouvrez la commande.</string>
     <string name="delivery_retry">Actualiser</string>
     <string name="delivery_updating">Mise à jour du suivi…</string>
@@ -676,10 +680,12 @@
     <string name="problem_missing">Articles manquants</string>
     <string name="problem_no_show">Absence au rendez-vous</string>
     <string name="problem_other">Autre</string>
-    <string name="problem_description">Décrivez le problème (500 caractères maximum)</string>
+    <string name="problem_description">Que s’est-il passé ?</string>
+    <string name="problem_hide_form">Masquer</string>
     <string name="problem_send">Signaler le problème</string>
     <string name="problem_reference">Référence : %1$s</string>
-    <string name="problem_open">Signalement ouvert : versement bloqué. Aucun remboursement automatique. Confirmez la réception ou convenez d’un remboursement.</string>
+    <string name="problem_reference_action">Référence</string>
+    <string name="problem_open">Versement suspendu. Confirmez la réception ou convenez d’un remboursement.</string>
     <string name="problem_resolved">Résolu par réception ou remboursement confirmé, ou par annulation.</string>
     <string name="problem_notification">Un participant a signalé un problème. Ouvrez la commande.</string>
     <string name="problem_error">Signalement non confirmé. Actualisez avant de réessayer.</string>

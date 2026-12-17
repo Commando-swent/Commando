@@ -17,7 +17,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "en-rUS-w412dp-h917dp")
+@Config(sdk = [34], qualifiers = "en-rUS-w412dp-h917dp-night")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class DeliveryProgressPanelTest {
   @get:Rule val compose = createComposeRule()
@@ -42,9 +42,13 @@ class DeliveryProgressPanelTest {
     compose.setContent {
       DeliveryProgressPanel(DeliveryProgressState(confirmed = true), true, onUpdate = {})
     }
-    DeliveryStage.entries.forEach {
-      compose.onNodeWithTag(DeliveryProgressTestTags.stage(it)).assertIsNotEnabled()
-    }
+    compose
+        .onNodeWithTag(DeliveryProgressTestTags.stage(DeliveryStage.SHOPPING))
+        .assertIsNotEnabled()
+    compose
+        .onNodeWithTag(DeliveryProgressTestTags.stage(DeliveryStage.DELAYED))
+        .assertIsNotEnabled()
+    compose.onNodeWithTag(DeliveryProgressTestTags.CHANGE_STAGE).assertIsNotEnabled()
   }
 
   @Test
@@ -53,7 +57,7 @@ class DeliveryProgressPanelTest {
   }
 
   @Test
-  @Config(qualifiers = "fr-rFR-w320dp-h700dp")
+  @Config(qualifiers = "fr-rFR-w320dp-h700dp-night")
   fun captureFrench() {
     capture("fr")
   }
@@ -62,7 +66,7 @@ class DeliveryProgressPanelTest {
     compose.setContent {
       com.commando.app.ui.theme.CommandoTheme {
         DeliveryProgressPanel(
-            DeliveryProgressState(stage = DeliveryStage.ARRIVED, confirmed = true, online = true),
+            DeliveryProgressState(stage = DeliveryStage.SHOPPING, confirmed = true, online = true),
             true,
             onUpdate = {},
         )
@@ -80,17 +84,69 @@ class DeliveryProgressPanelTest {
   }
 
   @Test
-  fun ownerSelectsArrival() {
+  fun nextActionReportsArrivalWhenOnTheWay() {
     var selected: DeliveryStage? = null
     compose.setContent {
       DeliveryProgressPanel(
-          DeliveryProgressState(confirmed = true, online = true),
+          DeliveryProgressState(stage = DeliveryStage.ON_THE_WAY, confirmed = true, online = true),
           true,
           onUpdate = { selected = it },
       )
     }
     compose.onNodeWithTag(DeliveryProgressTestTags.stage(DeliveryStage.ARRIVED)).performClick()
     org.junit.Assert.assertEquals(DeliveryStage.ARRIVED, selected)
+  }
+
+  @Test
+  fun delayedDeliveryLetsOwnerChooseWhereToResume() {
+    var selected: DeliveryStage? = null
+    compose.setContent {
+      DeliveryProgressPanel(
+          DeliveryProgressState(stage = DeliveryStage.DELAYED, confirmed = true, online = true),
+          true,
+          onUpdate = { selected = it },
+      )
+    }
+    compose.onNodeWithTag(DeliveryProgressTestTags.STATUS).assertTextEquals("Delayed")
+    compose.onNodeWithTag(DeliveryProgressTestTags.CHANGE_STAGE).performClick()
+    org.junit.Assert.assertNull(selected)
+    compose.onNodeWithTag(DeliveryProgressTestTags.option(DeliveryStage.ON_THE_WAY)).performClick()
+    org.junit.Assert.assertEquals(DeliveryStage.ON_THE_WAY, selected)
+  }
+
+  @Test
+  fun arrivedOrderKeepsSecondaryActionsWithoutAPrimaryAction() {
+    compose.setContent {
+      DeliveryProgressPanel(
+          DeliveryProgressState(stage = DeliveryStage.ARRIVED, confirmed = true, online = true),
+          true,
+          onUpdate = {},
+      )
+    }
+    listOf(DeliveryStage.SHOPPING, DeliveryStage.ON_THE_WAY, DeliveryStage.ARRIVED).forEach { stage
+      ->
+      compose.onNodeWithTag(DeliveryProgressTestTags.stage(stage)).assertDoesNotExist()
+    }
+    compose.onNodeWithTag(DeliveryProgressTestTags.CHANGE_STAGE).assertIsEnabled()
+    compose.onNodeWithTag(DeliveryProgressTestTags.stage(DeliveryStage.DELAYED)).assertIsEnabled()
+  }
+
+  @Test
+  fun stagePickerOmitsTheCurrentStage() {
+    compose.setContent {
+      DeliveryProgressPanel(
+          DeliveryProgressState(stage = DeliveryStage.SHOPPING, confirmed = true, online = true),
+          true,
+          onUpdate = {},
+      )
+    }
+    compose.onNodeWithTag(DeliveryProgressTestTags.CHANGE_STAGE).performClick()
+    compose
+        .onNodeWithTag(DeliveryProgressTestTags.option(DeliveryStage.SHOPPING))
+        .assertDoesNotExist()
+    compose
+        .onNodeWithTag(DeliveryProgressTestTags.option(DeliveryStage.ON_THE_WAY))
+        .assertIsDisplayed()
   }
 
   @Test
@@ -123,9 +179,13 @@ class DeliveryProgressPanelTest {
           {},
       )
     }
-    DeliveryStage.entries.forEach {
-      compose.onNodeWithTag(DeliveryProgressTestTags.stage(it)).assertIsNotEnabled()
-    }
+    compose
+        .onNodeWithTag(DeliveryProgressTestTags.stage(DeliveryStage.SHOPPING))
+        .assertIsNotEnabled()
+    compose
+        .onNodeWithTag(DeliveryProgressTestTags.stage(DeliveryStage.DELAYED))
+        .assertIsNotEnabled()
+    compose.onNodeWithTag(DeliveryProgressTestTags.CHANGE_STAGE).assertIsNotEnabled()
   }
 
   @Test
@@ -199,8 +259,12 @@ class DeliveryProgressPanelTest {
   @Test
   fun unconfirmedOwnerCannotMutateProgress() {
     compose.setContent { DeliveryProgressPanel(DeliveryProgressState(online = true), true, {}) }
-    DeliveryStage.entries.forEach {
-      compose.onNodeWithTag(DeliveryProgressTestTags.stage(it)).assertIsNotEnabled()
-    }
+    compose
+        .onNodeWithTag(DeliveryProgressTestTags.stage(DeliveryStage.SHOPPING))
+        .assertIsNotEnabled()
+    compose
+        .onNodeWithTag(DeliveryProgressTestTags.stage(DeliveryStage.DELAYED))
+        .assertIsNotEnabled()
+    compose.onNodeWithTag(DeliveryProgressTestTags.CHANGE_STAGE).assertIsNotEnabled()
   }
 }

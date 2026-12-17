@@ -236,7 +236,9 @@ class ReceiptPanelTest {
   fun loadingDisablesRefreshAndPhotoActions() {
     render(ReceiptState(visible = true, canWrite = true, loading = true))
     label(R.string.receipt_loading).assertExists()
-    label(R.string.receipt_refresh).assertIsNotEnabled()
+    compose
+        .onNodeWithContentDescription(resources.getString(R.string.receipt_refresh))
+        .assertIsNotEnabled()
     label(R.string.profile_photo_camera).assertIsNotEnabled()
   }
 
@@ -258,7 +260,9 @@ class ReceiptPanelTest {
     )
     label(R.string.receipt_failed).assertExists()
     label(R.string.receipt_absent).assertDoesNotExist()
-    label(R.string.receipt_refresh).performClick()
+    compose
+        .onNodeWithContentDescription(resources.getString(R.string.receipt_refresh))
+        .performClick()
     assertEquals("refresh", action)
   }
 
@@ -304,7 +308,7 @@ class ReceiptPanelTest {
                 ReceiptFailure.Load(com.commando.app.data.repository.orders.OrderError.Unknown),
         )
     )
-    label(R.string.receipt_title).assertTextEquals("TICKET DE CAISSE")
+    label(R.string.receipt_title).assertTextEquals("Ticket de caisse")
     label(R.string.receipt_failed).assertExists()
   }
 }

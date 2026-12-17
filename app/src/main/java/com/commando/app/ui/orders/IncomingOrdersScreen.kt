@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -76,9 +76,9 @@ fun IncomingOrdersScreen(
 }
 
 /**
- * Stateless incoming-orders list: one card per order with its trip-local number, status, count and
- * total, plus the loading, empty and error states. [onRefresh] reloads the list from the empty and
- * error states; [onOrderClick] receives the ID of the selected order. [onOpenChecklist] opens the
+ * Stateless incoming-orders list: one card per order with its ID, status, item count and total,
+ * plus the loading, empty and error states. [onRefresh] reloads the list from the empty and error
+ * states; [onOrderClick] receives the ID of the selected order. [onOpenChecklist] opens the
  * shopping checklist and is shown only when not null.
  */
 @Composable
@@ -144,8 +144,8 @@ fun IncomingOrdersScreen(
                   verticalArrangement = Arrangement.spacedBy(SECTION_SPACING),
                   contentPadding = PaddingValues(bottom = SCREEN_PADDING),
               ) {
-                itemsIndexed(state.rows, key = { _, row -> row.order.id }) { index, row ->
-                  IncomingOrderCard(row, state.rows.size - index) { onOrderClick(row.order.id) }
+                items(state.rows, key = { it.order.id }) { row ->
+                  IncomingOrderCard(row) { onOrderClick(row.order.id) }
                 }
               }
       IncomingOrdersUiState.Empty -> EmptyOrders(onRefresh)
@@ -175,7 +175,7 @@ private fun EmptyOrders(onRefresh: () -> Unit) =
 
 /** One order: its ID, public requester name, status, item count and total. */
 @Composable
-private fun IncomingOrderCard(row: IncomingOrderRow, number: Int, onClick: () -> Unit) {
+private fun IncomingOrderCard(row: IncomingOrderRow, onClick: () -> Unit) {
   val colors = MaterialTheme.colorScheme
   // The plural only needs the category; the displayed count stays exact.
   val quantity = row.itemCount.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
@@ -192,7 +192,7 @@ private fun IncomingOrderCard(row: IncomingOrderRow, number: Int, onClick: () ->
         verticalArrangement = Arrangement.spacedBy(CARD_CONTENT_SPACING),
     ) {
       Text(
-          stringResource(R.string.incoming_orders_order, number),
+          stringResource(R.string.incoming_orders_order, row.order.id),
           color = colors.onSurface,
           style = MaterialTheme.typography.titleMedium,
           maxLines = 1,

@@ -115,6 +115,41 @@ class DeliveryProgressPanelTest {
   }
 
   @Test
+  fun arrivedOrderKeepsSecondaryActionsWithoutAPrimaryAction() {
+    compose.setContent {
+      DeliveryProgressPanel(
+          DeliveryProgressState(stage = DeliveryStage.ARRIVED, confirmed = true, online = true),
+          true,
+          onUpdate = {},
+      )
+    }
+    listOf(DeliveryStage.SHOPPING, DeliveryStage.ON_THE_WAY, DeliveryStage.ARRIVED).forEach { stage
+      ->
+      compose.onNodeWithTag(DeliveryProgressTestTags.stage(stage)).assertDoesNotExist()
+    }
+    compose.onNodeWithTag(DeliveryProgressTestTags.CHANGE_STAGE).assertIsEnabled()
+    compose.onNodeWithTag(DeliveryProgressTestTags.stage(DeliveryStage.DELAYED)).assertIsEnabled()
+  }
+
+  @Test
+  fun stagePickerOmitsTheCurrentStage() {
+    compose.setContent {
+      DeliveryProgressPanel(
+          DeliveryProgressState(stage = DeliveryStage.SHOPPING, confirmed = true, online = true),
+          true,
+          onUpdate = {},
+      )
+    }
+    compose.onNodeWithTag(DeliveryProgressTestTags.CHANGE_STAGE).performClick()
+    compose
+        .onNodeWithTag(DeliveryProgressTestTags.option(DeliveryStage.SHOPPING))
+        .assertDoesNotExist()
+    compose
+        .onNodeWithTag(DeliveryProgressTestTags.option(DeliveryStage.ON_THE_WAY))
+        .assertIsDisplayed()
+  }
+
+  @Test
   fun failedReadShowsRetryAndInvokesItOnce() {
     var retries = 0
     compose.setContent {

@@ -3,8 +3,11 @@ package com.commando.app.ui.orders
 // AI assistance: OpenAI Codex.
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import com.commando.app.R
 import com.commando.app.model.OrderProblem
 import com.commando.app.model.ProblemType
 import java.io.File
@@ -96,6 +99,23 @@ class OrderProblemPanelTest {
     compose.onNodeWithTag(OrderProblemTestTags.DESCRIPTION).performTextInput("Issue")
     compose.onNodeWithTag(OrderProblemTestTags.SUBMIT).performClick()
     org.junit.Assert.assertEquals(ProblemType.OTHER to "Issue", selected)
+  }
+
+  @Test
+  fun problemTypesExposeASingleRadioSelection() {
+    compose.setContent {
+      OrderProblemPanel(ProblemState(ready = true, canReport = true), { _, _ -> }, {})
+    }
+    compose.onNodeWithTag(OrderProblemTestTags.EXPAND).performClick()
+    val context =
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+    val missing = compose.onNodeWithText(context.getString(R.string.problem_missing))
+    val other = compose.onNodeWithText(context.getString(R.string.problem_other))
+    val radioRole = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)
+
+    missing.assert(radioRole).assertIsSelected()
+    other.assert(radioRole).assertIsNotSelected().performClick().assertIsSelected()
+    missing.assertIsNotSelected()
   }
 
   @Test

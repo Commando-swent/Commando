@@ -21,6 +21,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.commando.app.R
 import com.commando.app.model.MAX_PROBLEM_DESCRIPTION_LENGTH
@@ -93,6 +96,7 @@ fun OrderProblemPanel(
               selected = selected == type,
               onClick = { selected = type },
               label = { Text(stringResource(PROBLEM_LABELS.getValue(type))) },
+              modifier = Modifier.semantics { role = Role.RadioButton },
               enabled = !state.busy,
           )
         }

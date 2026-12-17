@@ -551,7 +551,10 @@
     <string name="shopping_checklist_title">Liste de courses</string>
     <string name="shopping_checklist_open">Ouvrir la liste de courses</string>
     <string name="shopping_checklist_loading">Chargement de la liste de courses</string>
-    <string name="shopping_checklist_empty">Aucune commande acceptée sur ce trajet pour le moment.</string>
+    <string name="shopping_checklist_empty">Rien à acheter pour le moment</string>
+    <string name="shopping_checklist_empty_hint">Les articles apparaîtront ici une fois le paiement confirmé.</string>
+    <string name="shopping_checklist_products">PRODUITS ACHETÉS</string>
+    <string name="shopping_checklist_count">%1$d / %2$d</string>
     <string name="shopping_checklist_refresh">Actualiser</string>
     <string name="shopping_checklist_error">Une erreur est survenue lors du chargement de la liste de courses.</string>
     <string name="shopping_checklist_retry">Réessayer</string>
@@ -562,7 +565,8 @@
         <item quantity="many">%1$d sur %2$d achetés</item>
         <item quantity="other">%1$d sur %2$d achetés</item>
     </plurals>
-    <string name="shopping_checklist_quantity_and_price">Qté %1$d · %2$s l\'unité</string>
+    <string name="shopping_checklist_quantity">×%1$d</string>
+    <string name="shopping_checklist_price">%1$s l\'unité</string>
     <plurals name="shopping_checklist_item_description">
         <item quantity="one">%1$s, quantité %2$d, %3$s l\'unité, %4$d acheté</item>
         <item quantity="many">%1$s, quantité %2$d, %3$s l\'unité, %4$d achetés</item>

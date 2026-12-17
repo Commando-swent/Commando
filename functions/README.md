@@ -1,10 +1,15 @@
 # Stripe Connect sandbox
 
-The S8 demo uses a Swiss connected account and a CHF card payment. The backend
-also accepts a TWINT intent for the same checkout contract, subject to Stripe
-activation. The sandbox script validates the card path. Android requester
-checkout uses the Android and callable flow described below. Real transfers and bank
-payouts are tracked for S9.
+The app uses CHF sandbox payments and Swiss connected test accounts. Card and TWINT
+availability comes from the configured Stripe payment methods. Only test credentials
+are accepted; no real money or bank disbursement is supported.
+
+`sendPayoutOnDelivery` calls the existing idempotent transfer service after receipt
+confirmation changes an order to `DELIVERED`. `resumePayoutOnProblemResolution` retries
+eligible delivered orders after a problem is resolved. The service checks the Stripe
+capture, confirmed settlement and beneficiary before transferring the final amount.
+`SENT` means a transfer to the connected **test balance**, not a payment to a bank.
+See the settlement smoke test below for provider validation; merging code does not deploy it.
 
 ## Callable contract
 
@@ -171,7 +176,7 @@ script at Functions on port `49101`, Auth on `49199` and Firestore on `49180`.
    indicates verification or completion. A redirect by itself does not
    confirm the beneficiary's status.
 
-## S9 activation requirements
+## Requirements before any future live activation
 
 - Verify the team or organization operating the Swiss platform with Stripe.
   Configure the business and support information and complete the

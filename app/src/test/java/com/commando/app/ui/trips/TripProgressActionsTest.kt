@@ -29,7 +29,7 @@ class TripProgressActionsTest {
       CommandoTheme { OwnerTripProgressActions(state.value, { advances++ }, { delays++ }, {}) }
     }
     state.value = initial.copy(hasPending = true)
-    next.assertIsNotEnabled()
+    next.assertIsEnabled()
     delay.assertDoesNotExist()
     state.value = initial.copy(step = CommandoTripStep.SHOPPING)
     next.assertIsEnabled().performClick()

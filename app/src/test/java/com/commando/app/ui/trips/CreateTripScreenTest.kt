@@ -140,6 +140,15 @@ class CreateTripScreenTest {
   }
 
   @Test
+  fun capacityStepper_stopsAtTheLargestNumber() {
+    state = READY.copy(capacity = Int.MAX_VALUE.toString())
+    setContent()
+
+    node(CreateTripScreenTestTags.CAPACITY_INCREASE).assertIsNotEnabled()
+    node(CreateTripScreenTestTags.CAPACITY_DECREASE).assertIsEnabled()
+  }
+
+  @Test
   fun returnTimePicker_forwardsThePickedTimeAndCancelKeepsIt() {
     state = READY.copy(returnTime = LocalTime.of(19, 15))
     setContent()

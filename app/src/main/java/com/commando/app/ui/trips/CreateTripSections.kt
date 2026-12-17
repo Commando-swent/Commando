@@ -322,7 +322,8 @@ internal fun CapacityStepper(
     StepButton(
         R.drawable.ic_catalogue_plus,
         R.string.create_trip_capacity_increase,
-        enabled = enabled,
+        // A typed Int.MAX_VALUE would overflow to a negative capacity.
+        enabled = enabled && count != Int.MAX_VALUE,
         tag = CreateTripScreenTestTags.CAPACITY_INCREASE,
     ) {
       onChange(((count ?: 0) + 1).toString())

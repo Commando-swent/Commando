@@ -180,24 +180,7 @@ fun TripDetailsScreen(
             }
           }
           ownerControls?.earnings?.let { TripEarningsCard(it, ownerControls.onRetryEarnings) }
-          if (allowOrdering) {
-            val explanation =
-                when {
-                  state.trip.status != TripStatus.PUBLISHED -> R.string.trip_details_ordering_closed
-                  state.trip.isFull -> R.string.trip_details_ordering_full
-                  state.cachedAt != null || onAddItems == null ->
-                      R.string.trip_details_ordering_offline
-                  else -> null
-                }
-            TripDetailsButton(
-                text = stringResource(R.string.trip_details_add_items),
-                onClick = { onAddItems?.invoke(state.trip.id) },
-                enabled = explanation == null,
-            )
-            explanation?.let {
-              Text(stringResource(it), style = MaterialTheme.typography.bodyMedium)
-            }
-          }
+          if (allowOrdering) TripDetailsOrdering(state, onAddItems)
           ownerControls?.let { TripOwnerCancellation(state, it) }
         }
         is TripDetailsUiState.Error -> {
@@ -219,6 +202,26 @@ fun TripDetailsScreen(
       }
     }
   }
+}
+
+@Composable
+private fun TripDetailsOrdering(
+    state: TripDetailsUiState.Content,
+    onAddItems: ((String) -> Unit)?,
+) {
+  val explanation =
+      when {
+        state.trip.status != TripStatus.PUBLISHED -> R.string.trip_details_ordering_closed
+        state.trip.isFull -> R.string.trip_details_ordering_full
+        state.cachedAt != null || onAddItems == null -> R.string.trip_details_ordering_offline
+        else -> null
+      }
+  TripDetailsButton(
+      text = stringResource(R.string.trip_details_add_items),
+      onClick = { onAddItems?.invoke(state.trip.id) },
+      enabled = explanation == null,
+  )
+  explanation?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium) }
 }
 
 @Composable

@@ -419,7 +419,7 @@ class OrderDetailsViewModel(
       ensureActive()
       if (!endSessionIfChanged()) {
         val current = mutableState.value as? OrderDetailsUiState.Content
-        val active = current?.order?.items.orEmpty().map(OrderItem::productId).toSet()
+        val active = current?.order?.items.orEmpty().mapTo(mutableSetOf(), OrderItem::productId)
         mutableProductPhotos.update { saved ->
           saved + photos.filter { it.id in active && it.id in missing }.associateBy(Product::id)
         }

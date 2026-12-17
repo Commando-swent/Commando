@@ -326,19 +326,18 @@ private fun OrderDetailsContent(
       when (section) {
         OrderSection.TRACK -> if (!compact && state.canTrack) OrderTrackButton(onTrack)
         // Payment information precedes the negotiation entry whenever a deadline exists.
-        OrderSection.TERMS -> {
-          if (compact) {
-            Column(Modifier.testTag(OrderStageTestTags.stage(stage.name))) { negotiation?.invoke() }
-          } else if (!agreedNegotiation && state.order.paymentDueAt == null) negotiation?.invoke()
-          OrderPaymentSection(
-              state,
-              onPay.takeIf { negotiation == null },
-              onPaymentRefresh,
-              onExpire,
-              onRefundRefresh,
-          )
-          if (!agreedNegotiation && state.order.paymentDueAt != null) negotiation?.invoke()
-        }
+        OrderSection.TERMS ->
+            OrderTermsSection(
+                state,
+                stage,
+                compact,
+                agreedNegotiation,
+                negotiation,
+                onPay,
+                onPaymentRefresh,
+                onExpire,
+                onRefundRefresh,
+            )
         OrderSection.ITEMS ->
             OrderDetailsCard(contentPadding = 12.dp, spacing = 8.dp) {
               val track = onTrack.takeIf { compact && state.canTrack }
@@ -372,6 +371,35 @@ private fun OrderDetailsContent(
       }
     }
   }
+}
+
+/** Keeps the deadline and payment controls ahead of the negotiation entry when both are present. */
+@Composable
+private fun OrderTermsSection(
+    state: OrderDetailsUiState.Content,
+    stage: OrderStage,
+    compact: Boolean,
+    agreedNegotiation: Boolean,
+    negotiation: (@Composable () -> Unit)?,
+    onPay: (() -> Unit)?,
+    onPaymentRefresh: (() -> Unit)?,
+    onExpire: () -> Unit,
+    onRefundRefresh: () -> Unit,
+) {
+  val hasDeadline = state.order.paymentDueAt != null
+  if (compact) {
+    Column(Modifier.testTag(OrderStageTestTags.stage(stage.name))) { negotiation?.invoke() }
+  } else if (!agreedNegotiation && !hasDeadline) {
+    negotiation?.invoke()
+  }
+  OrderPaymentSection(
+      state,
+      onPay.takeIf { negotiation == null },
+      onPaymentRefresh,
+      onExpire,
+      onRefundRefresh,
+  )
+  if (!agreedNegotiation && hasDeadline) negotiation?.invoke()
 }
 
 @Composable
@@ -719,60 +747,8 @@ private fun OrderPaymentStatus(
           style = MaterialTheme.typography.titleMedium,
       )
     }
-    state.order.paymentDueAt?.let { deadline ->
-      if (
-          state.order.expiredUnpaid ||
-              (state.order.status == OrderStatus.ACCEPTED && state.stage() != OrderStage.CONFIRMED)
-      ) {
-        val date = formatTripDeparture(deadline, LocalConfiguration.current.locales[0])
-        val message =
-            when {
-              state.order.expiredUnpaid && state.viewerId == state.trip.ownerId ->
-                  R.string.payment_expired_owner
-              state.order.expiredUnpaid -> R.string.payment_expired_requester
-              state.canExpire -> R.string.payment_expiry_eligible
-              state.deadlinePassed && state.paymentUnresolved -> R.string.payment_expiry_wait
-              state.deadlinePassed && stored?.status != PaymentStatus.CONFIRMED ->
-                  R.string.payment_expiry_refresh
-              else -> null
-            }
-        Text(
-            stringResource(R.string.payment_deadline_at, date),
-            style = MaterialTheme.typography.labelLarge,
-            color =
-                if (state.deadlinePassed && stored?.status != PaymentStatus.CONFIRMED)
-                    MaterialTheme.colorScheme.error
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (message != null) {
-          Text(stringResource(message), style = MaterialTheme.typography.bodySmall)
-        }
-      }
-    }
-    stored?.let { paid ->
-      if (paid.settlement != null) {
-        val settlement = paid.settlement
-        Text(stringResource(R.string.payment_final_total, money(settlement.finalAmountCents)))
-        if (settlement.refundedCents > 0)
-            Text(stringResource(R.string.payment_partial_refunded, money(settlement.refundedCents)))
-        val pendingLabel =
-            settlementHint(settlement.status, state.viewerId == state.order.requesterId)
-        pendingLabel?.let {
-          Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-        }
-      } else
-          paid.finalAmountCents
-              ?.takeIf { it < paid.amountCents }
-              ?.let { final ->
-                Text(stringResource(R.string.payment_final_total, money(final)))
-                Text(
-                    stringResource(
-                        R.string.payment_partial_refunded,
-                        money(paid.amountCents - final),
-                    )
-                )
-              }
-    }
+    OrderPaymentDeadline(state, stored)
+    stored?.let { OrderPaymentSettlement(it, state.viewerId == state.order.requesterId) }
     if (state.paymentRefreshError != null) {
       Text(
           stringResource(R.string.settlement_refresh_failed),
@@ -833,6 +809,65 @@ private fun OrderPaymentStatus(
       }
     }
   }
+}
+
+@Composable
+private fun OrderPaymentDeadline(state: OrderDetailsUiState.Content, stored: Payment?) {
+  state.order.paymentDueAt?.let { deadline ->
+    if (
+        state.order.expiredUnpaid ||
+            (state.order.status == OrderStatus.ACCEPTED && state.stage() != OrderStage.CONFIRMED)
+    ) {
+      val date = formatTripDeparture(deadline, LocalConfiguration.current.locales[0])
+      val message =
+          when {
+            state.order.expiredUnpaid && state.viewerId == state.trip.ownerId ->
+                R.string.payment_expired_owner
+            state.order.expiredUnpaid -> R.string.payment_expired_requester
+            state.canExpire -> R.string.payment_expiry_eligible
+            state.deadlinePassed && state.paymentUnresolved -> R.string.payment_expiry_wait
+            state.deadlinePassed && stored?.status != PaymentStatus.CONFIRMED ->
+                R.string.payment_expiry_refresh
+            else -> null
+          }
+      Text(
+          stringResource(R.string.payment_deadline_at, date),
+          style = MaterialTheme.typography.labelLarge,
+          color =
+              if (state.deadlinePassed && stored?.status != PaymentStatus.CONFIRMED)
+                  MaterialTheme.colorScheme.error
+              else MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      if (message != null) {
+        Text(stringResource(message), style = MaterialTheme.typography.bodySmall)
+      }
+    }
+  }
+}
+
+@Composable
+private fun OrderPaymentSettlement(paid: Payment, requester: Boolean) {
+  if (paid.settlement != null) {
+    val settlement = paid.settlement
+    Text(stringResource(R.string.payment_final_total, money(settlement.finalAmountCents)))
+    if (settlement.refundedCents > 0)
+        Text(stringResource(R.string.payment_partial_refunded, money(settlement.refundedCents)))
+    val pendingLabel = settlementHint(settlement.status, requester)
+    pendingLabel?.let {
+      Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    }
+  } else
+      paid.finalAmountCents
+          ?.takeIf { it < paid.amountCents }
+          ?.let { final ->
+            Text(stringResource(R.string.payment_final_total, money(final)))
+            Text(
+                stringResource(
+                    R.string.payment_partial_refunded,
+                    money(paid.amountCents - final),
+                )
+            )
+          }
 }
 
 /** Owners observe the status; requester recovery and owner preparation are distinct actions. */

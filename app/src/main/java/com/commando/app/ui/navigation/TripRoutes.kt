@@ -25,6 +25,7 @@ import com.commando.app.data.repository.orders.OrderRepository
 import com.commando.app.data.repository.profile.PublicProfileRepository
 import com.commando.app.data.repository.ratings.RatingRepository
 import com.commando.app.data.repository.trips.TripRepository
+import com.commando.app.model.Trip
 import com.commando.app.model.TripLocations
 import com.commando.app.model.TripStatus
 import com.commando.app.ui.orders.SessionOrderViewModel
@@ -63,6 +64,13 @@ internal class TripRouteSession(
     val currentUserId: () -> String?,
     val sessionChanges: Flow<String?>,
     val cache: SessionCache? = null,
+    val ownerProgress: OwnerTripProgressIntegration? = null,
+)
+
+/** Session-scoped dependencies for the shared owner progress ViewModel. */
+internal class OwnerTripProgressIntegration(
+    val orders: SessionOrderViewModel,
+    val deliveryFactory: (() -> String?) -> DeliveryProgressRepository,
 )
 
 /** Registers trip creation, discovery, the owner's list and Trip Details. */
@@ -74,8 +82,6 @@ internal fun NavGraphBuilder.tripRoutes(
     savedSearchViewModel: SavedTripSearchViewModel,
     isOnline: StateFlow<Boolean>,
     usualLocation: UsualDeliveryLocationViewModel,
-    ownerOrders: SessionOrderViewModel? = null,
-    deliveryFactory: ((() -> String?) -> DeliveryProgressRepository)? = null,
 ) {
   composable(route = CommandoScreens.CreateTrip.name) { entry ->
     val createTripViewModel: CreateTripViewModel =
@@ -160,36 +166,17 @@ internal fun NavGraphBuilder.tripRoutes(
     val showOwnerActions = isTripOwner && (canReadLive || content.transitionInProgress)
     val ratingState = key(ownerId) { ratings?.uiState?.collectAsState()?.value }
     val progress =
-        if (
-            isTripOwner &&
-                canReadLive &&
-                ownerOrders != null &&
-                content != null &&
-                content.trip.status == TripStatus.IN_PROGRESS
+        rememberDetailsProgress(
+            content?.takeIf { isTripOwner && canReadLive }?.trip,
+            session.ownerProgress,
+            navController,
+            entry,
+            tripRepository,
+            isOnline,
+            tripDetailsViewModel::retry,
         )
-            rememberOwnerTripProgress(
-                navController,
-                entry,
-                content.trip,
-                tripRepository,
-                ownerOrders,
-                isOnline,
-                deliveryFactory,
-                tripDetailsViewModel::retry,
-            )
-        else null
     TripDetailsScreen(
-        ownerProgress =
-            progress?.let { p ->
-              {
-                OwnerTripProgressActions(
-                    p.state,
-                    p.onAdvance,
-                    p.onReportDelay,
-                    p.onRetry,
-                )
-              }
-            },
+        ownerProgress = progress,
         viewModel = tripDetailsViewModel,
         onBack = { navController.popBackStack() },
         onAddItems =
@@ -254,6 +241,38 @@ private fun rememberTripEarnings(
  * Retains owner-specific ratings in the Trip Details entry; [session] is bound to the signed-in
  * session by the caller.
  */
+@Composable
+private fun rememberDetailsProgress(
+    trip: Trip?,
+    integration: OwnerTripProgressIntegration?,
+    nav: NavHostController,
+    entry: NavBackStackEntry,
+    trips: TripRepository,
+    online: StateFlow<Boolean>,
+    onTripChanged: () -> Unit,
+): (@Composable () -> Unit)? {
+  if (trip?.status != TripStatus.IN_PROGRESS || integration == null) return null
+  val progress =
+      rememberOwnerTripProgress(
+          nav,
+          entry,
+          trip,
+          trips,
+          integration.orders,
+          online,
+          integration.deliveryFactory,
+          onTripChanged,
+      ) ?: return null
+  return {
+    OwnerTripProgressActions(
+        progress.state,
+        progress.onAdvance,
+        progress.onReportDelay,
+        progress.onRetry,
+    )
+  }
+}
+
 @Composable
 private fun rememberTripRating(
     ownerId: String?,

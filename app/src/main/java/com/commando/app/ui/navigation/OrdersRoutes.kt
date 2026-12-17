@@ -87,6 +87,7 @@ internal data class OrdersRouteCallbacks(
     val receiptFactory: ((() -> String?) -> ReceiptRepository)? = null,
     /** Substitution reads and answers (#657); null hides the requester's replacements. */
     val replacementFactory: ((() -> String?) -> SubstitutionRepository)? = null,
+    val products: Lazy<ProductRepository>? = null,
 )
 
 /**
@@ -104,7 +105,6 @@ internal fun NavGraphBuilder.ordersRoutes(
     callbacks: OrdersRouteCallbacks,
     online: StateFlow<Boolean>,
     negotiation: OrderNegotiationIntegration? = null,
-    products: Lazy<ProductRepository>? = null,
 ) {
   val (
       ratingRepositoryFactory,
@@ -145,7 +145,7 @@ internal fun NavGraphBuilder.ordersRoutes(
               paymentRepositoryFactory = paymentRepositoryFactory,
               cache = session.cache,
               online = online,
-              productRepository = products,
+              productRepository = callbacks.products,
           )
         }
     RefreshOrderAfterChat(entry, model)

@@ -173,10 +173,10 @@ class PersistentOrderJourneyTest {
       }
       compose.onNodeWithTag(MyOrdersTestTags.ORDER_CARD_PREFIX + saved.id).performClick()
       awaitText(instrumentation.targetContext.getString(R.string.order_details_title))
-    compose
-        .onNodeWithTag(com.commando.app.ui.orders.OrderDetailsTestTags.ITEMS)
-        .performScrollTo()
-        .performClick()
+      compose
+          .onNodeWithTag(com.commando.app.ui.orders.OrderDetailsTestTags.ITEMS)
+          .performScrollTo()
+          .performClick()
       awaitText(packageSize, substring = true)
       compose.onNodeWithText(packageSize, substring = true).performScrollTo().assertIsDisplayed()
       assertEquals(packageSize, saved.items.single().sizeText)

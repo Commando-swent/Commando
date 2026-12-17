@@ -28,7 +28,6 @@
     <string name="negotiation_invalid_location">Enter a valid handoff location.</string>
     <string name="negotiation_invalid_time">Choose a future time at or after the trip start (%1$s).</string>
     <string name="negotiation_minimum">Minimum fee is %1$s CHF.</string>
-    <string name="negotiation_validation">Enter a non-negative CHF fee, a meeting location and a future handoff after the shopping time.</string>
     <string name="negotiation_initial_offer">Initial offer</string>
     <string name="negotiation_counteroffer">Counteroffer</string>
     <string name="negotiation_offer_yours">From you</string>

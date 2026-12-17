@@ -28,7 +28,6 @@
     <string name="negotiation_invalid_location">Indiquez un lieu de rendez-vous valide.</string>
     <string name="negotiation_invalid_time">Choisissez une heure à venir, au plus tôt au début des courses (%1$s).</string>
     <string name="negotiation_minimum">Le minimum est de %1$s CHF.</string>
-    <string name="negotiation_validation">Saisissez des frais positifs ou nuls en CHF, un lieu et un rendez-vous futur après les courses.</string>
     <string name="negotiation_initial_offer">Offre initiale</string>
     <string name="negotiation_counteroffer">Contre-offre</string>
     <string name="negotiation_offer_yours">De votre part</string>

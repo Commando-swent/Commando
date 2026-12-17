@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import com.commando.app.R
 import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.model.OrderStatus
+import com.commando.app.model.Payment
 import com.commando.app.model.PaymentStatus
 import com.commando.app.model.authorizesHandoff
 import com.commando.app.model.totalCents
@@ -121,10 +122,22 @@ private fun OrderDetailsUiState.Content.acceptedStage(): OrderStage {
     PaymentStatus.PENDING,
     PaymentStatus.UNCERTAIN -> OrderStage.PAYMENT_CHECKING
     PaymentStatus.CONFIRMED ->
-        if (stored.authorizesHandoff(order) && (!providerCheckout || stored.provider == "stripe"))
-            OrderStage.CONFIRMED
-        else OrderStage.PAYMENT_CHECKING
+        if (matchesOrder(stored)) OrderStage.CONFIRMED else OrderStage.PAYMENT_CHECKING
   }
+}
+
+/** A confirmed payment counts only for this order's identity, amount and expected provider. */
+private fun OrderDetailsUiState.Content.matchesOrder(payment: Payment): Boolean =
+    payment.authorizesHandoff(order) && (!providerCheckout || payment.provider == "stripe")
+
+/**
+ * True when the latest read itself returned a confirmation that fails [matchesOrder]. Unlike a
+ * verified confirmation retained after a failed refresh, the requester can only resolve it by
+ * checking the status again; Pay stays unavailable because the stored status is CONFIRMED.
+ */
+internal fun OrderDetailsUiState.Content.hasMismatchedConfirmation(): Boolean {
+  val stored = (payment as? RepositoryResult.Success)?.data ?: return false
+  return stored.status == PaymentStatus.CONFIRMED && !matchesOrder(stored)
 }
 
 /**

@@ -728,6 +728,7 @@ private fun OrderPaymentStatus(
         onPaymentRefresh != null &&
             !(state.deadlinePassed && state.paymentUnresolved && state.awaitsHandoffPayment) &&
             (stored?.status != PaymentStatus.CONFIRMED ||
+                state.hasMismatchedConfirmation() ||
                 stored.settlement?.status?.let { it != RefundStatus.CONFIRMED } == true) &&
             state.live &&
             state.order.status == OrderStatus.ACCEPTED

@@ -223,6 +223,28 @@ class OrderStageScreenTest {
   }
 
   @Test
+  fun requesterCanRecheckAMismatchedConfirmationWithoutReachingCheckout() {
+    var refreshes = 0
+    page {
+      OrderDetailsScreen(
+          content(due, payment = paid.copy(amountCents = paid.amountCents - 1)),
+          {},
+          {},
+          onPay = {},
+          onPaymentRefresh = { refreshes++ },
+      )
+    }
+    compose.onNodeWithTag(OrderDetailsTestTags.PAY).assertDoesNotExist()
+    compose
+        .onNodeWithText(string(R.string.payment_check_status))
+        .performScrollTo()
+        .assertIsEnabled()
+        .performClick()
+    assertEquals(1, refreshes)
+    compose.onNodeWithTag(OrderDetailsTestTags.PAY).assertDoesNotExist()
+  }
+
+  @Test
   fun savedCopyFromTheCacheSaysPaymentStatusReturnsOnline() {
     // Mirrors OrderDetailsViewModel.cachedDetails(): no payment read, not live, with a save time.
     val cached =

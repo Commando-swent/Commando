@@ -548,27 +548,32 @@ private fun TripTrackingHeader(onTrackTrip: () -> Unit) {
 
     Spacer(Modifier.weight(1f))
     val trackingLabel = stringResource(R.string.order_tracking_title)
-    Row(
+    Box(
         Modifier.testTag(OrderDetailsTestTags.TRACK)
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .clickable(role = Role.Button, onClick = onTrackTrip)
             .semantics { contentDescription = trackingLabel }
-            .padding(horizontal = 12.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+        contentAlignment = Alignment.Center,
     ) {
-      Icon(
-          painterResource(R.drawable.ic_campus_map),
-          null,
-          Modifier.size(17.dp),
-          tint = MaterialTheme.colorScheme.primary,
-      )
-      Text(
-          stringResource(R.string.negotiation_track),
-          color = MaterialTheme.colorScheme.primary,
-          style = MaterialTheme.typography.labelLarge,
-      )
+      Row(
+          Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow, CircleShape)
+              .padding(horizontal = 12.dp, vertical = 7.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(7.dp),
+      ) {
+        Icon(
+            painterResource(R.drawable.ic_campus_map),
+            null,
+            Modifier.size(17.dp),
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+            stringResource(R.string.negotiation_track),
+            color = MaterialTheme.colorScheme.primary,
+            style = MaterialTheme.typography.labelLarge,
+        )
+      }
     }
   }
 }
@@ -583,7 +588,7 @@ private fun OrderTripSummary(trip: Trip, onTrackTrip: (() -> Unit)?) {
       colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
   ) {
     if (onTrackTrip != null) {
-      Box(Modifier.padding(start = 18.dp, end = 18.dp, top = 12.dp)) {
+      Box(Modifier.padding(start = 18.dp, end = 18.dp, top = 4.dp)) {
         TripTrackingHeader(onTrackTrip)
       }
     }
@@ -592,7 +597,7 @@ private fun OrderTripSummary(trip: Trip, onTrackTrip: (() -> Unit)?) {
             .padding(
                 start = 18.dp,
                 end = 18.dp,
-                top = if (onTrackTrip == null) 18.dp else 10.dp,
+                top = if (onTrackTrip == null) 18.dp else 2.dp,
                 bottom = 18.dp,
             ),
         verticalAlignment = Alignment.CenterVertically,

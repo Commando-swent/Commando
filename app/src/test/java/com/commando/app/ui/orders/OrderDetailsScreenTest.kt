@@ -76,7 +76,12 @@ class OrderDetailsScreenTest {
         )
       }
     }
-    compose.onNodeWithTag(OrderDetailsTestTags.TRACK).performScrollTo().performClick()
+    compose
+        .onNodeWithTag(OrderDetailsTestTags.TRACK)
+        .performScrollTo()
+        .assertHeightIsAtLeast(48.dp)
+        .assertWidthIsAtLeast(48.dp)
+        .performClick()
     compose.runOnIdle { org.junit.Assert.assertTrue(tracked) }
   }
 

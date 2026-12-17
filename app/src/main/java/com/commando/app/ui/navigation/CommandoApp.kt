@@ -507,7 +507,6 @@ private fun AuthenticatedApp(
           usualLocation = usualLocation,
       )
       ordersRoutes(
-          products = orderProducts,
           online = connectivity.isOnline,
           navController = navController,
           session = session,
@@ -515,6 +514,7 @@ private fun AuthenticatedApp(
           myOrders = myOrders,
           callbacks =
               OrdersRouteCallbacks(
+                  products = orderProducts,
                   ratingRepositoryFactory = ratingRepositoryFactory,
                   paymentRepositoryFactory = paymentRepositoryFactory,
                   deliveryFactory = deliveryFactory,

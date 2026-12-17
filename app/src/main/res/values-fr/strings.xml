@@ -729,5 +729,4 @@
         <item quantity="one">%1$d article</item>
         <item quantity="other">%1$d articles</item>
     </plurals>
-    <string name="home_order_pending">En attente d’une réponse à l’offre</string>
 </resources>

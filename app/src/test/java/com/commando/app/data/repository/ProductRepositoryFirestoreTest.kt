@@ -51,6 +51,32 @@ class ProductRepositoryFirestoreTest {
   }
 
   @Test
+  fun orderThumbnailsIgnoreMalformedLookupAndKeepOtherStoresOnFailure() = runTest {
+    val store = InMemoryProductFirestoreDataSource()
+    store.documentsByStore["migros"] = listOf(productDocument("migros:42"))
+    val reads = mutableListOf<String>()
+    val source =
+        object : ProductFirestoreDataSource by store {
+          override suspend fun getProductsByDocumentIds(
+              storeId: String,
+              documentIds: List<String>,
+          ): List<ProductFirestoreDocument> {
+            reads += storeId
+            if (storeId == "coop") throw IllegalStateException("Catalogue unavailable")
+            return store.getProductsByDocumentIds(storeId, documentIds)
+          }
+        }
+    val repo = ProductRepositoryFirestore(source)
+    assertTrue(repo.getOrderProducts(listOf("coop:", "migros", "legacy")).isEmpty())
+    assertTrue(reads.isEmpty())
+    assertEquals(
+        listOf("migros:42"),
+        repo.getOrderProducts(listOf("coop:42", "migros:42")).map { it.id },
+    )
+    assertEquals(listOf("coop", "migros"), reads)
+  }
+
+  @Test
   fun getProducts_mapsSwissCliDocumentsAndExcludesRemovedOnes() = runTest {
     val example =
         productDocument(

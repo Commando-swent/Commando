@@ -25,6 +25,7 @@ import com.commando.app.data.repository.profile.PublicProfileRepository
 import com.commando.app.data.repository.ratings.RatingRepository
 import com.commando.app.data.repository.trips.TripRepository
 import com.commando.app.model.TripLocations
+import com.commando.app.model.TripStatus
 import com.commando.app.ui.profile.UsualDeliveryLocationViewModel
 import com.commando.app.ui.trips.AvailableTripsScreen
 import com.commando.app.ui.trips.AvailableTripsViewModel
@@ -70,6 +71,10 @@ internal fun NavGraphBuilder.tripRoutes(
     savedSearchViewModel: SavedTripSearchViewModel,
     isOnline: StateFlow<Boolean>,
     usualLocation: UsualDeliveryLocationViewModel,
+    ownerOrders: com.commando.app.ui.orders.SessionOrderViewModel? = null,
+    deliveryFactory:
+        ((() -> String?) -> com.commando.app.data.repository.orders.DeliveryProgressRepository)? =
+        null,
 ) {
   composable(route = CommandoScreens.CreateTrip.name) { entry ->
     val createTripViewModel: CreateTripViewModel =
@@ -140,20 +145,50 @@ internal fun NavGraphBuilder.tripRoutes(
     val connected by isOnline.collectAsState()
     val content = tripState as? TripDetailsUiState.Content
     val ownerId = content?.trip?.ownerId
+    val isOwner = ownerId == session.userId
     val canReadLive = connected && content != null && content.cachedAt == null
     val publicName by tripDetailsViewModel.publicName.collectAsState()
-    if (canReadLive) {
+    if (canReadLive && !isOwner) {
       RefreshOnResume(tripDetailsViewModel to ownerId) {
         tripDetailsViewModel.refreshPublicName(ownerId)
       }
     }
-    val ratings = rememberTripRating(ownerId, entry, session, canReadLive)
-    val isOwner = ownerId == session.userId
+    val ratings = rememberTripRating(ownerId.takeUnless { isOwner }, entry, session, canReadLive)
     val isTripOwner = session.mode() == AppMode.Commando && isOwner
     val allowOrdering = session.mode() == AppMode.Requester && !isOwner
     val showOwnerActions = isTripOwner && (canReadLive || content.transitionInProgress)
     val ratingState = key(ownerId) { ratings?.uiState?.collectAsState()?.value }
+    val progress =
+        if (
+            isTripOwner &&
+                canReadLive &&
+                ownerOrders != null &&
+                content != null &&
+                content.trip.status == TripStatus.IN_PROGRESS
+        )
+            rememberOwnerTripProgress(
+                navController,
+                entry,
+                content.trip,
+                tripRepository,
+                ownerOrders,
+                isOnline,
+                deliveryFactory,
+                tripDetailsViewModel::retry,
+            )
+        else null
     TripDetailsScreen(
+        ownerProgress =
+            progress?.let { p ->
+              {
+                com.commando.app.ui.trips.OwnerTripProgressActions(
+                    p.state,
+                    p.onAdvance,
+                    p.onReportDelay,
+                    p.onRetry,
+                )
+              }
+            },
         viewModel = tripDetailsViewModel,
         onBack = { navController.popBackStack() },
         onAddItems =
@@ -181,7 +216,7 @@ internal fun NavGraphBuilder.tripRoutes(
             if (canReadLive) key(ownerId) { ratings?.reliabilityState?.collectAsState()?.value }
             else null,
         onRetryReliability = { ratings?.retryReliability() },
-        commandoName = publicName?.takeIf { it.first == ownerId }?.second,
+        commandoName = publicName?.takeIf { !isOwner && it.first == ownerId }?.second,
         earningsViewModel =
             rememberTripEarnings(
                 isTripOwner && canReadLive,

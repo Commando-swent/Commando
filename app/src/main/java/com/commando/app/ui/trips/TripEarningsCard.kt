@@ -7,7 +7,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
@@ -18,7 +17,6 @@ import com.commando.app.ui.orders.money
 object TripEarningsTestTags {
   const val CARD = "trip_earnings_card"
   const val AMOUNT = "trip_earnings_amount"
-  const val DELIVERED_COUNT = "trip_earnings_delivered_count"
   const val RETRY = "trip_earnings_retry"
 }
 
@@ -27,13 +25,33 @@ private val EARNINGS_PROGRESS_SIZE = 16.dp
 private val EARNINGS_PROGRESS_STROKE_WIDTH = 2.dp
 private val RETRY_CONTENT_PADDING = 0.dp
 
-/**
- * The trip owner's earnings [state]: the commission of the delivered orders in CHF and how many
- * there are, or a loading or error message. [onRetry] reloads only the earnings.
- */
+/** The trip owner's commission in CHF, with loading and retry states. */
 @Composable
 internal fun TripEarningsCard(state: TripEarningsUiState, onRetry: () -> Unit) {
   val colors = MaterialTheme.colorScheme
+  if (state is TripEarningsUiState.Content) {
+    OutlinedCard(Modifier.fillMaxWidth().testTag(TripEarningsTestTags.CARD)) {
+      Row(
+          Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).semantics {
+            liveRegion = LiveRegionMode.Polite
+          },
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+          verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+            stringResource(R.string.order_details_commission),
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Text(
+            money(state.earnings.totalCents),
+            Modifier.testTag(TripEarningsTestTags.AMOUNT),
+            style = MaterialTheme.typography.titleSmall,
+        )
+      }
+    }
+    return
+  }
   TripDetailsCard(Modifier.testTag(TripEarningsTestTags.CARD)) {
     Text(
         stringResource(R.string.trip_details_earnings_title),
@@ -57,19 +75,6 @@ internal fun TripEarningsCard(state: TripEarningsUiState, onRetry: () -> Unit) {
               )
               EarningsDetail(stringResource(R.string.trip_details_earnings_loading))
             }
-        is TripEarningsUiState.Content -> {
-          Text(
-              money(state.earnings.totalCents),
-              modifier = Modifier.testTag(TripEarningsTestTags.AMOUNT),
-              color = colors.onSurface,
-              style = MaterialTheme.typography.headlineSmall,
-          )
-          val count = state.earnings.deliveredCount
-          EarningsDetail(
-              pluralStringResource(R.plurals.trip_details_earnings_delivered, count, count),
-              Modifier.testTag(TripEarningsTestTags.DELIVERED_COUNT),
-          )
-        }
         is TripEarningsUiState.Error -> {
           EarningsDetail(stringResource(R.string.trip_details_earnings_error))
           TextButton(

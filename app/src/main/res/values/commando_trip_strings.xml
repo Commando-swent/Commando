@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AI assistance: Claude Code. Trip progress card (Home) and map trip pill / next-stop card. -->
+<resources>
+    <string name="commando_trip_step_done">Done</string>
+    <string name="commando_trip_chip_open">Open for orders</string>
+    <string name="commando_trip_chip_arrived">At drop-off</string>
+    <string name="commando_trip_chip_done">Completed</string>
+    <string name="commando_trip_action_on_the_way">Done — I’m on my way</string>
+    <string name="commando_trip_action_arrived">I’ve arrived</string>
+    <string name="commando_trip_action_end">End trip</string>
+    <string name="commando_trip_report_delay">Report delay</string>
+    <string name="commando_pending_start">Review pending orders before starting. Offers will close.</string>
+    <string name="commando_pending_end">A pending order is blocking the end of this trip.</string>
+    <string name="commando_trip_hint_open">Closes the trip to new orders</string>
+    <string name="commando_trip_hint_shopping">Requesters will see “On the way”</string>
+    <string name="commando_trip_hint_on_the_way">Requesters are told when you arrive</string>
+    <string name="commando_trip_hint_handover">%1$d of %2$d orders handed over</string>
+    <string name="commando_trip_hint_can_end">All orders are settled</string>
+    <string name="commando_trip_hint_done">Trip completed</string>
+    <string name="commando_trip_minutes_left">%1$d min</string>
+    <string name="commando_trip_more_actions">More trip actions</string>
+    <string name="commando_trip_caption_first_stop">First stop</string>
+    <string name="commando_trip_caption_at">You are at</string>
+    <string name="commando_trip_caption_hand_over">Hand over at</string>
+    <plurals name="commando_trip_figure_orders">
+        <item quantity="one">%1$d order</item>
+        <item quantity="other">%1$d orders</item>
+    </plurals>
+    <string name="commando_trip_figure_opens">start</string>
+    <string name="commando_trip_figure_return">return</string>
+    <string name="commando_trip_figure_handed">handed over</string>
+    <string name="commando_trip_figure_ratio">%1$d/%2$d</string>
+    <string name="commando_trip_menu_details">Trip details</string>
+</resources>

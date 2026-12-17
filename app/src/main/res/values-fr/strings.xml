@@ -705,4 +705,21 @@
     <string name="earnings_total_label">Total des commandes réglées · fonds de test</string>
     <string name="trip_details_title">Détails du trajet</string>
     <string name="map_walking_estimate">Itinéraire à pied estimé</string>
+    <string name="map_start_shopping">Commencer les courses</string>
+    <string name="commando_trip_step_done">Terminé</string>
+    <string name="commando_trip_chip_open">Ouvert aux commandes</string>
+    <string name="commando_trip_chip_arrived">Au point de remise</string>
+    <string name="commando_trip_chip_done">Terminé</string>
+    <string name="commando_trip_action_on_the_way">Fini — je suis en route</string>
+    <string name="commando_trip_action_arrived">Je suis arrivé</string>
+    <string name="commando_trip_action_end">Terminer le trajet</string>
+    <string name="commando_trip_report_delay">Signaler un retard</string>
+    <string name="commando_pending_start">Traitez les commandes en attente avant le départ. Les offres seront closes.</string>
+    <string name="commando_pending_end">Une commande en attente bloque la fin du trajet.</string>
+    <string name="commando_trip_hint_open">Ferme le trajet aux nouvelles commandes</string>
+    <string name="commando_trip_hint_shopping">Les demandeurs verront « En route »</string>
+    <string name="commando_trip_hint_on_the_way">Les demandeurs sont prévenus de votre arrivée</string>
+    <string name="commando_trip_hint_handover">%1$d commande(s) remise(s) sur %2$d</string>
+    <string name="commando_trip_hint_can_end">Toutes les commandes sont réglées</string>
+    <string name="commando_trip_hint_done">Trajet terminé</string>
 </resources>

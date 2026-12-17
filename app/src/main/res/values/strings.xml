@@ -105,4 +105,5 @@
     <string name="earnings_sandbox_body">Transfers use test funds. Each amount covers the groceries you bought and your commission. No money is sent to a bank account.</string>
     <string name="earnings_total_label">Settled order total · test funds</string>
     <string name="map_walking_estimate">Estimated walking route</string>
+    <string name="map_start_shopping">Start shopping</string>
 </resources>

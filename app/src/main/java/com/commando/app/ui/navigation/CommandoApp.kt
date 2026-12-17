@@ -501,6 +501,8 @@ private fun AuthenticatedApp(
           savedSearchViewModel = savedSearchViewModel,
           isOnline = connectivity.isOnline,
           usualLocation = usualLocation,
+          ownerOrders = orders,
+          deliveryFactory = deliveryFactory,
       )
       ordersRoutes(
           online = connectivity.isOnline,

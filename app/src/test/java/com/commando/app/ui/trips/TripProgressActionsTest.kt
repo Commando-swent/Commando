@@ -48,4 +48,37 @@ class TripProgressActionsTest {
     assertEquals(2, advances)
     assertEquals(1, delays)
   }
+  @Test
+  fun detailsReportHandoverCountsAndGuardOfflineActions() {
+    val arriving = OwnerTripProgressState(
+        CommandoTripStep.ARRIVED,
+        orderCount = 3,
+        deliveredCount = 1,
+        online = true,
+    )
+    val state = mutableStateOf(arriving)
+    compose.setContent {
+      CommandoTheme {
+        TripStatusChip(state.value.step, state.value.delayed)
+        TripProgressStepper(state.value.step)
+        OwnerTripProgressActions(state.value, {}, {}, {})
+      }
+    }
+    val next = compose.onNodeWithTag(CommandoTripTestTags.NEXT_ACTION)
+    val delay = compose.onNodeWithTag(CommandoTripTestTags.REPORT_DELAY)
+    next.assertIsNotEnabled()
+    compose.onNodeWithText("1 of 3", substring = true).assertExists()
+    state.value = arriving.copy(step = CommandoTripStep.SHOPPING, delayed = true)
+    compose.onNodeWithText("Delayed").assertExists()
+    delay.assertDoesNotExist()
+    state.value = arriving.copy(step = CommandoTripStep.SHOPPING, online = false)
+    next.assertIsNotEnabled()
+    delay.assertIsNotEnabled()
+    state.value = arriving.copy(step = CommandoTripStep.OPEN)
+    compose.onNodeWithTag(CommandoTripTestTags.STATUS_CHIP).assertIsDisplayed()
+    state.value = arriving.copy(step = CommandoTripStep.DONE)
+    next.assertDoesNotExist()
+    compose.onNodeWithTag(CommandoTripTestTags.STATUS_CHIP).assertIsDisplayed()
+  }
+
 }

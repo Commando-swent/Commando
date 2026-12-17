@@ -538,12 +538,18 @@ private fun AuthenticatedApp(
           cache = session.cache,
       )
       mapRoutes(
+          viewer = { appUiState.mode },
+          online = connectivity.isOnline,
+          repositories =
+              MapOrderRepositories(
+                  deliveryFactory,
+                  paymentRepositoryFactory,
+                  negotiation,
+                  replacementFactory,
+              ),
           navController = navController,
-          tripRepository = tripRepository,
-          orders = orders,
-          positions = positions,
+          session = session,
           locationFilter = locationFilter,
-          userId = userId,
           locationProvider = locationProvider,
       )
       composable(

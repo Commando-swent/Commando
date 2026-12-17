@@ -1,7 +1,9 @@
 package com.commando.app.ui.navigation
 
 // AI assistance: OpenAI Codex.
+import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.lifecycle.Lifecycle
@@ -17,12 +19,12 @@ import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.*
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.catalogue.StubProductRepository
-import com.commando.app.ui.home.HomeTestTags
 import com.commando.app.ui.map.*
 import com.commando.app.ui.orders.OrderDetailsTestTags
 import com.commando.app.ui.theme.CommandoTheme
 import com.commando.app.ui.trips.RecordingRatings
 import com.commando.app.ui.trips.discoveryTrip
+import java.io.File
 import java.time.Instant
 import kotlinx.coroutines.flow.*
 import org.junit.*
@@ -30,6 +32,7 @@ import org.junit.Assert.*
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** Exercises exact details destinations, automatic modes and session cleanup through the app. */
 @RunWith(RobolectricTestRunner::class)
@@ -42,7 +45,7 @@ class LiveMapNavigationTest {
       discoveryTrip(
           "trip % 雪",
           TripLocations.stores.first(),
-          CAMPUS_DISCOVERY_CENTER,
+          TripLocations.handoffPoints.first { it.name == "CM building" },
           now.plusSeconds(3600),
           "alice",
           now,
@@ -71,7 +74,7 @@ class LiveMapNavigationTest {
   private val coordinates =
       MutableStateFlow(
           mapOf(
-              "alice" to CommandoPosition(46.523, 6.566, 20.0, now),
+              "alice" to CommandoPosition(46.5229222, 6.5656983, 20.0, now),
               "bob" to CommandoPosition(46.522, 6.569, 20.0, now),
           )
       )
@@ -108,12 +111,9 @@ class LiveMapNavigationTest {
     }
   }
 
-  private fun show(fromTrips: Boolean = true) {
+  private fun show() {
     showApp()
-    if (fromTrips) {
-      compose.onNodeWithTag(HomeTestTags.TRIP_ACTION).performClick()
-      compose.onNodeWithTag(NavigationTestTags.OPEN_MAP).assertIsDisplayed().performClick()
-    } else compose.onNodeWithTag(AppTestTags.MAP_BUTTON).performClick()
+    compose.onNodeWithTag(AppTestTags.MAP_BUTTON).performClick()
   }
 
   private fun back() = compose.runOnIdle {
@@ -121,17 +121,30 @@ class LiveMapNavigationTest {
   }
 
   @Test
-  fun requesterHomeOpensTheSelectedOrdersTrackingMap() {
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun requesterOrderDetailsOpenTheTrackingMap() {
     showApp()
-    compose.onNodeWithTag(HomeTestTags.TRACK_ORDER).performScrollTo().performClick()
-    compose.onNodeWithTag(AppTestTags.MAP_BUTTON).assertIsSelected()
+    compose.onNodeWithTag(AppTestTags.ORDERS_BUTTON).performClick()
+    compose
+        .onNodeWithTag(
+            com.commando.app.ui.orders.MyOrdersTestTags.ORDER_CARD_PREFIX + all.first().id
+        )
+        .performClick()
+    compose
+        .onNodeWithTag(com.commando.app.ui.orders.OrderDetailsTestTags.TRACK)
+        .performScrollTo()
+        .performClick()
     compose.onNodeWithTag(LiveMapTags.MARKER + "alice").assertExists()
     compose.onNodeWithTag(TripMapTestTags.DELIVERIES_MODE).assertIsSelected()
     compose.onNodeWithTag(TripMapTestTags.NEARBY_MODE).assertExists()
     compose.onNodeWithTag(LiveMapTags.ORDER + all.first().id).assertExists()
     compose.onNodeWithTag(LiveMapTags.ORDER + all.last().id).assertDoesNotExist()
+    val image = compose.onRoot().captureToImage().asAndroidBitmap()
+    val file = File("build/reports/live-map/requester-tracking.png")
+    file.parentFile?.mkdirs()
+    file.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
     back()
-    compose.onNodeWithTag(HomeTestTags.TRACK_ORDER).assertExists()
+    compose.onNodeWithTag(com.commando.app.ui.orders.OrderDetailsTestTags.TRACK).assertExists()
   }
 
   @Test
@@ -151,7 +164,7 @@ class LiveMapNavigationTest {
   @Test
   @Config(qualifiers = "en-rUS-w915dp-h412dp-land-mdpi")
   fun landscapePlacesTheMapControlsInAReachableRow() {
-    show(fromTrips = false)
+    show()
     val controls =
         listOf(
             TripMapTestTags.RELIEF,
@@ -172,7 +185,7 @@ class LiveMapNavigationTest {
 
   @Test
   fun mapTabOpensBothModesAndOrderFocusReturnsToTheSameMap() {
-    show(fromTrips = false)
+    show()
     compose.onNodeWithTag(AppTestTags.MAP_BUTTON).assertIsSelected()
     compose.onNodeWithTag(TripMapTestTags.DELIVERIES_MODE).assertIsSelected()
     compose.onNodeWithTag(TripMapTestTags.LOCATE).assertIsDisplayed()
@@ -204,6 +217,10 @@ class LiveMapNavigationTest {
     compose.onNodeWithTag(LiveMapTags.MARKER + "alice").assertExists()
     compose.onNodeWithTag(TripMapTestTags.LOCATE).assertIsDisplayed()
     compose.onNodeWithTag(TripMapTestTags.RECENTER_COMMANDO).assertIsDisplayed().performClick()
+    compose.waitUntil(5_000) {
+      compose.onAllNodesWithTag("campus_remaining_route").fetchSemanticsNodes().isNotEmpty()
+    }
+    compose.onNodeWithTag("campus_remaining_route").assertIsDisplayed()
 
     compose.onNodeWithTag(AppTestTags.MAP_BUTTON).performClick()
     compose.onNodeWithTag(TripMapTestTags.DELIVERIES_MODE).assertIsSelected()

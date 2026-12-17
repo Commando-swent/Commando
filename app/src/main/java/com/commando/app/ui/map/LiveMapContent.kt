@@ -1,6 +1,7 @@
 package com.commando.app.ui.map
 
 // AI assistance: OpenAI Codex.
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -25,6 +26,7 @@ import com.commando.app.R
 import com.commando.app.model.CommandoPosition
 import com.commando.app.model.Order
 import com.commando.app.model.Trip
+import com.commando.app.ui.home.HomeOrderUpdate
 import com.commando.app.ui.orders.orderStatusLabel
 import com.commando.app.ui.trips.formatTripDeparture
 import com.commando.app.ui.trips.localizedPlaceName
@@ -98,27 +100,43 @@ internal fun LiveCommandoMarkers(
             if (point != null) {
               val first = group.first()
               val handoff = first.trips.first().handoffLocation
-              FilledIconButton(
-                  onClick = { onSelect(group.map { it.ownerId }) },
-                  modifier =
-                      Modifier.offset(
-                              maxWidth * point.x.toFloat() - MAP_POSITION_TARGET / 2,
-                              maxHeight * point.y.toFloat() - MAP_POSITION_TARGET / 2,
-                          )
-                          .size(MAP_POSITION_TARGET)
-                          .testTag(LiveMapTags.HANDOFF + first.ownerId),
-                  colors =
-                      IconButtonDefaults.filledIconButtonColors(
-                          containerColor = MaterialTheme.colorScheme.primaryContainer,
-                          contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                      ),
+              val colors = MaterialTheme.colorScheme
+              Box(
+                  Modifier.offset(
+                          maxWidth * point.x.toFloat() - MAP_POSITION_TARGET / 2,
+                          maxHeight * point.y.toFloat() - MAP_POSITION_TARGET / 2,
+                      )
+                      .size(MAP_POSITION_TARGET)
+                      .wrapContentSize(Alignment.Center, unbounded = true)
               ) {
-                BadgedBox(badge = { if (group.size > 1) Badge { Text(group.size.toString()) } }) {
-                  Icon(
-                      painterResource(R.drawable.ic_trip_map_pin),
-                      stringResource(R.string.live_map_handoff, localizedPlaceName(handoff)),
-                      Modifier.size(20.dp),
-                  )
+                Surface(
+                    onClick = { onSelect(group.map { it.ownerId }) },
+                    modifier = Modifier.testTag(LiveMapTags.HANDOFF + first.ownerId),
+                    shape = CircleShape,
+                    color = colors.surfaceContainerHigh,
+                    contentColor = colors.onSurface,
+                    border = BorderStroke(1.dp, colors.outlineVariant),
+                    shadowElevation = 3.dp,
+                ) {
+                  Row(
+                      Modifier.padding(start = 5.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(7.dp),
+                  ) {
+                    Surface(shape = CircleShape, color = colors.primaryContainer) {
+                      Icon(
+                          painterResource(R.drawable.ic_map_commando_letter),
+                          stringResource(R.string.live_map_handoff, localizedPlaceName(handoff)),
+                          Modifier.padding(4.dp).size(19.dp),
+                          tint = colors.onPrimaryContainer,
+                      )
+                    }
+                    Text(
+                        stringResource(R.string.home_trip_handoff),
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                    if (group.size > 1) Badge { Text(group.size.toString()) }
+                  }
                 }
               }
             }
@@ -193,6 +211,7 @@ internal fun LiveMapSummary(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
     focusedOrderId: String? = null,
+    orderUpdates: Map<String, HomeOrderUpdate> = emptyMap(),
 ) {
   val mode = (state as? LiveMapState.Content)?.mode
   val scroll = key(mode, selectedOwner) { rememberScrollState() }
@@ -238,6 +257,7 @@ internal fun LiveMapSummary(
                   compact = compact,
                   focusedOrderId = focusedOrderId,
                   onOrderDetails = onOrderDetails,
+                  orderUpdates = orderUpdates,
               )
             }
           }
@@ -255,6 +275,7 @@ private fun LiveMapPersonOrders(
     showTitle: Boolean,
     compact: Boolean,
     focusedOrderId: String?,
+    orderUpdates: Map<String, HomeOrderUpdate>,
     onOrderDetails: (String) -> Unit,
 ) {
   Column(Modifier.fillMaxWidth().testTag(LiveMapTags.GROUP + person.ownerId)) {
@@ -277,6 +298,7 @@ private fun LiveMapPersonOrders(
             TrackingOrderButton(
                 order,
                 person.trips.firstOrNull { it.id == order.tripId },
+                orderUpdates[order.id],
                 { onOrderDetails(order.id) },
             )
           }
@@ -286,7 +308,12 @@ private fun LiveMapPersonOrders(
 
 /** The regular order action uses the same store and pickup place as the order details. */
 @Composable
-private fun TrackingOrderButton(order: Order, trip: Trip?, onClick: () -> Unit) {
+private fun TrackingOrderButton(
+    order: Order,
+    trip: Trip?,
+    update: HomeOrderUpdate?,
+    onClick: () -> Unit,
+) {
   val item = order.items.singleOrNull()?.name
   val pickup = if (trip != null) localizedPlaceName(trip.handoffLocation) else null
   val subtitle =
@@ -297,9 +324,10 @@ private fun TrackingOrderButton(order: Order, trip: Trip?, onClick: () -> Unit) 
   MapSummaryAction(
       trip?.store?.name ?: item ?: stringResource(R.string.live_map_order_details),
       subtitle,
-      stringResource(orderStatusLabel(order.status)),
+      stringResource(update?.label ?: orderStatusLabel(order.status)),
       onClick,
       Modifier.testTag(LiveMapTags.ORDER + order.id),
+      actionLabel = stringResource(R.string.home_manage_order),
   )
 }
 
@@ -310,11 +338,12 @@ private fun MapSummaryAction(
     detail: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    actionLabel: String? = null,
 ) {
   Row(
       modifier
           .fillMaxWidth()
-          .clickable(role = Role.Button, onClick = onClick)
+          .clickable(role = Role.Button, onClickLabel = actionLabel, onClick = onClick)
           .padding(horizontal = 12.dp, vertical = 8.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -335,12 +364,20 @@ private fun MapSummaryAction(
         )
       }
     }
-    Icon(
-        painterResource(R.drawable.substitution_chevron),
-        null,
-        Modifier.size(18.dp),
-        tint = MaterialTheme.colorScheme.primary,
-    )
+    if (actionLabel != null) {
+      Text(
+          actionLabel,
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.primary,
+      )
+    } else {
+      Icon(
+          painterResource(R.drawable.substitution_chevron),
+          null,
+          Modifier.size(18.dp),
+          tint = MaterialTheme.colorScheme.primary,
+      )
+    }
   }
 }
 

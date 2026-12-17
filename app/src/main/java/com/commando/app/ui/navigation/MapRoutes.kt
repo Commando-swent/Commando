@@ -11,6 +11,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
@@ -22,6 +24,9 @@ import com.commando.app.R
 import com.commando.app.data.location.AndroidDeviceLocationProvider
 import com.commando.app.data.location.DeviceLocationProvider
 import com.commando.app.data.repository.location.CommandoPositionRepository
+import com.commando.app.data.repository.orders.DeliveryProgressRepository
+import com.commando.app.data.repository.orders.SubstitutionRepository
+import com.commando.app.data.repository.payments.PaymentRepository
 import com.commando.app.data.repository.trips.TripRepository
 import com.commando.app.ui.map.DiscoverySharingState
 import com.commando.app.ui.map.LiveMapHost
@@ -35,20 +40,34 @@ import com.commando.app.ui.map.PositionSharingViewModel
 import com.commando.app.ui.map.TripMapScreen
 import com.commando.app.ui.map.TripMapUiState
 import com.commando.app.ui.map.rememberPositionSharingControl
+import com.commando.app.ui.orders.OrderNegotiationIntegration
 import com.commando.app.ui.orders.SessionOrderViewModel
 import com.commando.app.ui.trips.TripLocationFilterViewModel
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+
+/** Optional order repositories used by the owner map and requester tracking. */
+internal class MapOrderRepositories(
+    val delivery: ((() -> String?) -> DeliveryProgressRepository)?,
+    val payment: ((() -> String?) -> PaymentRepository)?,
+    val negotiation: OrderNegotiationIntegration?,
+    val replacement: ((() -> String?) -> SubstitutionRepository)?,
+)
 
 /** A single map destination. An optional order ID focuses its private tracking view. */
 internal fun NavGraphBuilder.mapRoutes(
     navController: NavHostController,
-    tripRepository: TripRepository,
-    orders: SessionOrderViewModel,
-    positions: Lazy<CommandoPositionRepository>,
+    session: SessionDependencies,
     locationFilter: TripLocationFilterViewModel,
-    userId: String,
+    viewer: () -> AppMode,
     locationProvider: DeviceLocationProvider?,
+    online: StateFlow<Boolean>,
+    repositories: MapOrderRepositories,
 ) {
+  val orders = session.orders
+  val tripRepository = session.trips
+  val positions = session.positions
+  val userId = orders.userId
   composable(
       route = CommandoScreens.TripMap.route,
       arguments =
@@ -61,6 +80,19 @@ internal fun NavGraphBuilder.mapRoutes(
           ),
   ) { entry ->
     val orderId = entry.arguments?.getString(CommandoScreens.ORDER_ID_ARGUMENT)
+    if (viewer() == AppMode.Commando) {
+      OwnerTripMap(
+          entry,
+          navController,
+          tripRepository,
+          orders,
+          userId,
+          locationProvider,
+          online,
+          repositories.delivery,
+      )
+      return@composable
+    }
     val selectedPoint by locationFilter.selected.collectAsState()
     val map: LiveMapViewModel =
         viewModel(viewModelStoreOwner = entry) {
@@ -73,9 +105,19 @@ internal fun NavGraphBuilder.mapRoutes(
               locationFilter.selected,
               locationFilter.criteria,
               initialMode = LiveMapMode.TRACKING.takeIf { orderId != null },
+              preferredOrderId = orderId,
+              online = online,
+              negotiation =
+                  repositories.negotiation?.let {
+                    lazy { it.repositoryFactory(orders::currentUserId) }
+                  },
+              payments = repositories.payment?.let { lazy { it(orders::currentUserId) } },
+              replacements = repositories.replacement?.let { lazy { it(orders::currentUserId) } },
           )
         }
     val mode by map.selectedMode.collectAsState()
+    val orderUpdates by
+        map.orderUpdates.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.RESUMED)
     MapLocationHost(orders.currentUserId() != userId, locationProvider, showOnOpen = true) {
         location,
         locate ->
@@ -95,6 +137,7 @@ internal fun NavGraphBuilder.mapRoutes(
             locationState = location,
             onLocate = locate,
             liveState = state,
+            orderUpdates = orderUpdates,
             onOrderDetails = { id ->
               val previous = navController.previousBackStackEntry
               if (

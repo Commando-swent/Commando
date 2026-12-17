@@ -70,6 +70,8 @@ object CommandoTripTestTags {
   const val NEXT_ACTION = "commando_trip_next_action"
   const val REPORT_DELAY = "commando_trip_report_delay"
   const val RETRY = "commando_trip_retry"
+  const val MAP_PILL = "commando_trip_map_pill"
+  const val MAP_NEXT_STOP = "commando_trip_map_next_stop"
 }
 
 /**

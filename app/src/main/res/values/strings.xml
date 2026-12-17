@@ -113,4 +113,18 @@
         <item quantity="other">%1$d items</item>
     </plurals>
     <string name="home_order_pending">Waiting for an offer update</string>
+    <string name="map_no_current_trip">No active trip</string>
+    <string name="map_next_stop_label">Next stop</string>
+    <string name="map_trip_route_preview">Route preview</string>
+    <string name="home_order_offer_to_review">New order request</string>
+    <string name="home_order_counteroffer">Counteroffer received</string>
+    <string name="home_order_review_offer">Review offer</string>
+    <string name="home_order_accepted">Order accepted</string>
+    <string name="home_order_payment_due">Payment due</string>
+    <string name="home_order_review_payment">Open payment</string>
+    <string name="home_order_waiting_payment">Waiting for payment</string>
+    <string name="home_order_payment_confirmed">Payment confirmed</string>
+    <string name="home_order_handoff_ready">Ready for handoff</string>
+    <string name="home_review_replacement">Review replacement</string>
+    <string name="home_manage_order">Manage my order</string>
 </resources>

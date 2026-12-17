@@ -729,4 +729,30 @@
         <item quantity="other">%1$d articles</item>
     </plurals>
     <string name="home_order_pending">En attente d’une réponse à l’offre</string>
+    <string name="map_no_current_trip">Aucun trajet en cours</string>
+    <string name="map_next_stop_label">Prochain arrêt</string>
+    <string name="map_trip_route_preview">Aperçu du trajet</string>
+    <string name="home_order_offer_to_review">Nouvelle demande de commande</string>
+    <string name="home_order_counteroffer">Contre-offre reçue</string>
+    <string name="home_order_review_offer">Voir l’offre</string>
+    <string name="home_order_accepted">Commande acceptée</string>
+    <string name="home_order_payment_due">Paiement attendu</string>
+    <string name="home_order_review_payment">Accéder au paiement</string>
+    <string name="home_order_waiting_payment">En attente du paiement</string>
+    <string name="home_order_payment_confirmed">Paiement confirmé</string>
+    <string name="home_order_handoff_ready">Prête pour la remise</string>
+    <string name="commando_trip_minutes_left">%1$d min</string>
+    <string name="commando_trip_caption_first_stop">Premier arrêt</string>
+    <string name="commando_trip_caption_at">Vous êtes à</string>
+    <string name="commando_trip_caption_hand_over">Remise à</string>
+    <plurals name="commando_trip_figure_orders">
+        <item quantity="one">%1$d commande</item>
+        <item quantity="other">%1$d commandes</item>
+    </plurals>
+    <string name="commando_trip_figure_opens">départ</string>
+    <string name="commando_trip_figure_return">retour</string>
+    <string name="commando_trip_figure_handed">remises</string>
+    <string name="commando_trip_figure_ratio">%1$d/%2$d</string>
+    <string name="home_review_replacement">Voir le remplacement</string>
+    <string name="home_manage_order">Gérer ma commande</string>
 </resources>

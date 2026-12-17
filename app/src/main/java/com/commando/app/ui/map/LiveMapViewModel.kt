@@ -22,6 +22,7 @@ data class LiveCommando(
     val orders: List<Order> = emptyList(),
     val position: CommandoPosition? = null,
     val positionUnavailable: Boolean = false,
+    val positionTripId: String? = null,
 )
 
 /** Campus exploration and private tracking are separate views of the same map. */
@@ -55,6 +56,7 @@ class LiveMapViewModel(
     private val criteria: StateFlow<TripSearchCriteria> = MutableStateFlow(TripSearchCriteria()),
     private val clock: Clock = Clock.systemDefaultZone(),
     initialMode: LiveMapMode? = null,
+    private val preferredOrderId: String? = null,
 ) : ViewModel() {
   private val session = SessionGuard(currentUserId)
   private val mutableState = MutableStateFlow<LiveMapState>(LiveMapState.Loading)
@@ -216,12 +218,17 @@ class LiveMapViewModel(
 
   // The rules authorize the exact shared trip, which can change without an order update.
   private fun trackingFixes(person: LiveCommando): Flow<LiveCommando> = flow {
-    val witnesses = person.orders.distinctBy { it.tripId }
+    val witnesses = person.orders.sortedBy { it.id != preferredOrderId }.distinctBy { it.tripId }
     while (currentCoroutineContext().isActive) {
       for (order in witnesses) {
         emitAll(
             flow { emitAll(positions.observe(person.ownerId, order.id)) }
-                .map { person.copy(position = it) }
+                .map {
+                  person.copy(
+                      position = it,
+                      positionTripId = order.tripId.takeIf { _ -> it != null },
+                  )
+                }
                 .catch { emit(person.copy(positionUnavailable = true)) }
         )
       }

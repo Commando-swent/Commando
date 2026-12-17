@@ -536,6 +536,12 @@ private fun AuthenticatedApp(
           cache = session.cache,
       )
       mapRoutes(
+          appMode = { appUiState.mode },
+          online = connectivity.isOnline,
+          deliveryFactory = deliveryFactory,
+          paymentFactory = paymentRepositoryFactory,
+          negotiation = negotiation,
+          replacementFactory = replacementFactory,
           navController = navController,
           tripRepository = tripRepository,
           orders = orders,

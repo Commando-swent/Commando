@@ -8,9 +8,11 @@ import androidx.compose.runtime.DontMemoize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
@@ -22,7 +24,12 @@ import com.commando.app.R
 import com.commando.app.data.location.AndroidDeviceLocationProvider
 import com.commando.app.data.location.DeviceLocationProvider
 import com.commando.app.data.repository.location.CommandoPositionRepository
+import com.commando.app.data.repository.orders.DeliveryProgressRepository
+import com.commando.app.data.repository.orders.SubstitutionRepository
+import com.commando.app.data.repository.payments.PaymentRepository
 import com.commando.app.data.repository.trips.TripRepository
+import com.commando.app.ui.home.HomeOrderUpdate
+import com.commando.app.ui.home.observeHomeOrderUpdates
 import com.commando.app.ui.map.DiscoverySharingState
 import com.commando.app.ui.map.LiveMapHost
 import com.commando.app.ui.map.LiveMapMode
@@ -35,8 +42,10 @@ import com.commando.app.ui.map.PositionSharingViewModel
 import com.commando.app.ui.map.TripMapScreen
 import com.commando.app.ui.map.TripMapUiState
 import com.commando.app.ui.map.rememberPositionSharingControl
+import com.commando.app.ui.orders.OrderNegotiationIntegration
 import com.commando.app.ui.orders.SessionOrderViewModel
 import com.commando.app.ui.trips.TripLocationFilterViewModel
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 /** A single map destination. An optional order ID focuses its private tracking view. */
@@ -48,6 +57,12 @@ internal fun NavGraphBuilder.mapRoutes(
     locationFilter: TripLocationFilterViewModel,
     userId: String,
     locationProvider: DeviceLocationProvider?,
+    appMode: () -> AppMode,
+    online: StateFlow<Boolean>,
+    deliveryFactory: ((() -> String?) -> DeliveryProgressRepository)?,
+    paymentFactory: ((() -> String?) -> PaymentRepository)?,
+    negotiation: OrderNegotiationIntegration? = null,
+    replacementFactory: ((() -> String?) -> SubstitutionRepository)? = null,
 ) {
   composable(
       route = CommandoScreens.TripMap.route,
@@ -61,6 +76,19 @@ internal fun NavGraphBuilder.mapRoutes(
           ),
   ) { entry ->
     val orderId = entry.arguments?.getString(CommandoScreens.ORDER_ID_ARGUMENT)
+    if (appMode() == AppMode.Commando) {
+      OwnerTripMap(
+          entry,
+          navController,
+          tripRepository,
+          orders,
+          userId,
+          locationProvider,
+          online,
+          deliveryFactory,
+      )
+      return@composable
+    }
     val selectedPoint by locationFilter.selected.collectAsState()
     val map: LiveMapViewModel =
         viewModel(viewModelStoreOwner = entry) {
@@ -73,6 +101,7 @@ internal fun NavGraphBuilder.mapRoutes(
               locationFilter.selected,
               locationFilter.criteria,
               initialMode = LiveMapMode.TRACKING.takeIf { orderId != null },
+              preferredOrderId = orderId,
           )
         }
     val mode by map.selectedMode.collectAsState()
@@ -80,6 +109,36 @@ internal fun NavGraphBuilder.mapRoutes(
         location,
         locate ->
       LiveMapHost(map) { state, retry ->
+        val displayedOrders =
+            (state as? LiveMapState.Content)
+                ?.takeIf { it.mode == LiveMapMode.TRACKING }
+                ?.commandos
+                .orEmpty()
+                .flatMap { it.orders }
+                .distinctBy { it.id }
+        val connected by online.collectAsStateWithLifecycle()
+        val orderUpdates =
+            if (connected && displayedOrders.isNotEmpty()) {
+              val updates =
+                  remember(
+                      displayedOrders,
+                      orders,
+                      negotiation,
+                      replacementFactory,
+                      paymentFactory,
+                  ) {
+                    observeHomeOrderUpdates(
+                        displayedOrders,
+                        userId,
+                        true,
+                        negotiation?.repositoryFactory?.invoke(orders::currentUserId),
+                        paymentFactory?.invoke(orders::currentUserId),
+                        replacementFactory?.invoke(orders::currentUserId),
+                    )
+                  }
+              updates.collectAsStateWithLifecycle(emptyMap<String, HomeOrderUpdate>()).value
+            } else emptyMap()
+
         TripMapScreen(
             TripMapUiState.Content(emptyList()),
             retry,
@@ -95,6 +154,7 @@ internal fun NavGraphBuilder.mapRoutes(
             locationState = location,
             onLocate = locate,
             liveState = state,
+            orderUpdates = orderUpdates,
             onOrderDetails = { id ->
               val previous = navController.previousBackStackEntry
               if (

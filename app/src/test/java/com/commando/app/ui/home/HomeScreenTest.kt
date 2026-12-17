@@ -32,6 +32,7 @@ import com.commando.app.ui.navigation.AppScaffold
 import com.commando.app.ui.navigation.CommandoScreens
 import com.commando.app.ui.orders.MyOrderRow
 import com.commando.app.ui.orders.MyOrdersUiState
+import com.commando.app.ui.orders.NegotiationFixture
 import com.commando.app.ui.theme.CommandoTheme
 import java.io.File
 import java.time.Instant
@@ -133,7 +134,6 @@ class HomeScreenTest {
                       listOf(order, delivered, ready).map { MyOrderRow(it, null) }
                   ),
               onViewOrder = { opened = it },
-              onViewAllOrders = { openedAll++ },
           )
         }
       }
@@ -151,18 +151,88 @@ class HomeScreenTest {
                 compose.activity.getString(R.string.home_order_step_current),
             )
         )
-    text(R.string.home_find_another_trip).assertIsDisplayed()
-    text(R.string.home_open_order).performClick()
-    compose
-        .onNodeWithText(
-            compose.activity.resources.getQuantityString(R.plurals.home_active_orders, 2, 2)
-        )
-        .performScrollTo()
-        .performClick()
-    compose.runOnIdle {
-      assertEquals(ready.id, opened)
-      assertEquals(1, openedAll)
+    text(R.string.home_manage_order).performClick()
+    compose.runOnIdle { assertEquals(ready.id, opened) }
+  }
+
+  @Test
+  @Config(qualifiers = "en-rUS-w412dp-h915dp-night-mdpi")
+  fun requesterHomePrioritizesACounterofferThatNeedsAReply() {
+    val order = NegotiationFixture.order
+    val trip = NegotiationFixture.trip
+    val newer = order.copy(id = "newer", createdAt = order.createdAt.plusSeconds(1))
+    var opened = ""
+    compose.setContent {
+      CommandoTheme {
+        AppScaffold(CommandoScreens.Home, AppMode.Requester, {}, {}, {}) { padding ->
+          HomeScreen(
+              AppMode.Requester,
+              Modifier.padding(padding),
+              requesterOrders =
+                  MyOrdersUiState.Content(listOf(MyOrderRow(newer, trip), MyOrderRow(order, trip))),
+              onViewOrder = { opened = it },
+              orderUpdates = mapOf(order.id to HomeOrderUpdate.COUNTEROFFER_TO_REVIEW),
+          )
+        }
+      }
     }
+    text(R.string.home_order_counteroffer).assertIsDisplayed()
+    saveScreenshot("requester-counteroffer")
+    text(R.string.home_manage_order).performClick()
+    assertEquals(order.id, opened)
+  }
+
+  @Test
+  @Config(qualifiers = "en-rUS-w412dp-h915dp-night-mdpi")
+  fun commandoHomeShowsWhatNeedsAReplyAndWhatIsWaiting() {
+    val order = NegotiationFixture.order
+    val trip = NegotiationFixture.trip
+    val waiting = order.copy(id = "waiting", createdAt = order.createdAt.plusSeconds(1))
+    var opened = ""
+    var openedTrip = ""
+    compose.setContent {
+      CommandoTheme {
+        AppScaffold(CommandoScreens.Home, AppMode.Commando, {}, {}, {}) { padding ->
+          HomeScreen(
+              AppMode.Commando,
+              Modifier.padding(padding),
+              tripState = HomeTripUiState.Content(trip),
+              onManageTrip = { openedTrip = it },
+              onPublishTrip = {},
+              incomingOrders = listOf(waiting, order),
+              orderUpdates =
+                  mapOf(
+                      waiting.id to HomeOrderUpdate.WAITING_FOR_REQUESTER,
+                      order.id to HomeOrderUpdate.COUNTEROFFER_TO_REVIEW,
+                  ),
+              onViewOrder = { opened = it },
+          )
+        }
+      }
+    }
+    compose.onNodeWithText("1 order needs action").assertDoesNotExist()
+    text(R.string.home_order_counteroffer).assertIsDisplayed()
+    saveScreenshot("commando-order-updates")
+    text(R.string.trip_details_view_orders).assertDoesNotExist()
+    text(R.string.home_manage_trip).performClick()
+    assertEquals(trip.id, openedTrip)
+  }
+
+  @Test
+  fun commandoOrderRowUsesRequesterInitialsAndPersistedStatus() {
+    val order = NegotiationFixture.order
+    compose.setContent {
+      CommandoTheme {
+        HomeScreen(
+            AppMode.Commando,
+            tripState = HomeTripUiState.Content(NegotiationFixture.trip),
+            incomingOrders = listOf(order),
+            requesterNames = mapOf(order.requesterId to " Ada   Lovelace "),
+        )
+      }
+    }
+    compose.onNodeWithText("AL").assertIsDisplayed()
+    text(R.string.order_details_pending).assertIsDisplayed()
   }
 
   @Test

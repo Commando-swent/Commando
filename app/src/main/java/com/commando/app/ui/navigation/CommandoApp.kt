@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.credentials.exceptions.ClearCredentialException
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -90,13 +91,13 @@ import com.commando.app.ui.auth.VerifyEmailScreen
 import com.commando.app.ui.auth.VerifyEmailViewModel
 import com.commando.app.ui.chat.OrderChatHost
 import com.commando.app.ui.chat.OrderChatViewModel
+import com.commando.app.ui.home.HomeDashboardViewModel
+import com.commando.app.ui.home.HomeOrderUpdateRepositories
 import com.commando.app.ui.home.HomeScreen
-import com.commando.app.ui.home.HomeTripUiState
 import com.commando.app.ui.home.HomeViewModel
 import com.commando.app.ui.map.OrderTrackingState
 import com.commando.app.ui.map.PositionSharingCard
 import com.commando.app.ui.map.rememberResumedOrderTracking
-import com.commando.app.ui.orders.MyOrdersUiState
 import com.commando.app.ui.orders.MyOrdersViewModel
 import com.commando.app.ui.orders.OrderNegotiationIntegration
 import com.commando.app.ui.profile.AppLanguage
@@ -427,28 +428,29 @@ private fun AuthenticatedApp(
         modifier = Modifier.padding(padding),
     ) {
       composable(route = CommandoScreens.Home.name) { entry ->
-        var tripState: HomeTripUiState = HomeTripUiState.Empty
-        var onRetry: () -> Unit = {}
-        if (appUiState.mode == AppMode.Commando) {
-          val homeViewModel: HomeViewModel = viewModel { HomeViewModel(tripRepository) }
-          val state by homeViewModel.uiState.collectAsState()
-          tripState = state
-          onRetry = homeViewModel::refresh
-          RefreshOnResume(homeViewModel, homeViewModel::refresh)
-        }
-        val requester = appUiState.mode == AppMode.Requester
-        if (requester) RefreshMyOrdersWhileVisible(myOrders)
-        val requesterOrders =
-            if (requester) myOrders.uiState.collectAsStateWithLifecycle().value.forRequester(userId)
-            else null
-        val trackableOrderId =
-            (requesterOrders as? MyOrdersUiState.Content)
-                ?.takeIf { it.confirmedAt == null }
-                ?.activeOrders
-                ?.firstOrNull()
-                ?.takeIf { it.trip?.id == it.order.tripId }
-                ?.order
-                ?.id
+        val home: HomeViewModel =
+            viewModel(viewModelStoreOwner = entry) { HomeViewModel(tripRepository) }
+        val dashboard: HomeDashboardViewModel =
+            viewModel(viewModelStoreOwner = entry) {
+              HomeDashboardViewModel(
+                  userId,
+                  session,
+                  home,
+                  myOrders,
+                  appViewModel.uiState.map { it.mode },
+                  connectivity.isOnline,
+                  HomeOrderUpdateRepositories(
+                      negotiation?.let { lazy { it.repositoryFactory(orders::currentUserId) } },
+                      paymentRepositoryFactory?.let { lazy { it(orders::currentUserId) } },
+                      replacementFactory?.let { lazy { it(orders::currentUserId) } },
+                  ),
+              )
+            }
+        val state by
+            dashboard.uiState.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.RESUMED)
+        if (appUiState.mode == AppMode.Requester) RefreshMyOrdersWhileVisible(myOrders)
+        else RefreshOnResume(home, home::refresh)
+        val trackableOrderId = state.trackableOrderId
         val orderPosition =
             if (trackableOrderId == null) null
             else
@@ -457,24 +459,33 @@ private fun AuthenticatedApp(
                       orderTrackingModel(entry, trackableOrderId, orders, tripRepository, positions)
                   (rememberResumedOrderTracking(model) as? OrderTrackingState.Position)?.fix
                 }
+        val progress =
+            state.ownedTrip?.let { trip ->
+              key(trip.id) {
+                rememberOwnerTripProgress(
+                    navController,
+                    entry,
+                    trip,
+                    tripRepository,
+                    orders,
+                    connectivity.isOnline,
+                    deliveryFactory,
+                    home::refresh,
+                )
+              }
+            }
         HomeScreen(
+            tripProgress = progress?.state,
             mode = appUiState.mode,
-            requesterOrders = requesterOrders,
+            requesterOrders = state.requesterOrders,
+            incomingOrders = state.incomingOrders,
+            requesterNames = state.requesterNames,
+            orderUpdates = state.orderUpdates,
             orderPosition = orderPosition,
             onRetryOrders = myOrders::retry,
             onViewOrder = navController::openOrderDetails,
-            onViewAllOrders = { navController.openScreen(CommandoScreens.MyOrders) },
-            onTrackOrder = navController::openOrderTracking,
-            tripState = tripState,
-            onRetry = onRetry,
-            sharingControl = {
-              PositionSharingCard(
-                  sharing.state,
-                  sharing.toggle,
-                  discovery = sharing.discovery,
-                  onDiscoveryToggle = sharing.toggleDiscovery,
-              )
-            },
+            tripState = state.tripState,
+            onRetry = home::refresh,
             onFindTrip = { navController.navigate(CommandoScreens.AvailableTrips.name) },
             onManageTrip = { tripId ->
               navController.navigate(CommandoScreens.tripDetailsRoute(tripId)) {
@@ -605,6 +616,14 @@ private fun AuthenticatedApp(
                   signOutError = signOutError,
                   signingOut = signingOut,
                   selectLanguage = onLanguageSelected,
+                  locationSharingSettings = {
+                    PositionSharingCard(
+                        sharing.state,
+                        sharing.toggle,
+                        discovery = sharing.discovery,
+                        onDiscoveryToggle = sharing.toggleDiscovery,
+                    )
+                  },
               ),
       )
     }

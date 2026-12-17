@@ -8,5 +8,4 @@ object HomeTestTags {
   const val RETRY = "home_retry"
   const val LOADING = "home_loading"
   const val TRIP_ACTION = "home_trip_action"
-  const val TRACK_ORDER = "home_track_order"
 }

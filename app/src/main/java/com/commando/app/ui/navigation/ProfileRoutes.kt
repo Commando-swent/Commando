@@ -65,6 +65,7 @@ internal class ProfileRouteActions(
     val signOutError: AuthException?,
     val signingOut: Boolean,
     val selectLanguage: (AppLanguage) -> Unit,
+    val locationSharingSettings: (@Composable () -> Unit)? = null,
 )
 
 /** App-owned models shared by Profile and its settings destinations. */
@@ -123,6 +124,7 @@ internal fun NavGraphBuilder.profileRoutes(
         },
         usualLocation = usual.location?.let { localizedPlaceName(it) },
         onUsualLocation = { navController.openScreen(CommandoScreens.UsualDeliveryLocation) },
+        locationSharingSettings = actions.locationSharingSettings.takeIf { isCommandoMode() },
     )
   }
   composable(route = CommandoScreens.MyReviews.name) {

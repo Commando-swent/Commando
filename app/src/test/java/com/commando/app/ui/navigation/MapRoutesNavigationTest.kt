@@ -4,8 +4,10 @@ package com.commando.app.ui.navigation
 import android.Manifest
 import android.app.Application
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -25,6 +27,7 @@ import com.commando.app.ui.auth.GoogleCredentialClient
 import com.commando.app.ui.auth.WelcomeTestTags
 import com.commando.app.ui.map.PositionSharingTestTags
 import com.commando.app.ui.theme.CommandoTheme
+import java.io.File
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,6 +39,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * Pins that sign-out waits for position sharing to stop and that a failed stop keeps the session,
@@ -100,9 +104,19 @@ class MapRoutesNavigationTest {
       }
     }
     click(AppTestTags.COMMANDO_MODE)
+    click(AppTestTags.PROFILE_BUTTON)
     compose.onNodeWithTag(PositionSharingTestTags.SHARING_TOGGLE).performScrollTo().performClick()
     compose.waitUntil(5_000) { storage.value.isNotEmpty() }
-    click(AppTestTags.PROFILE_BUTTON)
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun profileShowsActiveLocationSharingControls() {
+    compose.onNodeWithTag(PositionSharingTestTags.SHARING).performScrollTo().assertIsDisplayed()
+    val image = compose.onRoot().captureToImage().asAndroidBitmap()
+    val file = File("build/reports/home/profile-sharing.png")
+    file.parentFile?.mkdirs()
+    file.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
   }
 
   @Test
@@ -159,7 +173,7 @@ class MapRoutesNavigationTest {
     dismissStopError()
     click(AppTestTags.COMMANDO_MODE)
     assertMode(selected = AppTestTags.COMMANDO_MODE, other = AppTestTags.REQUESTER_MODE)
-    compose.onNodeWithText(string(R.string.position_sharing_stop)).assertDoesNotExist()
+    stopSnackbar().assertDoesNotExist()
     assertNotNull(auth.currentUser)
     click(AppTestTags.REQUESTER_MODE)
     assertMode(selected = AppTestTags.REQUESTER_MODE, other = AppTestTags.COMMANDO_MODE)
@@ -176,7 +190,7 @@ class MapRoutesNavigationTest {
 
     compose.runOnIdle { stopGate.complete(Unit) }
     compose.waitUntil(5_000) { storage.value.isEmpty() }
-    compose.onNodeWithText(string(R.string.position_sharing_stop)).assertDoesNotExist()
+    stopSnackbar().assertDoesNotExist()
     compose.onNodeWithTag(NavigationTestTags.PROFILE_SCREEN).assertIsDisplayed()
     assertNotNull(auth.currentUser)
   }
@@ -187,8 +201,15 @@ class MapRoutesNavigationTest {
     compose.onNodeWithTag(other).assertIsDisplayed().assertIsNotSelected()
   }
 
+  // Profile also keeps the last sharing error inline until a successful retry.
+  private fun stopSnackbar() =
+      compose.onNode(
+          hasText(string(R.string.position_sharing_stop)) and
+              !hasAnyAncestor(hasTestTag(NavigationTestTags.PROFILE_SCREEN))
+      )
+
   private fun assertStopFailureKeepsSession() {
-    compose.onNodeWithText(string(R.string.position_sharing_stop)).assertIsDisplayed()
+    stopSnackbar().assertIsDisplayed()
     compose.onNodeWithTag(NavigationTestTags.PROFILE_SCREEN).assertIsDisplayed()
     compose.onNodeWithTag(WelcomeTestTags.SCREEN).assertDoesNotExist()
     assertNotNull(auth.currentUser)
@@ -198,7 +219,7 @@ class MapRoutesNavigationTest {
   /** Lets the short snackbar time out on the virtual clock, so a new error must show it again. */
   private fun dismissStopError() {
     compose.mainClock.advanceTimeBy(10_000)
-    compose.onNodeWithText(string(R.string.position_sharing_stop)).assertDoesNotExist()
+    stopSnackbar().assertDoesNotExist()
   }
 
   // The stop-error snackbar can overlap the button; activate its accessible action instead.

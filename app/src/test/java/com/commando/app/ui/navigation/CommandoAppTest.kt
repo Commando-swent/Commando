@@ -906,7 +906,8 @@ class CommandoAppTest {
       // The list reloads on every resume: one load on entry plus one per return (Details, Profile).
       assertEquals(4, scripted.upcomingLoads)
       assertTrue(homeLoads > 0)
-      assertEquals(listOf(SEEDED_TRIP_ID), requestedIds)
+      // Commando Home also observes the current trip for its order menu.
+      assertEquals(listOf(SEEDED_TRIP_ID, firstTrip.id), requestedIds)
     }
   }
 

@@ -68,10 +68,12 @@ class HomeCurrentTripTest {
         }
       }
     }
-    compose.onNodeWithText("Your next trip").assertIsDisplayed()
+    compose.onNodeWithText("Your trip").assertIsDisplayed()
     compose.onNodeWithText(trip.store.name).assertIsDisplayed()
     compose.onNodeWithText(trip.handoffLocation.name).assertIsDisplayed()
-    compose.onNodeWithText("Open").assertIsDisplayed()
+    compose
+        .onNodeWithText(compose.activity.getString(com.commando.app.R.string.home_trip_open))
+        .assertIsDisplayed()
     compose.onNodeWithTag(HomeTestTags.EMPTY_STATE_TITLE).assertDoesNotExist()
     compose.onNodeWithTag(HomeTestTags.MANAGE_TRIP).performClick()
     assertEquals(trip.id, selected)
@@ -98,7 +100,7 @@ class HomeCurrentTripTest {
     compose.onNodeWithText("Your trip").assertIsDisplayed()
     compose.onNodeWithText("Shopping now").assertIsDisplayed()
     compose.onNodeWithTag(HomeTestTags.MANAGE_TRIP).assertIsNotEnabled()
-    compose.onNodeWithTag(HomeTestTags.TRIP_ACTION).assertIsNotEnabled()
+    compose.onNodeWithTag(HomeTestTags.TRIP_ACTION).assertDoesNotExist()
   }
 
   @Test

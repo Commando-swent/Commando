@@ -329,9 +329,11 @@ class IncomingOrdersNavigationTest {
     progress.value = RepositoryResult.Error(OrderError.Unknown)
     openIncomingOrders()
     card().performClick()
+    // Home can also observe delivery progress before the details screen opens.
+    val readsBeforeRefresh = compose.runOnIdle { progressReads }
     compose.onNodeWithText("Refresh").performScrollTo().performClick()
     compose.runOnIdle {
-      assertEquals(2, progressReads)
+      assertEquals(readsBeforeRefresh + 1, progressReads)
       assertEquals(null, selected)
       progress.value = RepositoryResult.Success(DeliveryStage.DELAYED)
     }

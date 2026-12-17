@@ -4,7 +4,6 @@ package com.commando.app.ui.home
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -19,9 +18,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -47,16 +44,13 @@ private val OrderProgressTrackWidth = 2.dp
 @Composable
 internal fun HomeRequesterOrders(
     order: MyOrderRow,
-    activeOrderCount: Int,
-    onViewAllOrders: (() -> Unit)?,
     confirmedAt: Instant?,
     onViewOrder: (String) -> Unit,
-    onFindTrip: (() -> Unit)?,
-    onTrackOrder: ((String) -> Unit)?,
     orderPosition: CommandoPosition?,
+    update: HomeOrderUpdate? = null,
+    showProgress: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-  val track = onTrackOrder?.takeIf { confirmedAt == null && order.trip?.id == order.order.tripId }
   Column(
       modifier
           .fillMaxSize()
@@ -71,25 +65,13 @@ internal fun HomeRequesterOrders(
         style = MaterialTheme.typography.headlineMedium,
     )
     confirmedAt?.let { CachedDataLabel(it) }
-    RequesterOrderCard(order, orderPosition.takeIf { track != null }, track)
-    Button(
-        onClick = { onViewOrder(order.order.id) },
-        modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
-        shape = CircleShape,
-    ) {
-      Text(stringResource(R.string.home_open_order))
-    }
-    if (activeOrderCount > 1 && onViewAllOrders != null) {
-      TextButton(
-          onClick = onViewAllOrders,
-          modifier = Modifier.align(Alignment.CenterHorizontally),
-      ) {
-        Text(pluralStringResource(R.plurals.home_active_orders, activeOrderCount, activeOrderCount))
-      }
-    }
-    if (onFindTrip != null) {
-      FindTripButton(onFindTrip, Modifier.align(Alignment.CenterHorizontally))
-    }
+    RequesterOrderCard(
+        order,
+        orderPosition.takeIf { confirmedAt == null },
+        showProgress,
+        update,
+        { onViewOrder(order.order.id) },
+    )
   }
 }
 
@@ -97,29 +79,20 @@ internal fun HomeRequesterOrders(
 private fun RequesterOrderCard(
     order: MyOrderRow,
     position: CommandoPosition?,
-    onTrack: ((String) -> Unit)?,
+    showProgress: Boolean,
+    update: HomeOrderUpdate?,
+    onManage: () -> Unit,
 ) {
   val colors = MaterialTheme.colorScheme
   val trip = order.trip
   val shape = RoundedCornerShape(24.dp)
-  val label = stringResource(R.string.order_tracking_title)
-  val action =
-      if (onTrack == null) Modifier
-      else
-          Modifier.testTag(HomeTestTags.TRACK_ORDER).clickable(
-              role = Role.Button,
-              onClickLabel = label,
-          ) {
-            onTrack(order.order.id)
-          }
-
   Card(
-      modifier = Modifier.fillMaxWidth().clip(shape).then(action),
+      modifier = Modifier.fillMaxWidth().clip(shape),
       shape = shape,
       colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
       border = BorderStroke(1.dp, colors.outlineVariant),
   ) {
-    HomeOrderMapPreview(trip?.handoffLocation, position, showArrow = onTrack != null)
+    HomeOrderMapPreview(trip?.handoffLocation, position, showArrow = false)
     Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
       Row(
           Modifier.fillMaxWidth(),
@@ -131,7 +104,7 @@ private fun RequesterOrderCard(
             Modifier.weight(1f),
             style = MaterialTheme.typography.titleLarge,
         )
-        StatusBadge(order.order.status, order.order.expiredUnpaid)
+        if (showProgress) StatusBadge(order.order.status, order.order.expiredUnpaid)
       }
       if (trip != null) {
         Row(
@@ -152,8 +125,27 @@ private fun RequesterOrderCard(
           )
         }
       }
-      HorizontalDivider(Modifier.padding(top = 12.dp, bottom = 6.dp), color = colors.outlineVariant)
-      OrderProgress(order.order.status)
+      if (showProgress) {
+        HorizontalDivider(
+            Modifier.padding(top = 12.dp, bottom = 6.dp),
+            color = colors.outlineVariant,
+        )
+        OrderProgress(order.order.status)
+      }
+      HorizontalDivider(
+          Modifier.padding(top = 12.dp, bottom = 10.dp),
+          color = colors.outlineVariant,
+      )
+      update?.let {
+        Text(
+            stringResource(it.label),
+            style = MaterialTheme.typography.labelLarge,
+            color = if (it.action != null) colors.primary else colors.onSurfaceVariant,
+        )
+      }
+      Button(onManage, Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        Text(stringResource(R.string.home_manage_order))
+      }
     }
   }
 }

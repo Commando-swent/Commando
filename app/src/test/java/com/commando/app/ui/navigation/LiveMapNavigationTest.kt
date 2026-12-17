@@ -122,14 +122,9 @@ class LiveMapNavigationTest {
 
   @Test
   @GraphicsMode(GraphicsMode.Mode.NATIVE)
-  fun requesterOrderDetailsOpenTheTrackingMap() {
+  fun requesterHomeOpensDetailsAndDetailsOpensTheTrackingMap() {
     showApp()
-    compose.onNodeWithTag(AppTestTags.ORDERS_BUTTON).performClick()
-    compose
-        .onNodeWithTag(
-            com.commando.app.ui.orders.MyOrdersTestTags.ORDER_CARD_PREFIX + all.first().id
-        )
-        .performClick()
+    compose.onNodeWithText("Manage my order").performClick()
     compose
         .onNodeWithTag(com.commando.app.ui.orders.OrderDetailsTestTags.TRACK)
         .performScrollTo()

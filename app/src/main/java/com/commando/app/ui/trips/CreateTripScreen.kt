@@ -10,7 +10,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -27,13 +26,13 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.commando.app.R
 import com.commando.app.data.repository.trips.TripError
 import com.commando.app.model.Location
 import com.commando.app.model.Trip
-import com.commando.app.model.TripLocations
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -145,7 +144,7 @@ fun CreateTripContent(
       containerColor = MaterialTheme.colorScheme.background,
       contentWindowInsets = WindowInsets(0),
       topBar = { CreateTripTopBar(backEnabled = !state.isPublishing, onBack = onBack) },
-      bottomBar = { PublishBar(state = state, onPublish = onPublish) },
+      bottomBar = { PublishBar(state, tripSummary(state, today), onPublish) },
       snackbarHost = { SnackbarHost(snackbarHostState) },
   ) { padding ->
     Column(
@@ -154,7 +153,7 @@ fun CreateTripContent(
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
                 .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
       Text(
           text = stringResource(R.string.create_trip_intro),
@@ -184,80 +183,34 @@ fun CreateTripContent(
             )
         else -> state.publishError?.let { PublishErrorBanner(it) }
       }
-      MultiLocationPickerField(
-          selected = state.stores,
-          error = state.storeError,
-          enabled = editable,
-          onToggle = onStoreSelected,
-      )
-      Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        PickerField(
-            label = R.string.create_trip_date_label,
-            icon = R.drawable.ic_trip_calendar,
-            value = state.date?.let { formatDate(it, today) },
-            placeholder = R.string.create_trip_date_placeholder,
-            helper = R.string.create_trip_date_helper,
-            error = state.dateError,
-            enabled = editable,
-            onClick = { showDatePicker = true },
-            tag = CreateTripScreenTestTags.DATE_FIELD,
-            errorTag = CreateTripScreenTestTags.DATE_ERROR,
-            modifier = Modifier.weight(1f),
-        )
-        PickerField(
-            label = R.string.create_trip_time_label,
-            icon = R.drawable.ic_trip_clock,
-            value = state.time?.format(TimeFormatter),
-            placeholder = R.string.create_trip_time_placeholder,
-            helper = R.string.create_trip_time_helper,
-            error = state.timeError,
-            enabled = editable,
-            onClick = { showTimePicker = true },
-            tag = CreateTripScreenTestTags.TIME_FIELD,
-            errorTag = CreateTripScreenTestTags.TIME_ERROR,
-            modifier = Modifier.weight(1f),
+      FormSection(R.string.create_trip_store_label, R.drawable.ic_trip_shopping_bag) {
+        StoreCards(state.stores, editable, onStoreSelected)
+        FieldMessage(
+            R.string.create_trip_store_helper,
+            state.storeError,
+            CreateTripScreenTestTags.STORE_ERROR,
         )
       }
-      PickerField(
-          label = R.string.create_trip_return_time_label,
-          icon = R.drawable.ic_trip_clock,
-          value = state.returnTime?.format(TimeFormatter),
-          placeholder = R.string.create_trip_time_placeholder,
-          helper = R.string.create_trip_return_helper,
-          error = state.returnTimeError,
-          enabled = editable,
-          onClick = { showReturnTimePicker = true },
-          tag = CreateTripScreenTestTags.RETURN_TIME_FIELD,
-          errorTag = CreateTripScreenTestTags.RETURN_TIME_ERROR,
-      )
-      FormField(
-          label = R.string.create_trip_capacity_label,
-          helper = R.string.create_trip_capacity_helper,
-          error = state.capacityError,
-          errorTag = CreateTripScreenTestTags.CAPACITY_ERROR,
-      ) {
-        OutlinedTextField(
-            value = state.capacity,
-            onValueChange = onCapacityChanged,
+      FormSection(R.string.create_trip_when_title, R.drawable.ic_trip_calendar) {
+        DayChips(state.date, today, editable, onDateSelected) { showDatePicker = true }
+        state.dateError?.let { FieldMessage(null, it, CreateTripScreenTestTags.DATE_ERROR) }
+        TimeRange(
+            state = state,
             enabled = editable,
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.fillMaxWidth().testTag(CreateTripScreenTestTags.CAPACITY_FIELD),
+            onPickTime = { showTimePicker = true },
+            onPickReturnTime = { showReturnTimePicker = true },
         )
       }
-      LocationPickerField(
-          label = R.string.create_trip_handoff_label,
-          icon = R.drawable.ic_trip_map_pin,
-          selected = state.handoffLocation,
-          options = TripLocations.handoffPoints,
-          placeholder = R.string.create_trip_handoff_placeholder,
-          helper = R.string.create_trip_handoff_helper,
-          error = state.handoffLocationError,
-          enabled = editable,
-          onSelected = onHandoffLocationSelected,
-          tag = CreateTripScreenTestTags.HANDOFF_LOCATION_FIELD,
-          errorTag = CreateTripScreenTestTags.HANDOFF_LOCATION_ERROR,
-      )
+      FormSection(R.string.create_trip_handoff_label, R.drawable.ic_trip_map_pin) {
+        HandoffChips(state.handoffLocation, editable, onHandoffLocationSelected)
+        FieldMessage(
+            R.string.create_trip_handoff_helper,
+            state.handoffLocationError,
+            CreateTripScreenTestTags.HANDOFF_LOCATION_ERROR,
+        )
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        CapacityStepper(state.capacity, state.capacityError, editable, onCapacityChanged)
+      }
     }
   }
 
@@ -281,18 +234,38 @@ fun CreateTripContent(
   }
 }
 
-private val TimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+internal val TimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 private val DayMonthFormatter = DateTimeFormatter.ofPattern("d MMM")
 private val WeekdayDayMonthFormatter = DateTimeFormatter.ofPattern("EEE, d MMM")
 
 @Composable
-private fun formatDate(date: LocalDate, today: LocalDate): String =
+internal fun formatDate(date: LocalDate, today: LocalDate): String =
     when (date) {
       today -> stringResource(R.string.create_trip_date_today, date.format(DayMonthFormatter))
       today.plusDays(1) ->
           stringResource(R.string.create_trip_date_tomorrow, date.format(DayMonthFormatter))
       else -> date.format(WeekdayDayMonthFormatter)
     }
+
+/** One line recapping the trip above the publish button, once every part of it is chosen. */
+@Composable
+private fun tripSummary(state: CreateTripUiState, today: LocalDate): String? {
+  val date = state.date ?: return null
+  val time = state.time ?: return null
+  val returnTime = state.returnTime ?: return null
+  val handoff = state.handoffLocation ?: return null
+  if (state.stores.isEmpty()) return null
+  return stringResource(
+      R.string.create_trip_summary,
+      state.stores.joinToString(stringResource(R.string.create_trip_summary_store_separator)) {
+        it.name
+      },
+      formatDate(date, today),
+      time.format(TimeFormatter),
+      returnTime.format(TimeFormatter),
+      localizedPlaceName(handoff),
+  )
+}
 
 @Composable
 private fun CreateTripTopBar(backEnabled: Boolean, onBack: () -> Unit) {
@@ -396,17 +369,32 @@ private fun PublishBanner(
   }
 }
 
-/** The bottom bar: "Publish trip", a spinner while publishing, then "Try again" after a failure. */
+/**
+ * The bottom bar: the trip [summary] when complete, then "Publish trip", a spinner while
+ * publishing, and "Try again" after a failure.
+ */
 @Composable
-internal fun PublishBar(state: CreateTripUiState, onPublish: () -> Unit) {
+internal fun PublishBar(state: CreateTripUiState, summary: String? = null, onPublish: () -> Unit) {
   val colors = MaterialTheme.colorScheme
   val publishing = state.isPublishing
-  Box(
+  Column(
       Modifier.fillMaxWidth()
           .background(colors.background)
           .navigationBarsPadding()
-          .padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 28.dp)
+          .padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 28.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
+    summary?.let {
+      Text(
+          it,
+          style = tripTextStyle(12, 16, FontWeight.Medium),
+          color = colors.onSurfaceVariant,
+          textAlign = TextAlign.Center,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.fillMaxWidth().testTag(CreateTripScreenTestTags.PUBLISH_SUMMARY),
+      )
+    }
     Button(
         onClick = onPublish,
         enabled = state.canPublish,

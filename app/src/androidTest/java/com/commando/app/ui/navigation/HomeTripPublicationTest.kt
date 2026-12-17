@@ -46,10 +46,7 @@ class HomeTripPublicationTest {
     }
     compose.onNodeWithTag(AppTestTags.COMMANDO_MODE).performClick()
     compose.onNodeWithTag(HomeTestTags.TRIP_ACTION).performScrollTo().performClick()
-    field(CreateTripScreenTestTags.STORE_FIELD).performClick()
-    compose
-        .onNodeWithTag(CreateTripScreenTestTags.locationOption(TripLocations.stores[0].name))
-        .performClick()
+    field(CreateTripScreenTestTags.locationOption(TripLocations.stores[0].name)).performClick()
     field(CreateTripScreenTestTags.DATE_FIELD).performClick()
     compose.onNodeWithContentDescription("Switch to text input mode").performClick()
     compose
@@ -64,9 +61,7 @@ class HomeTripPublicationTest {
     field(CreateTripScreenTestTags.TIME_FIELD).performClick()
     compose.onNodeWithText("OK").performClick()
     field(CreateTripScreenTestTags.CAPACITY_FIELD).performTextInput("1")
-    field(CreateTripScreenTestTags.HANDOFF_LOCATION_FIELD).performClick()
-    compose
-        .onNodeWithTag(CreateTripScreenTestTags.locationOption(TripLocations.handoffPoints[0].name))
+    field(CreateTripScreenTestTags.locationOption(TripLocations.handoffPoints[0].name))
         .performClick()
     compose.onNodeWithTag(CreateTripScreenTestTags.PUBLISH_BUTTON).assertIsEnabled().performClick()
     compose.waitUntil(timeoutMillis = 15_000) {
@@ -81,7 +76,9 @@ class HomeTripPublicationTest {
       assertEquals("alice", stored.single().ownerId)
     }
     compose.onNodeWithTag(HomeTestTags.TRIP_ACTION).performScrollTo().performClick()
-    compose.onNodeWithTag(CreateTripScreenTestTags.STORE_FIELD).assertTextContains("Select a store")
+    compose
+        .onNodeWithTag(CreateTripScreenTestTags.locationOption(TripLocations.stores[0].name))
+        .assertIsOff()
     compose.onNodeWithTag(CreateTripScreenTestTags.PUBLISH_BUTTON).assertIsNotEnabled()
     compose.onNodeWithTag(CreateTripScreenTestTags.BACK_BUTTON).performClick()
     compose.onNodeWithTag(HomeTestTags.CURRENT_TRIP).assertIsDisplayed()

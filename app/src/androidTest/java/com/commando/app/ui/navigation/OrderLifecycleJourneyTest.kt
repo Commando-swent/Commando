@@ -388,7 +388,6 @@ class OrderLifecycleJourneyTest {
   }
 
   private fun publishTrip() {
-    click(CreateTripScreenTestTags.STORE_FIELD)
     click(CreateTripScreenTestTags.locationOption(store.name))
     click(CreateTripScreenTestTags.DATE_FIELD)
     compose
@@ -424,7 +423,6 @@ class OrderLifecycleJourneyTest {
         .onNodeWithTag(CreateTripScreenTestTags.CAPACITY_FIELD)
         .performScrollTo()
         .performTextInput("1")
-    click(CreateTripScreenTestTags.HANDOFF_LOCATION_FIELD)
     click(CreateTripScreenTestTags.locationOption(handoff.name))
     click(CreateTripScreenTestTags.PUBLISH_BUTTON)
   }

@@ -229,6 +229,52 @@ class OrderRepositoryFirestoreTest {
   }
 
   @Test
+  fun deletedTripAfterDeniedCreateIsUnavailable() = runTest {
+    source.beforeCreate = {
+      source.trip = null
+      throw FirebaseFirestoreException("denied", Code.PERMISSION_DENIED)
+    }
+    assertEquals(error(OrderError.TripUnavailable), repository.createOrder(draft))
+    assertEquals(0, source.writes)
+  }
+
+  @Test
+  fun deniedCreateAfterSignOutDoesNotReadUnderAnotherSession() = runTest {
+    source.beforeCreate = {
+      uid = null
+      source.beforeRead = { fail("The session ended before the diagnostic read") }
+      throw FirebaseFirestoreException("denied", Code.PERMISSION_DENIED)
+    }
+    assertEquals(error(OrderError.NotAuthenticated), repository.createOrder(draft))
+    assertEquals(0, source.writes)
+  }
+
+  @Test
+  fun networkFailureDuringCreateDoesNotTriggerTripRecheck() = runTest {
+    source.beforeCreate = {
+      source.beforeRead = { fail("Only a permission denial should recheck the trip") }
+      throw FirebaseFirestoreException("offline", Code.UNAVAILABLE)
+    }
+    assertEquals(error(OrderError.Unknown), repository.createOrder(draft))
+    assertEquals(0, source.writes)
+  }
+
+  @Test
+  fun cancellationDuringDeniedTripRecheckPropagates() = runTest {
+    source.beforeCreate = {
+      source.beforeRead = { throw CancellationException("cancelled during recheck") }
+      throw FirebaseFirestoreException("denied", Code.PERMISSION_DENIED)
+    }
+    try {
+      repository.createOrder(draft)
+      fail("Cancellation must propagate")
+    } catch (cancelled: CancellationException) {
+      assertEquals("cancelled during recheck", cancelled.message)
+    }
+    assertEquals(0, source.writes)
+  }
+
+  @Test
   fun rejectsTripOwnerBeforeWritingButAllowsAnotherRequester() = runTest {
     uid = "owner"
     assertEquals(error(OrderError.OwnTrip), repository.createOrder(draft))

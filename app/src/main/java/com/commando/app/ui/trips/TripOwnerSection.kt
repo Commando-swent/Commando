@@ -51,26 +51,20 @@ class TripOwnerControls(
 internal fun nextTransition(status: TripStatus): TripTransition? =
     TripTransition.entries.firstOrNull { it.source == status }
 
-/**
- * The earnings, then the close or complete action, the cancel action of a trip that has not
- * started, and their confirmation, for the owner of [state]'s trip. Earnings stay visible once the
- * trip has ended.
- */
+/** The owner's close or complete action and the shared transition confirmation. */
 @Composable
-internal fun TripOwnerSection(state: TripDetailsUiState.Content, controls: TripOwnerControls) {
-  controls.earnings?.let { TripEarningsCard(it, controls.onRetryEarnings) }
+internal fun TripOwnerSection(
+    state: TripDetailsUiState.Content,
+    controls: TripOwnerControls,
+) {
   val transition = nextTransition(state.trip.status) ?: return
   Column(verticalArrangement = Arrangement.spacedBy(SECTION_SPACING)) {
-    TripDetailsButton(
-        text = stringResource(transition.texts().action),
+    OutlinedButton(
         onClick = { controls.onRequestTransition(transition) },
         enabled = !state.transitionInProgress,
-        modifier = Modifier.testTag(TripOwnerTestTags.TRANSITION),
-    )
-    if (state.trip.status == TripTransition.CANCEL.source) {
-      CancelTripButton(state.transitionInProgress) {
-        controls.onRequestTransition(TripTransition.CANCEL)
-      }
+        modifier = Modifier.fillMaxWidth().testTag(TripOwnerTestTags.TRANSITION),
+    ) {
+      Text(stringResource(transition.texts().action))
     }
     state.transitionError?.let { error ->
       Text(
@@ -85,36 +79,42 @@ internal fun TripOwnerSection(state: TripDetailsUiState.Content, controls: TripO
     }
   }
   state.pendingTransition?.let { pending ->
-    AlertDialog(
-        onDismissRequest = controls.onDismissTransition,
-        title = { Text(stringResource(pending.texts().title)) },
-        text = { Text(stringResource(pending.texts().message)) },
-        confirmButton = {
-          TextButton(
-              onClick = controls.onConfirmTransition,
-              modifier = Modifier.testTag(TripOwnerTestTags.CONFIRM),
-          ) {
-            Text(stringResource(R.string.trip_details_confirm))
-          }
-        },
-        dismissButton = {
-          TextButton(
-              onClick = controls.onDismissTransition,
-              modifier = Modifier.testTag(TripOwnerTestTags.DISMISS),
-          ) {
-            Text(stringResource(R.string.trip_details_cancel))
-          }
-        },
-    )
+    TripTransitionConfirmation(pending, controls.onConfirmTransition, controls.onDismissTransition)
   }
+}
+
+/** Confirms a trip transition using the same copy on each owner action surface. */
+@Composable
+internal fun TripTransitionConfirmation(
+    transition: TripTransition,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+  val texts = transition.texts()
+  AlertDialog(
+      onDismissRequest = onDismiss,
+      title = { Text(stringResource(texts.title)) },
+      text = { Text(stringResource(texts.message)) },
+      confirmButton = {
+        TextButton(onConfirm, Modifier.testTag(TripOwnerTestTags.CONFIRM)) {
+          Text(stringResource(R.string.trip_details_confirm))
+        }
+      },
+      dismissButton = {
+        TextButton(onDismiss, Modifier.testTag(TripOwnerTestTags.DISMISS)) {
+          Text(stringResource(R.string.trip_details_cancel))
+        }
+      },
+  )
 }
 
 /** Secondary, error-coloured action that withdraws the trip; [onClick] opens its confirmation. */
 @Composable
-private fun CancelTripButton(transitionInProgress: Boolean, onClick: () -> Unit) {
+internal fun TripOwnerCancellation(state: TripDetailsUiState.Content, controls: TripOwnerControls) {
+  if (state.trip.status != TripTransition.CANCEL.source) return
   OutlinedButton(
-      onClick = onClick,
-      enabled = !transitionInProgress,
+      onClick = { controls.onRequestTransition(TripTransition.CANCEL) },
+      enabled = !state.transitionInProgress,
       modifier = Modifier.fillMaxWidth().testTag(TripOwnerTestTags.CANCEL_TRIP),
       colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
   ) {

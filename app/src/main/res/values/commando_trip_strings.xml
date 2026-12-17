@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AI assistance: Claude Code. Trip details progress actions. -->
+<resources>
+    <string name="commando_trip_step_done">Done</string>
+    <string name="commando_trip_chip_open">Open for orders</string>
+    <string name="commando_trip_chip_arrived">At drop-off</string>
+    <string name="commando_trip_chip_done">Completed</string>
+    <string name="commando_trip_action_on_the_way">Done — I’m on my way</string>
+    <string name="commando_trip_action_arrived">I’ve arrived</string>
+    <string name="commando_trip_action_end">End trip</string>
+    <string name="commando_trip_report_delay">Report delay</string>
+    <string name="commando_pending_start">Review pending orders before starting. Offers will close.</string>
+    <string name="commando_pending_end">A pending order is blocking the end of this trip.</string>
+    <string name="commando_trip_hint_open">Closes the trip to new orders</string>
+    <string name="commando_trip_hint_shopping">Requesters will see “On the way”</string>
+    <string name="commando_trip_hint_on_the_way">Requesters are told when you arrive</string>
+    <plurals name="commando_trip_hint_handover">
+        <item quantity="one">%1$d order handed over out of %2$d</item>
+        <item quantity="other">%1$d orders handed over out of %2$d</item>
+    </plurals>
+    <string name="commando_trip_hint_can_end">All orders are settled</string>
+    <string name="commando_trip_hint_done">Trip completed</string>
+</resources>

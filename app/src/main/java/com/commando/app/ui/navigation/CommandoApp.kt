@@ -496,6 +496,7 @@ private fun AuthenticatedApp(
                   publicProfiles = session.publicProfiles,
                   currentUserId = orders::currentUserId,
                   sessionChanges = orders.sessionChanges,
+                  ownerProgress = deliveryFactory?.let { OwnerTripProgressIntegration(orders, it) },
               ),
           locationFilter = locationFilter,
           savedSearchViewModel = savedSearchViewModel,

@@ -20,11 +20,17 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.commando.app.data.cache.SessionCache
+import com.commando.app.data.repository.orders.DeliveryProgressRepository
 import com.commando.app.data.repository.orders.OrderRepository
 import com.commando.app.data.repository.profile.PublicProfileRepository
 import com.commando.app.data.repository.ratings.RatingRepository
+import com.commando.app.data.repository.ratings.RatingResult
 import com.commando.app.data.repository.trips.TripRepository
+import com.commando.app.model.ReliabilitySummary
+import com.commando.app.model.Trip
 import com.commando.app.model.TripLocations
+import com.commando.app.model.TripStatus
+import com.commando.app.ui.orders.SessionOrderViewModel
 import com.commando.app.ui.profile.UsualDeliveryLocationViewModel
 import com.commando.app.ui.trips.AvailableTripsScreen
 import com.commando.app.ui.trips.AvailableTripsViewModel
@@ -32,6 +38,7 @@ import com.commando.app.ui.trips.CreateTripScreen
 import com.commando.app.ui.trips.CreateTripViewModel
 import com.commando.app.ui.trips.MyTripsScreen
 import com.commando.app.ui.trips.MyTripsViewModel
+import com.commando.app.ui.trips.OwnerTripProgressActions
 import com.commando.app.ui.trips.SavedTripSearchViewModel
 import com.commando.app.ui.trips.SavedTripSearches
 import com.commando.app.ui.trips.TripDetailsScreen
@@ -59,6 +66,13 @@ internal class TripRouteSession(
     val currentUserId: () -> String?,
     val sessionChanges: Flow<String?>,
     val cache: SessionCache? = null,
+    val ownerProgress: OwnerTripProgressIntegration? = null,
+)
+
+/** Session-scoped dependencies for the shared owner progress ViewModel. */
+internal class OwnerTripProgressIntegration(
+    val orders: SessionOrderViewModel,
+    val deliveryFactory: (() -> String?) -> DeliveryProgressRepository,
 )
 
 /** Registers trip creation, discovery, the owner's list and Trip Details. */
@@ -112,6 +126,16 @@ internal fun NavGraphBuilder.tripRoutes(
         },
     )
   }
+  tripDetailsRoute(navController, tripRepository, session, isOnline)
+}
+
+/** Registers Trip Details with the session and its entry-scoped models. */
+private fun NavGraphBuilder.tripDetailsRoute(
+    navController: NavHostController,
+    tripRepository: TripRepository,
+    session: TripRouteSession,
+    isOnline: StateFlow<Boolean>,
+) {
   composable(
       route = CommandoScreens.TripDetails.route,
       arguments =
@@ -153,20 +177,25 @@ private fun TripDetailsRoute(
   val connected by isOnline.collectAsState()
   val content = tripState as? TripDetailsUiState.Content
   val ownerId = content?.trip?.ownerId
-  val canReadLive = connected && content != null && content.cachedAt == null
-  val publicName by tripDetailsViewModel.publicName.collectAsState()
-  if (canReadLive) {
-    RefreshOnResume(tripDetailsViewModel to ownerId) {
-      tripDetailsViewModel.refreshPublicName(ownerId)
-    }
-  }
-  val ratings = rememberTripRating(ownerId, entry, session, canReadLive)
   val isOwner = ownerId == session.userId
+  val canReadLive = connected && content != null && content.cachedAt == null
+  val reputation =
+      rememberTripReputation(ownerId, entry, session, canReadLive, tripDetailsViewModel)
   val isTripOwner = session.mode() == AppMode.Commando && isOwner
   val allowOrdering = session.mode() == AppMode.Requester && !isOwner
   val showOwnerActions = isTripOwner && (canReadLive || content.transitionInProgress)
-  val ratingState = key(ownerId) { ratings?.uiState?.collectAsState()?.value }
+  val progress =
+      rememberDetailsProgress(
+          content?.takeIf { isTripOwner && canReadLive }?.trip,
+          session.ownerProgress,
+          navController,
+          entry,
+          tripRepository,
+          isOnline,
+          tripDetailsViewModel::retry,
+      )
   TripDetailsScreen(
+      ownerProgress = progress,
       viewModel = tripDetailsViewModel,
       onBack = { navController.popBackStack() },
       onAddItems =
@@ -185,16 +214,11 @@ private fun TripDetailsRoute(
           } else null,
       showOwnerActions = showOwnerActions,
       allowOrdering = allowOrdering,
-      ratingState =
-          ratingState.takeIf {
-            canReadLive || it is TripRatingUiState.Content || it == TripRatingUiState.Empty
-          },
-      onRetryRating = { ratings?.retry() },
-      reliabilityState =
-          if (canReadLive) key(ownerId) { ratings?.reliabilityState?.collectAsState()?.value }
-          else null,
-      onRetryReliability = { ratings?.retryReliability() },
-      commandoName = publicName?.takeIf { it.first == ownerId }?.second,
+      ratingState = reputation.rating,
+      onRetryRating = { reputation.model?.retry() },
+      reliabilityState = reputation.reliability,
+      onRetryReliability = { reputation.model?.retryReliability() },
+      commandoName = reputation.publicName,
       earningsViewModel =
           rememberTripEarnings(
               isTripOwner && canReadLive,
@@ -202,6 +226,40 @@ private fun TripDetailsRoute(
               entry,
               session.orderRepository,
           ),
+  )
+}
+
+private data class TripReputation(
+    val model: TripRatingViewModel?,
+    val rating: TripRatingUiState?,
+    val reliability: RatingResult<ReliabilitySummary>?,
+    val publicName: String?,
+)
+
+/** Keeps live reads and cached reputation rules together in the details destination. */
+@Composable
+private fun rememberTripReputation(
+    ownerId: String?,
+    entry: NavBackStackEntry,
+    session: TripRouteSession,
+    canReadLive: Boolean,
+    model: TripDetailsViewModel,
+): TripReputation {
+  val name by model.publicName.collectAsState()
+  if (canReadLive) {
+    RefreshOnResume(model to ownerId) { model.refreshPublicName(ownerId) }
+  }
+  val ratings = rememberTripRating(ownerId, entry, session, canReadLive)
+  val rating = key(ownerId) { ratings?.uiState?.collectAsState()?.value }
+  val reliability =
+      if (canReadLive) key(ownerId) { ratings?.reliabilityState?.collectAsState()?.value } else null
+  return TripReputation(
+      ratings,
+      rating.takeIf {
+        canReadLive || it is TripRatingUiState.Content || it == TripRatingUiState.Empty
+      },
+      reliability,
+      name?.takeIf { it.first == ownerId }?.second,
   )
 }
 
@@ -230,6 +288,38 @@ private fun rememberTripEarnings(
  * Retains owner-specific ratings in the Trip Details entry; [session] is bound to the signed-in
  * session by the caller.
  */
+@Composable
+private fun rememberDetailsProgress(
+    trip: Trip?,
+    integration: OwnerTripProgressIntegration?,
+    nav: NavHostController,
+    entry: NavBackStackEntry,
+    trips: TripRepository,
+    online: StateFlow<Boolean>,
+    onTripChanged: () -> Unit,
+): (@Composable () -> Unit)? {
+  if (trip?.status != TripStatus.IN_PROGRESS || integration == null) return null
+  val progress =
+      rememberOwnerTripProgress(
+          nav,
+          entry,
+          trip,
+          trips,
+          integration.orders,
+          online,
+          integration.deliveryFactory,
+          onTripChanged,
+      ) ?: return null
+  return {
+    OwnerTripProgressActions(
+        progress.state,
+        progress.onAdvance,
+        progress.onReportDelay,
+        progress.onRetry,
+    )
+  }
+}
+
 @Composable
 private fun rememberTripRating(
     ownerId: String?,

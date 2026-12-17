@@ -33,6 +33,7 @@ import com.commando.app.R
 import com.commando.app.data.repository.trips.TripError
 import com.commando.app.model.Location
 import com.commando.app.model.Trip
+import com.commando.app.ui.components.isCompactHeight
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -153,7 +154,7 @@ fun CreateTripContent(
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
                 .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isCompactHeight()) 12.dp else 16.dp),
     ) {
       Text(
           text = stringResource(R.string.create_trip_intro),
@@ -271,9 +272,8 @@ private fun tripSummary(state: CreateTripUiState, today: LocalDate): String? {
 private fun CreateTripTopBar(backEnabled: Boolean, onBack: () -> Unit) {
   Row(
       modifier =
-          Modifier.fillMaxWidth()
-              .statusBarsPadding()
-              .padding(start = 16.dp, end = 24.dp, top = 12.dp, bottom = 12.dp),
+          // AppScaffold already pads for the status bar; adding it here doubled the gap.
+          Modifier.fillMaxWidth().padding(start = 16.dp, end = 24.dp, top = 12.dp, bottom = 12.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(12.dp),
   ) {
@@ -376,12 +376,18 @@ private fun PublishBanner(
 @Composable
 internal fun PublishBar(state: CreateTripUiState, summary: String? = null, onPublish: () -> Unit) {
   val colors = MaterialTheme.colorScheme
+  val compact = isCompactHeight()
   val publishing = state.isPublishing
   Column(
+      // AppScaffold already pads for the navigation bar; compact phones also trim the margins.
       Modifier.fillMaxWidth()
           .background(colors.background)
-          .navigationBarsPadding()
-          .padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 28.dp),
+          .padding(
+              start = 24.dp,
+              end = 24.dp,
+              top = if (compact) 8.dp else 12.dp,
+              bottom = if (compact) 12.dp else 28.dp,
+          ),
       verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     summary?.let {

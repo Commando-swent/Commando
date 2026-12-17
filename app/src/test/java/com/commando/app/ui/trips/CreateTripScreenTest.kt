@@ -5,11 +5,18 @@ package com.commando.app.ui.trips
 import android.content.Context
 import android.os.Looper
 import android.os.Parcel
+import android.view.View
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -20,6 +27,9 @@ import com.commando.app.data.repository.trips.TripError
 import com.commando.app.model.Trip
 import com.commando.app.model.TripLocations
 import com.commando.app.model.TripStatus
+import com.commando.app.ui.navigation.AppMode
+import com.commando.app.ui.navigation.AppScaffold
+import com.commando.app.ui.navigation.CommandoScreens
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -33,6 +43,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(AndroidJUnit4::class)
 class CreateTripScreenTest {
@@ -56,6 +68,33 @@ class CreateTripScreenTest {
     node(CreateTripScreenTestTags.PUBLISH_BUTTON).assertIsNotEnabled()
     node(CreateTripScreenTestTags.PUBLISH_SUMMARY).assertDoesNotExist()
     (ERROR_TAGS + CreateTripScreenTestTags.ERROR_BANNER).forEach { node(it).assertDoesNotExist() }
+  }
+
+  @Test
+  @Config(qualifiers = "w393dp-h851dp")
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun standardPhone_showsTheLastFieldAbovePublish() {
+    setContentOnPhone()
+
+    assertLastFieldVisibleAbovePublish()
+  }
+
+  @Test
+  @Config(qualifiers = "fr-rFR-w393dp-h851dp")
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun standardPhoneInFrench_showsTheLastFieldAbovePublish() {
+    setContentOnPhone()
+
+    assertLastFieldVisibleAbovePublish()
+  }
+
+  @Test
+  @Config(qualifiers = "w412dp-h915dp")
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun figmaHeightPhone_showsTheLastFieldAbovePublish() {
+    setContentOnPhone()
+
+    assertLastFieldVisibleAbovePublish()
   }
 
   @Test
@@ -402,6 +441,61 @@ class CreateTripScreenTest {
           today = TODAY,
       )
     }
+  }
+
+  /**
+   * Renders the form as the app does, inside [AppScaffold], with a 48 dp status bar and a 24 dp
+   * navigation bar, so padding added on top of the scaffold's shows up.
+   */
+  private fun setContentOnPhone() {
+    lateinit var view: View
+    composeTestRule.setContent {
+      view = LocalView.current
+      AppScaffold(CommandoScreens.CreateTrip, AppMode.Commando, {}, {}, {}) { padding ->
+        CreateTripContent(
+            state = state,
+            onBack = {},
+            onStoreSelected = {},
+            onDateSelected = {},
+            onTimeSelected = {},
+            onReturnTimeSelected = {},
+            onHandoffLocationSelected = {},
+            onPublish = {},
+            today = TODAY,
+            modifier = Modifier.padding(padding),
+        )
+      }
+    }
+    composeTestRule.runOnUiThread {
+      val px = { dp: Int -> (dp * view.resources.displayMetrics.density).toInt() }
+      ViewCompat.dispatchApplyWindowInsets(
+          view,
+          WindowInsetsCompat.Builder()
+              .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, px(48), 0, 0))
+              .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, px(24)))
+              .build(),
+      )
+    }
+    composeTestRule.waitForIdle()
+  }
+
+  /**
+   * Return location and its help text come last; on the first frame, without scrolling, both must
+   * end above the publish button.
+   */
+  private fun assertLastFieldVisibleAbovePublish() {
+    val publish =
+        composeTestRule
+            .onNodeWithTag(CreateTripScreenTestTags.PUBLISH_BUTTON)
+            .getUnclippedBoundsInRoot()
+    listOf(
+            composeTestRule.onNodeWithTag(CreateTripScreenTestTags.HANDOFF_LOCATION_FIELD),
+            composeTestRule.onNodeWithText(string(R.string.create_trip_handoff_helper)),
+        )
+        .forEach {
+          val bottom = it.getUnclippedBoundsInRoot().bottom
+          assertTrue("$bottom > ${publish.top}", bottom <= publish.top)
+        }
   }
 
   /** Finds a node by tag and scrolls the form to it when it is inside the scrollable area. */

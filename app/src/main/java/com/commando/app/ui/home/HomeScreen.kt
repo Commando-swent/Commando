@@ -73,9 +73,16 @@ fun HomeScreen(
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
   ) {
+    // The illustration shrinks into the free height (the scroll keeps the viewport as minimum
+    // height) so the trip action stays above the bottom bar on shorter phones.
     HomeImage(
         if (requester) R.drawable.home_groceries else R.drawable.home_scooter,
-        if (requester) Modifier.size(200.dp) else Modifier.size(width = 220.dp, height = 184.dp),
+        Modifier.weight(1f, fill = false)
+            .heightIn(max = if (requester) 200.dp else 184.dp)
+            .aspectRatio(
+                if (requester) 1f else 220f / 184f,
+                matchHeightConstraintsFirst = true,
+            ),
     )
     Text(
         stringResource(

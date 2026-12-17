@@ -17,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -28,10 +29,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.credentials.Credential
 import com.commando.app.R
 import com.commando.app.model.authentication.AuthUser
+import com.commando.app.ui.components.isCompactHeight
 import com.commando.app.ui.theme.CommandoTheme
+import kotlinx.coroutines.flow.first
 
 // Minimum sizes: controls grow with the system font scale instead of cutting off wrapped labels.
 private val TAB_MIN_HEIGHT: Dp = 48.dp
@@ -100,6 +104,20 @@ internal fun AuthScreen(state: AuthUiState, actions: AuthScreenActions) {
   val enabled = !state.isLoading && state.user == null
   val colors = MaterialTheme.colorScheme
   val focus = LocalFocusManager.current
+  // Phones shorter than the 915dp Figma canvas drop the brand row and tighten the gaps so the
+  // whole sign-up form, Google included, fits without scrolling. Taller windows do the same once
+  // the content overflows (French sign-up), and stay compact so the layout cannot flip back.
+  // An open keyboard is ignored: it would otherwise drop the brand row while typing.
+  val scroll = rememberScrollState()
+  val ime = WindowInsets.ime
+  val density = LocalDensity.current
+  var overflowed by remember { mutableStateOf(false) }
+  LaunchedEffect(scroll) {
+    snapshotFlow { scroll.maxValue > 0 && ime.getBottom(density) == 0 }.first { it }
+    overflowed = true
+  }
+  val compact = isCompactHeight() || overflowed
+  val gap = if (compact) 6.dp else 10.dp
   val submit = {
     focus.clearFocus()
     actions.onSubmit()
@@ -111,9 +129,9 @@ internal fun AuthScreen(state: AuthUiState, actions: AuthScreenActions) {
     Column(
         Modifier.widthIn(max = 460.dp)
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .verticalScroll(scroll)
+            .padding(horizontal = 24.dp, vertical = if (compact) 12.dp else 24.dp),
+        verticalArrangement = Arrangement.spacedBy(gap),
     ) {
       AuthHeader(
           stringResource(if (signup) R.string.auth_signup_title else R.string.auth_login_title),
@@ -122,25 +140,36 @@ internal fun AuthScreen(state: AuthUiState, actions: AuthScreenActions) {
           ),
           enabled,
           actions.onBack,
+          compact = compact,
       )
       AuthModeTabs(state.mode, enabled, actions.onModeChange)
-      AuthForm(state, actions, enabled, submit)
+      AuthForm(state, actions, enabled, submit, if (compact) 8.dp else 12.dp)
       AuthAlternativeActions(signup, enabled, actions)
     }
   }
 }
 
-/** Brand row, back button and title, shared by the auth and password reset screens. */
+/**
+ * Brand row, back button and title, shared by the auth and password reset screens. [compact] drops
+ * the brand row and shrinks the title so a long one (French sign-up) stays on one line.
+ */
 @Composable
-internal fun AuthHeader(title: String, subtitle: String, enabled: Boolean, onBack: () -> Unit) {
+internal fun AuthHeader(
+    title: String,
+    subtitle: String,
+    enabled: Boolean,
+    onBack: () -> Unit,
+    compact: Boolean = false,
+) {
   val colors = MaterialTheme.colorScheme
-  Row(
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
-  ) {
-    Image(painterResource(R.drawable.home_logo), null, Modifier.size(32.dp))
-    Text(stringResource(R.string.auth_brand), style = MaterialTheme.typography.titleMedium)
-  }
+  if (!compact)
+      Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        Image(painterResource(R.drawable.home_logo), null, Modifier.size(32.dp))
+        Text(stringResource(R.string.auth_brand), style = MaterialTheme.typography.titleMedium)
+      }
   TextButton(
       onClick = onBack,
       enabled = enabled,
@@ -156,7 +185,10 @@ internal fun AuthHeader(title: String, subtitle: String, enabled: Boolean, onBac
   Text(
       title,
       Modifier.semantics { heading() },
-      style = MaterialTheme.typography.headlineLarge,
+      style =
+          MaterialTheme.typography.headlineLarge.let {
+            if (compact) it.copy(fontSize = 28.sp, lineHeight = 36.sp) else it
+          },
   )
   Text(subtitle, color = colors.onSurfaceVariant)
 }
@@ -212,9 +244,10 @@ private fun AuthForm(
     actions: AuthScreenActions,
     enabled: Boolean,
     submit: () -> Unit,
+    gap: Dp,
 ) {
   val signup = state.mode == AuthMode.SIGN_UP
-  Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+  Column(verticalArrangement = Arrangement.spacedBy(gap)) {
     if (signup)
         AuthField(
             state.fullName,

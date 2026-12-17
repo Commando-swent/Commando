@@ -42,6 +42,50 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34], qualifiers = "en-rUS")
 class OrderDetailsScreenTest {
   @Test
+  fun pendingOrderShowsOfferBeforeTripDetails() {
+    val pending = order.copy(status = OrderStatus.PENDING)
+    compose.setContent {
+      CommandoTheme {
+        OrderDetailsScreen(
+            OrderDetailsUiState.Content(pending, trip, trip.ownerId),
+            {},
+            {},
+            negotiation = { androidx.compose.material3.Text("Active offer") },
+        )
+      }
+    }
+    val offer = compose.onNodeWithText("Active offer").assertIsDisplayed()
+    val shop = compose.onNodeWithText(trip.store.name)
+    org.junit.Assert.assertTrue(
+        offer.fetchSemanticsNode().positionInRoot.y < shop.fetchSemanticsNode().positionInRoot.y
+    )
+  }
+
+  @Test
+  fun requesterCanTrackFromTripDetailsDuringNegotiation() {
+    var tracked = false
+    val pending = order.copy(status = OrderStatus.PENDING)
+    compose.setContent {
+      CommandoTheme {
+        OrderDetailsScreen(
+            OrderDetailsUiState.Content(pending, trip, pending.requesterId),
+            {},
+            {},
+            onTrack = { tracked = true },
+            negotiation = { androidx.compose.material3.Text("Active offer") },
+        )
+      }
+    }
+    compose
+        .onNodeWithTag(OrderDetailsTestTags.TRACK)
+        .performScrollTo()
+        .assertHeightIsAtLeast(48.dp)
+        .assertWidthIsAtLeast(48.dp)
+        .performClick()
+    compose.runOnIdle { org.junit.Assert.assertTrue(tracked) }
+  }
+
+  @Test
   fun datedOrdersShowDeadlineBeforeTheGuardedNegotiationEntry() {
     val due =
         order.copy(status = OrderStatus.ACCEPTED, paymentDueAt = Instant.now().plusSeconds(3600))

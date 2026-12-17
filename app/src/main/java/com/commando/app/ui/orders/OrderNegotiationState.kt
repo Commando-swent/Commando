@@ -34,6 +34,23 @@ sealed interface OrderNegotiationState {
       /** One-shot signal: the re-read confirmed the agreed fee, so the UI may open checkout. */
       val checkoutReady: Boolean = false,
   ) : OrderNegotiationState {
+    val feeDifference: Int?
+      get() =
+          (snapshot.offer.terms.feeCents - snapshot.order.commissionCents).takeIf {
+            snapshot.status == OfferStatus.OPEN && it != 0
+          }
+
+    /** Preview only. Checkout always requires a confirmed order. */
+    val proposedTotal: Long?
+      get() =
+          with(snapshot) {
+            if (feeDifference == null || viewerId != order.requesterId) null
+            else
+                (order.totalCents - order.commissionCents + offer.terms.feeCents).takeIf {
+                  it in 0..Int.MAX_VALUE.toLong()
+                }
+          }
+
     val canAct: Boolean
       get() =
           online && !busy && notice != NegotiationNotice.UNCERTAIN && snapshot.canRespond(viewerId)

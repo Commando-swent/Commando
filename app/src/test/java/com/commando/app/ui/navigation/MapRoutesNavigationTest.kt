@@ -100,9 +100,9 @@ class MapRoutesNavigationTest {
       }
     }
     click(AppTestTags.COMMANDO_MODE)
-    click(AppTestTags.PROFILE_BUTTON)
     compose.onNodeWithTag(PositionSharingTestTags.SHARING_TOGGLE).performScrollTo().performClick()
     compose.waitUntil(5_000) { storage.value.isNotEmpty() }
+    click(AppTestTags.PROFILE_BUTTON)
   }
 
   @Test
@@ -159,7 +159,7 @@ class MapRoutesNavigationTest {
     dismissStopError()
     click(AppTestTags.COMMANDO_MODE)
     assertMode(selected = AppTestTags.COMMANDO_MODE, other = AppTestTags.REQUESTER_MODE)
-    stopSnackbar().assertDoesNotExist()
+    compose.onNodeWithText(string(R.string.position_sharing_stop)).assertDoesNotExist()
     assertNotNull(auth.currentUser)
     click(AppTestTags.REQUESTER_MODE)
     assertMode(selected = AppTestTags.REQUESTER_MODE, other = AppTestTags.COMMANDO_MODE)
@@ -176,7 +176,7 @@ class MapRoutesNavigationTest {
 
     compose.runOnIdle { stopGate.complete(Unit) }
     compose.waitUntil(5_000) { storage.value.isEmpty() }
-    stopSnackbar().assertDoesNotExist()
+    compose.onNodeWithText(string(R.string.position_sharing_stop)).assertDoesNotExist()
     compose.onNodeWithTag(NavigationTestTags.PROFILE_SCREEN).assertIsDisplayed()
     assertNotNull(auth.currentUser)
   }
@@ -187,15 +187,8 @@ class MapRoutesNavigationTest {
     compose.onNodeWithTag(other).assertIsDisplayed().assertIsNotSelected()
   }
 
-  // Profile also keeps the last sharing error inline until a successful retry.
-  private fun stopSnackbar() =
-      compose.onNode(
-          hasText(string(R.string.position_sharing_stop)) and
-              !hasAnyAncestor(hasTestTag(NavigationTestTags.PROFILE_SCREEN))
-      )
-
   private fun assertStopFailureKeepsSession() {
-    stopSnackbar().assertIsDisplayed()
+    compose.onNodeWithText(string(R.string.position_sharing_stop)).assertIsDisplayed()
     compose.onNodeWithTag(NavigationTestTags.PROFILE_SCREEN).assertIsDisplayed()
     compose.onNodeWithTag(WelcomeTestTags.SCREEN).assertDoesNotExist()
     assertNotNull(auth.currentUser)
@@ -205,7 +198,7 @@ class MapRoutesNavigationTest {
   /** Lets the short snackbar time out on the virtual clock, so a new error must show it again. */
   private fun dismissStopError() {
     compose.mainClock.advanceTimeBy(10_000)
-    stopSnackbar().assertDoesNotExist()
+    compose.onNodeWithText(string(R.string.position_sharing_stop)).assertDoesNotExist()
   }
 
   // The stop-error snackbar can overlap the button; activate its accessible action instead.

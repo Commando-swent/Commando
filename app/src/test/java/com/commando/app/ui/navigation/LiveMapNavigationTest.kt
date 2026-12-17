@@ -117,9 +117,14 @@ class LiveMapNavigationTest {
   }
 
   @Test
-  fun requesterHomeOpensDetailsAndDetailsOpensTheTrackingMap() {
+  fun requesterOrderDetailsOpenTheTrackingMap() {
     showApp()
-    compose.onNodeWithText("Manage my order").performClick()
+    compose.onNodeWithTag(AppTestTags.ORDERS_BUTTON).performClick()
+    compose
+        .onNodeWithTag(
+            com.commando.app.ui.orders.MyOrdersTestTags.ORDER_CARD_PREFIX + all.first().id
+        )
+        .performClick()
     compose
         .onNodeWithTag(com.commando.app.ui.orders.OrderDetailsTestTags.TRACK)
         .performScrollTo()

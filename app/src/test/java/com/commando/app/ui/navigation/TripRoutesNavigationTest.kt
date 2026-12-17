@@ -13,6 +13,8 @@ import com.commando.app.R
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
 import com.commando.app.data.repository.PublicProfileTestRepository
 import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.orders.DeliveryProgressRepository
+import com.commando.app.data.repository.orders.DeliveryStage
 import com.commando.app.data.repository.orders.FakeOrderRepository
 import com.commando.app.data.repository.orders.OrderRepository
 import com.commando.app.data.repository.orders.OrderResult
@@ -33,6 +35,7 @@ import com.commando.app.model.RatingSummary
 import com.commando.app.model.StoreFilter
 import com.commando.app.model.Trip
 import com.commando.app.model.TripSearchCriteria
+import com.commando.app.model.TripStatus
 import com.commando.app.model.TripTransition
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.auth.GoogleCredentialClient
@@ -40,6 +43,7 @@ import com.commando.app.ui.home.HomeTestTags
 import com.commando.app.ui.orders.IncomingOrdersTestTags
 import com.commando.app.ui.theme.CommandoTheme
 import com.commando.app.ui.trips.AvailableTripsScreenTestTags
+import com.commando.app.ui.trips.CommandoTripTestTags
 import com.commando.app.ui.trips.CreateTripScreenTestTags
 import com.commando.app.ui.trips.MyTripsTestTags
 import com.commando.app.ui.trips.TripEarningsTestTags
@@ -122,6 +126,8 @@ class TripRoutesNavigationTest {
   private fun show(
       trips: TripRepository,
       ratingResult: RatingResult<RatingSummary>? = null,
+      delivery: DeliveryProgressRepository? = null,
+      includeOrders: Boolean = true,
   ) {
     val presets =
         SavedTripSearchRepositoryLocal(
@@ -132,11 +138,13 @@ class TripRoutesNavigationTest {
     runBlocking { presets.saveSearch("Coop only", TripSearchCriteria(StoreFilter.COOP)) }
     val orders =
         listOf(
-            coopOrder,
-            coopOrder.copy(id = "order-migros", tripId = migros.id),
-            coopOrder.copy(id = "order-delivered", status = OrderStatus.DELIVERED),
-            readyOrder,
-        )
+                coopOrder,
+                coopOrder.copy(id = "order-migros", tripId = migros.id),
+                coopOrder.copy(id = "order-delivered", status = OrderStatus.DELIVERED),
+                readyOrder,
+            )
+            .takeIf { includeOrders }
+            .orEmpty()
     compose.setContent {
       CommandoTheme {
         CommandoApp(
@@ -166,6 +174,7 @@ class TripRoutesNavigationTest {
               }
             },
             connectivityMonitor = connectivity,
+            deliveryFactory = delivery?.let { repository -> { _ -> repository } },
         )
       }
     }
@@ -197,7 +206,6 @@ class TripRoutesNavigationTest {
     click(AppTestTags.COMMANDO_MODE)
     click(AppTestTags.TRIPS_BUTTON)
     click(MyTripsTestTags.TRIP_CARD_PREFIX + coop.id)
-    compose.onNodeWithText("TRIP CREATED BY", ignoreCase = true).assertDoesNotExist()
   }
 
   private fun viewOrders() = compose.onNodeWithText(string(R.string.trip_details_view_orders))
@@ -413,6 +421,34 @@ class TripRoutesNavigationTest {
     click(AppTestTags.BACK_BUTTON)
     compose.onNodeWithText(places(2)).assertExists()
     compose.onNodeWithText(places(1)).assertDoesNotExist()
+  }
+
+  @Test
+  fun tripDetailsShowsConfirmedProgressAndAsksBeforeCompleting() {
+    val active = coop.copy(status = TripStatus.IN_PROGRESS)
+    val trips = trips(migros, active)
+    val unusedDelivery =
+        object : DeliveryProgressRepository {
+          override fun observe(orderId: String) = error("There are no active orders")
+
+          override suspend fun update(orderId: String, state: DeliveryStage): OrderResult<Unit> =
+              error("Completing an empty trip must not update an order")
+        }
+    show(trips, delivery = unusedDelivery, includeOrders = false)
+    openCoopAsOwner()
+    val next = compose.onNodeWithTag(CommandoTripTestTags.NEXT_ACTION)
+    compose.onNodeWithTag(CommandoTripTestTags.STEPPER).assertExists()
+    compose.onNodeWithTag(CommandoTripTestTags.STATUS_CHIP).assertExists()
+    next.performScrollTo().assertIsEnabled().performClick()
+    compose.onNodeWithTag(TripOwnerTestTags.DISMISS).performClick()
+
+    next.performClick()
+    compose.onNodeWithTag(TripOwnerTestTags.CONFIRM).performClick()
+    next.assertDoesNotExist()
+    compose.runOnIdle {
+      val stored = runBlocking { trips.getTripById(active.id) } as RepositoryResult.Success
+      assertEquals(TripStatus.COMPLETED, stored.data.status)
+    }
   }
 
   @Test

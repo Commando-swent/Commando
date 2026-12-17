@@ -132,6 +132,9 @@ private fun NavGraphBuilder.reviewOrderRoute(
                 editId,
                 orders.intents,
                 online,
+                loadProducts = { ids ->
+                  (productRepository ?: ProductRepositoryFirestore()).getOrderProducts(ids)
+                },
             )
           }
       // New orders only (#490): editing a placed order does not change its saved choices.
@@ -160,10 +163,6 @@ private fun NavGraphBuilder.reviewOrderRoute(
         is TripDetailsUiState.Content ->
             ReviewOrderRoute(
                 viewModel = reviewOrderViewModel,
-                previewProduct = draft::previewProduct,
-                loadProducts = { ids ->
-                  (productRepository ?: ProductRepositoryFirestore()).getOrderProducts(ids)
-                },
                 trip = state.trip,
                 onBack = {
                   if (reviewOrderViewModel.uiState.value.order != null) openOrders() else popBack()

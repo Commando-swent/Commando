@@ -3,6 +3,7 @@ package com.commando.app.ui.orders
 // AI assistance: OpenAI Codex; trip-owner query tests (#147), Commando cancellation (#401, #402):
 // Claude Code.
 import androidx.lifecycle.viewModelScope
+import com.commando.app.data.repository.catalogue.ProductRepository
 import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.confirmedPayment
 import com.commando.app.data.repository.orders.OrderError
@@ -24,12 +25,14 @@ import com.commando.app.model.OrderDraft
 import com.commando.app.model.OrderItem
 import com.commando.app.model.OrderStatus
 import com.commando.app.model.PaymentMethod
+import com.commando.app.model.Product
 import com.commando.app.model.Rating
 import com.commando.app.model.RatingSummary
 import com.commando.app.model.ReliabilitySummary
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
 import com.commando.app.model.TripTransition
+import com.commando.app.ui.catalogue.StubProductRepository
 import java.io.IOException
 import java.time.Instant
 import kotlin.coroutines.resume
@@ -41,6 +44,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
@@ -97,6 +101,138 @@ class OrderDetailsViewModelTest {
       )
   private val orders = RecordingOrders()
   private val trips = RecordingTrips()
+
+  @Test
+  fun itemPhotosReuseLoadedProductsAndRetryMissingOnes() = runTest {
+    val apple = Product("apple", "migros", "Apple", 151, "https://example.org/apple.jpg")
+    val milk = Product("milk", "migros", "Milk", 190, "https://example.org/milk.jpg")
+    val catalogue = StubProductRepository(RepositoryResult.Success(listOf(apple)))
+    val vm =
+        OrderDetailsViewModel(
+            order.id,
+            orders,
+            trips,
+            { order.requesterId },
+            productRepository = lazyOf(catalogue),
+        )
+    advanceUntilIdle()
+    vm.loadItemPhotos()
+    advanceUntilIdle()
+    assertEquals(mapOf(apple.id to apple), vm.productPhotos.value)
+
+    catalogue.result = RepositoryResult.Success(listOf(apple, milk))
+    vm.loadItemPhotos()
+    advanceUntilIdle()
+    vm.loadItemPhotos()
+    advanceUntilIdle()
+    assertEquals(listOf(listOf("apple", "milk"), listOf("milk")), catalogue.orderProductRequests)
+    assertEquals(mapOf(apple.id to apple, milk.id to milk), vm.productPhotos.value)
+  }
+
+  @Test
+  fun itemPhotoRequestsWaitForConnectivityAndShareAnInFlightLookup() = runTest {
+    val online = MutableStateFlow(false)
+    val gate = CompletableDeferred<List<Product>>()
+    var reads = 0
+    val catalog =
+        object : ProductRepository by StubProductRepository() {
+          override suspend fun getOrderProducts(productIds: List<String>): List<Product> {
+            reads++
+            return gate.await()
+          }
+        }
+    val vm =
+        OrderDetailsViewModel(
+            order.id,
+            orders,
+            trips,
+            { order.requesterId },
+            online = online,
+            productRepository = lazyOf(catalog),
+        )
+    vm.loadItemPhotos()
+    runCurrent()
+    assertEquals(0, reads)
+    online.value = true
+    advanceUntilIdle()
+    vm.loadItemPhotos()
+    vm.loadItemPhotos()
+    runCurrent()
+    assertEquals(1, reads)
+    gate.complete(listOf(Product("unrelated", "migros", "Other", 100)))
+    advanceUntilIdle()
+    assertTrue(vm.productPhotos.value.isEmpty())
+  }
+
+  @Test
+  fun photoReadsCanRetryAndTheSessionDropsTheirCacheOnSignOut() = runTest {
+    val account = MutableStateFlow<String?>(order.requesterId)
+    val photo = Product("apple", "migros", "Apple", 151, "https://example.org/apple.jpg")
+    var fail = true
+    val catalog =
+        object : ProductRepository by StubProductRepository() {
+          override suspend fun getOrderProducts(productIds: List<String>): List<Product> {
+            if (fail) error("Catalogue unavailable")
+            return listOf(photo)
+          }
+        }
+    val vm =
+        OrderDetailsViewModel(
+            order.id,
+            orders,
+            trips,
+            { account.value },
+            account,
+            productRepository = lazyOf(catalog),
+        )
+    advanceUntilIdle()
+    vm.loadItemPhotos()
+    advanceUntilIdle()
+    assertTrue(vm.productPhotos.value.isEmpty())
+    fail = false
+    vm.loadItemPhotos()
+    advanceUntilIdle()
+    assertEquals(mapOf(photo.id to photo), vm.productPhotos.value)
+
+    account.value = null
+    advanceUntilIdle()
+    assertTrue(vm.productPhotos.value.isEmpty())
+    assertEquals(OrderDetailsUiState.SessionEnded, vm.uiState.value)
+  }
+
+  @Test
+  fun inFlightPhotoReadCancelsOnSignOut() = runTest {
+    val account = MutableStateFlow<String?>(order.requesterId)
+    val started = CompletableDeferred<Unit>()
+    val gate = CompletableDeferred<List<Product>>()
+    val catalog =
+        object : ProductRepository by StubProductRepository() {
+          override suspend fun getOrderProducts(productIds: List<String>): List<Product> {
+            started.complete(Unit)
+            return gate.await()
+          }
+        }
+    val vm =
+        OrderDetailsViewModel(
+            order.id,
+            orders,
+            trips,
+            { account.value },
+            account,
+            productRepository = lazyOf(catalog),
+        )
+    vm.loadItemPhotos()
+    runCurrent()
+    vm.loadItemPhotos()
+    started.await()
+    account.value = null
+    runCurrent()
+    gate.complete(listOf(Product("apple", "migros", "Apple", 151)))
+    advanceUntilIdle()
+    vm.loadItemPhotos()
+    assertTrue(vm.productPhotos.value.isEmpty())
+    assertEquals(OrderDetailsUiState.SessionEnded, vm.uiState.value)
+  }
 
   @Test
   fun replacedDeadlineCancelsStaleTimer() = runTest {

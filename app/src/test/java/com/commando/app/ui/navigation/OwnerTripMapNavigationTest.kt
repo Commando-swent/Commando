@@ -4,20 +4,24 @@ package com.commando.app.ui.navigation
 import android.Manifest
 import android.app.Application
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.credentials.Credential
 import androidx.test.core.app.ApplicationProvider
+import com.commando.app.R
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
 import com.commando.app.data.location.DeviceLocationProvider
 import com.commando.app.data.location.DeviceLocationResult
 import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.location.FakeCommandoPositionRepository
 import com.commando.app.data.repository.orders.*
+import com.commando.app.data.repository.ratings.FakeRatingRepository
 import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.data.repository.trips.TripError
 import com.commando.app.data.repository.trips.TripRepository
@@ -31,6 +35,7 @@ import com.commando.app.ui.theme.CommandoTheme
 import com.commando.app.ui.trips.CommandoTripStep
 import com.commando.app.ui.trips.CommandoTripTestTags
 import com.commando.app.ui.trips.OwnerTripProgressState
+import java.io.File
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,9 +50,9 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "en-rUS-w412dp-h917dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class OwnerTripMapCoverageTest {
+class OwnerTripMapNavigationTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-  private val time = Instant.parse("2030-01-01T12:00:00Z")
+  private val time = Instant.now().plusSeconds(600)
   private val trip =
       Trip(
           "map-run",
@@ -101,32 +106,48 @@ class OwnerTripMapCoverageTest {
     compose.waitForIdle()
     compose.runOnIdle { response.complete(Unit) }
     compose.runOnIdle { failed = false }
-    compose.onNodeWithText("Retry").performClick()
-    compose.onNodeWithText("No active trip").assertIsDisplayed()
+    compose.onNodeWithText(text(R.string.trips_retry)).performClick()
+    compose.onNodeWithText(text(R.string.map_no_current_trip)).assertIsDisplayed()
   }
 
   @Test
   fun previewFollowsConfirmedStagesWithAReadOnlyStopCard() {
     show(FakeTripRepository("alice", initialTrips = listOf(trip)), withProgress = true)
-    compose.onNodeWithText("Migros EPFL").assertIsDisplayed()
+    compose.onNodeWithText(trip.store.name).assertIsDisplayed()
     compose.waitUntil(5_000) {
-      compose.onAllNodesWithText("1 order").fetchSemanticsNodes().isNotEmpty()
+      compose
+          .onAllNodesWithText(
+              compose.activity.resources.getQuantityString(
+                  R.plurals.commando_trip_figure_orders,
+                  1,
+                  1,
+              )
+          )
+          .fetchSemanticsNodes()
+          .isNotEmpty()
     }
     compose.waitUntil(10_000) {
       compose.onAllNodesWithTag("campus_remaining_route").fetchSemanticsNodes().isNotEmpty()
     }
     compose.onNodeWithTag("campus_remaining_route").assertExists()
+    val image = compose.onRoot().captureToImage().asAndroidBitmap()
+    val file = File("build/reports/live-map/owner-trip.png")
+    file.parentFile?.mkdirs()
+    file.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
     compose.runOnIdle { progress.value = RepositoryResult.Success(DeliveryStage.ON_THE_WAY) }
     compose.waitUntil(5_000) {
-      compose.onAllNodesWithText("CM building").fetchSemanticsNodes().isNotEmpty()
+      compose.onAllNodesWithText(trip.handoffLocation.name).fetchSemanticsNodes().isNotEmpty()
     }
     compose.runOnIdle { progress.value = RepositoryResult.Success(DeliveryStage.DELAYED) }
-    compose.onNodeWithText("Delayed").assertExists()
+    compose.onNodeWithText(text(R.string.delivery_delayed)).assertExists()
     compose.runOnIdle { progress.value = RepositoryResult.Success(DeliveryStage.ARRIVED) }
-    compose.onNodeWithText("0/1").assertExists()
+    compose.onNodeWithText(text(R.string.commando_trip_figure_ratio, 0, 1)).assertExists()
     compose.onNodeWithTag(CommandoTripTestTags.NEXT_ACTION).assertDoesNotExist()
-    compose.onNodeWithText("Manage my trip").performClick()
-    compose.onNodeWithText("View orders").performScrollTo().assertIsDisplayed()
+    compose.onNodeWithText(text(R.string.home_manage_trip)).performClick()
+    compose
+        .onNodeWithText(text(R.string.trip_details_view_orders))
+        .performScrollTo()
+        .assertIsDisplayed()
   }
 
   @Test
@@ -134,10 +155,13 @@ class OwnerTripMapCoverageTest {
     show(FakeTripRepository("alice", initialTrips = listOf(trip.copy(returnAt = null))))
     compose.onNodeWithTag(CommandoTripTestTags.MAP_PILL).assertDoesNotExist()
     compose.waitUntil(5_000) {
-      compose.onAllNodesWithText("Route preview").fetchSemanticsNodes().isNotEmpty()
+      compose
+          .onAllNodesWithText(text(R.string.map_trip_route_preview))
+          .fetchSemanticsNodes()
+          .isNotEmpty()
     }
-    compose.onNodeWithText("CM building").assertIsDisplayed()
-    compose.onNodeWithText("Manage my trip").assertIsDisplayed()
+    compose.onNodeWithText(trip.handoffLocation.name).assertIsDisplayed()
+    compose.onNodeWithText(text(R.string.home_manage_trip)).assertIsDisplayed()
   }
 
   @Test
@@ -163,8 +187,8 @@ class OwnerTripMapCoverageTest {
     compose.waitUntil(10_000) {
       compose.onAllNodesWithTag("campus_remaining_route").fetchSemanticsNodes().isNotEmpty()
     }
-    compose.onNodeWithText("CM building").assertIsDisplayed()
-    compose.onNodeWithText("Route preview").assertDoesNotExist()
+    compose.onNodeWithText(trip.handoffLocation.name).assertIsDisplayed()
+    compose.onNodeWithText(text(R.string.map_trip_route_preview)).assertDoesNotExist()
   }
 
   @Test
@@ -186,9 +210,9 @@ class OwnerTripMapCoverageTest {
           }
         }
     show(trips, withProgress = true)
-    compose.onNodeWithText("Migros EPFL").assertIsDisplayed()
+    compose.onNodeWithText(trip.store.name).assertIsDisplayed()
     compose.runOnIdle { done.complete(Unit) }
-    compose.onNodeWithText("No active trip").assertIsDisplayed()
+    compose.onNodeWithText(text(R.string.map_no_current_trip)).assertIsDisplayed()
   }
 
   @Test
@@ -210,19 +234,19 @@ class OwnerTripMapCoverageTest {
       }
     }
     compose.mainClock.advanceTimeByFrame()
-    compose.onNodeWithText("2 min").assertExists()
-    compose.onNodeWithText("Waiting for an offer update").assertExists()
+    compose.onNodeWithText(text(R.string.commando_trip_minutes_left, 2)).assertExists()
+    compose.onNodeWithText(text(R.string.home_order_pending)).assertExists()
     now = checkNotNull(expiry.value)
     compose.mainClock.advanceTimeBy(61_000)
-    compose.onNodeWithText("0 min").assertExists()
+    compose.onNodeWithText(text(R.string.commando_trip_minutes_left, 0)).assertExists()
     compose.mainClock.autoAdvance = true
     compose.runOnIdle {
       state.value = state.value.copy(step = CommandoTripStep.DONE, hasPending = false)
     }
     compose.waitForIdle()
-    compose.onNodeWithText("0 min").assertDoesNotExist()
+    compose.onNodeWithText(text(R.string.commando_trip_minutes_left, 0)).assertDoesNotExist()
     compose.runOnIdle { expiry.value = null }
-    compose.onNodeWithText("0 min").assertDoesNotExist()
+    compose.onNodeWithText(text(R.string.commando_trip_minutes_left, 0)).assertDoesNotExist()
   }
 
   @Test
@@ -236,8 +260,10 @@ class OwnerTripMapCoverageTest {
       compose.onAllNodesWithText("Arrived").fetchSemanticsNodes().isNotEmpty()
     }
     compose.onNodeWithText("handed over").assertDoesNotExist()
-    compose.onNodeWithText("CM building").assertIsDisplayed()
+    compose.onNodeWithText(trip.handoffLocation.name).assertIsDisplayed()
   }
+
+  private fun text(id: Int, vararg args: Any): String = compose.activity.getString(id, *args)
 
   private fun show(
       trips: TripRepository,
@@ -262,6 +288,7 @@ class OwnerTripMapCoverageTest {
                   tripRepository = trips,
               )
             },
+            ratingRepositoryFactory = { FakeRatingRepository(it, FakeOrderRepository(it), trips) },
             connectivityMonitor = FakeConnectivityMonitor(),
             locationProvider = locationProvider,
             deliveryFactory = if (withProgress) ({ _ -> deliveries }) else null,

@@ -27,7 +27,6 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.commando.app.data.repository.catalogue.ProductRepository
-import com.commando.app.data.repository.catalogue.ProductRepositoryFirestore
 import com.commando.app.data.repository.common.PhotoEncoder
 import com.commando.app.data.repository.orders.DeliveryProgressRepository
 import com.commando.app.data.repository.orders.HandoffDetailsRepository
@@ -88,6 +87,7 @@ internal data class OrdersRouteCallbacks(
     val receiptFactory: ((() -> String?) -> ReceiptRepository)? = null,
     /** Substitution reads and answers (#657); null hides the requester's replacements. */
     val replacementFactory: ((() -> String?) -> SubstitutionRepository)? = null,
+    val products: Lazy<ProductRepository>? = null,
 )
 
 /**
@@ -105,7 +105,6 @@ internal fun NavGraphBuilder.ordersRoutes(
     callbacks: OrdersRouteCallbacks,
     online: StateFlow<Boolean>,
     negotiation: OrderNegotiationIntegration? = null,
-    products: ProductRepository? = null,
 ) {
   val (
       ratingRepositoryFactory,
@@ -146,6 +145,7 @@ internal fun NavGraphBuilder.ordersRoutes(
               paymentRepositoryFactory = paymentRepositoryFactory,
               cache = session.cache,
               online = online,
+              productRepository = callbacks.products,
           )
         }
     RefreshOrderAfterChat(entry, model)
@@ -252,19 +252,8 @@ internal fun NavGraphBuilder.ordersRoutes(
         negotiationModel?.uiState?.collectAsStateWithLifecycle()?.value
             as? OrderNegotiationState.Content
     val currentOrder = (state as? OrderDetailsUiState.Content)?.order
-    // A counteroffer advances the order revision. Acceptance changes status at the same revision.
-    // Keep the read separate from retries so receiving an update never repeats a write.
-    val staleOffer =
-        currentOrder != null &&
-            offerState != null &&
-            offerState.snapshot.status == OfferStatus.OPEN &&
-            offerState.snapshot.order.status == OrderStatus.PENDING &&
-            currentOrder.id == offerState.snapshot.order.id &&
-            (currentOrder.revision > offerState.snapshot.order.revision ||
-                (currentOrder.revision == offerState.snapshot.order.revision &&
-                    currentOrder.status != OrderStatus.PENDING))
-    LaunchedEffect(negotiationModel, staleOffer, currentOrder?.revision, currentOrder?.status) {
-      if (staleOffer) negotiationModel?.refresh()
+    LaunchedEffect(negotiationModel, currentOrder, offerState?.snapshot) {
+      currentOrder?.let { negotiationModel?.onOrderChanged(it) }
     }
     val agreed =
         currentOrder != null &&
@@ -273,9 +262,10 @@ internal fun NavGraphBuilder.ordersRoutes(
                   it.order.id == currentOrder.id &&
                   it.order.revision == currentOrder.revision
             } == true
-    val catalog = remember(products) { lazy { products ?: ProductRepositoryFirestore() } }
+    val productPhotos by model.productPhotos.collectAsStateWithLifecycle()
     OrderDetailsScreen(
-        loadProducts = { ids -> catalog.value.getOrderProducts(ids) },
+        productPhotos = productPhotos,
+        onLoadProductPhotos = model::loadItemPhotos,
         agreedNegotiation = agreed,
         receipt = receipt?.let { controller -> { ReceiptEntry(controller) } },
         replacements =

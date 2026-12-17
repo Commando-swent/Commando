@@ -4,8 +4,10 @@ package com.commando.app.ui.navigation
 import android.Manifest
 import android.app.Application
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -25,6 +27,7 @@ import com.commando.app.ui.auth.GoogleCredentialClient
 import com.commando.app.ui.auth.WelcomeTestTags
 import com.commando.app.ui.map.PositionSharingTestTags
 import com.commando.app.ui.theme.CommandoTheme
+import java.io.File
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,6 +39,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * Pins that sign-out waits for position sharing to stop and that a failed stop keeps the session,
@@ -103,6 +107,16 @@ class MapRoutesNavigationTest {
     click(AppTestTags.PROFILE_BUTTON)
     compose.onNodeWithTag(PositionSharingTestTags.SHARING_TOGGLE).performScrollTo().performClick()
     compose.waitUntil(5_000) { storage.value.isNotEmpty() }
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun profileShowsActiveLocationSharingControls() {
+    compose.onNodeWithTag(PositionSharingTestTags.SHARING).performScrollTo().assertIsDisplayed()
+    val image = compose.onRoot().captureToImage().asAndroidBitmap()
+    val file = File("build/reports/home/profile-sharing.png")
+    file.parentFile?.mkdirs()
+    file.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
   }
 
   @Test

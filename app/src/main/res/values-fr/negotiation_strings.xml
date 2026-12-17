@@ -47,4 +47,5 @@
     <string name="negotiation_confirm_body">La commande sera clôturée. Pour modifier les frais ou le rendez-vous, faites une contre-offre.</string>
     <string name="negotiation_change">%1$s CHF par rapport à l’offre initiale</string>
     <string name="negotiation_track">Suivre</string>
+    <string name="negotiation_action_unavailable">Les actions sur cette offre sont indisponibles pour le moment</string>
 </resources>

@@ -16,10 +16,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.commando.app.R
@@ -61,7 +62,6 @@ import com.commando.app.model.sharesHandoffDetails
 import com.commando.app.model.totalCents
 import com.commando.app.ui.catalogue.ProductImage
 import com.commando.app.ui.chat.OrderChatEntry
-import com.commando.app.ui.common.runUiOperation
 import com.commando.app.ui.components.DetailsHandoffMap
 import com.commando.app.ui.components.ExpandableRow
 import com.commando.app.ui.theme.CommandoTheme
@@ -72,6 +72,7 @@ import java.time.Instant
 
 /** Stable action selectors, independent of the presentation language. */
 object OrderDetailsTestTags {
+  const val ITEM_PHOTO_FALLBACK = "order_item_photo_fallback"
   const val ITEMS = "order_details_items"
   const val CHAT = "order_details_chat"
   const val TRACK = "order_details_track"
@@ -152,7 +153,8 @@ fun OrderDetailsScreen(
     onExpire: () -> Unit = {},
     replacements: (@Composable () -> Unit)? = null,
     agreedNegotiation: Boolean = false,
-    loadProducts: suspend (List<String>) -> List<Product> = { emptyList() },
+    productPhotos: Map<String, Product> = emptyMap(),
+    onLoadProductPhotos: () -> Unit = {},
 ) {
   val compact = state is OrderDetailsUiState.Content && state.showsLiveOffer(negotiation != null)
   val colors = MaterialTheme.colorScheme
@@ -194,12 +196,7 @@ fun OrderDetailsScreen(
                     ),
         )
         if (compact) OrderStatusBadge(OrderStatus.PENDING, false)
-        if (
-            onChat != null &&
-                state is OrderDetailsUiState.Content &&
-                state.canOpenChat &&
-                !state.isSaving
-        ) {
+        if (onChat != null && state is OrderDetailsUiState.Content && state.canOpenChat) {
           OrderChatEntry(state, onChat)
         }
       }
@@ -246,7 +243,8 @@ fun OrderDetailsScreen(
                 onExpire,
                 replacements,
                 agreedNegotiation,
-                loadProducts,
+                productPhotos,
+                onLoadProductPhotos,
             )
         OrderDetailsUiState.OfflineUnavailable ->
             OrderDetailsMessage(true, onRetry, R.string.offline_no_copy)
@@ -303,7 +301,8 @@ private fun OrderDetailsContent(
     onExpire: () -> Unit,
     replacements: (@Composable () -> Unit)?,
     agreedNegotiation: Boolean,
-    loadProducts: suspend (List<String>) -> List<Product>,
+    productPhotos: Map<String, Product>,
+    onLoadProductPhotos: () -> Unit,
 ) {
   val stage = state.stage()
   state.cachedAt?.let { com.commando.app.ui.components.CachedDataLabel(it) }
@@ -322,34 +321,23 @@ private fun OrderDetailsContent(
   val compact = state.showsLiveOffer(termsInNegotiation)
   if (!compact) OrderStageHero(state, stage)
   // Keys keep drafts, dialogs and camera results when a stage change reorders sections.
-  val sections =
-      orderSections(stage)
-          .map { section ->
-            when (section) {
-              OrderSection.TRIP,
-              OrderSection.HANDOFF -> OrderSection.ITEMS
-              else -> section
-            }
-          }
-          .distinct()
-  sections.forEach { section ->
+  orderSections(stage).forEach { section ->
     key(section) {
       when (section) {
         OrderSection.TRACK -> if (!compact && state.canTrack) OrderTrackButton(onTrack)
         // Payment information precedes the negotiation entry whenever a deadline exists.
-        OrderSection.TERMS -> {
-          if (compact) {
-            Column(Modifier.testTag(OrderStageTestTags.stage(stage.name))) { negotiation?.invoke() }
-          } else if (!agreedNegotiation && state.order.paymentDueAt == null) negotiation?.invoke()
-          OrderPaymentSection(
-              state,
-              onPay.takeIf { negotiation == null },
-              onPaymentRefresh,
-              onExpire,
-              onRefundRefresh,
-          )
-          if (!agreedNegotiation && state.order.paymentDueAt != null) negotiation?.invoke()
-        }
+        OrderSection.TERMS ->
+            OrderTermsSection(
+                state,
+                stage,
+                compact,
+                agreedNegotiation,
+                negotiation,
+                onPay,
+                onPaymentRefresh,
+                onExpire,
+                onRefundRefresh,
+            )
         OrderSection.ITEMS ->
             OrderDetailsCard(contentPadding = 12.dp, spacing = 8.dp) {
               val track = onTrack.takeIf { compact && state.canTrack }
@@ -361,10 +349,8 @@ private fun OrderDetailsContent(
                 handoff()
               }
               HorizontalDivider()
-              OrderItems(state.order, termsInNegotiation, loadProducts)
+              OrderItems(state.order, termsInNegotiation, productPhotos, onLoadProductPhotos)
             }
-        OrderSection.TRIP,
-        OrderSection.HANDOFF -> Unit
         OrderSection.MAP -> if (!termsInNegotiation) OrderHandoffMap(state)
         OrderSection.DELIVERY -> delivery?.invoke()
         OrderSection.REPLACEMENTS -> replacements?.invoke()
@@ -385,6 +371,35 @@ private fun OrderDetailsContent(
       }
     }
   }
+}
+
+/** Keeps the deadline and payment controls ahead of the negotiation entry when both are present. */
+@Composable
+private fun OrderTermsSection(
+    state: OrderDetailsUiState.Content,
+    stage: OrderStage,
+    compact: Boolean,
+    agreedNegotiation: Boolean,
+    negotiation: (@Composable () -> Unit)?,
+    onPay: (() -> Unit)?,
+    onPaymentRefresh: (() -> Unit)?,
+    onExpire: () -> Unit,
+    onRefundRefresh: () -> Unit,
+) {
+  val hasDeadline = state.order.paymentDueAt != null
+  if (compact) {
+    Column(Modifier.testTag(OrderStageTestTags.stage(stage.name))) { negotiation?.invoke() }
+  } else if (!agreedNegotiation && !hasDeadline) {
+    negotiation?.invoke()
+  }
+  OrderPaymentSection(
+      state,
+      onPay.takeIf { negotiation == null },
+      onPaymentRefresh,
+      onExpire,
+      onRefundRefresh,
+  )
+  if (!agreedNegotiation && hasDeadline) negotiation?.invoke()
 }
 
 @Composable
@@ -633,7 +648,8 @@ private fun OrderTripSummary(trip: Trip, onTrackTrip: (() -> Unit)?) {
 private fun OrderItems(
     order: Order,
     termsInNegotiation: Boolean,
-    loadProducts: suspend (List<String>) -> List<Product>,
+    productPhotos: Map<String, Product>,
+    onLoadProductPhotos: () -> Unit,
 ) {
   var expanded by rememberSaveable(order.id) { mutableStateOf(false) }
   val count = order.items.size
@@ -644,14 +660,7 @@ private fun OrderItems(
       modifier = Modifier.testTag(OrderDetailsTestTags.ITEMS),
   )
   if (expanded) {
-    val ids = remember(order.items) { order.items.map { it.productId } }
-    val products by
-        produceState(emptyMap<String, Product>(), ids) {
-          value =
-              runUiOperation(onFailure = { emptyMap() }) {
-                loadProducts(ids).associateBy(Product::id)
-              }
-        }
+    LaunchedEffect(order.id, order.items) { onLoadProductPhotos() }
     order.items.forEachIndexed { index, item ->
       if (index > 0) OrderTicketDivider()
       Row(
@@ -659,13 +668,16 @@ private fun OrderItems(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        val product = products[item.productId]
-        if (product != null) ProductImage(product, Modifier.size(40.dp))
+        val product = productPhotos[item.productId]
+        if (product != null && !product.imageUrl.isNullOrBlank())
+            ProductImage(product, Modifier.size(48.dp))
         else
             Icon(
                 painterResource(R.drawable.ic_catalogue_cart),
                 null,
-                Modifier.padding(10.dp).size(20.dp),
+                Modifier.testTag(OrderDetailsTestTags.ITEM_PHOTO_FALLBACK)
+                    .padding(10.dp)
+                    .size(20.dp),
                 tint = MaterialTheme.colorScheme.primary,
             )
         Text(
@@ -735,60 +747,8 @@ private fun OrderPaymentStatus(
           style = MaterialTheme.typography.titleMedium,
       )
     }
-    state.order.paymentDueAt?.let { deadline ->
-      if (
-          state.order.expiredUnpaid ||
-              (state.order.status == OrderStatus.ACCEPTED && state.stage() != OrderStage.CONFIRMED)
-      ) {
-        val date = formatTripDeparture(deadline, LocalConfiguration.current.locales[0])
-        val message =
-            when {
-              state.order.expiredUnpaid && state.viewerId == state.trip.ownerId ->
-                  R.string.payment_expired_owner
-              state.order.expiredUnpaid -> R.string.payment_expired_requester
-              state.canExpire -> R.string.payment_expiry_eligible
-              state.deadlinePassed && state.paymentUnresolved -> R.string.payment_expiry_wait
-              state.deadlinePassed && stored?.status != PaymentStatus.CONFIRMED ->
-                  R.string.payment_expiry_refresh
-              else -> null
-            }
-        Text(
-            stringResource(R.string.payment_deadline_at, date),
-            style = MaterialTheme.typography.labelLarge,
-            color =
-                if (state.deadlinePassed && stored?.status != PaymentStatus.CONFIRMED)
-                    MaterialTheme.colorScheme.error
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (message != null) {
-          Text(stringResource(message), style = MaterialTheme.typography.bodySmall)
-        }
-      }
-    }
-    stored?.let { paid ->
-      if (paid.settlement != null) {
-        val settlement = paid.settlement
-        Text(stringResource(R.string.payment_final_total, money(settlement.finalAmountCents)))
-        if (settlement.refundedCents > 0)
-            Text(stringResource(R.string.payment_partial_refunded, money(settlement.refundedCents)))
-        val pendingLabel =
-            settlementHint(settlement.status, state.viewerId == state.order.requesterId)
-        pendingLabel?.let {
-          Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-        }
-      } else
-          paid.finalAmountCents
-              ?.takeIf { it < paid.amountCents }
-              ?.let { final ->
-                Text(stringResource(R.string.payment_final_total, money(final)))
-                Text(
-                    stringResource(
-                        R.string.payment_partial_refunded,
-                        money(paid.amountCents - final),
-                    )
-                )
-              }
-    }
+    OrderPaymentDeadline(state, stored)
+    stored?.let { OrderPaymentSettlement(it, state.viewerId == state.order.requesterId) }
     if (state.paymentRefreshError != null) {
       Text(
           stringResource(R.string.settlement_refresh_failed),
@@ -812,7 +772,7 @@ private fun OrderPaymentStatus(
                         stored.settlement?.status?.let { it != RefundStatus.CONFIRMED } == true)))
     if (canRefresh || state.canExpire) {
       FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (canRefresh && onPaymentRefresh != null)
+        if (canRefresh)
             TextButton(
                 onClick = onPaymentRefresh,
                 modifier =
@@ -849,6 +809,65 @@ private fun OrderPaymentStatus(
       }
     }
   }
+}
+
+@Composable
+private fun OrderPaymentDeadline(state: OrderDetailsUiState.Content, stored: Payment?) {
+  state.order.paymentDueAt?.let { deadline ->
+    if (
+        state.order.expiredUnpaid ||
+            (state.order.status == OrderStatus.ACCEPTED && state.stage() != OrderStage.CONFIRMED)
+    ) {
+      val date = formatTripDeparture(deadline, LocalConfiguration.current.locales[0])
+      val message =
+          when {
+            state.order.expiredUnpaid && state.viewerId == state.trip.ownerId ->
+                R.string.payment_expired_owner
+            state.order.expiredUnpaid -> R.string.payment_expired_requester
+            state.canExpire -> R.string.payment_expiry_eligible
+            state.deadlinePassed && state.paymentUnresolved -> R.string.payment_expiry_wait
+            state.deadlinePassed && stored?.status != PaymentStatus.CONFIRMED ->
+                R.string.payment_expiry_refresh
+            else -> null
+          }
+      Text(
+          stringResource(R.string.payment_deadline_at, date),
+          style = MaterialTheme.typography.labelLarge,
+          color =
+              if (state.deadlinePassed && stored?.status != PaymentStatus.CONFIRMED)
+                  MaterialTheme.colorScheme.error
+              else MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      if (message != null) {
+        Text(stringResource(message), style = MaterialTheme.typography.bodySmall)
+      }
+    }
+  }
+}
+
+@Composable
+private fun OrderPaymentSettlement(paid: Payment, requester: Boolean) {
+  if (paid.settlement != null) {
+    val settlement = paid.settlement
+    Text(stringResource(R.string.payment_final_total, money(settlement.finalAmountCents)))
+    if (settlement.refundedCents > 0)
+        Text(stringResource(R.string.payment_partial_refunded, money(settlement.refundedCents)))
+    val pendingLabel = settlementHint(settlement.status, requester)
+    pendingLabel?.let {
+      Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    }
+  } else
+      paid.finalAmountCents
+          ?.takeIf { it < paid.amountCents }
+          ?.let { final ->
+            Text(stringResource(R.string.payment_final_total, money(final)))
+            Text(
+                stringResource(
+                    R.string.payment_partial_refunded,
+                    money(paid.amountCents - final),
+                )
+            )
+          }
 }
 
 /** Owners observe the status; requester recovery and owner preparation are distinct actions. */
@@ -944,8 +963,8 @@ private fun SubmittedOrderRating(rating: Rating) {
 internal fun OrderDetailsCard(
     modifier: Modifier = Modifier,
     embedded: Boolean = false,
-    contentPadding: androidx.compose.ui.unit.Dp = 18.dp,
-    spacing: androidx.compose.ui.unit.Dp = 14.dp,
+    contentPadding: Dp = 18.dp,
+    spacing: Dp = 14.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
   if (embedded) {

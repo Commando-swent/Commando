@@ -5,6 +5,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -26,6 +27,7 @@ import com.commando.app.ui.navigation.AppScaffold
 import com.commando.app.ui.navigation.CommandoScreens
 import com.commando.app.ui.navigation.NavigationTestTags
 import com.commando.app.ui.orders.MyOrdersUiState
+import com.commando.app.ui.orders.StatusBadge
 import com.commando.app.ui.theme.CommandoTheme
 import com.commando.app.ui.trips.OwnerTripProgressState
 
@@ -50,54 +52,7 @@ fun HomeScreen(
 ) {
   if (mode == AppMode.Commando && tripState != HomeTripUiState.Empty) {
     HomeCurrentTrip(tripState, onRetry, onManageTrip, modifier, tripProgress) {
-      if (incomingOrders.isNotEmpty()) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          incomingOrders.forEachIndexed { index, order ->
-            val update = orderUpdates[order.id]
-            val title = stringResource(R.string.incoming_orders_order, incomingOrders.size - index)
-            val initials =
-                requesterNames[order.requesterId]
-                    ?.trim()
-                    ?.split(Regex("\\s+"))
-                    ?.take(2)
-                    ?.mapNotNull { it.firstOrNull()?.uppercase() }
-                    ?.joinToString("")
-                    .orEmpty()
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 40.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-              Surface(
-                  shape = androidx.compose.foundation.shape.CircleShape,
-                  color = MaterialTheme.colorScheme.secondaryContainer,
-              ) {
-                Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
-                  if (initials.isEmpty())
-                      Icon(painterResource(R.drawable.profile_person), null, Modifier.size(17.dp))
-                  else Text(initials, style = MaterialTheme.typography.labelSmall)
-                }
-              }
-              Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-              if (update == null)
-                  com.commando.app.ui.orders.StatusBadge(order.status, order.expiredUnpaid)
-              else
-                  Surface(
-                      shape = androidx.compose.foundation.shape.CircleShape,
-                      color =
-                          if (update.action != null) MaterialTheme.colorScheme.primaryContainer
-                          else MaterialTheme.colorScheme.surfaceContainerHighest,
-                  ) {
-                    Text(
-                        stringResource(update.label),
-                        Modifier.widthIn(max = 150.dp).padding(horizontal = 9.dp, vertical = 5.dp),
-                        style = MaterialTheme.typography.labelSmall,
-                    )
-                  }
-            }
-          }
-        }
-      }
+      HomeIncomingOrders(incomingOrders, requesterNames, orderUpdates)
     }
     return
   }
@@ -232,4 +187,71 @@ private fun HomePreview(mode: AppMode) {
       HomeScreen(mode, Modifier.padding(padding), onFindTrip = {}, onPublishTrip = {})
     }
   }
+}
+
+/** Compact order summaries for the Commando's current trip. */
+@Composable
+private fun HomeIncomingOrders(
+    incomingOrders: List<Order>,
+    requesterNames: Map<String, String>,
+    orderUpdates: Map<String, HomeOrderUpdate>,
+) {
+  if (incomingOrders.isNotEmpty()) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      homeIncomingRows(incomingOrders, requesterNames).forEach { row ->
+        val order = row.order
+        val update = orderUpdates[order.id]
+        val title = stringResource(R.string.incoming_orders_order, row.number)
+        val initials = row.initials
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 40.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          Surface(
+              shape = CircleShape,
+              color = MaterialTheme.colorScheme.secondaryContainer,
+          ) {
+            Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+              if (initials.isEmpty())
+                  Icon(painterResource(R.drawable.profile_person), null, Modifier.size(17.dp))
+              else Text(initials, style = MaterialTheme.typography.labelSmall)
+            }
+          }
+          Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+          if (update == null) StatusBadge(order.status, order.expiredUnpaid)
+          else
+              Surface(
+                  shape = CircleShape,
+                  color =
+                      if (update.action != null) MaterialTheme.colorScheme.primaryContainer
+                      else MaterialTheme.colorScheme.surfaceContainerHighest,
+              ) {
+                Text(
+                    stringResource(update.label),
+                    Modifier.widthIn(max = 150.dp).padding(horizontal = 9.dp, vertical = 5.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                )
+              }
+        }
+      }
+    }
+  }
+}
+
+internal data class HomeIncomingRow(val order: Order, val number: Int, val initials: String)
+
+internal fun homeIncomingRows(
+    orders: List<Order>,
+    names: Map<String, String>,
+): List<HomeIncomingRow> = orders.mapIndexed { index, order ->
+  val initials =
+      names[order.requesterId]
+          .orEmpty()
+          .trim()
+          .split(Regex("""\s+"""))
+          .take(2)
+          .mapNotNull { it.firstOrNull()?.uppercase() }
+          .joinToString("")
+  HomeIncomingRow(order, orders.size - index, initials)
 }

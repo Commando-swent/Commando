@@ -208,7 +208,12 @@ class OrderDraftState(
     )
   }
 
-  internal fun previewProduct(id: String): Product? = catalogue[id]
+  internal fun previewProducts(draft: OrderDraft): Map<String, Product> =
+      draft.items.mapNotNull { item -> catalogue[item.productId] }.associateBy(Product::id)
+
+  internal fun rememberPreviewProducts(products: List<Product>) {
+    products.forEach { catalogue.putIfAbsent(it.id, it) }
+  }
 
   /** Retains a new-order basket for the next compatible trip chosen after own-trip rejection. */
   fun prepareTripRecovery() {

@@ -16,6 +16,7 @@ import com.commando.app.ui.auth.GoogleCredentialClient
 import com.commando.app.ui.home.HomeTestTags
 import com.commando.app.ui.theme.CommandoTheme
 import com.commando.app.ui.trips.CreateTripScreenTestTags
+import com.commando.app.ui.trips.MyTripsTestTags
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.runBlocking
@@ -30,7 +31,7 @@ class HomeTripPublicationTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
   @Test
-  fun publishingFromHomeShowsTheStoredTripAndReopeningStartsAFreshForm() {
+  fun publishingFromHomeShowsTheStoredTripAndMyTripsOpensAFreshForm() {
     val auth = FakeAuthRepository(FakeAuthRepository.campusUser("alice"))
     val trips = FakeTripRepository("alice")
     val google =
@@ -75,12 +76,16 @@ class HomeTripPublicationTest {
       assertEquals(1, stored.size)
       assertEquals("alice", stored.single().ownerId)
     }
-    compose.onNodeWithTag(HomeTestTags.TRIP_ACTION).performScrollTo().performClick()
+    compose.onNodeWithTag(HomeTestTags.TRIP_ACTION).assertDoesNotExist()
+    compose.onNodeWithTag(AppTestTags.TRIPS_BUTTON).performClick()
+    compose.onNodeWithTag(MyTripsTestTags.PUBLISH_TRIP).performClick()
     compose
         .onNodeWithTag(CreateTripScreenTestTags.locationOption(TripLocations.stores[0].name))
         .assertIsOff()
     compose.onNodeWithTag(CreateTripScreenTestTags.PUBLISH_BUTTON).assertIsNotEnabled()
     compose.onNodeWithTag(CreateTripScreenTestTags.BACK_BUTTON).performClick()
+    compose.onNodeWithTag(MyTripsTestTags.PUBLISH_TRIP).assertIsDisplayed()
+    compose.onNodeWithTag(AppTestTags.HOME_BUTTON).performClick()
     compose.onNodeWithTag(HomeTestTags.CURRENT_TRIP).assertIsDisplayed()
   }
 

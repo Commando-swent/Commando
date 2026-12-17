@@ -11,11 +11,15 @@ import com.commando.app.data.repository.orders.FakeOrderRepository
 import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.data.repository.orders.OrderRepository
 import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.payments.FakePaymentRepository
+import com.commando.app.data.repository.payments.PaymentRepository
+import com.commando.app.data.repository.payments.PaymentResult
 import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.data.repository.trips.TripError
 import com.commando.app.data.repository.trips.TripRepository
 import com.commando.app.data.repository.trips.TripResult
 import com.commando.app.model.*
+import com.commando.app.ui.home.HomeOrderUpdate
 import com.commando.app.ui.trips.discoveryTrip
 import java.time.*
 import kotlinx.coroutines.*
@@ -82,6 +86,9 @@ class LiveMapViewModelTest {
       clock: Clock = Clock.fixed(now, ZoneOffset.UTC),
       tripRepo: TripRepository = repository,
       positionRepo: CommandoPositionRepository = positions,
+      preferredOrderId: String? = null,
+      online: StateFlow<Boolean> = MutableStateFlow(true),
+      payments: PaymentRepository? = null,
   ): LiveMapViewModel =
       LiveMapViewModel(
               object : OrderRepository by FakeOrderRepository({ identity.value }) {
@@ -94,6 +101,9 @@ class LiveMapViewModelTest {
               point,
               criteria,
               clock,
+              preferredOrderId = preferredOrderId,
+              online = online,
+              payments = payments?.let { lazyOf(it) },
           )
           .also {
             store.put("live", it)
@@ -292,6 +302,76 @@ class LiveMapViewModelTest {
   }
 
   @Test
+  fun trackingOrderUpdatesReadOnlyWhileSubscribedAndOnline() = modelTest {
+    val accepted =
+        order("accepted", status = OrderStatus.ACCEPTED).copy(paymentDueAt = now.plusSeconds(3600))
+    orders.value = RepositoryResult.Success(listOf(accepted))
+    val online = MutableStateFlow(true)
+    var reads = 0
+    val payments =
+        object :
+            PaymentRepository by FakePaymentRepository(
+                { identity.value },
+                listOf(accepted),
+                mapOf(a.id to a.ownerId),
+            ) {
+          override suspend fun getPayment(orderId: String): PaymentResult<Payment?> {
+            reads++
+            return RepositoryResult.Success(null)
+          }
+        }
+    val vm = model(online = online, payments = payments)
+    runCurrent()
+    assertEquals(0, reads)
+    val observer =
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+          vm.orderUpdates.collect()
+        }
+    runCurrent()
+    assertEquals(mapOf(accepted.id to HomeOrderUpdate.PAY), vm.orderUpdates.value)
+    assertEquals(1, reads)
+
+    online.value = false
+    advanceTimeBy(20_000)
+    runCurrent()
+    assertTrue(vm.orderUpdates.value.isEmpty())
+    assertEquals(1, reads)
+
+    online.value = true
+    runCurrent()
+    assertEquals(2, reads)
+    observer.cancel()
+    advanceTimeBy(20_000)
+    runCurrent()
+    assertEquals(2, reads)
+  }
+
+  @Test
+  fun focusedOrderChoosesItsTripAsTheFirstPositionWitness() = modelTest {
+    orders.value = RepositoryResult.Success(listOf(order("first"), order("focused", "c")))
+    val vm = model(preferredOrderId = "focused")
+    runCurrent()
+
+    assertEquals(listOf("focused"), observed)
+    val person = content(vm).commandos.single()
+    assertEquals(fixes.value, person.position)
+    assertEquals("c", person.positionTripId)
+  }
+
+  @Test
+  fun trackingUsesTheFirstOrderWithoutFocusAndClearsTheTripWhenItsFixDisappears() = modelTest {
+    orders.value = RepositoryResult.Success(listOf(order("first"), order("second", "c")))
+    val vm = model()
+    runCurrent()
+    assertEquals(listOf("first"), observed)
+    assertEquals("a", content(vm).commandos.single().positionTripId)
+
+    fixes.value = null
+    runCurrent()
+    assertNull(content(vm).commandos.single().positionTripId)
+  }
+
+  @Test
   fun switchingSharedTripRetriesEarlierWitnessWithoutOrderChanges() = modelTest {
     val sharedTrip = MutableStateFlow("c")
     val attempts = mutableListOf<String?>()
@@ -333,6 +413,7 @@ class LiveMapViewModelTest {
     val vm = model()
     runCurrent()
     assertTrue(content(vm).commandos.single().positionUnavailable)
+    assertNull(content(vm).commandos.single().positionTripId)
     assertEquals(listOf("one"), observed)
     advanceTimeBy(LiveMapViewModel.WITNESS_RETRY_MILLIS - 1)
     runCurrent()

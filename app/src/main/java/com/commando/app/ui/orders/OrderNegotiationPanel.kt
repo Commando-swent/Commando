@@ -536,7 +536,7 @@ private fun OrderNegotiationStatus(content: OrderNegotiationState.Content) {
               snapshot.trip.status == TripStatus.IN_PROGRESS -> R.string.negotiation_trip_started
               !snapshot.canRespond(snapshot.nextActorId) -> R.string.negotiation_closed
               content.canAct -> R.string.negotiation_your_turn
-              snapshot.nextActorId == viewerId -> R.string.home_order_pending
+              snapshot.nextActorId == viewerId -> R.string.negotiation_action_unavailable
               snapshot.nextActorId == snapshot.trip.ownerId -> R.string.negotiation_waiting_owner
               else -> R.string.negotiation_waiting_requester
             }

@@ -22,9 +22,7 @@
     <string name="order_details_delivered">DELIVERED</string>
     <string name="order_details_title">Order details</string>
     <string name="order_details_trip">TRIP</string>
-    <string name="order_details_store">Store</string>
     <string name="order_details_handoff">Handoff</string>
-    <string name="order_details_items">ITEMS</string>
     <string name="order_details_item">%1$d × %2$s</string>
     <string name="order_details_commission">COMMISSION</string>
     <string name="order_details_pending">PENDING</string>
@@ -70,4 +68,5 @@
     <string name="handoff_details_save_failed">Couldn\'t save the instructions. Try again.</string>
     <string name="handoff_details_cancel">Cancel</string>
     <string name="handoff_details_save">Save</string>
+    <string name="order_handoff_awaits_payment">You can mark this order ready once the requester\'s payment is confirmed.</string>
 </resources>

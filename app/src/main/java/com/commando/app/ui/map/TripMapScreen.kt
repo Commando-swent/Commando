@@ -52,6 +52,7 @@ import com.commando.app.model.distanceTo
 import com.commando.app.model.hasValidCoordinates
 import com.commando.app.model.nearbyTrips
 import com.commando.app.ui.components.formatTripTime
+import com.commando.app.ui.home.HomeOrderUpdate
 import com.commando.app.ui.trips.localizedPlaceName
 import java.time.Instant
 import java.time.ZoneId
@@ -86,7 +87,7 @@ fun TripMapScreen(
     mapMode: LiveMapMode? = null,
     onMapModeChange: ((LiveMapMode) -> Unit)? = null,
     focusedOrderId: String? = null,
-    orderUpdates: Map<String, com.commando.app.ui.home.HomeOrderUpdate> = emptyMap(),
+    orderUpdates: Map<String, HomeOrderUpdate> = emptyMap(),
     ownerTrip: Trip? = null,
     ownerDestination: Location? = null,
     ownerHeader: (@Composable () -> Unit)? = null,
@@ -761,7 +762,7 @@ private fun BoxScope.TripMapBottomOverlay(
     onRecenter: () -> Unit,
     onRefresh: () -> Unit,
     onOrderDetails: (String) -> Unit,
-    orderUpdates: Map<String, com.commando.app.ui.home.HomeOrderUpdate>,
+    orderUpdates: Map<String, HomeOrderUpdate>,
     trackingCardLimit: Dp,
     liveCardLimit: Dp,
     showLiveSummary: Boolean,

@@ -20,14 +20,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -293,6 +296,16 @@ private fun OfferFeeEditor(
           color = if (cents == null || cents < minimumCents) colors.error else colors.primary,
       )
 
+  val amountMeasurement =
+      rememberTextMeasurer()
+          .measure(
+              AnnotatedString(fee.ifBlank { "0" }),
+              amountStyle,
+              maxLines = 1,
+              softWrap = false,
+          )
+  val amountWidth = with(LocalDensity.current) { amountMeasurement.size.width.toDp() + 6.dp }
+
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -319,8 +332,7 @@ private fun OfferFeeEditor(
               onValueChange = onFeeChange,
               modifier =
                   Modifier.weight(1f, fill = false)
-                      .width(IntrinsicSize.Min)
-                      .widthIn(min = 72.dp)
+                      .width(amountWidth.coerceAtLeast(72.dp))
                       .heightIn(min = 50.dp)
                       .testTag(NegotiationTestTags.FEE)
                       .semantics { contentDescription = feeLabel },

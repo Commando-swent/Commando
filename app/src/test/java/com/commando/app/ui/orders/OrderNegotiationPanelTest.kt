@@ -167,6 +167,7 @@ class OrderNegotiationPanelTest {
     tag(NegotiationTestTags.FEE_DOWN).performClick()
     tag(NegotiationTestTags.FEE).assertTextContains("3.50")
     assertTrue(proposals.isEmpty())
+    tag(NegotiationTestTags.FEE).assertWidthIsAtLeast(90.dp)
     capture("counteroffer-editor-en")
     tag(NegotiationTestTags.SEND).performClick()
     assertEquals(listOf(original.offer.terms.copy(feeCents = 350)), proposals)

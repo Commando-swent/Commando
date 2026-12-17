@@ -1,7 +1,7 @@
 package com.commando.app.ui.notifications
 
 // AI assistance: OpenAI Codex; cancellation row test (#401), replacement row test (#656) and
-// grouped feed tests: Claude Code.
+// grouped feed tests, offer decision wording (#681): Claude Code.
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
@@ -89,6 +89,11 @@ class NotificationScreensTest {
     node(NotificationTestTags.READ + notice.event.id).performClick()
     node(NotificationTestTags.LIST).performScrollToKey(read.event.id)
     message(R.string.notifications_rejected_body).assertIsDisplayed()
+    // The proposer of the decided offer receives it, so the text must suit the Commando too (#681).
+    assertEquals(
+        "Your offer was declined. This order is closed.",
+        compose.activity.getString(R.string.notifications_rejected_body),
+    )
     node(NotificationTestTags.READ + read.event.id).assertDoesNotExist()
     node(NotificationTestTags.LIST).performScrollToKey(placed.event.id)
     node(NotificationTestTags.ROW + placed.event.id).assertIsDisplayed()

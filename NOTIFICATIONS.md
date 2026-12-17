@@ -18,6 +18,8 @@ validate the persisted transition and recipient, and deny event updates/deletes.
 read the final state without publishing again. Recipient storage tests use admin-seeded events;
 integration tests exercise real authenticated order writes.
 ORDER_PLACED targets the trip owner; Accept/Reject and ACCEPTED -> READY_FOR_HANDOFF target the requester.
+Negotiated Accept/Reject (`negotiateOrder`) targets the proposer of the decided offer, so a
+requester's answer to a Commando counteroffer notifies the Commando; the inbox text says "your offer" (#681).
 Readiness atomically publishes ORDER_READY_FOR_HANDOFF. Requester PENDING cancellation and owner ACCEPTED
 cancellation atomically publish ORDER_CANCELLED to both participants: canonical requester ID and suffixed owner ID.
 Required refunds must be CONFIRMED before cancellation commits; denied/uncommitted transitions publish nothing.

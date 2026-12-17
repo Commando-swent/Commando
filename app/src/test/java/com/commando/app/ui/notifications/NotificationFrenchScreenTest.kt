@@ -1,6 +1,7 @@
 package com.commando.app.ui.notifications
 
-// AI assistance: OpenAI Codex; cancellation row (#401) and replacement row (#656): Claude Code.
+// AI assistance: OpenAI Codex; cancellation row (#401), replacement row (#656) and offer decision
+// rows (#681): Claude Code.
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Surface
@@ -236,6 +237,24 @@ class NotificationFrenchScreenTest {
     assertEquals(
         "Remplacement proposé",
         compose.activity.getString(R.string.notifications_replacement),
+    )
+  }
+
+  // A decision notifies whoever proposed the decided offer, which can be the Commando (#681).
+  @Test
+  fun offerDecisionsDoNotAssumeTheRecipientIsTheRequester() {
+    showEvent(
+        NotificationEventType.ORDER_ACCEPTED,
+        R.string.notifications_accepted,
+        R.string.notifications_accepted_body,
+    )
+    assertEquals(
+        "Votre offre pour cette commande a été acceptée.",
+        compose.activity.getString(R.string.notifications_accepted_body),
+    )
+    assertEquals(
+        "Votre offre a été refusée. Cette commande est fermée.",
+        compose.activity.getString(R.string.notifications_rejected_body),
     )
   }
 

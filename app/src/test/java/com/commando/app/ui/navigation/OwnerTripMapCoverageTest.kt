@@ -1,12 +1,20 @@
 package com.commando.app.ui.navigation
 
 // AI assistance: OpenAI Codex.
+import android.Manifest
+import android.app.Application
 import android.content.Context
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.credentials.Credential
+import androidx.test.core.app.ApplicationProvider
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
+import com.commando.app.data.location.DeviceLocationProvider
+import com.commando.app.data.location.DeviceLocationResult
 import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.location.FakeCommandoPositionRepository
 import com.commando.app.data.repository.orders.*
@@ -16,8 +24,13 @@ import com.commando.app.data.repository.trips.TripRepository
 import com.commando.app.model.*
 import com.commando.app.model.authentication.FakeAuthRepository
 import com.commando.app.ui.auth.GoogleCredentialClient
+import com.commando.app.ui.map.MapNextStopCard
+import com.commando.app.ui.map.MapTripPill
+import com.commando.app.ui.map.rememberMinutesUntil
 import com.commando.app.ui.theme.CommandoTheme
+import com.commando.app.ui.trips.CommandoTripStep
 import com.commando.app.ui.trips.CommandoTripTestTags
+import com.commando.app.ui.trips.OwnerTripProgressState
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,6 +38,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -119,11 +133,118 @@ class OwnerTripMapCoverageTest {
   fun activeMapWithoutDeliveryProviderKeepsTheManageLink() {
     show(FakeTripRepository("alice", initialTrips = listOf(trip.copy(returnAt = null))))
     compose.onNodeWithTag(CommandoTripTestTags.MAP_PILL).assertDoesNotExist()
+    compose.waitUntil(5_000) {
+      compose.onAllNodesWithText("Route preview").fetchSemanticsNodes().isNotEmpty()
+    }
     compose.onNodeWithText("CM building").assertIsDisplayed()
     compose.onNodeWithText("Manage my trip").assertIsDisplayed()
   }
 
-  private fun show(trips: TripRepository, withProgress: Boolean = false) {
+  @Test
+  fun positionTurnsTheTripPreviewIntoARemainingWalk() {
+    shadowOf(ApplicationProvider.getApplicationContext<Application>())
+        .grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION)
+    progress.value = RepositoryResult.Success(DeliveryStage.ON_THE_WAY)
+    val source = DeviceLocationProvider {
+      DeviceLocationResult.Available(
+          DeviceLocation(
+              trip.store.latitude,
+              trip.store.longitude,
+              10f,
+              SystemClock.elapsedRealtime(),
+          )
+      )
+    }
+    show(
+        FakeTripRepository("alice", initialTrips = listOf(trip.copy(returnAt = null))),
+        true,
+        source,
+    )
+    compose.waitUntil(10_000) {
+      compose.onAllNodesWithTag("campus_remaining_route").fetchSemanticsNodes().isNotEmpty()
+    }
+    compose.onNodeWithText("CM building").assertIsDisplayed()
+    compose.onNodeWithText("Route preview").assertDoesNotExist()
+  }
+
+  @Test
+  fun completedServerTripIsRemovedFromTheMap() {
+    val done = CompletableDeferred<Unit>()
+    val delegate = FakeTripRepository("alice", initialTrips = listOf(trip))
+    var completed = false
+    val trips =
+        object : TripRepository by delegate {
+          override suspend fun getMyTrips() =
+              if (completed) RepositoryResult.Success(emptyList()) else delegate.getMyTrips()
+
+          override suspend fun getTripById(
+              tripId: String
+          ): com.commando.app.data.repository.trips.TripResult<Trip> {
+            done.await()
+            completed = true
+            return RepositoryResult.Success(trip.copy(status = TripStatus.COMPLETED))
+          }
+        }
+    show(trips, withProgress = true)
+    compose.onNodeWithText("Migros EPFL").assertIsDisplayed()
+    compose.runOnIdle { done.complete(Unit) }
+    compose.onNodeWithText("No active trip").assertIsDisplayed()
+  }
+
+  @Test
+  fun mapCardShowsPendingOrdersAndTimerDisappearsWhenDone() {
+    val state = mutableStateOf(OwnerTripProgressState(CommandoTripStep.OPEN, hasPending = true))
+    var now = Instant.EPOCH
+    val expiry = mutableStateOf<Instant?>(now.plusSeconds(120))
+    compose.mainClock.autoAdvance = false
+    compose.setContent {
+      CommandoTheme {
+        Column {
+          MapTripPill(
+              state.value.step,
+              delayed = state.value.step == CommandoTripStep.DONE,
+              rememberMinutesUntil(expiry.value) { now },
+          )
+          MapNextStopCard(state.value, "Store", false, null, null, {})
+        }
+      }
+    }
+    compose.mainClock.advanceTimeByFrame()
+    compose.onNodeWithText("2 min").assertExists()
+    compose.onNodeWithText("Waiting for an offer update").assertExists()
+    now = checkNotNull(expiry.value)
+    compose.mainClock.advanceTimeBy(61_000)
+    compose.onNodeWithText("0 min").assertExists()
+    compose.mainClock.autoAdvance = true
+    compose.runOnIdle {
+      state.value = state.value.copy(step = CommandoTripStep.DONE, hasPending = false)
+    }
+    compose.waitForIdle()
+    compose.onNodeWithText("0 min").assertDoesNotExist()
+    compose.runOnIdle { expiry.value = null }
+    compose.onNodeWithText("0 min").assertDoesNotExist()
+  }
+
+  @Test
+  fun inProgressTripWithNoOrdersDoesNotShowAHandoffTotal() {
+    show(
+        FakeTripRepository("alice", initialTrips = listOf(trip)),
+        withProgress = true,
+        hasOrder = false,
+    )
+    compose.waitUntil(5_000) {
+      compose.onAllNodesWithText("Arrived").fetchSemanticsNodes().isNotEmpty()
+    }
+    compose.onNodeWithText("handed over").assertDoesNotExist()
+    compose.onNodeWithText("CM building").assertIsDisplayed()
+  }
+
+  private fun show(
+      trips: TripRepository,
+      withProgress: Boolean = false,
+      locationProvider: DeviceLocationProvider? = null,
+      hasOrder: Boolean = true,
+  ) {
     compose.setContent {
       CommandoTheme {
         CommandoApp(
@@ -135,9 +256,14 @@ class OwnerTripMapCoverageTest {
               override suspend fun clearSession() {}
             },
             orderRepositoryFactory = {
-              FakeOrderRepository(it, initialOrders = listOf(order), tripRepository = trips)
+              FakeOrderRepository(
+                  it,
+                  initialOrders = if (hasOrder) listOf(order) else emptyList(),
+                  tripRepository = trips,
+              )
             },
             connectivityMonitor = FakeConnectivityMonitor(),
+            locationProvider = locationProvider,
             deliveryFactory = if (withProgress) ({ _ -> deliveries }) else null,
             positionRepositoryFactory = {
               FakeCommandoPositionRepository(MutableStateFlow("alice"))

@@ -104,6 +104,14 @@ internal class OrderNegotiationViewModelTest : NegotiationViewModelTestBase() {
   }
 
   @Test
+  fun counterofferBelowOriginalFeeNeverReachesTheRepository() = runTest {
+    val vm = loaded()
+    vm.propose(terms.copy(feeCents = initial.order.commissionCents - 1))
+    advanceUntilIdle()
+    assertTrue(writes.isEmpty())
+  }
+
+  @Test
   fun invalidCounterofferNeverReachesTheRepository() = runTest {
     val vm = loaded()
     vm.propose(terms.copy(feeCents = -1))

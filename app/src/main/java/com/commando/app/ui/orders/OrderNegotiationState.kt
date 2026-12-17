@@ -1,7 +1,8 @@
 package com.commando.app.ui.orders
 
 // AI assistance: OpenAI Codex.
-import com.commando.app.model.OrderNegotiation
+import com.commando.app.model.*
+import java.time.Instant
 
 /** Feedback is separate from the last confirmed offer; failures never imply acceptance. */
 enum class NegotiationNotice {
@@ -38,3 +39,21 @@ sealed interface OrderNegotiationState {
           online && !busy && notice != NegotiationNotice.UNCERTAIN && snapshot.canRespond(viewerId)
   }
 }
+
+/** First correction needed before an offer can be sent. */
+internal enum class DraftIssue {
+  FEE,
+  BELOW_MINIMUM,
+  LOCATION,
+  TIME,
+}
+
+internal fun OrderNegotiation.draftIssue(terms: OrderTerms?, now: Instant): DraftIssue? =
+    when {
+      terms == null -> DraftIssue.FEE
+      terms.feeCents < order.commissionCents -> DraftIssue.BELOW_MINIMUM
+      !terms.location.isValidChatText() -> DraftIssue.LOCATION
+      terms.at <= now || terms.at < trip.scheduledAt -> DraftIssue.TIME
+      !acceptsTerms(terms, now) -> DraftIssue.FEE
+      else -> null
+    }

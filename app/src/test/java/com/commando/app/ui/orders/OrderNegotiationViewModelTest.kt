@@ -338,6 +338,16 @@ internal class OrderNegotiationViewModelTest : NegotiationViewModelTestBase() {
   }
 
   @Test
+  fun unavailableTripClearsThePendingOfferWithoutRetrying() = runTest {
+    write = { RepositoryResult.Error(OrderError.TripUnavailable) }
+    val vm = loaded()
+    vm.propose(terms)
+    advanceUntilIdle()
+    assertEquals(NegotiationNotice.FAILED, content(vm).notice)
+    assertNull(saved.get<Any>(PendingNegotiation.KEY))
+  }
+
+  @Test
   fun missingIdentityDoesNotReadPrivateData() = runTest {
     user = null
     assertEquals(OrderNegotiationState.SessionEnded, loaded().uiState.value)

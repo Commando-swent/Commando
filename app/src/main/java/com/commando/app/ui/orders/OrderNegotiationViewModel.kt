@@ -191,6 +191,7 @@ class OrderNegotiationViewModel(
         load(NegotiationNotice.SUPERSEDED)
       }
       OrderError.InvalidData,
+      OrderError.TripUnavailable,
       OrderError.OwnTrip -> {
         clearPending()
         failed(NegotiationNotice.FAILED)

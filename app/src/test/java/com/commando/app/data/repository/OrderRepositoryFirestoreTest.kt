@@ -169,22 +169,108 @@ class OrderRepositoryFirestoreTest {
             draft.copy(tripId = "path/trip"),
         )
         .forEach { assertEquals(error(OrderError.InvalidData), repository.createOrder(it)) }
-    source.trip = mapOf("status" to "PUBLISHED", "scheduledAt" to Timestamp(time.epochSecond, 0))
-    assertEquals(error(OrderError.InvalidData), repository.createOrder(draft))
+    source.trip =
+        mapOf(
+            "openOrderCount" to 0L,
+            "status" to "PUBLISHED",
+            "scheduledAt" to Timestamp(time.epochSecond, 0),
+        )
+    assertEquals(error(OrderError.TripUnavailable), repository.createOrder(draft))
     // An otherwise eligible trip must be published and have a usable departure timestamp.
     val eligible =
         mapOf(
             "ownerId" to "owner",
+            "openOrderCount" to 0L,
             "status" to "PUBLISHED",
             "scheduledAt" to Timestamp(time.epochSecond + 3600, 0),
         )
-    for (trip in listOf(eligible + ("status" to "DRAFT"), eligible - "scheduledAt")) {
+    val unavailable =
+        (TripStatus.entries - TripStatus.PUBLISHED).map { eligible + ("status" to it.name) }
+    for (trip in
+        unavailable +
+            listOf(
+                eligible + ("status" to "DRAFT"),
+                eligible - "scheduledAt",
+                eligible - "openOrderCount",
+            )) {
       source.trip = trip
-      assertEquals(error(OrderError.InvalidData), repository.createOrder(draft))
+      assertEquals(error(OrderError.TripUnavailable), repository.createOrder(draft))
     }
     source.trip = null
     assertEquals(error(OrderError.NotFound), repository.createOrder(draft))
     assertTrue(source.documents.isEmpty())
+    assertEquals(0, source.writes)
+  }
+
+  @Test
+  fun deniedCreationRechecksTripWithoutReplayingTheWrite() = runTest {
+    var attempts = 0
+    val published = checkNotNull(source.trip)
+    source.beforeCreate = {
+      attempts++
+      source.trip = published + ("status" to "CANCELLED")
+      throw FirebaseFirestoreException("denied", Code.PERMISSION_DENIED)
+    }
+    assertEquals(error(OrderError.TripUnavailable), repository.createOrder(draft))
+    assertEquals(1, attempts)
+    assertEquals(0, source.writes)
+  }
+
+  @Test
+  fun denialRemainsDefinitiveWhenTripIsOpenOrRefreshFails() = runTest {
+    source.beforeCreate = { throw FirebaseFirestoreException("denied", Code.PERMISSION_DENIED) }
+    assertEquals(error(OrderError.PermissionDenied), repository.createOrder(draft))
+    source.beforeCreate = {
+      source.beforeRead = { error("offline") }
+      throw FirebaseFirestoreException("denied", Code.PERMISSION_DENIED)
+    }
+    assertEquals(error(OrderError.PermissionDenied), repository.createOrder(draft))
+    assertEquals(0, source.writes)
+  }
+
+  @Test
+  fun deletedTripAfterDeniedCreateIsUnavailable() = runTest {
+    source.beforeCreate = {
+      source.trip = null
+      throw FirebaseFirestoreException("denied", Code.PERMISSION_DENIED)
+    }
+    assertEquals(error(OrderError.TripUnavailable), repository.createOrder(draft))
+    assertEquals(0, source.writes)
+  }
+
+  @Test
+  fun deniedCreateAfterSignOutDoesNotReadUnderAnotherSession() = runTest {
+    source.beforeCreate = {
+      uid = null
+      source.beforeRead = { fail("The session ended before the diagnostic read") }
+      throw FirebaseFirestoreException("denied", Code.PERMISSION_DENIED)
+    }
+    assertEquals(error(OrderError.NotAuthenticated), repository.createOrder(draft))
+    assertEquals(0, source.writes)
+  }
+
+  @Test
+  fun networkFailureDuringCreateDoesNotTriggerTripRecheck() = runTest {
+    source.beforeCreate = {
+      source.beforeRead = { fail("Only a permission denial should recheck the trip") }
+      throw FirebaseFirestoreException("offline", Code.UNAVAILABLE)
+    }
+    assertEquals(error(OrderError.Unknown), repository.createOrder(draft))
+    assertEquals(0, source.writes)
+  }
+
+  @Test
+  fun cancellationDuringDeniedTripRecheckPropagates() = runTest {
+    source.beforeCreate = {
+      source.beforeRead = { throw CancellationException("cancelled during recheck") }
+      throw FirebaseFirestoreException("denied", Code.PERMISSION_DENIED)
+    }
+    try {
+      repository.createOrder(draft)
+      fail("Cancellation must propagate")
+    } catch (cancelled: CancellationException) {
+      assertEquals("cancelled during recheck", cancelled.message)
+    }
     assertEquals(0, source.writes)
   }
 
@@ -832,12 +918,14 @@ class OrderRepositoryFirestoreTest {
     val documents = linkedMapOf<String, OrderFirestoreDocument>()
     var decisionResult: OrderFirestoreDocument? = null
     var beforeRead: suspend () -> Unit = {}
+    var beforeCreate: () -> Unit = {}
     var confirmationFails = false
     var writes = 0
     var tripQueries = 0
     var trip: Map<String, Any?>? =
         mapOf(
             "ownerId" to "owner",
+            "openOrderCount" to 0L,
             "status" to "PUBLISHED",
             "scheduledAt" to Timestamp(time.epochSecond + 3600, 0),
         )
@@ -929,6 +1017,7 @@ class OrderRepositoryFirestoreTest {
 
     override suspend fun create(id: String, data: Map<String, Any?>) =
         OrderFirestoreDocument(id, data + ("createdAt" to Timestamp(time.epochSecond, 0))).also {
+          beforeCreate()
           check(!documents.containsKey(it.id)) { "Immutable order cannot be overwritten" }
           documents[it.id] = it
           writes++

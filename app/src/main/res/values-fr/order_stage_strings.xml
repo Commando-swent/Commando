@@ -6,7 +6,6 @@
     <string name="order_stage_negotiating_owner">Vérifiez le panier et les conditions. Chacun de vous peut répondre ou faire une contre-proposition.</string>
     <string name="order_stage_payment_due_title">Paiement à effectuer</string>
     <string name="order_stage_payment_due_requester">Votre commande a été acceptée. Réglez le total convenu pour la confirmer.</string>
-    <string name="order_stage_payment_due_owner">Le demandeur n\'a pas encore payé. Vous pourrez préparer la remise une fois le paiement confirmé.</string>
     <string name="order_stage_payment_overdue_title">Délai de paiement dépassé</string>
     <string name="order_stage_payment_overdue_requester">Aucun paiement n\'a été confirmé avant l\'échéance. La commande reste ouverte jusqu\'à sa vérification ou sa clôture.</string>
     <string name="order_stage_payment_overdue_owner">Aucun paiement n\'a été confirmé avant l\'échéance. Vérifiez le paiement ou clôturez la commande ci-dessous.</string>

@@ -45,11 +45,11 @@ class HandoffDetailsPanelTest {
   }
 
   @Test
-  fun pendingOrderOnlySaysInstructionsComeAfterAcceptance() {
+  fun pendingOrderHidesPrivateInstructions() {
     show(HandoffDetailsState(), OrderStatus.PENDING)
     compose
         .onNodeWithText("Precise instructions appear once the order is accepted.")
-        .assertIsDisplayed()
+        .assertDoesNotExist()
     compose.onNodeWithTag(HandoffDetailsTestTags.CARD).assertDoesNotExist()
     assertEquals(emptyList<String>(), calls)
   }
@@ -58,7 +58,6 @@ class HandoffDetailsPanelTest {
   fun endedOrderShowsNothing() {
     show(HandoffDetailsState(instructions = "By the café"), OrderStatus.DELIVERED)
     compose.onNodeWithTag(HandoffDetailsTestTags.CARD).assertDoesNotExist()
-    compose.onNodeWithTag(HandoffDetailsTestTags.LOCKED).assertDoesNotExist()
     assertEquals(emptyList<String>(), calls)
   }
 

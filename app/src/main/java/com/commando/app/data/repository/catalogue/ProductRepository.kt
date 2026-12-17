@@ -5,6 +5,9 @@ import com.commando.app.model.Product
 import com.commando.app.model.ProductPage
 
 interface ProductRepository {
+  /** Looks up current catalogue records for the product IDs stored on an order. */
+  suspend fun getOrderProducts(productIds: List<String>): List<Product> = emptyList()
+
   /**
    * Returns products for one normalized supermarket chain.
    *

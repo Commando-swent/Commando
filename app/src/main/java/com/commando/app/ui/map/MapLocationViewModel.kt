@@ -86,6 +86,25 @@ class MapLocationViewModel(
         stop()
   }
 
+  /** Foreground-only map updates leave explicit recentering to the Locate button. */
+  fun acceptForegroundFix(fix: DeviceLocationResult.Available) {
+    if (
+        mutableState.value == MapLocationUiState.Loading ||
+            !fix.location.isUsable(nowElapsedMillis())
+    )
+        return
+    val current =
+        (mutableState.value as? MapLocationUiState.Resolved)?.result
+            as? DeviceLocationResult.Available
+    if (
+        current != null &&
+            current.location.elapsedRealtimeMillis >= fix.location.elapsedRealtimeMillis
+    )
+        return
+    requestJob?.cancel()
+    requestJob = viewModelScope.launch { showUntilExpired(fix, recenter = false) }
+  }
+
   /** Cancels acquisition and forgets coordinates so an old session cannot restore a position. */
   fun stop() {
     requestJob?.cancel()

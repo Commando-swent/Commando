@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.dp
 import com.commando.app.R
 
 /**
- * Existing Home card styling, with explicit opt-in and a persistent foreground sharing indicator.
+ * Profile controls for explicit opt-in, discovery consent and current foreground sharing status.
  */
 @Composable
 fun PositionSharingCard(

@@ -50,9 +50,12 @@ val Typography =
         headlineLarge = style(32, FontWeight.Bold),
         headlineMedium =
             style(30, FontWeight.ExtraBold).copy(lineHeight = 36.sp, letterSpacing = (-0.6).sp),
+        headlineSmall = style(24, FontWeight.Bold).copy(lineHeight = 30.sp),
         bodyMedium = style(16, FontWeight.Normal).copy(lineHeight = 24.sp),
         labelSmall = style(12, FontWeight.Medium),
         titleMedium = style(18, FontWeight.Bold),
+        titleLarge = style(22, FontWeight.SemiBold).copy(lineHeight = 28.sp),
+        titleSmall = style(14, FontWeight.SemiBold).copy(lineHeight = 20.sp),
         bodyLarge = style(16, FontWeight.Normal),
         bodySmall = style(12, FontWeight.Normal),
         labelLarge = style(16, FontWeight.Bold),

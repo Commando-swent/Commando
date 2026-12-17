@@ -36,6 +36,36 @@ class ReviewOrderTest {
   private val time = Instant.parse("2030-01-01T12:00:00Z")
   private val trip = Trip("trip-1", "owner", store, time, spot, TripStatus.PUBLISHED, time, time)
 
+  @Test
+  fun reviewUsesBasketPhotosAndLooksUpOnlyRestoredItems() {
+    shared.addProduct(Product("migros:milk", "migros", "Milk", 220, "https://example.org/milk.jpg"))
+    shared.addItem(OrderItem("migros:tea", "Tea", 350, 1))
+    vm = ReviewOrderViewModel(fake, shared, intents = OrderIntents(SavedStateHandle(), null))
+    val reads = mutableListOf<List<String>>()
+    compose.setContent {
+      CommandoTheme {
+        ReviewOrderRoute(
+            vm,
+            trip,
+            {},
+            {},
+            events::add,
+            previewProduct = shared::previewProduct,
+            loadProducts = { ids ->
+              reads.add(ids)
+              listOf(Product("migros:tea", "migros", "Tea", 350, "https://example.org/tea.jpg"))
+            },
+        )
+      }
+    }
+    compose
+        .onAllNodesWithTag(com.commando.app.ui.catalogue.CatalogueTestTags.PRODUCT_IMAGE)
+        .assertCountEquals(2)
+    compose.runOnIdle { shared.updateQuantity("migros:milk", 2) }
+    compose.waitForIdle()
+    assertEquals(listOf(listOf("migros:tea")), reads)
+  }
+
   private fun show(
       repository: OrderRepository = fake,
       displayedTrip: Trip = trip,

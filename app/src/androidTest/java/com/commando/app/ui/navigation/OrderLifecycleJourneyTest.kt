@@ -221,7 +221,7 @@ class OrderLifecycleJourneyTest {
       )
       // The trip owner may now also cancel the accepted order (#402), but handoff waits for the
       // requester's payment (#420).
-      awaitTag(OrderDetailsTestTags.HANDOFF_AWAITS_PAYMENT)
+      awaitTag(OrderDetailsTestTags.HANDOFF_PAYMENT_REFRESH)
       compose.onNodeWithTag(OrderDetailsTestTags.MARK_READY_FOR_HANDOFF).assertIsNotEnabled()
       compose.onNodeWithTag(OrderDetailsTestTags.CANCEL).assertIsEnabled()
       assertEquals(

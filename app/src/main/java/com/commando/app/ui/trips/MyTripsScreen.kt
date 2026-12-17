@@ -68,17 +68,28 @@ fun MyTripsScreen(
           .padding(horizontal = 20.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
-    Column(Modifier.padding(start = 4.dp, top = 16.dp)) {
-      Text(
-          stringResource(R.string.my_trips_title),
-          color = colors.onBackground,
-          style = MaterialTheme.typography.headlineMedium,
-      )
-      Text(
-          stringResource(R.string.my_trips_subtitle),
-          color = colors.onSurfaceVariant,
-          style = MaterialTheme.typography.bodySmall,
-      )
+    Row(
+        Modifier.fillMaxWidth().padding(start = 4.dp, top = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Column(Modifier.weight(1f)) {
+        Text(
+            stringResource(R.string.my_trips_title),
+            color = colors.onBackground,
+            style = MaterialTheme.typography.headlineMedium,
+        )
+        Text(
+            stringResource(R.string.my_trips_subtitle),
+            color = colors.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+        )
+      }
+      if (state is MyTripsUiState.Content) {
+        FilledTonalButton(onPublishTrip, Modifier.testTag(MyTripsTestTags.PUBLISH_TRIP)) {
+          Text(stringResource(R.string.my_trips_publish))
+        }
+      }
     }
     when (state) {
       MyTripsUiState.Loading -> {
@@ -135,25 +146,6 @@ fun MyTripsScreen(
               actionTag = MyTripsTestTags.RETRY,
               onAction = onRetry,
           )
-    }
-    if (state is MyTripsUiState.Content) {
-      ExtendedFloatingActionButton(
-          onClick = onPublishTrip,
-          modifier =
-              Modifier.align(Alignment.End)
-                  .padding(bottom = 12.dp)
-                  .testTag(MyTripsTestTags.PUBLISH_TRIP),
-          containerColor = colors.primary,
-          contentColor = colors.onPrimary,
-      ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          Text("+", Modifier.clearAndSetSemantics {})
-          Text(stringResource(R.string.my_trips_publish))
-        }
-      }
     }
   }
 }

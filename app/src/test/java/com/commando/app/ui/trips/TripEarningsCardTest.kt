@@ -53,21 +53,16 @@ class TripEarningsCardTest {
   }
 
   @Test
-  fun cardShowsLoadingThenAmountAndDeliveredCount() {
+  fun cardShowsLoadingThenCompactCommission() {
     val state = mutableStateOf<TripEarningsUiState>(TripEarningsUiState.Loading)
     compose.setContent { MaterialTheme { TripEarningsCard(state.value, onRetry = {}) } }
     compose.onNodeWithText("Your earnings on this trip").assertIsDisplayed()
     compose.onNodeWithText("Loading earnings…").assertIsDisplayed()
     compose.runOnIdle { state.value = content(1_250L, 1) }
     compose.onNodeWithTag(TripEarningsTestTags.AMOUNT).assertTextEquals("CHF 12.50")
-    compose
-        .onNodeWithTag(TripEarningsTestTags.DELIVERED_COUNT)
-        .assertTextEquals("Commission from 1 delivered order")
+    compose.onNodeWithText("COMMISSION").assertIsDisplayed()
     compose.runOnIdle { state.value = content(0L, 0) }
     compose.onNodeWithTag(TripEarningsTestTags.AMOUNT).assertTextEquals("CHF 0.00")
-    compose
-        .onNodeWithTag(TripEarningsTestTags.DELIVERED_COUNT)
-        .assertTextEquals("Commission from 0 delivered orders")
     compose.onNodeWithText("Loading earnings…").assertDoesNotExist()
   }
 
@@ -93,9 +88,7 @@ class TripEarningsCardTest {
     compose.onNodeWithText("Vos gains sur ce trajet").assertIsDisplayed()
     compose.onNodeWithText("Chargement des gains…").assertIsDisplayed()
     compose.runOnIdle { state.value = content(650L, 2) }
-    compose
-        .onNodeWithTag(TripEarningsTestTags.DELIVERED_COUNT)
-        .assertTextEquals("Commission de 2 commandes livrées")
+    compose.onNodeWithText("COMMISSION").assertIsDisplayed()
     compose.runOnIdle { state.value = TripEarningsUiState.Error(OrderError.Unknown) }
     compose.onNodeWithText("Gains indisponibles. Réessayez.").assertIsDisplayed()
   }

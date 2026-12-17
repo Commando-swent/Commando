@@ -45,6 +45,7 @@ import com.commando.app.model.DeviceLocation
 import com.commando.app.model.HANDOFF_RADIUS_METERS
 import com.commando.app.model.Location
 import com.commando.app.model.Trip
+import com.commando.app.model.TripStatus
 import com.commando.app.model.canIdentifyNearbyTrips
 import com.commando.app.model.distanceMeters
 import com.commando.app.model.distanceTo
@@ -85,9 +86,14 @@ fun TripMapScreen(
     mapMode: LiveMapMode? = null,
     onMapModeChange: ((LiveMapMode) -> Unit)? = null,
     focusedOrderId: String? = null,
+    orderUpdates: Map<String, com.commando.app.ui.home.HomeOrderUpdate> = emptyMap(),
+    ownerTrip: Trip? = null,
+    ownerDestination: Location? = null,
+    ownerHeader: (@Composable () -> Unit)? = null,
+    ownerControls: (@Composable () -> Unit)? = null,
 ) {
   val liveContent = liveState as? LiveMapState.Content
-  val mainMap = onMapModeChange != null
+  val mainMap = onMapModeChange != null || ownerControls != null
   var focusRequested by rememberSaveable(focusedOrderId) { mutableStateOf(focusedOrderId != null) }
   var focusCentered by rememberSaveable(focusedOrderId) { mutableStateOf(false) }
   var selectedOwner by rememberSaveable { mutableStateOf<String?>(null) }
@@ -120,6 +126,29 @@ fun TripMapScreen(
   val locationMessage = stringResource(R.string.trip_map_location_unavailable)
   val resolvedLocation = locationState as? MapLocationUiState.Resolved
   val fix = (resolvedLocation?.result as? DeviceLocationResult.Available)?.location
+  val courier = selectedPerson ?: liveContent?.commandos?.singleOrNull()
+  val activePosition = courier?.position.takeIf { liveContent?.mode == LiveMapMode.TRACKING }
+  val trackedTrip =
+      courier?.trips?.firstOrNull { trip ->
+        trip.id == courier.positionTripId &&
+            (!focusRequested ||
+                courier.orders.any { it.id == focusedOrderId && it.tripId == trip.id })
+      }
+  val destination =
+      ownerDestination
+          ?: ownerTrip?.let { trip ->
+            if (trip.status == TripStatus.PUBLISHED) trip.store else trip.handoffLocation
+          }
+  val ownerFix = fix?.campusPosition()
+  val previewingTrip = ownerTrip != null && ownerFix == null
+  val routeEnd =
+      (if (previewingTrip) ownerTrip.handoffLocation
+          else destination ?: trackedTrip?.handoffLocation)
+          ?.let(CAMPUS_MAP_PROJECTION::project)
+  val routeStart =
+      if (previewingTrip) ownerTrip.store?.let(CAMPUS_MAP_PROJECTION::project)
+      else if (ownerTrip != null) ownerFix else activePosition?.campusPosition()
+  val route = rememberCampusRoute(routeStart, routeEnd)
   BoxWithConstraints(modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
     var camera by
         rememberSaveable(stateSaver = MapCamera.Saver) {
@@ -218,6 +247,7 @@ fun TripMapScreen(
                 viewportBounds,
             ),
         trackedPosition = trackedFix,
+        route = route,
         liveCommandos = liveContent?.commandos.orEmpty(),
         showMarkerStatus = mainMap && liveContent?.mode == LiveMapMode.TRACKING,
         showHandoffMarkers = liveContent?.mode == LiveMapMode.DISCOVERY,
@@ -273,36 +303,79 @@ fun TripMapScreen(
         }
       }
     }
-    MapScreenHeader(
-        state,
-        liveState,
-        visibleMode,
-        onMapModeChange?.let { changeMode ->
-          { mode ->
-            if (mode != visibleMode) {
-              focusRequested = false
-              selectedOwner = null
-              discoverySelection = arrayListOf()
-              changeMode(mode)
+    if (ownerControls == null)
+        MapScreenHeader(
+            state,
+            liveState,
+            visibleMode,
+            onMapModeChange?.let { changeMode ->
+              { mode ->
+                if (mode != visibleMode) {
+                  focusRequested = false
+                  selectedOwner = null
+                  discoverySelection = arrayListOf()
+                  changeMode(mode)
+                }
+              }
+            },
+            mapHeaderSubtitle(
+                state,
+                liveState,
+                visibleMode,
+                trackingPresentation,
+                fix,
+                nearby.size,
+            ),
+            onBack,
+            onRefresh,
+            tracking != null,
+            trackingPresentation?.canRetry != true,
+            fix,
+            selectedPoint,
+            onClearPoint,
+            mapSurface == null,
+            zoomOut,
+            zoomIn,
+            reliefToggle,
+            Modifier.fillMaxWidth().padding(16.dp).onGloballyPositioned {
+              controlsBounds = it.boundsInRoot()
+            },
+        )
+    if (ownerControls != null) {
+      if (ownerHeader != null)
+          Box(Modifier.align(Alignment.TopStart).padding(16.dp)) { ownerHeader() }
+      else
+          MapFloatingSurface(
+              Modifier.align(Alignment.TopStart).padding(16.dp),
+              cornerRadius = 14.dp,
+          ) {
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+              Text(
+                  stringResource(R.string.home_your_trip),
+                  style = MaterialTheme.typography.titleSmall,
+              )
+              if (route.isNotEmpty()) {
+                Text(
+                    stringResource(
+                        if (previewingTrip) R.string.map_trip_route_preview
+                        else R.string.map_walking_estimate
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+              }
             }
           }
-        },
-        mapHeaderSubtitle(state, liveState, visibleMode, trackingPresentation, fix, nearby.size),
-        onBack,
-        onRefresh,
-        tracking != null,
-        trackingPresentation?.canRetry != true,
-        fix,
-        selectedPoint,
-        onClearPoint,
-        mapSurface == null,
-        zoomOut,
-        zoomIn,
-        reliefToggle,
-        Modifier.fillMaxWidth().padding(16.dp).onGloballyPositioned {
-          controlsBounds = it.boundsInRoot()
-        },
-    )
+      Column(
+          Modifier.align(Alignment.BottomCenter)
+              .padding(start = 16.dp, end = 16.dp, bottom = 44.dp)
+              .widthIn(max = 440.dp)
+              .heightIn(max = maxHeight * .5f)
+              .verticalScroll(rememberScrollState())
+              .onGloballyPositioned { summaryBounds = it.boundsInRoot() },
+      ) {
+        ownerControls()
+      }
+    }
     if (mainMap) {
       MapActionRail(
           vertical = maxHeight >= 410.dp,
@@ -365,29 +438,31 @@ fun TripMapScreen(
         )
       }
     }
-    TripMapBottomOverlay(
-        trackingPresentation,
-        liveState,
-        content?.selectedTrip != null,
-        mainMap,
-        onLocate != null,
-        locate,
-        onRecenter = {
-          trackedFix?.campusPosition()?.let { camera = viewport.centeredAt(it, camera.zoom) }
-        },
-        onRefresh = onRefresh,
-        onOrderDetails = onOrderDetails,
-        trackingCardLimit = (maxHeight - controlsHeight - 56.dp).coerceAtLeast(0.dp),
-        liveCardLimit = liveCardLimit,
-        showLiveSummary = showLiveSummary,
-        visibleSelection = visibleSelection,
-        focusedOrderId = focusedOrderId.takeIf { focusRequested },
-        onClearFocus = {
-          focusRequested = false
-          selectedOwner = null
-        },
-        onSummaryBounds = { summaryBounds = it },
-    )
+    if (ownerControls == null)
+        TripMapBottomOverlay(
+            trackingPresentation,
+            liveState,
+            content?.selectedTrip != null,
+            mainMap,
+            onLocate != null,
+            locate,
+            onRecenter = {
+              trackedFix?.campusPosition()?.let { camera = viewport.centeredAt(it, camera.zoom) }
+            },
+            onRefresh = onRefresh,
+            onOrderDetails = onOrderDetails,
+            orderUpdates = orderUpdates,
+            trackingCardLimit = (maxHeight - controlsHeight - 56.dp).coerceAtLeast(0.dp),
+            liveCardLimit = liveCardLimit,
+            showLiveSummary = showLiveSummary,
+            visibleSelection = visibleSelection,
+            focusedOrderId = focusedOrderId.takeIf { focusRequested },
+            onClearFocus = {
+              focusRequested = false
+              selectedOwner = null
+            },
+            onSummaryBounds = { summaryBounds = it },
+        )
     SelectedDiscoveryDialog(
         selectedDiscovery,
         discoveryPeople,
@@ -686,6 +761,7 @@ private fun BoxScope.TripMapBottomOverlay(
     onRecenter: () -> Unit,
     onRefresh: () -> Unit,
     onOrderDetails: (String) -> Unit,
+    orderUpdates: Map<String, com.commando.app.ui.home.HomeOrderUpdate>,
     trackingCardLimit: Dp,
     liveCardLimit: Dp,
     showLiveSummary: Boolean,
@@ -732,6 +808,7 @@ private fun BoxScope.TripMapBottomOverlay(
               onOrderDetails,
               onRefresh,
               Modifier.fillMaxWidth().heightIn(max = liveCardLimit),
+              orderUpdates = orderUpdates,
               compact = mainMap,
               focusedOrderId = focusedOrderId,
           )
@@ -1010,6 +1087,7 @@ private fun MapTripCanvas(
     labelOcclusions: List<Rect>,
     modifier: Modifier = Modifier,
     trackedPosition: CommandoPosition? = null,
+    route: List<MapPosition> = emptyList(),
     liveCommandos: List<LiveCommando> = emptyList(),
     showMarkerStatus: Boolean = false,
     showHandoffMarkers: Boolean = false,
@@ -1066,6 +1144,20 @@ private fun MapTripCanvas(
             translationY = ((.5 - camera.center.y) * camera.zoom * size.height).toFloat()
           }
       )
+    }
+    CampusRouteOverlay(route, viewport, Modifier.matchParentSize())
+    route.lastOrNull()?.let { end ->
+      val point = viewport.project(end)
+      if (point.inViewport) {
+        MapPositionPuck(
+            stringResource(R.string.map_next_stop_label),
+            Modifier.offset(
+                maxWidth * point.x.toFloat() - MAP_POSITION_TARGET / 2,
+                maxHeight * point.y.toFloat() - MAP_POSITION_TARGET / 2,
+            ),
+            style = MapPositionPuckStyle.HANDOFF,
+        )
+      }
     }
     LiveCommandoMarkers(
         liveCommandos,

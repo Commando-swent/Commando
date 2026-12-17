@@ -299,7 +299,7 @@ class AvailableTripsScreenTest {
   }
 
   @Test
-  fun floatingMapStaysInPlaceWhenScrollingAndLeavesTheLastTripClickable() {
+  fun mapInHeaderStaysInPlaceWhenScrollingAndLeavesTheLastTripClickable() {
     var openedMap = 0
     var openedTrip: String? = null
     val trips = List(18) { index -> trip.copy(id = "trip-$index") }
@@ -316,11 +316,11 @@ class AvailableTripsScreenTest {
     val map = compose.onNodeWithTag(NavigationTestTags.OPEN_MAP).assertIsDisplayed()
     val initialBounds = map.fetchSemanticsNode().boundsInRoot
     val last = trips.last()
-    compose.onNode(hasScrollToIndexAction()).performScrollToIndex(trips.lastIndex + 1)
+    compose.onNode(hasScrollToIndexAction()).performScrollToIndex(trips.lastIndex)
     val lastCard = compose.onNodeWithTag(AvailableTripsScreenTestTags.tripCard(last.id))
     lastCard.assertIsDisplayed()
     assertEquals(initialBounds, map.fetchSemanticsNode().boundsInRoot)
-    assertTrue(lastCard.fetchSemanticsNode().boundsInRoot.bottom <= initialBounds.top)
+    assertTrue(lastCard.fetchSemanticsNode().boundsInRoot.top >= initialBounds.bottom)
     lastCard.performClick()
     map.performClick()
     compose.runOnIdle {
@@ -359,11 +359,11 @@ class AvailableTripsScreenTest {
         )
     map.assertIsDisplayed()
     val last = trips.last()
-    // The title, location and expanded filters precede the trip cards.
-    compose.onNode(hasScrollToIndexAction()).performScrollToIndex(trips.lastIndex + 3)
+    // The location and expanded filters precede the trip cards.
+    compose.onNode(hasScrollToIndexAction()).performScrollToIndex(trips.lastIndex + 2)
     val card = compose.assertTripCard(last)
     assertTrue(
-        card.fetchSemanticsNode().boundsInRoot.bottom <= map.fetchSemanticsNode().boundsInRoot.top
+        card.fetchSemanticsNode().boundsInRoot.top >= map.fetchSemanticsNode().boundsInRoot.bottom
     )
     card.performClick()
     map.performClick()

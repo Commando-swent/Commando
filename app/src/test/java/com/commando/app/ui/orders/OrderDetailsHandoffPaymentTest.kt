@@ -482,14 +482,6 @@ class OrderDetailsHandoffPaymentScreenTest {
   }
 
   @Test
-  fun unpaidOrderExplainsWhyHandoffWaits() {
-    render(ownerAwaitingPayment)
-    compose
-        .onNodeWithTag(OrderDetailsTestTags.HANDOFF_AWAITS_PAYMENT)
-        .assertTextEquals(text(R.string.order_handoff_awaits_payment))
-  }
-
-  @Test
   fun refreshRereadsThePaymentStatus() {
     render(ownerAwaitingPayment)
     refresh()
@@ -607,7 +599,6 @@ class OrderDetailsHandoffPaymentScreenTest {
   fun unreadablePaymentOffersOnlyARefresh() {
     render(ownerAwaitingPayment.copy(payment = RepositoryResult.Error(PaymentError.UNKNOWN)))
     ready().performScrollTo().assertIsNotEnabled()
-    compose.onNodeWithTag(OrderDetailsTestTags.HANDOFF_AWAITS_PAYMENT).assertDoesNotExist()
     refresh().performScrollTo().assertIsEnabled()
   }
 
@@ -616,10 +607,6 @@ class OrderDetailsHandoffPaymentScreenTest {
     render(ownerAwaitingPayment) { Text("Negotiation", Modifier.testTag(NEGOTIATION)) }
     compose.onNodeWithTag(NEGOTIATION).assertExists()
     ready().performScrollTo().assertIsNotEnabled()
-    compose
-        .onNodeWithTag(OrderDetailsTestTags.HANDOFF_AWAITS_PAYMENT)
-        .performScrollTo()
-        .assertIsDisplayed()
     refresh().performScrollTo().assertIsEnabled()
   }
 
@@ -630,14 +617,13 @@ class OrderDetailsHandoffPaymentScreenTest {
   }
 
   @Test
-  fun confirmedOrderEnablesTheActionWithoutExplanation() {
+  fun confirmedOrderEnablesTheAction() {
     render(
         ownerAwaitingPayment.copy(
             payment = RepositoryResult.Success(payment(PaymentStatus.CONFIRMED))
         )
     )
     ready().performScrollTo().assertIsEnabled().performClick()
-    compose.onNodeWithTag(OrderDetailsTestTags.HANDOFF_AWAITS_PAYMENT).assertDoesNotExist()
     refresh().assertDoesNotExist()
     assertEquals(listOf("ready"), events)
   }
@@ -671,11 +657,7 @@ class OrderDetailsHandoffPaymentFrenchTest {
         )
       }
     }
-    compose
-        .onNodeWithText(
-            "Vous pourrez marquer cette commande comme prête une fois le paiement du demandeur confirmé."
-        )
-        .assertExists()
+    compose.onNodeWithText("Pas encore payé").assertExists()
     compose.onNodeWithText("Actualiser le statut du paiement").assertExists()
     compose
         .onNodeWithText(

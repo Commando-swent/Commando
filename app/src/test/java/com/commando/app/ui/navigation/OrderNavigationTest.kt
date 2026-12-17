@@ -230,9 +230,9 @@ class OrderNavigationTest {
     }
     show(owned, positions, source)
     click(AppTestTags.COMMANDO_MODE)
+    click(AppTestTags.PROFILE_BUTTON)
     compose.onNodeWithTag(PositionSharingTestTags.SHARING_TOGGLE).performScrollTo().performClick()
     compose.waitUntil(5_000) { storage.value.isNotEmpty() }
-    click(AppTestTags.PROFILE_BUTTON)
     click(NavigationTestTags.SIGN_OUT_BUTTON)
     compose.waitForIdle()
     assertNotNull(auth.currentUser)
@@ -241,14 +241,12 @@ class OrderNavigationTest {
     click(AppTestTags.REQUESTER_MODE)
     compose.waitUntil(5_000) { storage.value.isEmpty() }
     click(AppTestTags.COMMANDO_MODE)
-    click(AppTestTags.HOME_BUTTON)
     compose
         .onNodeWithTag(PositionSharingTestTags.SHARING_TOGGLE)
         .performScrollTo()
         .assertIsOff()
         .performClick()
     compose.waitUntil(5_000) { storage.value.isNotEmpty() }
-    click(AppTestTags.PROFILE_BUTTON)
     // The previous cleanup-error snackbar can overlap this button; activate its accessible action.
     compose.onNodeWithTag(NavigationTestTags.SIGN_OUT_BUTTON).performSemanticsAction(
         SemanticsActions.OnClick
@@ -301,6 +299,10 @@ class OrderNavigationTest {
     card().assertIsDisplayed()
     card().performClick()
     compose.onNodeWithText("Order details").assertIsDisplayed()
+    compose
+        .onNodeWithTag(com.commando.app.ui.orders.OrderDetailsTestTags.ITEMS)
+        .performScrollTo()
+        .performClick()
     compose.onNodeWithText("Milk", substring = true).assertExists()
     compose.onNodeWithContentDescription("Back").performClick()
     card().assertIsDisplayed().performClick()
@@ -507,11 +509,16 @@ class OrderNavigationTest {
     compose.onNodeWithTag(AppTestTags.COMMANDO_MODE).assertIsSelected()
   }
 
-  @Test
-  fun requesterAnswersAReplacementFromOrderDetails() {
+  @Test fun requesterAnswersAReplacementFromOrderDetails() = answerReplacement(false)
+
+  @Test fun requesterAnswersAReplacementFromHome() = answerReplacement(true)
+
+  private fun answerReplacement(fromHome: Boolean) {
     val accepted = order.copy(status = OrderStatus.ACCEPTED)
     decorate = { delegate ->
       object : OrderRepository by delegate {
+        override suspend fun getMyOrders() = RepositoryResult.Success(listOf(accepted))
+
         override suspend fun getOrderById(orderId: String) = RepositoryResult.Success(accepted)
 
         // The scripted point read and live feed must describe the same confirmed order.
@@ -536,8 +543,13 @@ class OrderNavigationTest {
           substitutions
         },
     )
-    click(AppTestTags.ORDERS_BUTTON)
-    card().performClick()
+    if (fromHome) {
+      compose.onNodeWithText("Manage my order").performClick()
+      compose.onNodeWithText("Order details").assertExists()
+    } else {
+      click(AppTestTags.ORDERS_BUTTON)
+      card().performClick()
+    }
     compose.onNodeWithText("Oat milk").performScrollTo().assertIsDisplayed()
     compose.onNodeWithTag(ReplacementAnswerTestTags.accept("milk")).performScrollTo().performClick()
     compose

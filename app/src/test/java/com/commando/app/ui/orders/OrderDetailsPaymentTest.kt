@@ -743,7 +743,7 @@ class OrderDetailsPaymentScreenTest {
         .performScrollTo()
         .assertExists()
     compose
-        .onNodeWithText(resources.getString(R.string.payment_check_status))
+        .onNodeWithText(resources.getString(R.string.order_handoff_payment_refresh))
         .performScrollTo()
         .performClick()
     assertEquals(listOf("refresh"), events)
@@ -762,7 +762,7 @@ class OrderDetailsPaymentScreenTest {
     )
     val resources = RuntimeEnvironment.getApplication().resources
     compose
-        .onNodeWithText(resources.getString(R.string.payment_check_status))
+        .onNodeWithText(resources.getString(R.string.order_handoff_payment_refresh))
         .performScrollTo()
         .assertIsNotEnabled()
   }

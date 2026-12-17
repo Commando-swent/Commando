@@ -132,19 +132,22 @@ class LiveMapScreenTest {
     compose.setContent {
       CommandoTheme {
         androidx.compose.foundation.layout.Row {
+          MapPositionPuck("Requester", style = MapPositionPuckStyle.DEVICE)
+
           MapPositionPuck(
               "Commando",
               style = MapPositionPuckStyle.COMMANDO,
               selected = true,
               onClick = { selectedMarker = true },
           )
-          MapPositionPuck("Requester", style = MapPositionPuckStyle.DEVICE)
+          MapPositionPuck("Handoff", style = MapPositionPuckStyle.HANDOFF)
         }
       }
     }
     compose.onNodeWithContentDescription("Commando").assertIsSelected().performClick()
     compose.onNodeWithContentDescription("Requester").assertHasNoClickAction()
-    compose.onRoot().captureToImage()
+    compose.onNodeWithContentDescription("Handoff").assertHasNoClickAction()
+    capture("markers")
     compose.runOnIdle { assertTrue(selectedMarker) }
   }
 
@@ -250,7 +253,7 @@ class LiveMapScreenTest {
     compose.onNodeWithTag(LiveMapTags.TRIP_DIALOG).assertDoesNotExist()
     compose.onNodeWithTag(LiveMapTags.MARKER + "alice").assertDoesNotExist()
     val marker = compose.onNodeWithTag(LiveMapTags.HANDOFF + "alice")
-    marker.performClick()
+    marker.assertTextContains("Handoff point").performClick()
     compose.onNodeWithTag(LiveMapTags.TRIP_DIALOG).assertIsDisplayed()
     compose.onNodeWithTag(LiveMapTags.TRIP + secondTrip.id).assertDoesNotExist()
     compose.onNodeWithTag(LiveMapTags.CLOSE_TRIP_DIALOG).performClick()

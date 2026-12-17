@@ -63,6 +63,7 @@ fun TripDetailsScreen(
     reliabilityState: RatingResult<ReliabilitySummary>? = null,
     onRetryReliability: () -> Unit = {},
     allowOrdering: Boolean = true,
+    ownerProgress: (@Composable () -> Unit)? = null,
 ) {
   val state by viewModel.uiState.collectAsState()
   val earnings = earningsViewModel?.uiState?.collectAsState()?.value
@@ -90,6 +91,7 @@ fun TripDetailsScreen(
       reliabilityState,
       onRetryReliability,
       allowOrdering,
+      ownerProgress,
   )
 }
 
@@ -117,6 +119,7 @@ fun TripDetailsScreen(
     reliabilityState: RatingResult<ReliabilitySummary>? = null,
     onRetryReliability: () -> Unit = {},
     allowOrdering: Boolean = true,
+    ownerProgress: (@Composable () -> Unit)? = null,
 ) {
   Column(
       modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()
@@ -147,7 +150,20 @@ fun TripDetailsScreen(
             CachedDataLabel(it)
             if (state.canRetry) TripDetailsButton(stringResource(R.string.trips_retry), onRetry)
           }
-          TripDetailsContent(state.trip) {
+          TripDetailsContent(
+              state.trip,
+              actions = {
+                if (onViewOrders != null) {
+                  TripDetailsButton(
+                      text = stringResource(R.string.trip_details_view_orders),
+                      onClick = { onViewOrders(state.trip.id) },
+                      enabled = !writing,
+                  )
+                }
+                if (ownerProgress != null) ownerProgress()
+                else ownerControls?.let { TripOwnerSection(state, it) }
+              },
+          ) {
             if (ratingState != null || commandoName != null) {
               TripDetailsCard(
                   contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
@@ -163,14 +179,7 @@ fun TripDetailsScreen(
               }
             }
           }
-          ownerControls?.let { TripOwnerSection(state, it) }
-          if (onViewOrders != null) {
-            TripDetailsButton(
-                text = stringResource(R.string.trip_details_view_orders),
-                onClick = { onViewOrders(state.trip.id) },
-                enabled = !writing,
-            )
-          }
+          ownerControls?.earnings?.let { TripEarningsCard(it, ownerControls.onRetryEarnings) }
           if (allowOrdering) {
             val explanation =
                 when {
@@ -189,6 +198,7 @@ fun TripDetailsScreen(
               Text(stringResource(it), style = MaterialTheme.typography.bodyMedium)
             }
           }
+          ownerControls?.let { TripOwnerCancellation(state, it) }
         }
         is TripDetailsUiState.Error -> {
           val notFound = state.error == TripError.NotFound
@@ -214,6 +224,7 @@ fun TripDetailsScreen(
 @Composable
 private fun TripDetailsContent(
     trip: Trip,
+    actions: @Composable () -> Unit,
     creator: @Composable () -> Unit,
 ) {
   val locale = LocalConfiguration.current.locales[0]
@@ -224,6 +235,7 @@ private fun TripDetailsContent(
   ) {
     TripStatusBadge(trip)
   }
+  actions()
   FlowRow(
       Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.spacedBy(12.dp),

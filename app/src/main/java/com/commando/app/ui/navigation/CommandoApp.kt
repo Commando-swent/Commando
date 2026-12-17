@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.credentials.exceptions.ClearCredentialException
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -63,6 +64,7 @@ import com.commando.app.data.location.DeviceLocationProvider
 import com.commando.app.data.repository.catalogue.ProductRepository
 import com.commando.app.data.repository.chat.OrderChatRepository
 import com.commando.app.data.repository.chat.OrderChatRepositoryFirestore
+import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.location.CommandoPositionRepository
 import com.commando.app.data.repository.notifications.NotificationRepository
 import com.commando.app.data.repository.orders.DeliveryProgressRepository
@@ -92,6 +94,7 @@ import com.commando.app.ui.chat.OrderChatViewModel
 import com.commando.app.ui.home.HomeScreen
 import com.commando.app.ui.home.HomeTripUiState
 import com.commando.app.ui.home.HomeViewModel
+import com.commando.app.ui.home.observeHomeOrderUpdates
 import com.commando.app.ui.map.OrderTrackingState
 import com.commando.app.ui.map.PositionSharingCard
 import com.commando.app.ui.map.rememberResumedOrderTracking
@@ -438,11 +441,104 @@ private fun AuthenticatedApp(
         val requesterOrders =
             if (requester) myOrders.uiState.collectAsStateWithLifecycle().value.forRequester(userId)
             else null
-        val trackableOrderId =
+        val ownedTrip =
+            (tripState as? HomeTripUiState.Content)?.trip?.takeIf { it.ownerId == userId }
+        val incomingOrders =
+            if (ownedTrip == null || !isOnline) emptyList()
+            else
+                key(ownedTrip.id) {
+                  val incoming =
+                      remember(orders, ownedTrip.id) {
+                        orders.repository.observeOrdersForTrip(ownedTrip.id).map { result ->
+                          (result as? RepositoryResult.Success)?.data.orEmpty().filter {
+                            it.tripId == ownedTrip.id
+                          }
+                        }
+                      }
+                  incoming
+                      .collectAsStateWithLifecycle(
+                          emptyList(),
+                          minActiveState = Lifecycle.State.RESUMED,
+                      )
+                      .value
+                }
+        val requesterIds = incomingOrders.map { it.requesterId }.distinct()
+        val requesterNames by
+            androidx.compose.runtime.produceState(
+                emptyMap<String, String>(),
+                userId,
+                requesterIds,
+            ) {
+              value =
+                  requesterIds
+                      .mapNotNull { id ->
+                        com.commando.app.ui.common.runUiOperation(onFailure = { null }) {
+                          session.publicProfiles.value.getDisplayName(id)?.let { id to it }
+                        }
+                      }
+                      .toMap()
+            }
+        val activeRequesterOrders =
             (requesterOrders as? MyOrdersUiState.Content)
                 ?.takeIf { it.confirmedAt == null }
                 ?.activeOrders
-                ?.firstOrNull()
+                .orEmpty()
+        val currentOrders =
+            if (requester) activeRequesterOrders.map { it.order } else incomingOrders
+        // Refresh only on a confirmed change, while Home is actually visible.
+        if (requester && isOnline)
+            activeRequesterOrders.forEach { row ->
+              key(row.order.id) {
+                val latest =
+                    remember(orders, row.order.id) { orders.repository.observeOrder(row.order.id) }
+                        .collectAsStateWithLifecycle(null, minActiveState = Lifecycle.State.RESUMED)
+                        .value
+                val confirmed = (latest as? RepositoryResult.Success)?.data
+                androidx.compose.runtime.LaunchedEffect(confirmed) {
+                  if (
+                      confirmed != null &&
+                          confirmed.id == row.order.id &&
+                          confirmed.requesterId == userId &&
+                          (confirmed.revision > row.order.revision ||
+                              (confirmed.revision == row.order.revision &&
+                                  confirmed.status != row.order.status))
+                  )
+                      myOrders.retry()
+                }
+              }
+            }
+        val orderUpdates =
+            if (!isOnline || currentOrders.isEmpty()) emptyMap()
+            else
+                key(userId, requester, currentOrders) {
+                  val updates =
+                      remember(orders, negotiation, paymentRepositoryFactory, currentOrders) {
+                        observeHomeOrderUpdates(
+                            currentOrders,
+                            userId,
+                            requester,
+                            negotiation?.repositoryFactory?.invoke(orders::currentUserId),
+                            paymentRepositoryFactory?.invoke(orders::currentUserId),
+                            if (
+                                requester &&
+                                    currentOrders.any {
+                                      it.status == com.commando.app.model.OrderStatus.ACCEPTED
+                                    }
+                            )
+                                replacementFactory?.invoke(orders::currentUserId)
+                            else null,
+                        )
+                      }
+                  updates
+                      .collectAsStateWithLifecycle(
+                          emptyMap(),
+                          minActiveState = Lifecycle.State.RESUMED,
+                      )
+                      .value
+                }
+        val trackableOrderId =
+            (activeRequesterOrders.firstOrNull { orderUpdates[it.order.id]?.action != null }
+                    ?: activeRequesterOrders.firstOrNull())
                 ?.takeIf { it.trip?.id == it.order.tripId }
                 ?.order
                 ?.id
@@ -454,24 +550,32 @@ private fun AuthenticatedApp(
                       orderTrackingModel(entry, trackableOrderId, orders, tripRepository, positions)
                   (rememberResumedOrderTracking(model) as? OrderTrackingState.Position)?.fix
                 }
+        val progress = ownedTrip?.let { trip ->
+          key(trip.id) {
+            rememberOwnerTripProgress(
+                navController,
+                entry,
+                trip,
+                tripRepository,
+                orders,
+                connectivity.isOnline,
+                deliveryFactory,
+                onRetry,
+            )
+          }
+        }
         HomeScreen(
+            tripProgress = progress?.state,
             mode = appUiState.mode,
             requesterOrders = requesterOrders,
+            incomingOrders = incomingOrders,
+            requesterNames = requesterNames,
+            orderUpdates = orderUpdates,
             orderPosition = orderPosition,
             onRetryOrders = myOrders::retry,
             onViewOrder = navController::openOrderDetails,
-            onViewAllOrders = { navController.openScreen(CommandoScreens.MyOrders) },
-            onTrackOrder = navController::openOrderTracking,
             tripState = tripState,
             onRetry = onRetry,
-            sharingControl = {
-              PositionSharingCard(
-                  sharing.state,
-                  sharing.toggle,
-                  discovery = sharing.discovery,
-                  onDiscoveryToggle = sharing.toggleDiscovery,
-              )
-            },
             onFindTrip = { navController.navigate(CommandoScreens.AvailableTrips.name) },
             onManageTrip = { tripId ->
               navController.navigate(CommandoScreens.tripDetailsRoute(tripId)) {
@@ -501,8 +605,11 @@ private fun AuthenticatedApp(
           savedSearchViewModel = savedSearchViewModel,
           isOnline = connectivity.isOnline,
           usualLocation = usualLocation,
+          ownerOrders = orders,
+          deliveryFactory = deliveryFactory,
       )
       ordersRoutes(
+          products = productRepository,
           online = connectivity.isOnline,
           navController = navController,
           session = session,
@@ -533,6 +640,12 @@ private fun AuthenticatedApp(
           cache = session.cache,
       )
       mapRoutes(
+          appMode = { appUiState.mode },
+          online = connectivity.isOnline,
+          deliveryFactory = deliveryFactory,
+          paymentFactory = paymentRepositoryFactory,
+          negotiation = negotiation,
+          replacementFactory = replacementFactory,
           navController = navController,
           tripRepository = tripRepository,
           orders = orders,
@@ -595,6 +708,14 @@ private fun AuthenticatedApp(
                   signingOut = signingOut,
                   selectLanguage = onLanguageSelected,
               ),
+          locationSharingSettings = {
+            PositionSharingCard(
+                sharing.state,
+                sharing.toggle,
+                discovery = sharing.discovery,
+                onDiscoveryToggle = sharing.toggleDiscovery,
+            )
+          },
       )
     }
   }

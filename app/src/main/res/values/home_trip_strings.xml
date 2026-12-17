@@ -6,6 +6,11 @@
     <string name="home_trip_shopping">Shopping now</string>
     <string name="home_trip_handoff">Handoff point</string>
     <string name="home_manage_trip">Manage my trip</string>
+    <string name="home_all_trip_orders">All orders</string>
+    <plurals name="home_orders_requiring_action">
+        <item quantity="one">%1$d order needs action</item>
+        <item quantity="other">%1$d orders need action</item>
+    </plurals>
     <string name="home_publish_another_trip">Publish another trip</string>
     <string name="home_trip_loading">Loading your current trip…</string>
     <string name="home_trip_error">Unable to load your current trip. Please try again.</string>

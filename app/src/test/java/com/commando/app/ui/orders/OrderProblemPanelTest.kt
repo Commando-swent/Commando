@@ -24,6 +24,7 @@ class OrderProblemPanelTest {
   @Test
   fun noSubmissionUntilConfirmedRead() {
     compose.setContent { OrderProblemPanel(ProblemState(canReport = true), { _, _ -> }, {}) }
+    compose.onNodeWithTag(OrderProblemTestTags.EXPAND).performClick()
     compose.onNodeWithTag(OrderProblemTestTags.DESCRIPTION).performTextInput("Missing milk")
     compose.onNodeWithTag(OrderProblemTestTags.SUBMIT).assertIsNotEnabled()
   }
@@ -41,6 +42,7 @@ class OrderProblemPanelTest {
       )
     }
     compose.onNodeWithTag(OrderProblemTestTags.SUBMIT).assertDoesNotExist()
+    compose.onNodeWithTag(OrderProblemTestTags.REFERENCE).performClick()
     compose.onNodeWithText("Reference: order-1").assertExists()
   }
 
@@ -89,6 +91,7 @@ class OrderProblemPanelTest {
           {},
       )
     }
+    compose.onNodeWithTag(OrderProblemTestTags.EXPAND).performClick()
     compose.onNodeWithText("Other").performClick()
     compose.onNodeWithTag(OrderProblemTestTags.DESCRIPTION).performTextInput("Issue")
     compose.onNodeWithTag(OrderProblemTestTags.SUBMIT).performClick()
@@ -100,6 +103,7 @@ class OrderProblemPanelTest {
     compose.setContent {
       OrderProblemPanel(ProblemState(ready = true, canReport = true), { _, _ -> }, {})
     }
+    compose.onNodeWithTag(OrderProblemTestTags.EXPAND).performClick()
     compose.onNodeWithTag(OrderProblemTestTags.DESCRIPTION).performTextInput("x".repeat(501))
     compose.onNodeWithTag(OrderProblemTestTags.SUBMIT).assertIsNotEnabled()
   }
@@ -109,6 +113,7 @@ class OrderProblemPanelTest {
     compose.setContent {
       OrderProblemPanel(ProblemState(ready = true, busy = true, canReport = true), { _, _ -> }, {})
     }
+    compose.onNodeWithTag(OrderProblemTestTags.EXPAND).performClick()
     compose.onNodeWithTag(OrderProblemTestTags.DESCRIPTION).assertIsNotEnabled()
     compose.onNodeWithTag(OrderProblemTestTags.SUBMIT).assertIsNotEnabled()
     compose.onNodeWithText("Other").assertIsNotEnabled()
@@ -130,6 +135,7 @@ class OrderProblemPanelTest {
     compose.setContent {
       OrderProblemPanel(ProblemState(ready = true, canReport = true), { _, _ -> }, {})
     }
+    compose.onNodeWithTag(OrderProblemTestTags.EXPAND).performClick()
     compose.onNodeWithText("Missing items").assertIsSelected()
     compose.onNodeWithText("Other").assertIsNotSelected().performClick()
     compose.onNodeWithText("Other").assertIsSelected()
@@ -160,6 +166,7 @@ class OrderProblemPanelTest {
       )
     }
     compose.onNodeWithText("Resolved by confirmed receipt, refund or cancellation.").assertExists()
+    compose.onNodeWithTag(OrderProblemTestTags.REFERENCE).performClick()
     compose.onNodeWithText("Reference: order").assertExists()
     compose.onNodeWithText("Refresh").assertDoesNotExist()
   }

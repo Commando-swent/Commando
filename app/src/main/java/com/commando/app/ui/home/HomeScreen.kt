@@ -8,6 +8,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -18,12 +20,14 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.commando.app.R
 import com.commando.app.model.CommandoPosition
+import com.commando.app.model.Order
 import com.commando.app.ui.navigation.AppMode
 import com.commando.app.ui.navigation.AppScaffold
 import com.commando.app.ui.navigation.CommandoScreens
 import com.commando.app.ui.navigation.NavigationTestTags
 import com.commando.app.ui.orders.MyOrdersUiState
 import com.commando.app.ui.theme.CommandoTheme
+import com.commando.app.ui.trips.OwnerTripProgressState
 
 /** Trip actions become enabled when their destinations are connected by the navigation root. */
 @Composable
@@ -35,31 +39,85 @@ fun HomeScreen(
     tripState: HomeTripUiState = HomeTripUiState.Empty,
     onRetry: () -> Unit = {},
     onManageTrip: ((String) -> Unit)? = null,
-    sharingControl: @Composable () -> Unit = {},
     requesterOrders: MyOrdersUiState? = null,
     onViewOrder: (String) -> Unit = {},
     onRetryOrders: () -> Unit = {},
-    onTrackOrder: ((String) -> Unit)? = null,
     orderPosition: CommandoPosition? = null,
-    onViewAllOrders: (() -> Unit)? = null,
+    tripProgress: OwnerTripProgressState? = null,
+    incomingOrders: List<Order> = emptyList(),
+    orderUpdates: Map<String, HomeOrderUpdate> = emptyMap(),
+    requesterNames: Map<String, String> = emptyMap(),
 ) {
   if (mode == AppMode.Commando && tripState != HomeTripUiState.Empty) {
-    HomeCurrentTrip(tripState, onRetry, onManageTrip, onPublishTrip, modifier, sharingControl)
+    HomeCurrentTrip(tripState, onRetry, onManageTrip, modifier, tripProgress) {
+      if (incomingOrders.isNotEmpty()) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          incomingOrders.forEachIndexed { index, order ->
+            val update = orderUpdates[order.id]
+            val title = stringResource(R.string.incoming_orders_order, incomingOrders.size - index)
+            val initials =
+                requesterNames[order.requesterId]
+                    ?.trim()
+                    ?.split(Regex("\\s+"))
+                    ?.take(2)
+                    ?.mapNotNull { it.firstOrNull()?.uppercase() }
+                    ?.joinToString("")
+                    .orEmpty()
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 40.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Surface(
+                  shape = androidx.compose.foundation.shape.CircleShape,
+                  color = MaterialTheme.colorScheme.secondaryContainer,
+              ) {
+                Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+                  if (initials.isEmpty())
+                      Icon(painterResource(R.drawable.profile_person), null, Modifier.size(17.dp))
+                  else Text(initials, style = MaterialTheme.typography.labelSmall)
+                }
+              }
+              Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+              if (update == null)
+                  com.commando.app.ui.orders.StatusBadge(order.status, order.expiredUnpaid)
+              else
+                  Surface(
+                      shape = androidx.compose.foundation.shape.CircleShape,
+                      color =
+                          if (update.action != null) MaterialTheme.colorScheme.primaryContainer
+                          else MaterialTheme.colorScheme.surfaceContainerHighest,
+                  ) {
+                    Text(
+                        stringResource(update.label),
+                        Modifier.widthIn(max = 150.dp).padding(horizontal = 9.dp, vertical = 5.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                  }
+            }
+          }
+        }
+      }
+    }
     return
   }
   val requester = mode == AppMode.Requester
   val orderContent = requesterOrders as? MyOrdersUiState.Content
-  val currentOrder = if (requester) orderContent?.activeOrders?.firstOrNull() else null
+  val currentOrder =
+      if (requester)
+          orderContent?.activeOrders?.let { rows ->
+            rows.firstOrNull { orderUpdates[it.order.id]?.action != null } ?: rows.firstOrNull()
+          }
+      else null
   if (currentOrder != null && orderContent != null) {
     HomeRequesterOrders(
         order = currentOrder,
-        activeOrderCount = orderContent.activeOrders.size,
-        onViewAllOrders = onViewAllOrders,
         confirmedAt = orderContent.confirmedAt,
         onViewOrder = onViewOrder,
-        onFindTrip = onFindTrip,
-        onTrackOrder = onTrackOrder,
         orderPosition = orderPosition,
+        update =
+            orderUpdates[currentOrder.order.id] ?: currentOrder.order.homeUpdate(requester = true),
+        showProgress = currentOrder.order.id !in orderUpdates,
         modifier = modifier,
     )
     return
@@ -95,7 +153,6 @@ fun HomeScreen(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
     )
-    if (!requester) sharingControl()
     val action = if (requester) onFindTrip else onPublishTrip
     Button(
         onClick = { action?.invoke() },

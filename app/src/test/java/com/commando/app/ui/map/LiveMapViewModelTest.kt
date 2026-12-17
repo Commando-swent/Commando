@@ -9,8 +9,10 @@ import com.commando.app.data.repository.location.CommandoPositionRepository
 import com.commando.app.data.repository.location.FakeCommandoPositionRepository
 import com.commando.app.data.repository.orders.FakeOrderRepository
 import com.commando.app.data.repository.orders.OrderError
+import com.commando.app.data.repository.orders.OrderNegotiationRepository
 import com.commando.app.data.repository.orders.OrderRepository
 import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.data.repository.orders.SubstitutionRepository
 import com.commando.app.data.repository.payments.FakePaymentRepository
 import com.commando.app.data.repository.payments.PaymentRepository
 import com.commando.app.data.repository.payments.PaymentResult
@@ -21,6 +23,9 @@ import com.commando.app.data.repository.trips.TripResult
 import com.commando.app.model.*
 import com.commando.app.ui.home.HomeOrderUpdate
 import com.commando.app.ui.trips.discoveryTrip
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.mockk
 import java.time.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -89,6 +94,8 @@ class LiveMapViewModelTest {
       preferredOrderId: String? = null,
       online: StateFlow<Boolean> = MutableStateFlow(true),
       payments: PaymentRepository? = null,
+      negotiation: Lazy<OrderNegotiationRepository>? = null,
+      replacements: Lazy<SubstitutionRepository>? = null,
   ): LiveMapViewModel =
       LiveMapViewModel(
               object : OrderRepository by FakeOrderRepository({ identity.value }) {
@@ -104,6 +111,8 @@ class LiveMapViewModelTest {
               preferredOrderId = preferredOrderId,
               online = online,
               payments = payments?.let { lazyOf(it) },
+              negotiation = negotiation,
+              replacements = replacements,
           )
           .also {
             store.put("live", it)
@@ -344,6 +353,58 @@ class LiveMapViewModelTest {
     advanceTimeBy(20_000)
     runCurrent()
     assertEquals(2, reads)
+  }
+
+  @Test
+  fun trackingSwitchesFromOfferReadsToReplacementReadsAfterAcceptance() = modelTest {
+    val pending = order("tracked")
+    val accepted = pending.copy(status = OrderStatus.ACCEPTED)
+    val offer =
+        OrderNegotiation(
+            pending,
+            a,
+            OrderOffer(
+                1,
+                a.ownerId,
+                OrderTerms(pending.commissionCents, a.handoffLocation.name, now.plusSeconds(7200)),
+            ),
+            OfferStatus.OPEN,
+        )
+    val negotiation = mockk<OrderNegotiationRepository>()
+    val replacements = mockk<SubstitutionRepository>()
+    val item = accepted.items.single()
+    val proposal =
+        ReplacementProposal(
+            item.productId,
+            "Oat drink",
+            220,
+            ReplacementResponse.PENDING,
+            now,
+        )
+    coEvery { negotiation[pending.id] } returns RepositoryResult.Success(offer)
+    coEvery { replacements.getReplacements(accepted.id) } returns
+        RepositoryResult.Success(mapOf(item.productId to proposal))
+    val offerSource = lazy { negotiation }
+    val replacementSource = lazy { replacements }
+    val vm = model(negotiation = offerSource, replacements = replacementSource)
+    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.orderUpdates.collect() }
+
+    orders.value = RepositoryResult.Success(listOf(pending))
+    runCurrent()
+    assertEquals(mapOf(pending.id to HomeOrderUpdate.COUNTEROFFER_TO_REVIEW), vm.orderUpdates.value)
+    assertFalse(replacementSource.isInitialized())
+
+    orders.value = RepositoryResult.Success(listOf(accepted))
+    runCurrent()
+    assertEquals(mapOf(accepted.id to HomeOrderUpdate.REPLACEMENT), vm.orderUpdates.value)
+
+    vm.selectMode(LiveMapMode.DISCOVERY)
+    runCurrent()
+    advanceTimeBy(20_000)
+    runCurrent()
+    assertTrue(vm.orderUpdates.value.isEmpty())
+    coVerify(exactly = 1) { negotiation[pending.id] }
+    coVerify(exactly = 1) { replacements.getReplacements(accepted.id) }
   }
 
   @Test

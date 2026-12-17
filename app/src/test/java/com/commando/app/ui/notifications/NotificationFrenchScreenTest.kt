@@ -242,20 +242,25 @@ class NotificationFrenchScreenTest {
 
   // A decision notifies whoever proposed the decided offer, which can be the Commando (#681).
   @Test
-  fun offerDecisionsDoNotAssumeTheRecipientIsTheRequester() {
+  fun acceptedOfferRowSuitsEitherParticipantInFrench() {
     showEvent(
         NotificationEventType.ORDER_ACCEPTED,
         R.string.notifications_accepted,
         R.string.notifications_accepted_body,
     )
-    assertEquals(
-        "Votre offre pour cette commande a été acceptée.",
-        compose.activity.getString(R.string.notifications_accepted_body),
+    compose.onNodeWithText("Votre offre pour cette commande a été acceptée.").assertIsDisplayed()
+  }
+
+  @Test
+  fun rejectedOfferRowSuitsEitherParticipantInFrench() {
+    showEvent(
+        NotificationEventType.ORDER_REJECTED,
+        R.string.notifications_rejected,
+        R.string.notifications_rejected_body,
     )
-    assertEquals(
-        "Votre offre a été refusée. Cette commande est fermée.",
-        compose.activity.getString(R.string.notifications_rejected_body),
-    )
+    compose
+        .onNodeWithText("Votre offre a été refusée. Cette commande est fermée.")
+        .assertIsDisplayed()
   }
 
   @Test

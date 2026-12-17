@@ -300,6 +300,14 @@ class NotificationScreensTest {
     message(R.string.order_details_pending).assertDoesNotExist()
   }
 
+  // The proposer of the decided offer receives it, which can be the Commando (#681).
+  @Test
+  fun acceptedOfferRowSuitsEitherParticipant() {
+    compose.setContent { Inbox(NotificationPageState.Content(listOf(notice))) }
+    message(R.string.notifications_accepted).assertIsDisplayed()
+    compose.onNodeWithText("Your offer for this order was accepted.").assertIsDisplayed()
+  }
+
   private fun message(resource: Int) = compose.onNodeWithText(compose.activity.getString(resource))
 
   private fun readState(resource: Int) =

@@ -178,6 +178,10 @@ class AppJourneyTest {
     val orderCard = hasTestTagPrefix(MyOrdersTestTags.ORDER_CARD_PREFIX)
     compose.onAllNodes(orderCard).assertCountEquals(1)
     compose.onNode(orderCard).performClick()
+    compose
+        .onNodeWithTag(com.commando.app.ui.orders.OrderDetailsTestTags.ITEMS)
+        .performScrollTo()
+        .performClick()
     compose.onNodeWithText("2 × ${oat.name}").performScrollTo().assertIsDisplayed()
     compose.onNodeWithText(trip.store.name).performScrollTo().assertIsDisplayed()
     back()

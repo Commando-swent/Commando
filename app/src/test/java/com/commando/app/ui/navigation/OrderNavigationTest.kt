@@ -160,6 +160,28 @@ class OrderNavigationTest {
   private fun card() = compose.onNodeWithTag(MyOrdersTestTags.ORDER_CARD_PREFIX + order.id)
 
   @Test
+  fun homeRefreshesOnceWhileTheListStillLagsBehindTheOrderDetails() {
+    var reads = 0
+    decorate = { delegate ->
+      object : OrderRepository by delegate {
+        override suspend fun getMyOrders(): OrderResult<List<Order>> {
+          reads++
+          check(reads <= 3) { "Home repeatedly refreshed an unchanged order update" }
+          return RepositoryResult.Success(listOf(order))
+        }
+
+        override fun observeOrder(orderId: String) =
+            kotlinx.coroutines.flow.flowOf(
+                RepositoryResult.Success(order.copy(revision = order.revision + 1))
+            )
+      }
+    }
+    show()
+    compose.onNodeWithText("Manage my order").assertExists()
+    compose.runOnIdle { assertEquals(2, reads) }
+  }
+
+  @Test
   fun orderDetailsLoadsThePrivateReceiptThroughTheSessionFactory() {
     var identity: (() -> String?)? = null
     var loaded: String? = null

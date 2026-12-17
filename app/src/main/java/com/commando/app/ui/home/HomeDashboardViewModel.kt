@@ -100,36 +100,46 @@ internal class HomeDashboardViewModel(
                 .onStart { emit(base) }
       }
 
-  private fun requesterDashboard(connected: Boolean): Flow<HomeDashboardState> =
-      myOrders.uiState
-          .map { it.forRequester(userId) }
-          .distinctUntilChanged()
-          .flatMapLatest { state ->
-            val rows =
-                (state as? MyOrdersUiState.Content)
-                    ?.takeIf { it.confirmedAt == null }
-                    ?.activeOrders
-                    .orEmpty()
-            if (!connected || rows.isEmpty()) flowOf(requesterState(state, rows, emptyMap()))
-            else
-                channelFlow {
-                  rows.forEach { row ->
-                    launch {
-                      orders.observeOrder(row.order.id).collect { result ->
-                        val confirmed = (result as? RepositoryResult.Success)?.data
-                        if (
-                            session.orders.currentUserId() == userId &&
-                                shouldRefreshHomeOrder(userId, row.order, confirmed)
-                        )
-                            myOrders.retry()
+  private fun requesterDashboard(connected: Boolean): Flow<HomeDashboardState> {
+    // A reload recreates the row listeners. Remember the remote change across that reload so
+    // an eventually consistent list cannot send Home into an immediate refresh loop.
+    val requested = mutableMapOf<String, Pair<Int, OrderStatus>>()
+    return myOrders.uiState
+        .map { it.forRequester(userId) }
+        .distinctUntilChanged()
+        .flatMapLatest { state ->
+          val rows =
+              (state as? MyOrdersUiState.Content)
+                  ?.takeIf { it.confirmedAt == null }
+                  ?.activeOrders
+                  .orEmpty()
+          if (!connected || rows.isEmpty()) flowOf(requesterState(state, rows, emptyMap()))
+          else
+              channelFlow {
+                rows.forEach { row ->
+                  launch {
+                    orders.observeOrder(row.order.id).collect { result ->
+                      val confirmed = (result as? RepositoryResult.Success)?.data
+                      if (
+                          confirmed != null &&
+                              session.orders.currentUserId() == userId &&
+                              shouldRefreshHomeOrder(userId, row.order, confirmed)
+                      ) {
+                        val version = confirmed.revision to confirmed.status
+                        if (requested[confirmed.id] != version) {
+                          requested[confirmed.id] = version
+                          myOrders.retry()
+                        }
                       }
                     }
                   }
-                  orderUpdates(rows.map(MyOrderRow::order), requester = true).collect { labels ->
-                    send(requesterState(state, rows, labels))
-                  }
                 }
-          }
+                orderUpdates(rows.map(MyOrderRow::order), requester = true).collect { labels ->
+                  send(requesterState(state, rows, labels))
+                }
+              }
+        }
+  }
 
   private fun requesterState(
       orders: MyOrdersUiState,

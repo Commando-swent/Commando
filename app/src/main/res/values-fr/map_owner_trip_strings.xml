@@ -6,6 +6,7 @@
     <string name="commando_trip_caption_hand_over">Remise à</string>
     <plurals name="commando_trip_figure_orders">
         <item quantity="one">%1$d commande</item>
+        <item quantity="many">%1$d commandes</item>
         <item quantity="other">%1$d commandes</item>
     </plurals>
     <string name="commando_trip_figure_opens">départ</string>

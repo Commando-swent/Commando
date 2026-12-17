@@ -69,27 +69,15 @@ internal fun observeHomeOrderUpdates(
               val fallback = order.homeUpdate(requester) ?: return@mapNotNull null
               val update =
                   runUiOperation(onFailure = { _ -> fallback }) {
-                    when (order.status) {
-                      OrderStatus.PENDING ->
-                          pendingUpdate(order, userId, requester, negotiation, now)
-                      OrderStatus.ACCEPTED -> {
-                        val proposals =
-                            if (requester && order.requesterId == userId)
-                                (replacements?.getReplacements(order.id)
-                                        as? RepositoryResult.Success)
-                                    ?.data
-                            else null
-                        if (
-                            order.items.any {
-                              proposals?.get(it.productId)?.statusAt(now) ==
-                                  ReplacementStatus.PENDING
-                            }
-                        )
-                            HomeOrderUpdate.REPLACEMENT
-                        else acceptedUpdate(order, requester, payments, now)
-                      }
-                      else -> fallback
-                    }
+                    readHomeOrderUpdate(
+                        order,
+                        userId,
+                        requester,
+                        negotiation,
+                        payments,
+                        replacements,
+                        now,
+                    ) ?: fallback
                   }
               order.id to update
             }
@@ -98,6 +86,33 @@ internal fun observeHomeOrderUpdates(
     delay(ORDER_UPDATE_INTERVAL_MILLIS)
   }
 }
+
+private suspend fun readHomeOrderUpdate(
+    order: Order,
+    userId: String,
+    requester: Boolean,
+    negotiation: OrderNegotiationRepository?,
+    payments: PaymentRepository?,
+    replacements: SubstitutionRepository?,
+    now: Instant,
+): HomeOrderUpdate? =
+    when (order.status) {
+      OrderStatus.PENDING -> pendingUpdate(order, userId, requester, negotiation, now)
+      OrderStatus.ACCEPTED -> {
+        val proposals =
+            if (requester && order.requesterId == userId)
+                (replacements?.getReplacements(order.id) as? RepositoryResult.Success)?.data
+            else null
+        if (
+            order.items.any {
+              proposals?.get(it.productId)?.statusAt(now) == ReplacementStatus.PENDING
+            }
+        )
+            HomeOrderUpdate.REPLACEMENT
+        else acceptedUpdate(order, requester, payments, now)
+      }
+      else -> null
+    }
 
 private suspend fun pendingUpdate(
     order: Order,

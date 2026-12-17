@@ -46,22 +46,28 @@ import com.commando.app.ui.trips.TripLocationFilterViewModel
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
+/** Optional order repositories used by the owner map and requester tracking. */
+internal class MapOrderRepositories(
+    val delivery: ((() -> String?) -> DeliveryProgressRepository)?,
+    val payment: ((() -> String?) -> PaymentRepository)?,
+    val negotiation: OrderNegotiationIntegration?,
+    val replacement: ((() -> String?) -> SubstitutionRepository)?,
+)
+
 /** A single map destination. An optional order ID focuses its private tracking view. */
 internal fun NavGraphBuilder.mapRoutes(
     navController: NavHostController,
-    tripRepository: TripRepository,
-    orders: SessionOrderViewModel,
-    positions: Lazy<CommandoPositionRepository>,
+    session: SessionDependencies,
     locationFilter: TripLocationFilterViewModel,
-    userId: String,
+    viewer: () -> AppMode,
     locationProvider: DeviceLocationProvider?,
-    appMode: () -> AppMode,
     online: StateFlow<Boolean>,
-    deliveryFactory: ((() -> String?) -> DeliveryProgressRepository)?,
-    paymentFactory: ((() -> String?) -> PaymentRepository)?,
-    negotiation: OrderNegotiationIntegration? = null,
-    replacementFactory: ((() -> String?) -> SubstitutionRepository)? = null,
+    repositories: MapOrderRepositories,
 ) {
+  val orders = session.orders
+  val tripRepository = session.trips
+  val positions = session.positions
+  val userId = orders.userId
   composable(
       route = CommandoScreens.TripMap.route,
       arguments =
@@ -74,7 +80,7 @@ internal fun NavGraphBuilder.mapRoutes(
           ),
   ) { entry ->
     val orderId = entry.arguments?.getString(CommandoScreens.ORDER_ID_ARGUMENT)
-    if (appMode() == AppMode.Commando) {
+    if (viewer() == AppMode.Commando) {
       OwnerTripMap(
           entry,
           navController,
@@ -83,7 +89,7 @@ internal fun NavGraphBuilder.mapRoutes(
           userId,
           locationProvider,
           online,
-          deliveryFactory,
+          repositories.delivery,
       )
       return@composable
     }
@@ -102,9 +108,11 @@ internal fun NavGraphBuilder.mapRoutes(
               preferredOrderId = orderId,
               online = online,
               negotiation =
-                  negotiation?.let { lazy { it.repositoryFactory(orders::currentUserId) } },
-              payments = paymentFactory?.let { lazy { it(orders::currentUserId) } },
-              replacements = replacementFactory?.let { lazy { it(orders::currentUserId) } },
+                  repositories.negotiation?.let {
+                    lazy { it.repositoryFactory(orders::currentUserId) }
+                  },
+              payments = repositories.payment?.let { lazy { it(orders::currentUserId) } },
+              replacements = repositories.replacement?.let { lazy { it(orders::currentUserId) } },
           )
         }
     val mode by map.selectedMode.collectAsState()

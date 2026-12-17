@@ -124,6 +124,16 @@ internal fun NavGraphBuilder.tripRoutes(
         },
     )
   }
+  tripDetailsRoute(navController, tripRepository, session, isOnline)
+}
+
+/** Registers Trip Details with the session and its entry-scoped models. */
+private fun NavGraphBuilder.tripDetailsRoute(
+    navController: NavHostController,
+    tripRepository: TripRepository,
+    session: TripRouteSession,
+    isOnline: StateFlow<Boolean>,
+) {
   composable(
       route = CommandoScreens.TripDetails.route,
       arguments =

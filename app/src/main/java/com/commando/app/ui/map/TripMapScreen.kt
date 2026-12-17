@@ -99,25 +99,27 @@ fun TripMapScreen(
   var focusCentered by rememberSaveable(focusedOrderId) { mutableStateOf(false) }
   var selectedOwner by rememberSaveable { mutableStateOf<String?>(null) }
   var discoverySelection by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
-  val discovery = liveContent?.takeIf {
-    it.mode == LiveMapMode.DISCOVERY && it.criteriaProblem == null
-  }
-  val discoveryPeople = discovery?.commandos.orEmpty()
-  val selectedDiscovery = discoveryPeople.filter { it.ownerId in discoverySelection }
+  val selection =
+      mapPeopleSelection(
+          liveContent,
+          discoverySelection,
+          selectedOwner,
+          focusedOrderId.takeIf { focusRequested },
+      )
+  val discoveryPeople = selection.discoveryPeople
+  val selectedDiscovery = selection.selectedDiscovery
+  val focusedPerson = selection.focusedPerson
+  val selectedPerson = selection.selectedPerson
   val showLiveSummary = discoveryPeople.isEmpty()
-  val focusedPerson =
-      liveContent?.commandos?.firstOrNull { person ->
-        focusRequested && person.orders.any { it.id == focusedOrderId }
-      }
-  val selectedPerson =
-      focusedPerson ?: liveContent?.commandos?.firstOrNull { it.ownerId == selectedOwner }
   val visibleSelection = selectedDiscovery.firstOrNull()?.ownerId ?: selectedPerson?.ownerId
-  LaunchedEffect(liveContent) {
-    if (liveContent?.commandos?.none { it.ownerId == selectedOwner } == true) selectedOwner = null
-    if (selectedDiscovery.isEmpty() && discoverySelection.isNotEmpty()) {
-      discoverySelection = arrayListOf()
-    }
-  }
+  ClearMissingPeopleSelection(
+      liveContent,
+      selectedOwner,
+      selectedDiscovery.isEmpty(),
+      discoverySelection.isEmpty(),
+      clearOwner = { selectedOwner = null },
+      clearDiscovery = { discoverySelection = arrayListOf() },
+  )
   val trackingPresentation = rememberTrackingPresentation(tracking)
   val trackedFix = trackingPresentation?.fix
   val content = state as? TripMapUiState.Content
@@ -127,29 +129,16 @@ fun TripMapScreen(
   val locationMessage = stringResource(R.string.trip_map_location_unavailable)
   val resolvedLocation = locationState as? MapLocationUiState.Resolved
   val fix = (resolvedLocation?.result as? DeviceLocationResult.Available)?.location
-  val courier = selectedPerson ?: liveContent?.commandos?.singleOrNull()
-  val activePosition = courier?.position.takeIf { liveContent?.mode == LiveMapMode.TRACKING }
-  val trackedTrip =
-      courier?.trips?.firstOrNull { trip ->
-        trip.id == courier.positionTripId &&
-            (!focusRequested ||
-                courier.orders.any { it.id == focusedOrderId && it.tripId == trip.id })
-      }
-  val destination =
-      ownerDestination
-          ?: ownerTrip?.let { trip ->
-            if (trip.status == TripStatus.PUBLISHED) trip.store else trip.handoffLocation
-          }
-  val ownerFix = fix?.campusPosition()
-  val previewingTrip = ownerTrip != null && ownerFix == null
-  val routeEnd =
-      (if (previewingTrip) ownerTrip.handoffLocation
-          else destination ?: trackedTrip?.handoffLocation)
-          ?.let(CAMPUS_MAP_PROJECTION::project)
-  val routeStart =
-      if (previewingTrip) ownerTrip.store?.let(CAMPUS_MAP_PROJECTION::project)
-      else if (ownerTrip != null) ownerFix else activePosition?.campusPosition()
-  val route = rememberCampusRoute(routeStart, routeEnd)
+  val endpoints =
+      mapRouteEndpoints(
+          ownerTrip,
+          ownerDestination,
+          fix,
+          liveContent,
+          selectedPerson,
+          focusedOrderId.takeIf { focusRequested },
+      )
+  val route = rememberCampusRoute(endpoints.start, endpoints.end)
   BoxWithConstraints(modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
     var camera by
         rememberSaveable(stateSaver = MapCamera.Saver) {
@@ -343,38 +332,14 @@ fun TripMapScreen(
             },
         )
     if (ownerControls != null) {
-      if (ownerHeader != null)
-          Box(Modifier.align(Alignment.TopStart).padding(16.dp)) { ownerHeader() }
-      else
-          MapFloatingSurface(
-              Modifier.align(Alignment.TopStart).padding(16.dp),
-              cornerRadius = 14.dp,
-          ) {
-            Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-              Text(
-                  stringResource(R.string.home_your_trip),
-                  style = MaterialTheme.typography.titleSmall,
-              )
-              if (route.isNotEmpty()) {
-                Text(
-                    stringResource(
-                        if (previewingTrip) R.string.map_trip_route_preview
-                        else R.string.map_walking_estimate
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-              }
-            }
-          }
-      Column(
-          Modifier.align(Alignment.BottomCenter)
-              .padding(start = 16.dp, end = 16.dp, bottom = 44.dp)
-              .widthIn(max = 440.dp)
-              .heightIn(max = maxHeight * .5f)
-              .verticalScroll(rememberScrollState())
-              .onGloballyPositioned { summaryBounds = it.boundsInRoot() },
+      OwnerMapOverlays(
+          ownerControls,
+          ownerHeader,
+          route.isNotEmpty(),
+          endpoints.preview,
+          maxHeight,
       ) {
-        ownerControls()
+        summaryBounds = it
       }
     }
     if (mainMap) {
@@ -477,6 +442,130 @@ fun TripMapScreen(
         snackbar,
         Modifier.align(Alignment.TopCenter).padding(top = controlsHeight + 16.dp),
     )
+  }
+}
+
+private data class MapPeopleSelection(
+    val discoveryPeople: List<LiveCommando>,
+    val selectedDiscovery: List<LiveCommando>,
+    val focusedPerson: LiveCommando?,
+    val selectedPerson: LiveCommando?,
+)
+
+private fun mapPeopleSelection(
+    content: LiveMapState.Content?,
+    selectedDiscoveryIds: List<String>,
+    selectedOwner: String?,
+    focusedOrderId: String?,
+): MapPeopleSelection {
+  val people = content?.commandos.orEmpty()
+  val discovery =
+      people
+          .takeIf { content?.mode == LiveMapMode.DISCOVERY && content.criteriaProblem == null }
+          .orEmpty()
+  val focused = people.firstOrNull { person ->
+    focusedOrderId != null && person.orders.any { it.id == focusedOrderId }
+  }
+  return MapPeopleSelection(
+      discovery,
+      discovery.filter { it.ownerId in selectedDiscoveryIds },
+      focused,
+      focused ?: people.firstOrNull { it.ownerId == selectedOwner },
+  )
+}
+
+@Composable
+private fun ClearMissingPeopleSelection(
+    content: LiveMapState.Content?,
+    selectedOwner: String?,
+    discoveryMissing: Boolean,
+    discoveryEmpty: Boolean,
+    clearOwner: () -> Unit,
+    clearDiscovery: () -> Unit,
+) {
+  LaunchedEffect(content) {
+    if (content?.commandos?.none { it.ownerId == selectedOwner } == true) clearOwner()
+    if (discoveryMissing && !discoveryEmpty) clearDiscovery()
+  }
+}
+
+internal data class MapRouteEndpoints(
+    val start: MapPosition?,
+    val end: MapPosition?,
+    val preview: Boolean = false,
+)
+
+/**
+ * Uses the displayed trip as the route witness, including when coming from focused order details.
+ */
+internal fun mapRouteEndpoints(
+    ownerTrip: Trip?,
+    ownerDestination: Location?,
+    fix: DeviceLocation?,
+    live: LiveMapState.Content?,
+    selectedPerson: LiveCommando?,
+    focusedOrderId: String?,
+): MapRouteEndpoints {
+  val ownerFix = fix?.campusPosition()
+  if (ownerTrip != null && ownerFix == null)
+      return MapRouteEndpoints(
+          CAMPUS_MAP_PROJECTION.project(ownerTrip.store),
+          CAMPUS_MAP_PROJECTION.project(ownerTrip.handoffLocation),
+          preview = true,
+      )
+  val courier = selectedPerson ?: live?.commandos?.singleOrNull()
+  val trackedTrip =
+      courier?.trips?.firstOrNull { trip ->
+        trip.id == courier.positionTripId &&
+            (focusedOrderId == null ||
+                courier.orders.any { it.id == focusedOrderId && it.tripId == trip.id })
+      }
+  val destination =
+      ownerDestination
+          ?: ownerTrip?.let {
+            if (it.status == TripStatus.PUBLISHED) it.store else it.handoffLocation
+          }
+          ?: trackedTrip?.handoffLocation
+  val start =
+      if (ownerTrip != null) ownerFix
+      else courier?.position?.takeIf { live?.mode == LiveMapMode.TRACKING }?.campusPosition()
+  return MapRouteEndpoints(start, destination?.let(CAMPUS_MAP_PROJECTION::project))
+}
+
+@Composable
+private fun BoxScope.OwnerMapOverlays(
+    controls: @Composable () -> Unit,
+    header: (@Composable () -> Unit)?,
+    hasRoute: Boolean,
+    preview: Boolean,
+    availableHeight: Dp,
+    onBounds: (Rect) -> Unit,
+) {
+  val headerModifier = Modifier.align(Alignment.TopStart).padding(16.dp)
+  if (header != null) Box(headerModifier) { header() }
+  else
+      MapFloatingSurface(headerModifier, cornerRadius = 14.dp) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+          Text(stringResource(R.string.home_your_trip), style = MaterialTheme.typography.titleSmall)
+          if (hasRoute)
+              Text(
+                  stringResource(
+                      if (preview) R.string.map_trip_route_preview
+                      else R.string.map_walking_estimate
+                  ),
+                  style = MaterialTheme.typography.bodySmall,
+              )
+        }
+      }
+  Column(
+      Modifier.align(Alignment.BottomCenter)
+          .padding(start = 16.dp, end = 16.dp, bottom = 44.dp)
+          .widthIn(max = 440.dp)
+          .heightIn(max = availableHeight * .5f)
+          .verticalScroll(rememberScrollState())
+          .onGloballyPositioned { onBounds(it.boundsInRoot()) },
+  ) {
+    controls()
   }
 }
 

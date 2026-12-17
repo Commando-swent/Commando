@@ -699,6 +699,131 @@ async function negotiationState(f) {
   return [...docs.map((doc) => doc.data()), receipts.docs.map((doc) => [doc.id, doc.data()])];
 }
 
+// AI assistance: OpenAI Codex. Negotiation minimum and legacy recovery (#790).
+function counterAt(f, feeCents, expectedRevision = 0) {
+  return { ...f.proposal, operationId: randomUUID(), expectedRevision,
+    terms: { ...f.proposal.terms, feeCents } };
+}
+
+for (const requester of [false, true]) {
+  const actor = requester ? "requester after a higher offer" : "trip owner";
+  test(`fee floor rejects one cent below and permits the original fee for the ${actor}`, async () => {
+    const f = await pendingNegotiation();
+    if (requester) await negotiateOrder(db, f.owner, f.proposal, "propose");
+    const uid = requester ? f.requester.localId : f.owner;
+    const revision = requester ? 1 : 0;
+    const before = await negotiationState(f);
+    await assert.rejects(negotiateOrder(db, uid, counterAt(f, 274, revision), "propose"),
+      { code: "invalid-argument" });
+    assert.deepEqual(await negotiationState(f), before);
+    const exact = counterAt(f, 275, revision);
+    await negotiateOrder(db, uid, exact, "propose");
+    const saved = await negotiationState(f);
+    assert.equal(saved[0].revision, revision + 1);
+    assert.equal(saved[1].feeCents, 275);
+    await negotiateOrder(db, uid, exact, "propose");
+    assert.deepEqual(await negotiationState(f), saved);
+  });
+}
+
+test("the proposal callable rejects a verified requester below the fee floor", async () => {
+  assert.match(functionsHost ?? "", /^(127\.0\.0\.1|localhost):\d+$/);
+  const f = await pendingNegotiation();
+  const { idToken } = await verifiedSignIn(f.requester);
+  await negotiateOrder(db, f.owner, f.proposal, "propose");
+  const before = await negotiationState(f);
+  const response = await fetch(`http://${functionsHost}/${project}/europe-west6/proposeOrderTerms`, {
+    method: "POST",
+    headers: { Authorization: "Bearer " + idToken, "Content-Type": "application/json" },
+    body: JSON.stringify({ data: counterAt(f, 274, 1) }),
+  });
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error.status, "INVALID_ARGUMENT");
+  assert.deepEqual(await negotiationState(f), before);
+});
+
+test("fee floor allows free delivery on a zero commission order", async () => {
+  const f = await pendingNegotiation();
+  await f.order.update({ commissionCents: 0 });
+  await negotiateOrder(db, f.owner, counterAt(f, 0), "propose");
+  await negotiateOrder(db, f.requester.localId, { ...f.accept, expectedRevision: 1 }, "respond");
+  assert.equal((await f.order.get()).data().agreedTerms.totalCents, 1000);
+});
+
+async function legacyLowOffer() {
+  const f = await pendingNegotiation();
+  await f.order.update({ revision: 1 });
+  await f.trip.update({ capacity: 1, acceptedOrderCount: 0 });
+  await f.offer.set({ revision: 1, proposerId: f.owner, status: "OPEN", feeCents: 274,
+    location: "EPFL", at: Timestamp.fromMillis(f.proposal.terms.atMillis) });
+  return f;
+}
+
+test("fee floor blocks legacy acceptance without reserving capacity and allows replacement", async () => {
+  const f = await legacyLowOffer();
+  const before = await negotiationState(f);
+  await assert.rejects(negotiateOrder(db, f.requester.localId,
+    { ...f.accept, expectedRevision: 1 }, "respond"), { code: "failed-precondition" });
+  assert.deepEqual(await negotiationState(f), before);
+  await negotiateOrder(db, f.requester.localId, counterAt(f, 300, 1), "propose");
+  const [order, offer] = await negotiationState(f);
+  assert.equal(order.revision, 2);
+  assert.equal(offer.feeCents, 300);
+});
+
+test("a persisted offer cannot bypass a malformed commission through numeric coercion", async () => {
+  const f = await legacyLowOffer();
+  await f.order.update({ commissionCents: "100" });
+  const before = await negotiationState(f);
+  await assert.rejects(negotiateOrder(db, f.requester.localId, counterAt(f, 300, 1), "propose"),
+    { code: "failed-precondition" });
+  assert.deepEqual(await negotiationState(f), before);
+});
+
+test("a higher edited minimum preserves exact replay but rejects stale and fresh low proposals", async () => {
+  const f = await pendingNegotiation();
+  await negotiateOrder(db, f.owner, f.proposal, "propose");
+  await f.order.update({ revision: 2, commissionCents: 450 });
+  const before = await negotiationState(f);
+  assert.deepEqual(await negotiateOrder(db, f.owner, f.proposal, "propose"), {});
+  await assert.rejects(negotiateOrder(db, f.owner, counterAt(f, 400), "propose"), { code: "aborted" });
+  await assert.rejects(negotiateOrder(db, f.owner, counterAt(f, 400, 2), "propose"),
+    { code: "invalid-argument" });
+  assert.deepEqual(await negotiationState(f), before);
+});
+
+test("fee floor still allows declining an old low offer", async () => {
+  const f = await legacyLowOffer();
+  await negotiateOrder(db, f.requester.localId,
+    { ...f.accept, expectedRevision: 1, decision: "REJECT" }, "respond");
+  const [order, offer, trip] = await negotiationState(f);
+  assert.equal(order.status, "REJECTED");
+  assert.equal(offer.status, "DECLINED");
+  assert.equal(trip.openOrderCount, 0);
+});
+
+test("fee floor follows an edit racing an otherwise valid proposal", async () => {
+  const f = await pendingNegotiation();
+  const [result] = await Promise.all([
+    negotiateOrder(db, f.owner, counterAt(f, 275), "propose").then(() => "saved", (error) => {
+      assert.equal(error.code, "aborted");
+      return "stale";
+    }),
+    db.runTransaction(async (tx) => {
+      const { revision = 0 } = (await tx.get(f.order)).data();
+      tx.update(f.order, { revision: revision + 1, commissionCents: 350 });
+    }),
+  ]);
+  const before = await negotiationState(f);
+  const [order, offer] = before;
+  assert.equal(order.commissionCents, 350);
+  assert.equal(order.revision, result === "saved" ? 2 : 1);
+  if (offer) assert.ok(offer.revision < order.revision);
+  await assert.rejects(negotiateOrder(db, f.owner, counterAt(f, 349, order.revision), "propose"),
+    { code: "invalid-argument" });
+  assert.deepEqual(await negotiationState(f), before);
+});
+
 function assertPaymentDeadline(order, beforeAcceptanceMs) {
   assert.ok(order.paymentDueAt instanceof Timestamp);
   const acceptedAtMs = order.paymentDueAt.toMillis() - 30 * 60_000;

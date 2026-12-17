@@ -73,6 +73,13 @@ function currentOffer(order, trip, revision, persisted) {
   return offer;
 }
 
+// Use the current order, not the last counteroffer. A legacy low offer can still be replaced or declined.
+function requireMinimumFee(order, feeCents, code) {
+  requireCondition(isNonNegativeInt(order.commissionCents),
+    "failed-precondition", "Invalid order commission.");
+  requireCondition(feeCents >= order.commissionCents, code, "Delivery fee is below the order commission.");
+}
+
 function reserveTripCapacity(tx, tripRef, trip) {
   if (trip.capacity === undefined) return;
   requireCondition(Number.isSafeInteger(trip.capacity) && trip.capacity > 0 &&
@@ -144,13 +151,15 @@ async function negotiateOrder(db, uid, input, action) {
       requireCondition(trip.scheduledAt instanceof Timestamp, "failed-precondition", "Invalid trip schedule.");
       requireCondition(terms.atMillis > Date.now() && terms.atMillis >= trip.scheduledAt.toMillis(),
         "invalid-argument", "Handoff is before the trip.");
-      acceptedTotal(order, terms.feeCents);
+      requireMinimumFee(order, proposedTerms.feeCents, "invalid-argument");
+      acceptedTotal(order, proposedTerms.feeCents);
       tx.update(orderRef, { revision: revision + 1 });
       tx.set(offerRef, { revision: revision + 1, proposerId: uid, ...proposedTerms, status: "OPEN" });
     } else {
       const accepted = decision === "ACCEPT";
       const type = accepted ? "ORDER_ACCEPTED" : "ORDER_REJECTED";
       if (accepted) {
+        requireMinimumFee(order, offer.feeCents, "failed-precondition");
         reserveTripCapacity(tx, tripDoc.ref, trip);
         tx.update(orderRef, acceptedOrderUpdate(order, trip, offer, revision, uid));
       } else {

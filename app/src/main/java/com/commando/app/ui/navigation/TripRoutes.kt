@@ -20,12 +20,14 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.commando.app.data.cache.SessionCache
+import com.commando.app.data.repository.orders.DeliveryProgressRepository
 import com.commando.app.data.repository.orders.OrderRepository
 import com.commando.app.data.repository.profile.PublicProfileRepository
 import com.commando.app.data.repository.ratings.RatingRepository
 import com.commando.app.data.repository.trips.TripRepository
 import com.commando.app.model.TripLocations
 import com.commando.app.model.TripStatus
+import com.commando.app.ui.orders.SessionOrderViewModel
 import com.commando.app.ui.profile.UsualDeliveryLocationViewModel
 import com.commando.app.ui.trips.AvailableTripsScreen
 import com.commando.app.ui.trips.AvailableTripsViewModel
@@ -33,6 +35,7 @@ import com.commando.app.ui.trips.CreateTripScreen
 import com.commando.app.ui.trips.CreateTripViewModel
 import com.commando.app.ui.trips.MyTripsScreen
 import com.commando.app.ui.trips.MyTripsViewModel
+import com.commando.app.ui.trips.OwnerTripProgressActions
 import com.commando.app.ui.trips.SavedTripSearchViewModel
 import com.commando.app.ui.trips.SavedTripSearches
 import com.commando.app.ui.trips.TripDetailsScreen
@@ -71,10 +74,8 @@ internal fun NavGraphBuilder.tripRoutes(
     savedSearchViewModel: SavedTripSearchViewModel,
     isOnline: StateFlow<Boolean>,
     usualLocation: UsualDeliveryLocationViewModel,
-    ownerOrders: com.commando.app.ui.orders.SessionOrderViewModel? = null,
-    deliveryFactory:
-        ((() -> String?) -> com.commando.app.data.repository.orders.DeliveryProgressRepository)? =
-        null,
+    ownerOrders: SessionOrderViewModel? = null,
+    deliveryFactory: ((() -> String?) -> DeliveryProgressRepository)? = null,
 ) {
   composable(route = CommandoScreens.CreateTrip.name) { entry ->
     val createTripViewModel: CreateTripViewModel =
@@ -148,12 +149,12 @@ internal fun NavGraphBuilder.tripRoutes(
     val isOwner = ownerId == session.userId
     val canReadLive = connected && content != null && content.cachedAt == null
     val publicName by tripDetailsViewModel.publicName.collectAsState()
-    if (canReadLive && !isOwner) {
+    if (canReadLive) {
       RefreshOnResume(tripDetailsViewModel to ownerId) {
         tripDetailsViewModel.refreshPublicName(ownerId)
       }
     }
-    val ratings = rememberTripRating(ownerId.takeUnless { isOwner }, entry, session, canReadLive)
+    val ratings = rememberTripRating(ownerId, entry, session, canReadLive)
     val isTripOwner = session.mode() == AppMode.Commando && isOwner
     val allowOrdering = session.mode() == AppMode.Requester && !isOwner
     val showOwnerActions = isTripOwner && (canReadLive || content.transitionInProgress)
@@ -181,7 +182,7 @@ internal fun NavGraphBuilder.tripRoutes(
         ownerProgress =
             progress?.let { p ->
               {
-                com.commando.app.ui.trips.OwnerTripProgressActions(
+                OwnerTripProgressActions(
                     p.state,
                     p.onAdvance,
                     p.onReportDelay,
@@ -216,7 +217,7 @@ internal fun NavGraphBuilder.tripRoutes(
             if (canReadLive) key(ownerId) { ratings?.reliabilityState?.collectAsState()?.value }
             else null,
         onRetryReliability = { ratings?.retryReliability() },
-        commandoName = publicName?.takeIf { !isOwner && it.first == ownerId }?.second,
+        commandoName = publicName?.takeIf { it.first == ownerId }?.second,
         earningsViewModel =
             rememberTripEarnings(
                 isTripOwner && canReadLive,

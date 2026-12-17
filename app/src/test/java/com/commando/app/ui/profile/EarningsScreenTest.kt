@@ -1,6 +1,6 @@
 package com.commando.app.ui.profile
 
-// AI assistance: OpenAI Codex (#571).
+// AI assistance: OpenAI Codex (#571); Claude Code for the French wording test (#681).
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.fillMaxSize
@@ -126,6 +126,22 @@ class EarningsScreenTest {
           .assertIsDisplayed()
     }
     screenshot("earnings-test-mode-fr-empty")
+  }
+
+  // The transferred amount is the settled order total, not only the commission (#681).
+  @Test
+  @Config(qualifiers = "fr-rFR-w412dp-h915dp-mdpi")
+  fun frenchEmptyHistoryUsesVousAndExplainsWhatEachAmountCovers() {
+    compose.setContent {
+      TestPage { EarningsScreen(EarningsState.Content(emptyList()), {}, {}, {}) }
+    }
+    compose.onNodeWithText("Vous n’avez pas encore de commande réglée.").assertIsDisplayed()
+    compose
+        .onNodeWithText(
+            "Les transferts utilisent des fonds de test. Chaque montant couvre les courses " +
+                "achetées et votre commission. Aucun argent n’est envoyé sur un compte bancaire."
+        )
+        .assertIsDisplayed()
   }
 
   @Composable

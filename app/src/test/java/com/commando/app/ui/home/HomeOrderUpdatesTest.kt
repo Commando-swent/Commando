@@ -4,8 +4,10 @@ package com.commando.app.ui.home
 import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.orders.OrderNegotiationRepository
 import com.commando.app.data.repository.orders.SubstitutionRepository
+import com.commando.app.data.repository.payments.PaymentRepository
 import com.commando.app.model.*
 import com.commando.app.ui.orders.NegotiationFixture
+import com.commando.app.ui.orders.OrderPaymentFixture
 import io.mockk.coEvery
 import io.mockk.mockk
 import java.time.Instant
@@ -15,6 +17,45 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class HomeOrderUpdatesTest {
+  @Test
+  fun acceptedSummaryDistinguishesPaymentAndHandoffStatesForEachRole() = runTest {
+    val order = OrderPaymentFixture.order.copy(paymentDueAt = Instant.now().plusSeconds(3600))
+    val payments = mockk<PaymentRepository>()
+    suspend fun update(stored: Order, requester: Boolean): HomeOrderUpdate? =
+        observeHomeOrderUpdates(
+                listOf(stored),
+                if (requester) stored.requesterId else OrderPaymentFixture.trip.ownerId,
+                requester,
+                null,
+                payments,
+            )
+            .first()[stored.id]
+
+    coEvery { payments.getPayment(order.id) } returns RepositoryResult.Success(null)
+    assertEquals(HomeOrderUpdate.PAY, update(order, true))
+    assertEquals(HomeOrderUpdate.WAITING_FOR_PAYMENT, update(order, false))
+    assertEquals(
+        HomeOrderUpdate.PAYMENT_OVERDUE,
+        update(order.copy(paymentDueAt = Instant.EPOCH), true),
+    )
+    assertEquals(HomeOrderUpdate.ACCEPTED, update(order.copy(paymentDueAt = null), true))
+
+    coEvery { payments.getPayment(order.id) } returns
+        RepositoryResult.Success(OrderPaymentFixture.payment(PaymentStatus.PENDING))
+    assertEquals(HomeOrderUpdate.ACCEPTED, update(order, true))
+    coEvery { payments.getPayment(order.id) } returns
+        RepositoryResult.Success(OrderPaymentFixture.payment(PaymentStatus.FAILED))
+    assertEquals(HomeOrderUpdate.PAY, update(order, true))
+    coEvery { payments.getPayment(order.id) } returns
+        RepositoryResult.Success(OrderPaymentFixture.payment(PaymentStatus.CONFIRMED))
+    assertEquals(HomeOrderUpdate.PAYMENT_CONFIRMED, update(order, true))
+
+    val handoff = order.copy(status = OrderStatus.READY_FOR_HANDOFF)
+    assertEquals(HomeOrderUpdate.CONFIRM_RECEIPT, update(handoff, true))
+    assertEquals(HomeOrderUpdate.HANDOFF, update(handoff, false))
+    assertEquals(null, update(order.copy(status = OrderStatus.DELIVERED), true))
+  }
+
   @Test
   fun pendingReplacementNeedsAReplyOnlyWhileTheWindowIsOpen() = runTest {
     val item = OrderItem("milk", "Milk", 220, 1)

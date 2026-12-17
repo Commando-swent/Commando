@@ -18,6 +18,7 @@ import com.commando.app.data.location.DeviceLocationResult
 import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.location.FakeCommandoPositionRepository
 import com.commando.app.data.repository.orders.*
+import com.commando.app.data.repository.ratings.FakeRatingRepository
 import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.data.repository.trips.TripError
 import com.commando.app.data.repository.trips.TripRepository
@@ -262,6 +263,7 @@ class OwnerTripMapCoverageTest {
                   tripRepository = trips,
               )
             },
+            ratingRepositoryFactory = { FakeRatingRepository(it, FakeOrderRepository(it), trips) },
             connectivityMonitor = FakeConnectivityMonitor(),
             locationProvider = locationProvider,
             deliveryFactory = if (withProgress) ({ _ -> deliveries }) else null,

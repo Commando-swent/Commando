@@ -2,6 +2,8 @@ package com.commando.app.ui.trips
 
 // AI assistance: OpenAI Codex.
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.commando.app.ui.theme.CommandoTheme
@@ -80,5 +82,47 @@ class TripProgressActionsTest {
     state.value = arriving.copy(step = CommandoTripStep.DONE)
     next.assertDoesNotExist()
     compose.onNodeWithTag(CommandoTripTestTags.STATUS_CHIP).assertIsDisplayed()
+  }
+
+  @Test
+  fun confirmedActionAndRetryFeedbackStaySeparate() {
+    val ongoing = OwnerTripProgressState(CommandoTripStep.ON_THE_WAY, online = true)
+    val state = mutableStateOf(ongoing)
+    var retries = 0
+    compose.setContent {
+      CommandoTheme { OwnerTripProgressActions(state.value, {}, {}, { retries++ }) }
+    }
+    val action = compose.onNodeWithTag(CommandoTripTestTags.NEXT_ACTION)
+    val retry = compose.onNodeWithTag(CommandoTripTestTags.RETRY)
+    action.assertIsEnabled()
+    compose.runOnIdle { state.value = ongoing.copy(failed = true) }
+    action.assertIsNotEnabled()
+    retry.performClick()
+    assertEquals(1, retries)
+    compose.runOnIdle { state.value = ongoing.copy(updateFailed = true) }
+    retry.assertDoesNotExist()
+    action.assertIsEnabled()
+    compose.runOnIdle {
+      state.value = ongoing.copy(step = CommandoTripStep.ARRIVED, delayed = true)
+    }
+    compose.onNodeWithText("Delayed").assertDoesNotExist()
+    compose.onNodeWithTag(CommandoTripTestTags.STATUS_CHIP).assertExists()
+  }
+
+  @Test
+  fun compactStepperKeepsItsStageDescriptionWithoutVisibleLabels() {
+    compose.setContent {
+      CommandoTheme {
+        TripProgressStepper(CommandoTripStep.SHOPPING, Modifier, showLabels = false)
+        TripStatusChip(
+            CommandoTripStep.SHOPPING,
+            delayed = false,
+            modifier = Modifier.testTag("shopping_chip"),
+        )
+      }
+    }
+    compose.onNodeWithTag(CommandoTripTestTags.STEPPER).assertIsDisplayed()
+    compose.onNodeWithTag("shopping_chip").assertIsDisplayed()
+    compose.onNodeWithText("On the way").assertDoesNotExist()
   }
 }

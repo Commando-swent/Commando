@@ -33,6 +33,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 
 @RunWith(AndroidJUnit4::class)
 class CreateTripScreenTest {
@@ -54,6 +55,22 @@ class CreateTripScreenTest {
         .assertTextContains("Select a meeting point")
     node(CreateTripScreenTestTags.PUBLISH_BUTTON).assertIsNotEnabled()
     (ERROR_TAGS + CreateTripScreenTestTags.ERROR_BANNER).forEach { node(it).assertDoesNotExist() }
+  }
+
+  @Test
+  @Config(qualifiers = "w393dp-h851dp")
+  fun standardPhone_fitsTheLastFieldAbovePublish() {
+    setContent()
+
+    assertLastFieldEndsAbovePublish()
+  }
+
+  @Test
+  @Config(qualifiers = "w412dp-h915dp")
+  fun figmaHeightPhone_fitsTheLastFieldAbovePublish() {
+    setContent()
+
+    assertLastFieldEndsAbovePublish()
   }
 
   @Test
@@ -351,6 +368,13 @@ class CreateTripScreenTest {
   }
 
   /** Finds a node by tag and scrolls the form to it when it is inside the scrollable area. */
+  /** The return location field is the last one; it must not sit behind the publish bar. */
+  private fun assertLastFieldEndsAbovePublish() {
+    val field = node(CreateTripScreenTestTags.HANDOFF_LOCATION_FIELD).getUnclippedBoundsInRoot()
+    val publish = node(CreateTripScreenTestTags.PUBLISH_BUTTON).getUnclippedBoundsInRoot()
+    assertTrue("${field.bottom} > ${publish.top}", field.bottom <= publish.top)
+  }
+
   private fun node(tag: String): SemanticsNodeInteraction =
       composeTestRule.onNodeWithTag(tag).also { runCatching { it.performScrollTo() } }
 

@@ -12,6 +12,8 @@ object CreateTripScreenTestTags {
   const val MINUTE_WHEEL = "createTripMinuteWheel"
   const val PERIOD_WHEEL = "createTripPeriodWheel"
   const val CAPACITY_FIELD = "createTripCapacityField"
+  const val CAPACITY_DECREASE = "createTripCapacityDecrease"
+  const val CAPACITY_INCREASE = "createTripCapacityIncrease"
   const val HANDOFF_LOCATION_FIELD = "createTripHandoffLocationField"
   const val STORE_ERROR = "createTripStoreError"
   const val DATE_ERROR = "createTripDateError"
@@ -23,9 +25,13 @@ object CreateTripScreenTestTags {
   const val UNCERTAIN_BANNER = "createTripUncertainBanner"
   const val OFFLINE_BANNER = "createTripOfflineBanner"
   const val PUBLISH_BUTTON = "createTripPublishButton"
+  const val PUBLISH_SUMMARY = "createTripPublishSummary"
   const val PUBLISH_PROGRESS = "createTripPublishProgress"
   const val OVERLAP_PUBLISH_ANYWAY = "createTripOverlapPublishAnyway"
   const val OVERLAP_GO_BACK = "createTripOverlapGoBack"
 
   fun locationOption(name: String) = "createTripLocationOption_$name"
+
+  /** The quick date chip [daysFromToday] days after today. */
+  fun dayOption(daysFromToday: Int) = "createTripDayOption_$daysFromToday"
 }

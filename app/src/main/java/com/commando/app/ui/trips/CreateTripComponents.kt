@@ -31,7 +31,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.commando.app.R
 import com.commando.app.model.Location
-import com.commando.app.model.TripLocations
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -70,26 +69,39 @@ internal fun FormField(
         color = MaterialTheme.colorScheme.onSurface,
     )
     input()
-    if (error == null) {
+    FieldMessage(helper, error, errorTag, helperArgs)
+  }
+}
+
+/** The [helper] text (if any), or the [error] message in its place. */
+@Composable
+internal fun FieldMessage(
+    @StringRes helper: Int?,
+    error: CreateTripError?,
+    errorTag: String,
+    helperArgs: List<Any> = emptyList(),
+) {
+  if (error == null) {
+    helper?.let {
       Text(
-          text = stringResource(helper, *helperArgs.toTypedArray()),
+          text = stringResource(it, *helperArgs.toTypedArray()),
           style = tripTextStyle(12, 16, FontWeight.Medium),
           color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
-    } else {
-      Row(Modifier.testTag(errorTag), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Icon(
-            painter = painterResource(R.drawable.ic_trip_alert_circle_small),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.error,
-            modifier = Modifier.size(16.dp),
-        )
-        Text(
-            text = stringResource(error.message),
-            style = tripTextStyle(12, 16, FontWeight.Medium),
-            color = MaterialTheme.colorScheme.error,
-        )
-      }
+    }
+  } else {
+    Row(Modifier.testTag(errorTag), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+      Icon(
+          painter = painterResource(R.drawable.ic_trip_alert_circle_small),
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.error,
+          modifier = Modifier.size(16.dp),
+      )
+      Text(
+          text = stringResource(error.message),
+          style = tripTextStyle(12, 16, FontWeight.Medium),
+          color = MaterialTheme.colorScheme.error,
+      )
     }
   }
 }
@@ -226,43 +238,6 @@ internal fun LocationPickerField(
             onClick = {
               expanded = false
               onSelected(location)
-            },
-            modifier = Modifier.testTag(CreateTripScreenTestTags.locationOption(location.name)),
-        )
-      }
-    }
-  }
-}
-
-@Composable
-internal fun MultiLocationPickerField(
-    selected: List<Location>,
-    enabled: Boolean,
-    error: CreateTripError?,
-    onToggle: (Location) -> Unit,
-) {
-  var expanded by rememberSaveable { mutableStateOf(false) }
-  Box {
-    PickerField(
-        label = R.string.create_trip_store_label,
-        icon = R.drawable.ic_trip_shopping_bag,
-        value = selected.joinToString { it.name }.ifBlank { null },
-        placeholder = R.string.create_trip_store_placeholder,
-        helper = R.string.create_trip_store_helper,
-        error = error,
-        enabled = enabled,
-        onClick = { expanded = true },
-        tag = CreateTripScreenTestTags.STORE_FIELD,
-        errorTag = CreateTripScreenTestTags.STORE_ERROR,
-    )
-    DropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
-      TripLocations.stores.forEach { location ->
-        DropdownMenuItem(
-            text = { Text(location.name) },
-            leadingIcon = { Checkbox(checked = location in selected, onCheckedChange = null) },
-            onClick = {
-              onToggle(location)
-              expanded = false
             },
             modifier = Modifier.testTag(CreateTripScreenTestTags.locationOption(location.name)),
         )

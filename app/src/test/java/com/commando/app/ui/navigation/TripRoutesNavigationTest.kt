@@ -482,19 +482,14 @@ class TripRoutesNavigationTest {
     show(FakeTripRepository("alice")) // Real clock, like the creation form.
     click(AppTestTags.COMMANDO_MODE)
     click(HomeTestTags.TRIP_ACTION)
-    click(CreateTripScreenTestTags.STORE_FIELD)
     click(CreateTripScreenTestTags.locationOption("Coop Ecublens"))
     compose
-        .onNodeWithTag(CreateTripScreenTestTags.HANDOFF_LOCATION_FIELD)
+        .onNodeWithTag(CreateTripScreenTestTags.locationOption("CE building"))
         .performScrollTo()
         .performClick()
-    click(CreateTripScreenTestTags.locationOption("CE building"))
-    click(CreateTripScreenTestTags.DATE_FIELD)
-    // Any day of next month is in the future; the default 12:00 time is then valid too.
-    compose.onNodeWithContentDescription("Change to next month").performClick()
-    compose.onNode(hasText(" 15, ", substring = true) and hasClickAction()).performClick()
-    confirmDialog()
-    click(CreateTripScreenTestTags.TIME_FIELD)
+    // Tomorrow is in the future, so the default 12:00 time is valid too.
+    compose.onNodeWithTag(CreateTripScreenTestTags.dayOption(1)).performScrollTo().performClick()
+    compose.onNodeWithTag(CreateTripScreenTestTags.TIME_FIELD).performScrollTo().performClick()
     confirmDialog()
     compose
         .onNodeWithTag(CreateTripScreenTestTags.CAPACITY_FIELD)

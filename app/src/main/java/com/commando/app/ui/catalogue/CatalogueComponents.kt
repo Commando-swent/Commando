@@ -221,8 +221,10 @@ internal fun ProductImage(
       )
     }
   }
-  if (enabled && previewOpen && imageUrl != null) {
-    ProductImagePreview(product.name, imageUrl, onDismiss = { previewOpen = false })
+  imageUrl?.let { url ->
+    if (enabled && previewOpen) {
+      ProductImagePreview(product.name, url, onDismiss = { previewOpen = false })
+    }
   }
 }
 

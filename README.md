@@ -21,7 +21,7 @@ on campus, for a commission set by the requester.
 | Orders | Pick products from the store's catalogue, review quantities and commission, choose what happens if an item is unavailable, edit a pending order, follow it in My Orders and Order Details. |
 | Shopping | As the Commando, accept or reject incoming orders, shop with a checklist, mark the order ready and hand it over; the requester confirms receipt. |
 | Coordination | Chat per order (also offline-aware), announce a delay, propose a meetup, share the live position and track the Commando on the map. |
-| Payment | Pay an accepted order at checkout and see refunds (settlement is simulated; Stripe card and TWINT are in progress). |
+| Payment | Pay a negotiated order through Stripe sandbox checkout, reconcile refunds and view test transfers after delivery. Card/TWINT availability comes from Stripe configuration; no real bank payout is made. |
 | Notifications and ratings | In-app notification inbox with preferences; rate the other person after delivery. |
 | Offline | Previously loaded trips, orders and chats stay readable offline; writes that cannot be confirmed are never shown as done. |
 

@@ -104,6 +104,14 @@ internal class OrderNegotiationViewModelTest : NegotiationViewModelTestBase() {
   }
 
   @Test
+  fun counterofferBelowOriginalFeeNeverReachesTheRepository() = runTest {
+    val vm = loaded()
+    vm.propose(terms.copy(feeCents = initial.order.commissionCents - 1))
+    advanceUntilIdle()
+    assertTrue(writes.isEmpty())
+  }
+
+  @Test
   fun invalidCounterofferNeverReachesTheRepository() = runTest {
     val vm = loaded()
     vm.propose(terms.copy(feeCents = -1))
@@ -330,6 +338,16 @@ internal class OrderNegotiationViewModelTest : NegotiationViewModelTestBase() {
   @Test
   fun ownTripRejectionIsDefiniteAndDoesNotLeaveAnUncertainWrite() = runTest {
     write = { RepositoryResult.Error(OrderError.OwnTrip) }
+    val vm = loaded()
+    vm.propose(terms)
+    advanceUntilIdle()
+    assertEquals(NegotiationNotice.FAILED, content(vm).notice)
+    assertNull(saved.get<Any>(PendingNegotiation.KEY))
+  }
+
+  @Test
+  fun unavailableTripClearsThePendingOfferWithoutRetrying() = runTest {
+    write = { RepositoryResult.Error(OrderError.TripUnavailable) }
     val vm = loaded()
     vm.propose(terms)
     advanceUntilIdle()

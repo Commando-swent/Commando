@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- AI assistance: Claude Code. Per-state Order Details headers. -->
+    <string name="order_stage_negotiating_title">Let\'s agree on the terms</string>
+    <string name="order_stage_negotiating_requester">Check your basket and the terms. Either of you can answer or make a counter-offer.</string>
+    <string name="order_stage_negotiating_owner">Check the basket and the terms. Either of you can answer or make a counter-offer.</string>
+    <string name="order_stage_payment_due_title">Payment due</string>
+    <string name="order_stage_payment_due_requester">Your order was accepted. Pay the agreed total to confirm it.</string>
+    <string name="order_stage_payment_due_owner">The requester has not paid yet. You can prepare the handoff once the payment is confirmed.</string>
+    <string name="order_stage_payment_overdue_title">Payment deadline passed</string>
+    <string name="order_stage_payment_overdue_requester">No payment was confirmed before the deadline. The order stays open until it is checked or closed.</string>
+    <string name="order_stage_payment_overdue_owner">No payment was confirmed before the deadline. Check the payment or close the order below.</string>
+    <string name="order_stage_payment_checking_title">Checking the payment</string>
+    <string name="order_stage_payment_checking_requester">The payment result is not confirmed yet. Don\'t pay again while it is being checked.</string>
+    <string name="order_stage_payment_checking_owner">The payment result is not confirmed yet. Wait for it before preparing the order.</string>
+    <string name="order_stage_payment_offline_title">Payment status available online</string>
+    <string name="order_stage_payment_offline_body">This saved copy can\'t check the payment. Its status will appear when you\'re back online.</string>
+    <string name="order_stage_confirmed_title">Order confirmed</string>
+    <string name="order_stage_confirmed_requester">Your payment is confirmed. Your commando\'s updates appear here.</string>
+    <string name="order_stage_confirmed_owner">The payment is confirmed. Share progress and mark the order ready once you have it.</string>
+    <string name="order_stage_accepted_title">Order accepted</string>
+    <string name="order_stage_accepted_requester">Your commando accepted this order. Their updates appear here.</string>
+    <string name="order_stage_accepted_owner">You accepted this order. Share progress as you go.</string>
+    <string name="order_stage_handoff_title">Ready for handoff</string>
+    <string name="order_stage_handoff_requester">Meet your commando at the handoff point. Confirm receipt only once you have your items.</string>
+    <string name="order_stage_handoff_owner">Meet the requester at the handoff point. They confirm once they have the items.</string>
+    <string name="order_stage_delivered_title">Delivered</string>
+    <string name="order_stage_delivered_requester">You confirmed receipt. Here is the summary of your order.</string>
+    <string name="order_stage_delivered_owner">The requester confirmed receipt. Here is the summary of the order.</string>
+    <string name="order_stage_cancelled_title">Order cancelled</string>
+    <string name="order_stage_cancelled_body">This order is closed. Any payment or refund status is shown below.</string>
+    <string name="order_stage_rejected_title">Order declined</string>
+    <string name="order_stage_rejected_body">This request was not accepted. It is closed and needs no further action.</string>
+    <string name="order_stage_expired_title">Payment window expired</string>
+    <string name="order_stage_expired_requester">This order closed because no payment was confirmed in time.</string>
+    <string name="order_stage_expired_owner">This order closed because the requester\'s payment was not confirmed in time.</string>
+    <string name="order_stage_amount_label">Accepted total</string>
+    <string name="order_stage_step">Step %1$d of %2$d · %3$s</string>
+    <string name="order_stage_step_terms">Terms</string>
+    <string name="order_stage_step_payment">Payment</string>
+    <string name="order_stage_step_preparation">Preparation</string>
+    <string name="order_stage_step_handoff">Handoff</string>
+    <string name="order_stage_all_done">All steps complete</string>
+    <string name="order_stage_closed">Closed</string>
+</resources>

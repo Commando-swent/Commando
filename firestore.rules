@@ -389,9 +389,12 @@ service cloud.firestore {
         && payment.amountCents - settlement.refundedCents == settlement.finalAmountCents;
     }
 
+    // Stripe is required unless an administrator explicitly reopens the legacy window with
+    // paymentConfig/checkout.stripeRequired == false. A missing or malformed config fails closed, so
+    // a client cannot self-confirm a simulated payment on a project that never set the flag.
     function stripeCheckoutRequired() {
       let config = /databases/$(database)/documents/paymentConfig/checkout;
-      return exists(config) && get(config).data.get("stripeRequired", false) == true;
+      return !exists(config) || get(config).data.get("stripeRequired", true) != false;
     }
 
     function handoffPaymentConfirmed(orderId, order) {

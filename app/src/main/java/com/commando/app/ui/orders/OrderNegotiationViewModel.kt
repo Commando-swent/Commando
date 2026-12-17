@@ -82,7 +82,7 @@ class OrderNegotiationViewModel(
 
   fun propose(terms: OrderTerms) {
     val state = actionable() ?: return
-    if (!state.snapshot.acceptsTerms(terms, clock.instant())) return
+    if (state.snapshot.draftIssue(terms, clock.instant()) != null) return
     submit(PendingNegotiation(UUID.randomUUID().toString(), state.snapshot.offer.revision, terms))
   }
 
@@ -191,6 +191,7 @@ class OrderNegotiationViewModel(
         load(NegotiationNotice.SUPERSEDED)
       }
       OrderError.InvalidData,
+      OrderError.TripUnavailable,
       OrderError.OwnTrip -> {
         clearPending()
         failed(NegotiationNotice.FAILED)

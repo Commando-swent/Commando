@@ -20,8 +20,10 @@ interface OrderRepository {
 
   /**
    * Derives requester identity from the session; never clears the caller's draft. Returns
-   * [OrderError.OwnTrip] when the persisted trip belongs to that requester; backend ownership
-   * restrictions remain authoritative even when UI validation is bypassed.
+   * [OrderError.OwnTrip] when the persisted trip belongs to that requester and
+   * [OrderError.TripUnavailable] when the trip no longer accepts new orders or lacks its required
+   * counter. Backend ownership restrictions remain authoritative even when UI validation is
+   * bypassed.
    *
    * A non-null [intentId] becomes the order ID: retrying with the same ID and data never creates a
    * second order, and the same ID with other data, or another account's, is refused (#620). Callers

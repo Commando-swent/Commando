@@ -1,4 +1,10 @@
-# Simulated payment and refund persistence
+# Payment and refund persistence
+
+The current Android checkout uses trusted Stripe sandbox callables. The first sections
+below describe the historical client-simulation adapter and its compatibility window;
+they do not describe the current provider checkout. See “Sandbox checkout cutover”
+before changing the deployed configuration. Transfers go to connected test balances,
+and no real bank payment is supported.
 
 The shared repository processes simulated payments and refunds without accepting
 amounts, identities or credentials from the caller. No real money is transferred.
@@ -61,8 +67,9 @@ commands before paid cancellation is activated. Existing confirmed refunds remai
 Stripe Connect is the provider for the S8 sandbox. The platform creates a CHF
 PaymentIntent and binds the accepted order to the verified Swiss connected
 account of its trip owner. The funds flow uses separate charges and transfers.
-The S8 charge is on the platform test account. The backend records the intended
-beneficiary and transfer group for the S9 transfer and bank payout.
+The charge is on the platform test account. On confirmed delivery, the payout
+triggers reserve and reconcile a transfer to the connected test balance using the
+recorded beneficiary and transfer group. This is not a real bank disbursement.
 
 The backend calculates the amount from the persisted accepted order items and
 commission in integer cents. If the negotiation work changes how its accepted
@@ -85,10 +92,11 @@ passes the replay window, the operation requires reconciliation rather than a
 new Stripe charge. The app resets private checkout or onboarding state on
 session changes.
 
-A signed event or authenticated server retrieval can reconcile an intent only
+A signed event or authenticated server retrieval can reconcile the reserved intent only
 when it matches the reserved currency, amount, method, beneficiary and operation.
-`CONFIRMED` requires the full CHF amount to have been received and ends retries
-for that payment. A decline keeps the same intent available for retry. A canceled
+Only a signed success event can write `CONFIRMED`; authenticated retrieval alone
+does not confirm a successful charge. Confirmation requires the full CHF amount
+to have been received and ends retries for that payment. A decline keeps the same intent available for retry. A canceled
 intent becomes `FAILED`. Retrying an accepted order after cancellation checks the
 order and beneficiary again before creating a replacement intent. Events for the
 canceled attempt cannot change its replacement.
@@ -227,20 +235,21 @@ never returned as a cancellation refund.
 
 ### Sandbox checkout cutover
 
-1. Deploy the backend and its Firestore rules first. With
-   `paymentConfig/checkout.stripeRequired` unset, older builds may still use
-   SDK acceptance and simulated checkout for legacy orders. Negotiated Stripe
-   orders already reject simulated writes.
-2. Coordinate a checkout pause with sandbox testers before enabling the Android
-   checkout from #587. Finish or close outstanding accepted legacy orders with
-   the old build before switching off the legacy acceptance and payment paths. Completed simulated payments remain readable as historical
-   receipts. This rollout does not migrate legacy payments into Stripe.
-3. At the coordinated cutover, set `stripeRequired: true` on
-   `paymentConfig/checkout` using trusted administrator access. The rules then
-   deny SDK acceptance, simulated payment writes and simulated handoff, including
-   from older builds. Order rejection remains available. The updated Android
-   build uses the negotiation callable for acceptance and Stripe for checkout.
-   Do not enable #587 while the compatibility window is still open.
+Stripe checkout is required by default. The rules deny SDK acceptance, simulated
+payment writes and simulated handoff unless `paymentConfig/checkout.stripeRequired`
+is explicitly `false`. A missing, malformed or `true` config keeps Stripe required,
+so a project that never set the flag cannot let a requester self-confirm a payment.
+Order rejection remains available. The Android build uses the negotiation callable
+for acceptance and Stripe for checkout. Completed simulated payments remain readable
+as historical receipts; this rollout does not migrate legacy payments into Stripe.
+
+To finish an outstanding legacy order with an older build, an administrator may
+temporarily set `stripeRequired: false` with trusted access, then set it back to
+`true` or delete the document. Open it only while payment deadline enforcement
+is off: SDK acceptance would create undated orders (see `ORDERS_FIRESTORE.md`).
+The rules give clients no read or write access to `paymentConfig`. Emulator
+suites that exercise the legacy path open this window in their fixtures; the
+default is covered by production-rule tests.
 
 ## First authorized cancellation time (#488 / #646)
 

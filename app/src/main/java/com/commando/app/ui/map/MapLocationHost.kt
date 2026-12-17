@@ -13,9 +13,11 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.commando.app.data.location.AndroidDeviceLocationProvider
 import com.commando.app.data.location.DeviceLocationProvider
+import com.commando.app.data.location.DeviceLocationResult
 
 /**
  * Slot-only permission/lifecycle bridge; it owns no layout root or visual modifier. Acquisition
@@ -26,6 +28,7 @@ internal fun MapLocationHost(
     sessionEnded: Boolean,
     provider: DeviceLocationProvider? = null,
     showOnOpen: Boolean = false,
+    followInForeground: Boolean = false,
     content: @Composable (MapLocationUiState, () -> Unit) -> Unit,
 ) {
   val context = LocalContext.current
@@ -84,6 +87,15 @@ internal fun MapLocationHost(
       permissionPending = false
       model.stop()
     }
+  }
+  val canFollow = followInForeground && !sessionEnded && hasPermission()
+  LaunchedEffect(canFollow, lifecycle, model, source) {
+    if (canFollow)
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+          source.locationUpdates().collect { fix ->
+            if (fix is DeviceLocationResult.Available && !ended) model.acceptForegroundFix(fix)
+          }
+        }
   }
   content(if (sessionEnded) MapLocationUiState.Idle else state) {
     if (canRequest() && state != MapLocationUiState.Loading) {

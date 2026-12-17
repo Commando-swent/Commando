@@ -20,8 +20,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -136,26 +134,32 @@ fun AvailableTripsScreen(
     presets: (@Composable () -> Unit)? = null,
     today: LocalDate = LocalDate.now(),
 ) {
-  var mapButtonHeight by remember { mutableIntStateOf(0) }
-  val mapClearance =
-      if (onOpenMap == null) 0.dp
-      else with(LocalDensity.current) { mapButtonHeight.toDp().coerceAtLeast(56.dp) + 20.dp }
-  Box(modifier.fillMaxSize().background(runsBackground)) {
+  Column(modifier.fillMaxSize().background(runsBackground)) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+          stringResource(R.string.trips_title),
+          modifier = Modifier.weight(1f).semantics { heading() },
+          color = runsText,
+          style = MaterialTheme.typography.headlineMedium,
+          fontWeight = FontWeight.Bold,
+      )
+      if (onOpenMap != null) {
+        FilledTonalButton(onOpenMap, Modifier.testTag(NavigationTestTags.OPEN_MAP)) {
+          Icon(painterResource(R.drawable.ic_campus_map), null, Modifier.size(18.dp))
+          Spacer(Modifier.width(6.dp))
+          Text(stringResource(R.string.nav_map))
+        }
+      }
+    }
     LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding =
-            PaddingValues(start = 20.dp, top = 20.dp, end = 20.dp, bottom = 20.dp + mapClearance),
+        Modifier.weight(1f).fillMaxWidth(),
+        contentPadding = PaddingValues(start = 20.dp, top = 12.dp, end = 20.dp, bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      item {
-        Text(
-            stringResource(R.string.trips_title),
-            modifier = Modifier.semantics { heading() },
-            color = runsText,
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Bold,
-        )
-      }
       if (points.isNotEmpty()) {
         item {
           LocationPickerField(
@@ -255,21 +259,6 @@ fun AvailableTripsScreen(
               )
             }
       }
-    }
-    if (onOpenMap != null) {
-      ExtendedFloatingActionButton(
-          onClick = onOpenMap,
-          icon = { Icon(painterResource(R.drawable.ic_campus_map), null, Modifier.size(20.dp)) },
-          text = { Text(stringResource(R.string.nav_map)) },
-          modifier =
-              Modifier.align(Alignment.BottomEnd)
-                  .padding(end = 20.dp, bottom = 20.dp)
-                  .onSizeChanged { mapButtonHeight = it.height }
-                  .testTag(NavigationTestTags.OPEN_MAP),
-          shape = CircleShape,
-          containerColor = MaterialTheme.colorScheme.primary,
-          contentColor = MaterialTheme.colorScheme.onPrimary,
-      )
     }
   }
 }

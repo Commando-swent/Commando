@@ -1,43 +1,45 @@
 package com.commando.app.ui.home
 
 // AI assistance: OpenAI Codex. Figma: 105:296, Commando — Trip published.
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.commando.app.R
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
+import com.commando.app.ui.components.TripItinerary
 import com.commando.app.ui.navigation.NavigationTestTags
+import com.commando.app.ui.trips.*
 import com.commando.app.ui.trips.localizedPlaceName
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
+private val TripPadding = 20.dp
+private val TripGap = 18.dp
+
 @Composable
 internal fun HomeCurrentTrip(
     state: HomeTripUiState,
     onRetry: () -> Unit,
     onManageTrip: ((String) -> Unit)?,
-    onPublishTrip: (() -> Unit)?,
     modifier: Modifier,
-    sharingControl: @Composable () -> Unit = {},
+    progress: OwnerTripProgressState? = null,
+    ordersMenu: @Composable () -> Unit = {},
 ) {
   if (state is HomeTripUiState.Loading || state is HomeTripUiState.Error) {
     Box(
@@ -66,7 +68,6 @@ internal fun HomeCurrentTrip(
             Text(stringResource(R.string.trips_retry))
           }
         }
-        sharingControl()
       }
     }
     return
@@ -83,31 +84,24 @@ internal fun HomeCurrentTrip(
       when (state) {
         is HomeTripUiState.Content -> {
           val trip = state.trip
-          Text(
-              stringResource(
-                  if (trip.status == TripStatus.IN_PROGRESS) R.string.home_your_trip
-                  else R.string.home_next_trip
-              ),
-              Modifier.padding(horizontal = 4.dp).semantics { heading() },
-              style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp),
-          )
-          HomeTripCard(trip)
-          sharingControl()
-          Spacer(Modifier.weight(1f))
-          Button(
-              onClick = { onManageTrip?.invoke(trip.id) },
-              enabled = onManageTrip != null,
-              modifier = Modifier.fillMaxWidth().height(56.dp).testTag(HomeTestTags.MANAGE_TRIP),
+          Row(
+              Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+              verticalAlignment = Alignment.CenterVertically,
           ) {
-            Text(stringResource(R.string.home_manage_trip))
+            Text(
+                stringResource(R.string.home_your_trip),
+                Modifier.weight(1f).semantics { heading() },
+                style = MaterialTheme.typography.headlineSmall,
+            )
+            FilledTonalButton(
+                onClick = { onManageTrip?.invoke(trip.id) },
+                enabled = onManageTrip != null,
+                modifier = Modifier.testTag(HomeTestTags.MANAGE_TRIP),
+            ) {
+              Text(stringResource(R.string.home_manage_trip))
+            }
           }
-          OutlinedButton(
-              onClick = { onPublishTrip?.invoke() },
-              enabled = onPublishTrip != null,
-              modifier = Modifier.fillMaxWidth().height(56.dp).testTag(HomeTestTags.TRIP_ACTION),
-          ) {
-            Text(stringResource(R.string.home_publish_another_trip))
-          }
+          key(trip.id) { HomeTripCard(trip, progress, ordersMenu) }
         }
         HomeTripUiState.Empty -> Unit // HomeScreen renders the existing empty state.
         HomeTripUiState.Loading,
@@ -118,7 +112,11 @@ internal fun HomeCurrentTrip(
 }
 
 @Composable
-private fun HomeTripCard(trip: Trip) {
+private fun HomeTripCard(
+    trip: Trip,
+    progress: OwnerTripProgressState?,
+    ordersMenu: @Composable () -> Unit,
+) {
   val colors = MaterialTheme.colorScheme
   val locale = LocalConfiguration.current.locales[0]
   val departure = trip.scheduledAt.atZone(ZoneId.systemDefault())
@@ -131,69 +129,44 @@ private fun HomeTripCard(trip: Trip) {
       shape = RoundedCornerShape(24.dp),
       colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
   ) {
-    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(
+        Modifier.padding(TripPadding),
+        verticalArrangement = Arrangement.spacedBy(TripGap),
+    ) {
       Row(
           Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        Column {
-          Text(date, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
-          Text(
-              departure.format(DateTimeFormatter.ofPattern("HH:mm", locale)),
-              color = colors.primary,
-              style =
-                  MaterialTheme.typography.headlineLarge.copy(fontSize = 40.sp, lineHeight = 44.sp),
-          )
-        }
-        Surface(shape = RoundedCornerShape(16.dp), color = colors.primaryContainer) {
-          Row(
-              Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(6.dp),
-          ) {
-            if (trip.status == TripStatus.PUBLISHED)
-                Image(painterResource(R.drawable.home_trip_open), null, Modifier.size(16.dp))
-            Text(
-                stringResource(
-                    if (trip.status == TripStatus.IN_PROGRESS) R.string.home_trip_shopping
-                    else R.string.home_trip_open
-                ),
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.onPrimaryContainer,
-            )
-          }
-        }
+        Text(
+            date,
+            Modifier.weight(1f),
+            color = colors.onSurfaceVariant,
+            style = MaterialTheme.typography.labelMedium,
+        )
+        if (progress != null) TripStatusChip(progress.step, progress.delayed)
+        else
+            Surface(shape = RoundedCornerShape(16.dp), color = colors.primaryContainer) {
+              Text(
+                  stringResource(
+                      if (trip.status == TripStatus.IN_PROGRESS) R.string.home_trip_shopping
+                      else R.string.home_trip_open
+                  ),
+                  Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                  style = MaterialTheme.typography.labelMedium,
+                  color = colors.onPrimaryContainer,
+              )
+            }
       }
-      Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(12.dp),
-      ) {
-        Surface(
-            Modifier.size(32.dp),
-            shape = RoundedCornerShape(10.dp),
-            color = colors.surfaceContainerHighest,
-        ) {
-          Box(contentAlignment = Alignment.Center) {
-            Text(trip.store.name.take(1), color = colors.primary, fontWeight = FontWeight.ExtraBold)
-          }
-        }
-        Text(trip.store.name, style = MaterialTheme.typography.labelMedium.copy(fontSize = 16.sp))
-      }
-      Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Image(painterResource(R.drawable.home_handoff), null, Modifier.size(20.dp))
-        Column {
-          Text(
-              localizedPlaceName(trip.handoffLocation),
-              style = MaterialTheme.typography.labelMedium,
-          )
-          Text(
-              stringResource(R.string.home_trip_handoff),
-              color = colors.onSurfaceVariant,
-              style = MaterialTheme.typography.bodySmall,
-          )
-        }
-      }
+      if (progress != null) TripProgressStepper(progress.step)
+      TripItinerary(
+          trip.store.name,
+          localizedPlaceName(trip.handoffLocation),
+          departure,
+          trip.returnAt?.atZone(departure.zone),
+          emphasizeStops = true,
+      )
+      ordersMenu()
     }
   }
 }

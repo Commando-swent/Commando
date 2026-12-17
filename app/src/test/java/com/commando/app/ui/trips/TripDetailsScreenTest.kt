@@ -497,6 +497,32 @@ class TripDetailsScreenTest {
   }
 
   @Test
+  @Config(qualifiers = "en-rUS-w412dp-h850dp-night-mdpi")
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun managementActionsAppearAboveTheTripDetailsAndCancellation() {
+    compose.setContent {
+      com.commando.app.ui.theme.CommandoTheme {
+        TripDetailsScreen(
+            state = TripDetailsUiState.Content(trip),
+            onRetry = {},
+            onBack = {},
+            onAddItems = null,
+            onViewOrders = {},
+            ownerControls = RecordingControls().build(),
+            allowOrdering = false,
+        )
+      }
+    }
+    val view = orderText(R.string.trip_details_view_orders).assertIsDisplayed()
+    val close = compose.onNodeWithTag(TripOwnerTestTags.TRANSITION).assertIsDisplayed()
+    val cancel = compose.onNodeWithTag(TripOwnerTestTags.CANCEL_TRIP)
+    assertTrue(view.getUnclippedBoundsInRoot().top < close.getUnclippedBoundsInRoot().top)
+    assertTrue(close.getUnclippedBoundsInRoot().top < cancel.getUnclippedBoundsInRoot().top)
+    saveOrderingScreenshot("manage-trip")
+    cancel.performScrollTo().assertIsDisplayed()
+  }
+
+  @Test
   fun ownerCanRequestCancellationOnlyBeforeTheTripStarts() {
     val controls = RecordingControls()
     val state = mutableStateOf<TripDetailsUiState>(TripDetailsUiState.Content(trip))

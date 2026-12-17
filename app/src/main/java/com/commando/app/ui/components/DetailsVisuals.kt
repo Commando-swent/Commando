@@ -144,10 +144,12 @@ internal fun DetailsHandoffMap(location: Location, label: String, value: String)
           val screen = viewport.project(point)
           MapPositionPuck(
               stringResource(R.string.trip_details_handoff),
-              Modifier.offset(
-                  maxWidth * screen.x.toFloat() - MAP_POSITION_TARGET / 2,
-                  maxHeight * screen.y.toFloat() - MAP_POSITION_TARGET / 2,
-              ),
+              style = MapPositionPuckStyle.HANDOFF,
+              modifier =
+                  Modifier.offset(
+                      maxWidth * screen.x.toFloat() - MAP_POSITION_TARGET / 2,
+                      maxHeight * screen.y.toFloat() - MAP_POSITION_TARGET / 2,
+                  ),
           )
         }
       }

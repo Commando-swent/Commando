@@ -49,7 +49,7 @@ internal fun NavGraphBuilder.orderFlowRoutes(
     cache: SessionCache?,
 ) {
   catalogueRoute(navController, orders, tripRepository, productRepository, online, cache)
-  reviewOrderRoute(navController, orders, tripRepository, online)
+  reviewOrderRoute(navController, orders, tripRepository, online, productRepository)
 }
 
 private fun NavGraphBuilder.catalogueRoute(
@@ -104,6 +104,7 @@ private fun NavGraphBuilder.reviewOrderRoute(
     orders: SessionOrderViewModel,
     tripRepository: TripRepository,
     online: StateFlow<Boolean>,
+    productRepository: ProductRepository?,
 ) {
   composable(
       route = CommandoScreens.ReviewOrder.route,
@@ -159,6 +160,10 @@ private fun NavGraphBuilder.reviewOrderRoute(
         is TripDetailsUiState.Content ->
             ReviewOrderRoute(
                 viewModel = reviewOrderViewModel,
+                previewProduct = draft::previewProduct,
+                loadProducts = { ids ->
+                  (productRepository ?: ProductRepositoryFirestore()).getOrderProducts(ids)
+                },
                 trip = state.trip,
                 onBack = {
                   if (reviewOrderViewModel.uiState.value.order != null) openOrders() else popBack()

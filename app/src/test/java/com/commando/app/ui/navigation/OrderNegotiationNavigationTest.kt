@@ -32,6 +32,7 @@ import com.commando.app.data.repository.payments.FakePaymentRepository
 import com.commando.app.data.repository.payments.PaymentRepository
 import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.OfferStatus
+import com.commando.app.model.Order
 import com.commando.app.model.OrderDecision
 import com.commando.app.model.OrderNegotiation
 import com.commando.app.model.OrderOffer
@@ -92,6 +93,7 @@ class OrderNegotiationNavigationTest {
       )
   private val orders =
       FakeOrderRepository({ requester }, listOf(original.order), tripRepository = trips)
+  private val changes = MutableStateFlow<OrderResult<Order>?>(null)
   private var reads = 0
   private var failReadsAfter: Int? = null
   private var latestPayments: FakePaymentRepository? = null
@@ -155,7 +157,10 @@ class OrderNegotiationNavigationTest {
 
               // Reopening the route observes the same scripted snapshot as its point read.
               override fun observeOrder(orderId: String) =
-                  kotlinx.coroutines.flow.flow { emit(getOrderById(orderId)) }
+                  kotlinx.coroutines.flow.flow {
+                    emit(getOrderById(orderId))
+                    changes.collect { if (it != null) emit(it) }
+                  }
             }
           },
           positionRepositoryFactory = {
@@ -305,6 +310,34 @@ class OrderNegotiationNavigationTest {
     tag(NegotiationTestTags.CARD).assertExists()
     tag(CheckoutTestTags.TOTAL).assertDoesNotExist()
     tag(NegotiationTestTags.CHECKOUT).performScrollTo().assertIsEnabled()
+  }
+
+  @Test
+  fun openOrderFollowsRemoteCounterofferAndAgreementWithoutReopening() {
+    stored = original
+    show()
+    openOrder()
+    tag(NegotiationTestTags.SUGGEST).assertDoesNotExist()
+    compose.runOnIdle {
+      stored = counter.copy(order = counter.order.copy(revision = 1))
+      changes.value = RepositoryResult.Success(stored.order)
+    }
+    compose.onNodeWithText("Counteroffer received").assertExists()
+    tag(NegotiationTestTags.SUGGEST).assertIsEnabled()
+    compose.runOnIdle {
+      stored =
+          stored.copy(
+              order =
+                  stored.order.copy(
+                      status = OrderStatus.ACCEPTED,
+                      commissionCents = terms.feeCents,
+                  ),
+              status = OfferStatus.AGREED,
+          )
+      changes.value = RepositoryResult.Success(stored.order)
+    }
+    compose.onNodeWithText("Agreed terms").assertExists()
+    tag(NegotiationTestTags.SUGGEST).assertDoesNotExist()
   }
 
   @Test

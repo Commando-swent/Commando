@@ -218,6 +218,10 @@ class CatalogueNavigationTest {
     click(ReviewOrderTags.SUBMIT)
     compose.onNodeWithTag(MyOrdersTestTags.ORDER_CARD_PREFIX + "order-1").assertIsDisplayed()
     click(MyOrdersTestTags.ORDER_CARD_PREFIX + "order-1")
+    compose
+        .onNodeWithTag(com.commando.app.ui.orders.OrderDetailsTestTags.ITEMS)
+        .performScrollTo()
+        .performClick()
     compose.onNodeWithText("2 × ${oat.name}").performScrollTo().assertIsDisplayed()
     compose.onNodeWithText("1 × ${bread.name}").performScrollTo().assertIsDisplayed()
     compose.onNodeWithText("CHF 1.50").performScrollTo().assertIsDisplayed()

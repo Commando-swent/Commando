@@ -32,6 +32,25 @@ import org.robolectric.RobolectricTestRunner
 class ProductRepositoryFirestoreTest {
 
   @Test
+  fun orderThumbnailsUseExactStoreAndProductIds() = runTest {
+    val source = InMemoryProductFirestoreDataSource()
+    source.documentsByStore["coop"] =
+        listOf(
+            productDocument("coop:42", imageUrl = "https://e.test/coop.png"),
+            productDocument("coop:23", removedAt = REMOVED_AT),
+        )
+    source.documentsByStore["migros"] =
+        listOf(productDocument("migros:42", imageUrl = "https://e.test/migros.png"))
+    val products =
+        ProductRepositoryFirestore(source)
+            .getOrderProducts(listOf("coop:42", "migros:42", "coop:23", "coop:42", "legacy"))
+    assertEquals(
+        mapOf("coop:42" to "https://e.test/coop.png", "migros:42" to "https://e.test/migros.png"),
+        products.associate { it.id to it.imageUrl },
+    )
+  }
+
+  @Test
   fun getProducts_mapsSwissCliDocumentsAndExcludesRemovedOnes() = runTest {
     val example =
         productDocument(

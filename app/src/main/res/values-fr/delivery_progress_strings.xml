@@ -1,9 +1,0 @@
-<resources>
-    <string name="delivery_not_started">Pas encore commencé</string>
-    <string name="delivery_action_start">Commencer les courses</string>
-    <string name="delivery_action_leave">Je suis en route</string>
-    <string name="delivery_action_arrived">Je suis arrivé</string>
-    <string name="delivery_action_delay">Signaler un retard</string>
-    <string name="delivery_action_resume">Reprendre la livraison</string>
-    <string name="delivery_change_stage">Changer d’étape</string>
-</resources>

@@ -25,6 +25,7 @@ import com.commando.app.ui.map.MAP_POSITION_TARGET
 import com.commando.app.ui.map.MapCamera
 import com.commando.app.ui.map.MapPosition
 import com.commando.app.ui.map.MapPositionPuck
+import com.commando.app.ui.map.MapPositionPuckStyle
 import com.commando.app.ui.map.campusPosition
 import com.commando.app.ui.map.isLive
 import com.commando.app.ui.map.positionStatusTime
@@ -73,6 +74,9 @@ internal fun HomeOrderMapPreview(
                   maxWidth * screen.x.toFloat() - MAP_POSITION_TARGET / 2,
                   maxHeight * screen.y.toFloat() - MAP_POSITION_TARGET / 2,
               ),
+          style =
+              if (livePoint != null) MapPositionPuckStyle.COMMANDO
+              else MapPositionPuckStyle.HANDOFF,
           selected = livePoint != null,
       )
     }

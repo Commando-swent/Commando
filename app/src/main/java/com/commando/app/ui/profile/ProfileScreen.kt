@@ -72,6 +72,7 @@ fun ProfileScreen(
     onPayouts: (() -> Unit)? = null,
     onMyReviews: (() -> Unit)? = null,
     onEarnings: (() -> Unit)? = null,
+    locationSharingSettings: (@Composable () -> Unit)? = null,
 ) {
   val settingsScroll = rememberProfileScrollState()
   val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -195,6 +196,10 @@ fun ProfileScreen(
                     AppLanguage.fromLanguage(LocalConfiguration.current.locales[0].language).label
                 ),
             )
+          }
+          locationSharingSettings?.let { settings ->
+            Spacer(Modifier.height(8.dp))
+            settings()
           }
           ProfileMenuSection(R.string.profile_support) {
             ProfileMenuRow(

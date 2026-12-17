@@ -56,7 +56,7 @@ fun DeliveryProgressPanel(
   val showReadNotice = !state.online || state.failed || (state.stage == null && !state.confirmed)
   val showTrack = owner && !state.failed
   val currentOnTrack = state.stage in deliverySteps && state.online
-  OrderDetailsCard() {
+  OrderDetailsCard(contentPadding = 12.dp, spacing = 10.dp) {
     Row(
         Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -181,9 +181,9 @@ private fun DeliveryStageActions(state: DeliveryProgressState, onUpdate: (Delive
       Text(
           stringResource(
               when (next) {
-                DeliveryStage.SHOPPING -> R.string.delivery_action_start
+                DeliveryStage.SHOPPING -> R.string.map_start_shopping
                 DeliveryStage.ON_THE_WAY -> R.string.delivery_action_leave
-                DeliveryStage.ARRIVED -> R.string.delivery_action_arrived
+                DeliveryStage.ARRIVED -> R.string.commando_trip_action_arrived
                 else -> R.string.delivery_action_resume
               }
           ),
@@ -204,7 +204,7 @@ private fun DeliveryStageActions(state: DeliveryProgressState, onUpdate: (Delive
           modifier = Modifier.testTag(DeliveryProgressTestTags.stage(DeliveryStage.DELAYED)),
           contentPadding = PaddingValues(horizontal = 8.dp),
       ) {
-        Text(stringResource(R.string.delivery_action_delay))
+        Text(stringResource(R.string.commando_trip_report_delay))
       }
       TextButton(
           onClick = { editing = true },

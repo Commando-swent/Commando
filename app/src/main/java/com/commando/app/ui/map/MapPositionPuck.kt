@@ -26,7 +26,7 @@ internal val MAP_POSITION_TARGET = 48.dp
 
 /** Appearance of a location marker at a fixed screen size. */
 internal enum class MapPositionPuckStyle {
-  DEFAULT,
+  HANDOFF,
   DEVICE,
   COMMANDO,
 }
@@ -36,20 +36,20 @@ internal enum class MapPositionPuckStyle {
 internal fun MapPositionPuck(
     description: String,
     modifier: Modifier = Modifier,
-    style: MapPositionPuckStyle = MapPositionPuckStyle.DEFAULT,
+    style: MapPositionPuckStyle,
     selected: Boolean = false,
     onClick: (() -> Unit)? = null,
 ) {
   val scheme = MaterialTheme.colorScheme
   val accent =
       when (style) {
-        MapPositionPuckStyle.DEFAULT -> scheme.primary
+        MapPositionPuckStyle.HANDOFF -> scheme.primary
         MapPositionPuckStyle.DEVICE -> MapDeviceLocationBlue
         MapPositionPuckStyle.COMMANDO -> MapCommandoNeonGreen
       }
   val coreRadius =
       when (style) {
-        MapPositionPuckStyle.DEFAULT -> 9.dp
+        MapPositionPuckStyle.HANDOFF -> 14.dp
         MapPositionPuckStyle.DEVICE -> 7.dp
         MapPositionPuckStyle.COMMANDO -> 10.5.dp
       }
@@ -72,14 +72,16 @@ internal fun MapPositionPuck(
           radius + 3.dp.toPx(),
           center = center + Offset(0f, 2.dp.toPx()),
       )
-      val rim = if (style == MapPositionPuckStyle.COMMANDO) Color.White else scheme.onSurface
+      val rim = Color.White
       drawCircle(rim, radius + 2.5.dp.toPx())
       drawCircle(accent, radius)
-      if (style == MapPositionPuckStyle.DEFAULT) drawCircle(scheme.onPrimary, 2.4.dp.toPx())
     }
-    if (style == MapPositionPuckStyle.COMMANDO) {
+    if (style != MapPositionPuckStyle.DEVICE) {
       Icon(
-          painterResource(R.drawable.ic_map_commando_letter),
+          painterResource(
+              if (style == MapPositionPuckStyle.COMMANDO) R.drawable.ic_map_commando_letter
+              else R.drawable.ic_trip_map_pin
+          ),
           contentDescription = null,
           modifier = Modifier.size(18.dp),
           tint = scheme.onPrimary,

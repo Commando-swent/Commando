@@ -13,7 +13,6 @@
         <item quantity="one">Use at most %1$d character.</item>
         <item quantity="other">Use at most %1$d characters.</item>
     </plurals>
-    <string name="chat_locked_pending">Chat opens when the order is accepted.</string>
     <string name="chat_message_partner">Message %1$s</string>
     <string name="chat_cached_history">Cached history — connection unconfirmed. Refresh after reconnecting to send.</string>
     <string name="chat_last_confirmed">Last confirmed update: %1$s</string>

@@ -24,12 +24,14 @@ import com.commando.app.model.OrderDraft
 import com.commando.app.model.OrderItem
 import com.commando.app.model.OrderStatus
 import com.commando.app.model.PaymentMethod
+import com.commando.app.model.Product
 import com.commando.app.model.Rating
 import com.commando.app.model.RatingSummary
 import com.commando.app.model.ReliabilitySummary
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
 import com.commando.app.model.TripTransition
+import com.commando.app.ui.catalogue.StubProductRepository
 import java.io.IOException
 import java.time.Instant
 import kotlin.coroutines.resume
@@ -97,6 +99,33 @@ class OrderDetailsViewModelTest {
       )
   private val orders = RecordingOrders()
   private val trips = RecordingTrips()
+
+  @Test
+  fun itemPhotosReuseLoadedProductsAndRetryMissingOnes() = runTest {
+    val apple = Product("apple", "migros", "Apple", 151, "https://example.org/apple.jpg")
+    val milk = Product("milk", "migros", "Milk", 190, "https://example.org/milk.jpg")
+    val catalogue = StubProductRepository(RepositoryResult.Success(listOf(apple)))
+    val vm =
+        OrderDetailsViewModel(
+            order.id,
+            orders,
+            trips,
+            { order.requesterId },
+            productRepository = lazyOf(catalogue),
+        )
+    advanceUntilIdle()
+    vm.loadItemPhotos()
+    advanceUntilIdle()
+    assertEquals(mapOf(apple.id to apple), vm.productPhotos.value)
+
+    catalogue.result = RepositoryResult.Success(listOf(apple, milk))
+    vm.loadItemPhotos()
+    advanceUntilIdle()
+    vm.loadItemPhotos()
+    advanceUntilIdle()
+    assertEquals(listOf(listOf("apple", "milk"), listOf("milk")), catalogue.orderProductRequests)
+    assertEquals(mapOf(apple.id to apple, milk.id to milk), vm.productPhotos.value)
+  }
 
   @Test
   fun replacedDeadlineCancelsStaleTimer() = runTest {

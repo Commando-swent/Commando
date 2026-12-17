@@ -8,8 +8,11 @@ import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.data.repository.orders.OrderNegotiationRepository
 import com.commando.app.data.repository.orders.OrderResult
+import com.commando.app.model.OfferStatus
+import com.commando.app.model.Order
 import com.commando.app.model.OrderDecision
 import com.commando.app.model.OrderNegotiation
+import com.commando.app.model.OrderStatus
 import com.commando.app.model.OrderTerms
 import com.commando.app.model.isValidChatText
 import com.commando.app.ui.common.runUiOperation
@@ -78,6 +81,24 @@ class OrderNegotiationViewModel(
     }
     if (job?.isActive == true) return
     job = viewModelScope.launch { load() }
+  }
+
+  /** A remote counteroffer changes the revision; acceptance can change only the status. */
+  fun onOrderChanged(order: Order) {
+    val snapshot = content()?.snapshot ?: return
+    val previous = snapshot.order
+    if (
+        snapshot.status != OfferStatus.OPEN ||
+            previous.status != OrderStatus.PENDING ||
+            order.id != previous.id
+    )
+        return
+    if (
+        order.revision > previous.revision ||
+            (order.revision == previous.revision && order.status != OrderStatus.PENDING)
+    ) {
+      refresh()
+    }
   }
 
   fun propose(terms: OrderTerms) {

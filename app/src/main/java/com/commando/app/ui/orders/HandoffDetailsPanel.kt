@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -58,7 +59,7 @@ fun HandoffDetailsPanel(
   if (!status.sharesHandoffDetails) return
   LaunchedEffect(Unit) { onStart() }
   if (embedded && !isRequester && state.instructions == "" && state.cachedAt == null) return
-  if (embedded) androidx.compose.material3.HorizontalDivider()
+  if (embedded) HorizontalDivider()
   val editDescription = stringResource(R.string.handoff_details_edit_description)
   OrderDetailsCard(Modifier.testTag(HandoffDetailsTestTags.CARD), embedded = embedded) {
     Row(verticalAlignment = Alignment.CenterVertically) {

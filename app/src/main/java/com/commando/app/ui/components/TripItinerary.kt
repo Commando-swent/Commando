@@ -16,6 +16,7 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
+/** Shows the two stops. [end] may be unknown and [emphasizeStops] gives stops larger icons. */
 @Composable
 internal fun TripItinerary(
     store: String,
@@ -25,7 +26,7 @@ internal fun TripItinerary(
     emphasizeStops: Boolean = false,
 ) {
   val locale = LocalConfiguration.current.locales[0]
-  val time = DateTimeFormatter.ofPattern("HH:mm", locale)
+  val time = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale)
   val colors = MaterialTheme.colorScheme
   Column(Modifier.padding(vertical = 4.dp)) {
     ItineraryStop(R.drawable.ic_catalogue_store, store, time.format(start), emphasizeStops)

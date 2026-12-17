@@ -431,7 +431,7 @@ class OrderChatScreenTest {
     }
     assertEquals((OrderStatus.entries.size - 1) * 2, sends)
     compose.runOnIdle { content = content.copy(mutation = OrderMutationState.Saving) }
-    tag(OrderDetailsTestTags.CHAT).assertDoesNotExist()
+    tag(OrderDetailsTestTags.CHAT).assertIsNotEnabled()
     compose.runOnIdle { content = content.copy(viewerId = "outsider") }
     tag(OrderDetailsTestTags.CHAT).assertDoesNotExist()
   }

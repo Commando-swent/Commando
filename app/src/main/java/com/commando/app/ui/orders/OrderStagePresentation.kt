@@ -80,8 +80,6 @@ internal enum class OrderSection {
   TRACK,
   TERMS,
   ITEMS,
-  TRIP,
-  HANDOFF,
   MAP,
   DELIVERY,
   REPLACEMENTS,
@@ -159,8 +157,6 @@ internal fun orderSections(stage: OrderStage): List<OrderSection> {
             listOf(
                 OrderSection.TERMS,
                 OrderSection.ITEMS,
-                OrderSection.TRIP,
-                OrderSection.HANDOFF,
                 OrderSection.EDIT,
                 OrderSection.ACTIONS,
                 OrderSection.TRACK,
@@ -173,7 +169,6 @@ internal fun orderSections(stage: OrderStage): List<OrderSection> {
                 OrderSection.TERMS,
                 OrderSection.ACTIONS,
                 OrderSection.ITEMS,
-                OrderSection.TRIP,
                 OrderSection.MAP,
             )
         OrderStage.CONFIRMED,
@@ -183,14 +178,12 @@ internal fun orderSections(stage: OrderStage): List<OrderSection> {
                 OrderSection.DELIVERY,
                 OrderSection.REPLACEMENTS,
                 OrderSection.ACTIONS,
-                OrderSection.TRIP,
-                OrderSection.MAP,
-                OrderSection.HANDOFF,
                 OrderSection.ITEMS,
+                OrderSection.MAP,
             )
         OrderStage.HANDOFF ->
             listOf(
-                OrderSection.HANDOFF,
+                OrderSection.ITEMS,
                 OrderSection.MAP,
                 OrderSection.ACTIONS,
                 OrderSection.TRACK,
@@ -206,8 +199,7 @@ internal fun orderSections(stage: OrderStage): List<OrderSection> {
             )
         OrderStage.CANCELLED,
         OrderStage.REJECTED,
-        OrderStage.EXPIRED ->
-            listOf(OrderSection.ACTIONS, OrderSection.TRIP, OrderSection.TERMS, OrderSection.ITEMS)
+        OrderStage.EXPIRED -> listOf(OrderSection.ACTIONS, OrderSection.ITEMS, OrderSection.TERMS)
       }
   // Every remaining module keeps rendering after the primary ones, so nothing is lost by stage.
   return primary + OrderSection.entries.filterNot { it in primary }
@@ -233,14 +225,14 @@ private fun OrderStage.copy(): StageCopy =
           StageCopy(
               R.string.order_stage_payment_due_title,
               R.string.order_stage_payment_due_requester,
-              null,
+              R.string.order_handoff_awaits_payment,
               R.drawable.order_bag,
           )
       OrderStage.PAYMENT_OVERDUE ->
           StageCopy(
               R.string.order_stage_payment_overdue_title,
               R.string.order_stage_payment_overdue_requester,
-              null,
+              R.string.order_stage_payment_overdue_owner,
               R.drawable.order_bag,
           )
       OrderStage.PAYMENT_CHECKING ->

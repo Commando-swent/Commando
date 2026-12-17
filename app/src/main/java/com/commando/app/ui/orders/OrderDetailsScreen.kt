@@ -16,10 +16,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.commando.app.R
@@ -61,7 +62,6 @@ import com.commando.app.model.sharesHandoffDetails
 import com.commando.app.model.totalCents
 import com.commando.app.ui.catalogue.ProductImage
 import com.commando.app.ui.chat.OrderChatEntry
-import com.commando.app.ui.common.runUiOperation
 import com.commando.app.ui.components.DetailsHandoffMap
 import com.commando.app.ui.components.ExpandableRow
 import com.commando.app.ui.theme.CommandoTheme
@@ -72,6 +72,7 @@ import java.time.Instant
 
 /** Stable action selectors, independent of the presentation language. */
 object OrderDetailsTestTags {
+  const val ITEM_PHOTO_FALLBACK = "order_item_photo_fallback"
   const val ITEMS = "order_details_items"
   const val CHAT = "order_details_chat"
   const val TRACK = "order_details_track"
@@ -152,7 +153,8 @@ fun OrderDetailsScreen(
     onExpire: () -> Unit = {},
     replacements: (@Composable () -> Unit)? = null,
     agreedNegotiation: Boolean = false,
-    loadProducts: suspend (List<String>) -> List<Product> = { emptyList() },
+    productPhotos: Map<String, Product> = emptyMap(),
+    onLoadProductPhotos: () -> Unit = {},
 ) {
   val compact = state is OrderDetailsUiState.Content && state.showsLiveOffer(negotiation != null)
   val colors = MaterialTheme.colorScheme
@@ -194,12 +196,7 @@ fun OrderDetailsScreen(
                     ),
         )
         if (compact) OrderStatusBadge(OrderStatus.PENDING, false)
-        if (
-            onChat != null &&
-                state is OrderDetailsUiState.Content &&
-                state.canOpenChat &&
-                !state.isSaving
-        ) {
+        if (onChat != null && state is OrderDetailsUiState.Content && state.canOpenChat) {
           OrderChatEntry(state, onChat)
         }
       }
@@ -246,7 +243,8 @@ fun OrderDetailsScreen(
                 onExpire,
                 replacements,
                 agreedNegotiation,
-                loadProducts,
+                productPhotos,
+                onLoadProductPhotos,
             )
         OrderDetailsUiState.OfflineUnavailable ->
             OrderDetailsMessage(true, onRetry, R.string.offline_no_copy)
@@ -303,7 +301,8 @@ private fun OrderDetailsContent(
     onExpire: () -> Unit,
     replacements: (@Composable () -> Unit)?,
     agreedNegotiation: Boolean,
-    loadProducts: suspend (List<String>) -> List<Product>,
+    productPhotos: Map<String, Product>,
+    onLoadProductPhotos: () -> Unit,
 ) {
   val stage = state.stage()
   state.cachedAt?.let { com.commando.app.ui.components.CachedDataLabel(it) }
@@ -322,17 +321,7 @@ private fun OrderDetailsContent(
   val compact = state.showsLiveOffer(termsInNegotiation)
   if (!compact) OrderStageHero(state, stage)
   // Keys keep drafts, dialogs and camera results when a stage change reorders sections.
-  val sections =
-      orderSections(stage)
-          .map { section ->
-            when (section) {
-              OrderSection.TRIP,
-              OrderSection.HANDOFF -> OrderSection.ITEMS
-              else -> section
-            }
-          }
-          .distinct()
-  sections.forEach { section ->
+  orderSections(stage).forEach { section ->
     key(section) {
       when (section) {
         OrderSection.TRACK -> if (!compact && state.canTrack) OrderTrackButton(onTrack)
@@ -361,10 +350,8 @@ private fun OrderDetailsContent(
                 handoff()
               }
               HorizontalDivider()
-              OrderItems(state.order, termsInNegotiation, loadProducts)
+              OrderItems(state.order, termsInNegotiation, productPhotos, onLoadProductPhotos)
             }
-        OrderSection.TRIP,
-        OrderSection.HANDOFF -> Unit
         OrderSection.MAP -> if (!termsInNegotiation) OrderHandoffMap(state)
         OrderSection.DELIVERY -> delivery?.invoke()
         OrderSection.REPLACEMENTS -> replacements?.invoke()
@@ -633,7 +620,8 @@ private fun OrderTripSummary(trip: Trip, onTrackTrip: (() -> Unit)?) {
 private fun OrderItems(
     order: Order,
     termsInNegotiation: Boolean,
-    loadProducts: suspend (List<String>) -> List<Product>,
+    productPhotos: Map<String, Product>,
+    onLoadProductPhotos: () -> Unit,
 ) {
   var expanded by rememberSaveable(order.id) { mutableStateOf(false) }
   val count = order.items.size
@@ -644,14 +632,7 @@ private fun OrderItems(
       modifier = Modifier.testTag(OrderDetailsTestTags.ITEMS),
   )
   if (expanded) {
-    val ids = remember(order.items) { order.items.map { it.productId } }
-    val products by
-        produceState(emptyMap<String, Product>(), ids) {
-          value =
-              runUiOperation(onFailure = { emptyMap() }) {
-                loadProducts(ids).associateBy(Product::id)
-              }
-        }
+    LaunchedEffect(order.id, order.items) { onLoadProductPhotos() }
     order.items.forEachIndexed { index, item ->
       if (index > 0) OrderTicketDivider()
       Row(
@@ -659,13 +640,16 @@ private fun OrderItems(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        val product = products[item.productId]
-        if (product != null) ProductImage(product, Modifier.size(40.dp))
+        val product = productPhotos[item.productId]
+        if (product != null && !product.imageUrl.isNullOrBlank())
+            ProductImage(product, Modifier.size(48.dp))
         else
             Icon(
                 painterResource(R.drawable.ic_catalogue_cart),
                 null,
-                Modifier.padding(10.dp).size(20.dp),
+                Modifier.testTag(OrderDetailsTestTags.ITEM_PHOTO_FALLBACK)
+                    .padding(10.dp)
+                    .size(20.dp),
                 tint = MaterialTheme.colorScheme.primary,
             )
         Text(
@@ -812,7 +796,7 @@ private fun OrderPaymentStatus(
                         stored.settlement?.status?.let { it != RefundStatus.CONFIRMED } == true)))
     if (canRefresh || state.canExpire) {
       FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (canRefresh && onPaymentRefresh != null)
+        if (canRefresh)
             TextButton(
                 onClick = onPaymentRefresh,
                 modifier =
@@ -944,8 +928,8 @@ private fun SubmittedOrderRating(rating: Rating) {
 internal fun OrderDetailsCard(
     modifier: Modifier = Modifier,
     embedded: Boolean = false,
-    contentPadding: androidx.compose.ui.unit.Dp = 18.dp,
-    spacing: androidx.compose.ui.unit.Dp = 14.dp,
+    contentPadding: Dp = 18.dp,
+    spacing: Dp = 14.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
   if (embedded) {

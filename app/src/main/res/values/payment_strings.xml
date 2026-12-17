@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="payment_deadline_at">Payment due %1$s</string>
-    <string name="payment_deadline_hint">An unpaid order can be closed after the deadline.</string>
     <string name="payment_deadline_passed">Payment deadline passed</string>
     <string name="payment_close_expired">Close order</string>
     <string name="payment_expiry_eligible">Closing keeps your reliability score intact.</string>

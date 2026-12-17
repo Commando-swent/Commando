@@ -13,7 +13,7 @@
     <string name="auth_full_name">Nom complet</string>
     <string name="auth_full_name_hint">Votre nom complet</string>
     <string name="auth_email">E-mail</string>
-    <string name="auth_email_hint">Votre e-mail EPFL</string>
+    <string name="auth_email_hint">Votre e-mail</string>
     <string name="auth_password">Mot de passe</string>
     <string name="auth_password_hint">Saisissez votre mot de passe</string>
     <string name="auth_confirmation">Confirmation du mot de passe</string>

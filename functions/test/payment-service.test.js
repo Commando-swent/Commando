@@ -364,7 +364,7 @@ test("the HTTP webhook rejects unsigned requests and reconciles a signed unversi
   });
 
 
-test("payment and refund callables require a verified EPFL email", async () => {
+test("payment and refund callables require a verified email of any domain", async () => {
   const functionsHost = process.env.FUNCTIONS_EMULATOR_HOST;
   assert.match(functionsHost ?? "", /^(127\.0\.0\.1|localhost):\d+$/);
   const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST;
@@ -379,7 +379,8 @@ test("payment and refund callables require a verified EPFL email", async () => {
   }
   for (const [domain, emailVerified, expectedStatus] of [
     ["epfl.ch", false, 403],
-    ["example.test", true, 403],
+    ["example.test", false, 403],
+    ["example.test", true, 200],
     ["epfl.ch", true, 200],
   ]) {
     const email = randomUUID() + "@" + domain;
@@ -1783,14 +1784,14 @@ test("the requester recovers a failed handoff refund without the owner retrying"
   assert.equal((await f.order.get()).data().status, "ACCEPTED");
 });
 
-test("expiry callable enforces campus authorization and delegates an idempotent close", async () => {
+test("expiry callable enforces verified-email authorization and delegates an idempotent close", async () => {
   const { expireUnpaidOrder: callable } = require("../src/index");
   const f = await fixture();
   const request = { data: { orderId: f.orderId }, auth: { uid: f.owner,
-    token: { email: "owner@epfl.ch", email_verified: true } } };
+    token: { email: "owner@outside.ch", email_verified: true } } };
   await assert.rejects(callable.run({ data: request.data }), { code: "unauthenticated" });
   await assert.rejects(callable.run({ ...request, auth: { ...request.auth,
-    token: { email: "owner@outside.ch", email_verified: true } } }), { code: "permission-denied" });
+    token: { email: "owner@outside.ch", email_verified: false } } }), { code: "permission-denied" });
   await assert.rejects(callable.run({ ...request, data: { orderId: f.orderId, amount: 1 } }), { code: "invalid-argument" });
   await f.order.update({ paymentDueAt: Timestamp.fromMillis(Date.now() - 1) });
   await callable.run(request);

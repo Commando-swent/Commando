@@ -39,6 +39,25 @@ internal constructor(
       currentUserId: () -> String? = { FirebaseAuth.getInstance(firestore.app).currentUser?.uid },
   ) : this(FirebaseProductFirestoreDataSource(firestore), currentUserId)
 
+  override suspend fun getOrderProducts(productIds: List<String>): List<Product> =
+      productIds
+          .distinct()
+          .groupBy { it.substringBefore(':') }
+          .flatMap { (store, ids) ->
+            if (store !in SUPPORTED_STORE_IDS) return@flatMap emptyList()
+            val documentIds =
+                ids.map { it.substringAfter(':', "") }.filter { it.isValidDocumentId() }
+            if (documentIds.isEmpty()) return@flatMap emptyList()
+            val result = runProductRepositoryOperation {
+              RepositoryResult.Success(
+                  dataSource.getProductsByDocumentIds(store, documentIds).mapNotNull {
+                    it.toProduct(store)
+                  }
+              )
+            }
+            (result as? RepositoryResult.Success)?.data.orEmpty()
+          }
+
   override suspend fun getProducts(storeId: String, limit: Int): ProductResult<List<Product>> =
       when (val result = searchProducts(storeId, query = "", limit = limit)) {
         is RepositoryResult.Success -> RepositoryResult.Success(result.data.products)

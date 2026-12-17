@@ -78,6 +78,11 @@ class EditOrderNavigationTest {
           trips,
           credentials,
           productRepository = products,
+          positionRepositoryFactory = {
+            com.commando.app.data.repository.location.FakeCommandoPositionRepository(
+                kotlinx.coroutines.flow.MutableStateFlow("requester")
+            )
+          },
           orderRepositoryFactory = { repo },
           connectivityMonitor = FakeConnectivityMonitor(),
       )

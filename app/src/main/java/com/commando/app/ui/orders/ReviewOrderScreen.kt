@@ -33,8 +33,11 @@ import com.commando.app.R
 import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.model.MAX_ORDER_PRODUCTS
 import com.commando.app.model.OrderItem
+import com.commando.app.model.Product
 import com.commando.app.model.Trip
+import com.commando.app.ui.catalogue.ProductImage
 import com.commando.app.ui.catalogue.chainName
+import com.commando.app.ui.common.runUiOperation
 import com.commando.app.ui.trips.localizedPlaceName
 import com.commando.app.ui.trips.tripStoreNames
 
@@ -67,6 +70,8 @@ fun ReviewOrderRoute(
     onBrowseTrips: () -> Unit = onBack,
     itemDetails: @Composable (item: OrderItem, enabled: Boolean) -> Unit = { _, _ -> },
     confirmationDetails: @Composable () -> Unit = {},
+    previewProduct: (String) -> Product? = { null },
+    loadProducts: suspend (List<String>) -> List<Product> = { emptyList() },
 ) {
   val observed by viewModel.uiState.collectAsState()
   val state = observed.copy(tripMatches = observed.tripMatches && trip.id == observed.draft.tripId)
@@ -102,6 +107,8 @@ fun ReviewOrderRoute(
           onAddProducts,
           itemDetails,
           confirmationDetails,
+          previewProduct,
+          loadProducts,
       )
       if (state.draft.items.isNotEmpty()) ReviewTotals(state)
     }
@@ -191,6 +198,8 @@ private fun ReviewItems(
     onAddProducts: () -> Unit,
     itemDetails: @Composable (item: OrderItem, enabled: Boolean) -> Unit,
     confirmationDetails: @Composable () -> Unit,
+    previewProduct: (String) -> Product?,
+    loadProducts: suspend (List<String>) -> List<Product>,
 ) {
   val success = state.order != null
   val c = MaterialTheme.colorScheme
@@ -214,6 +223,15 @@ private fun ReviewItems(
   } else {
     Label(R.string.order_items, 11, color = c.onSurfaceVariant)
     // Each row names its chain once the basket spans several stores of a multi-store trip.
+    val missing = state.draft.items.map { it.productId }.filter { previewProduct(it) == null }
+    val restored by
+        produceState(emptyMap<String, Product>(), state.draft.tripId, missing) {
+          if (missing.isNotEmpty())
+              value =
+                  runUiOperation(onFailure = { emptyMap() }) {
+                    loadProducts(missing).associateBy(Product::id)
+                  }
+        }
     val multiStore = state.draft.items.distinctBy { productStoreId(it.productId) }.size > 1
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
       state.draft.items.forEach { item ->
@@ -221,7 +239,13 @@ private fun ReviewItems(
           // Item and its details form one group, closer than two items are to each other.
           Column(verticalArrangement = Arrangement.spacedBy(ITEM_DETAILS_SPACING)) {
             val store = if (multiStore) chainName(productStoreId(item.productId)) else null
-            ProductRow(item, store, state.editable, onQuantity)
+            ProductRow(
+                item,
+                previewProduct(item.productId) ?: restored[item.productId],
+                store,
+                state.editable,
+                onQuantity,
+            )
             itemDetails(item, state.editable)
           }
         }
@@ -359,6 +383,7 @@ private fun ReviewSavingIndicator() {
 @Composable
 private fun ProductRow(
     item: OrderItem,
+    product: Product?,
     store: String?,
     enabled: Boolean,
     onQuantity: (String, Int) -> Unit,
@@ -371,7 +396,8 @@ private fun ProductRow(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    OrderIcon(R.drawable.order_bag, 24)
+    if (product?.imageUrl.isNullOrBlank()) OrderIcon(R.drawable.order_bag, 24)
+    else ProductImage(product, Modifier.size(40.dp))
     Column(Modifier.weight(1f)) {
       Label(orderProductLabel(item.name, item.sizeText), 15, true)
       store?.let { Label(it, 12, color = c.onSurfaceVariant) }

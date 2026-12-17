@@ -1,4 +1,25 @@
 <resources>
+    <string name="disclosure_expanded">Déplié</string>
+    <string name="disclosure_collapsed">Replié</string>
+    <string name="map_walking_estimate">Itinéraire à pied estimé</string>
+    <string name="map_no_current_trip">Aucun trajet en cours</string>
+    <string name="map_next_stop_label">Prochain arrêt</string>
+    <string name="map_trip_route_preview">Aperçu du trajet</string>
+    <string name="map_start_shopping">Commencer les courses</string>
+    <plurals name="order_details_item_options">
+        <item quantity="one">%1$d article</item>
+        <item quantity="other">%1$d articles</item>
+    </plurals>
+    <string name="home_order_pending">En attente d’une réponse à l’offre</string>
+    <string name="home_order_offer_to_review">Nouvelle demande de commande</string>
+    <string name="home_order_counteroffer">Contre-offre reçue</string>
+    <string name="home_order_review_offer">Voir l’offre</string>
+    <string name="home_order_accepted">Commande acceptée</string>
+    <string name="home_order_payment_due">Paiement attendu</string>
+    <string name="home_order_review_payment">Accéder au paiement</string>
+    <string name="home_order_waiting_payment">En attente du paiement</string>
+    <string name="home_order_payment_confirmed">Paiement confirmé</string>
+    <string name="home_order_handoff_ready">Prête pour la remise</string>
     <string name="order_confirm_receipt">Confirmer la réception</string>
     <string name="order_details_delivered">LIVRÉE</string>
     <string name="add_items_title">Ajouter des articles</string>
@@ -268,7 +289,6 @@
     <string name="order_details_item">%1$d × %2$s</string>
     <string name="order_details_commission">COMMISSION</string>
     <string name="handoff_details_title">POINT DE RENCONTRE · PRIVÉ</string>
-    <string name="handoff_details_locked">Les instructions précises apparaissent une fois la commande acceptée.</string>
     <string name="handoff_details_edit">Modifier</string>
     <string name="handoff_details_edit_description">Modifier les instructions précises</string>
     <string name="handoff_details_label">Instructions précises</string>
@@ -285,7 +305,6 @@
     <string name="order_details_rejected">REFUSÉE</string>
     <string name="order_details_ready_for_handoff">PRÊTE À ÊTRE REMISE</string>
     <string name="order_mark_ready_for_handoff">Marquer comme prête à être remise</string>
-    <string name="order_handoff_awaits_payment">Vous pourrez marquer cette commande comme prête une fois le paiement du demandeur confirmé.</string>
     <string name="order_handoff_payment_rejected">Le paiement du demandeur n\'est pas encore confirmé : la commande n\'a pas été marquée comme prête.</string>
     <string name="order_handoff_payment_refresh">Actualiser le statut du paiement</string>
     <string name="order_status_saving">Enregistrement du statut de la commande…</string>
@@ -545,7 +564,7 @@
     <string name="incoming_orders_refresh">Actualiser</string>
     <string name="incoming_orders_error">Une erreur est survenue lors du chargement des commandes.</string>
     <string name="incoming_orders_retry">Réessayer</string>
-    <string name="incoming_orders_order">Commande %1$s</string>
+    <string name="incoming_orders_order">Commande %1$d</string>
     <plurals name="incoming_orders_items">
         <item quantity="one">%1$d article · %2$s</item>
         <item quantity="many">%1$d articles · %2$s</item>
@@ -671,6 +690,10 @@
     <string name="delivery_offline">Hors ligne — actualisez après reconnexion.</string>
     <string name="delivery_error">Suivi non confirmé. Réessayez.</string>
     <string name="delivery_waiting">En attente du suivi confirmé.</string>
+    <string name="delivery_not_started">Pas encore commencé</string>
+    <string name="delivery_action_leave">Je suis en route</string>
+    <string name="delivery_action_resume">Reprendre la livraison</string>
+    <string name="delivery_change_stage">Changer d’étape</string>
     <string name="delivery_arrival_body">Votre Commando est sur place. Ouvrez la commande.</string>
     <string name="delivery_retry">Actualiser</string>
     <string name="delivery_updating">Mise à jour du suivi…</string>
@@ -679,10 +702,12 @@
     <string name="problem_missing">Articles manquants</string>
     <string name="problem_no_show">Absence au rendez-vous</string>
     <string name="problem_other">Autre</string>
-    <string name="problem_description">Décrivez le problème (500 caractères maximum)</string>
+    <string name="problem_description">Que s’est-il passé ?</string>
+    <string name="problem_hide_form">Masquer</string>
     <string name="problem_send">Signaler le problème</string>
     <string name="problem_reference">Référence : %1$s</string>
-    <string name="problem_open">Signalement ouvert : versement bloqué. Aucun remboursement automatique. Confirmez la réception ou convenez d’un remboursement.</string>
+    <string name="problem_reference_action">Référence</string>
+    <string name="problem_open">Versement suspendu. Confirmez la réception ou convenez d’un remboursement.</string>
     <string name="problem_resolved">Résolu par réception ou remboursement confirmé, ou par annulation.</string>
     <string name="problem_notification">Un participant a signalé un problème. Ouvrez la commande.</string>
     <string name="problem_error">Signalement non confirmé. Actualisez avant de réessayer.</string>
@@ -704,8 +729,7 @@
     <string name="earnings_sandbox_body">Les transferts utilisent des fonds de test. Chaque montant couvre les courses achetées et votre commission. Aucun argent n’est envoyé sur un compte bancaire.</string>
     <string name="earnings_total_label">Total des commandes réglées · fonds de test</string>
     <string name="trip_details_title">Détails du trajet</string>
-    <string name="map_walking_estimate">Itinéraire à pied estimé</string>
-    <string name="map_start_shopping">Commencer les courses</string>
+<!-- AI assistance: Claude Code. To paste inside <resources> of values-fr/strings.xml. -->
     <string name="commando_trip_step_done">Terminé</string>
     <string name="commando_trip_chip_open">Ouvert aux commandes</string>
     <string name="commando_trip_chip_arrived">Au point de remise</string>
@@ -722,26 +746,8 @@
     <string name="commando_trip_hint_handover">%1$d commande(s) remise(s) sur %2$d</string>
     <string name="commando_trip_hint_can_end">Toutes les commandes sont réglées</string>
     <string name="commando_trip_hint_done">Trajet terminé</string>
-    <string name="disclosure_expanded">Déplié</string>
-    <string name="disclosure_collapsed">Replié</string>
-    <plurals name="order_details_item_options">
-        <item quantity="one">%1$d article</item>
-        <item quantity="other">%1$d articles</item>
-    </plurals>
-    <string name="home_order_pending">En attente d’une réponse à l’offre</string>
-    <string name="map_no_current_trip">Aucun trajet en cours</string>
-    <string name="map_next_stop_label">Prochain arrêt</string>
-    <string name="map_trip_route_preview">Aperçu du trajet</string>
-    <string name="home_order_offer_to_review">Nouvelle demande de commande</string>
-    <string name="home_order_counteroffer">Contre-offre reçue</string>
-    <string name="home_order_review_offer">Voir l’offre</string>
-    <string name="home_order_accepted">Commande acceptée</string>
-    <string name="home_order_payment_due">Paiement attendu</string>
-    <string name="home_order_review_payment">Accéder au paiement</string>
-    <string name="home_order_waiting_payment">En attente du paiement</string>
-    <string name="home_order_payment_confirmed">Paiement confirmé</string>
-    <string name="home_order_handoff_ready">Prête pour la remise</string>
     <string name="commando_trip_minutes_left">%1$d min</string>
+    <string name="commando_trip_more_actions">Autres actions du trajet</string>
     <string name="commando_trip_caption_first_stop">Premier arrêt</string>
     <string name="commando_trip_caption_at">Vous êtes à</string>
     <string name="commando_trip_caption_hand_over">Remise à</string>
@@ -753,6 +759,8 @@
     <string name="commando_trip_figure_return">retour</string>
     <string name="commando_trip_figure_handed">remises</string>
     <string name="commando_trip_figure_ratio">%1$d/%2$d</string>
+    <string name="commando_trip_menu_details">Détails du trajet</string>
+
     <string name="home_review_replacement">Voir le remplacement</string>
     <string name="home_manage_order">Gérer ma commande</string>
 </resources>

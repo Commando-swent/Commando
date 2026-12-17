@@ -54,11 +54,12 @@ class IncomingOrdersScreenTest {
     // 2 x 2.20 + 1 x 1.80 + 1.50 commission.
     card(pending)
         .assertIsDisplayed()
-        .assert(hasText("Order order-1"))
+        .assert(hasText("Order 2"))
         .assert(hasText("PENDING"))
         .assert(hasText("From Public Bob"))
         .assert(hasText("3 items · CHF 7.70"))
     card(accepted)
+        .assert(hasText("Order 1"))
         .assert(hasText("From Requester"))
         .assert(hasText("ACCEPTED"))
         .assert(hasText("1 item · CHF 1.80"))

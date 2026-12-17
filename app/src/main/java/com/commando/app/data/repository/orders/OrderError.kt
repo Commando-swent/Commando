@@ -18,6 +18,11 @@ sealed class OrderError {
   /** Creation was rejected because the authenticated requester owns the persisted trip. */
   data object OwnTrip : OrderError()
 
+  /**
+   * The persisted trip no longer accepts new orders, including trips awaiting counter migration.
+   */
+  data object TripUnavailable : OrderError()
+
   /** Acceptance lost the last-place race or the trip was already full. */
   data object TripFull : OrderError()
 

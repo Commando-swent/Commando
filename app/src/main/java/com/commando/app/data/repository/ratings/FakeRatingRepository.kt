@@ -189,6 +189,7 @@ class FakeRatingRepository(
         OrderError.NotFound -> RatingError.NotFound
         OrderError.PermissionDenied -> RatingError.PermissionDenied
         OrderError.OwnTrip,
+        OrderError.TripUnavailable,
         OrderError.ExpiryUnavailable,
         OrderError.PaymentNotConfirmed,
         OrderError.HandoffReplacementPending,

@@ -327,6 +327,8 @@
     <string name="order_persistent_help">Vos commandes sont enregistrées dans votre compte.</string>
     <string name="order_offline_help">Vous êtes hors ligne. Votre panier est conservé ; envoyez-le une fois reconnecté.</string>
     <string name="order_uncertain_help">Nous n’avons pas pu confirmer votre commande. Elle est peut-être déjà envoyée : réessayez pour vérifier, elle ne sera pas envoyée deux fois.</string>
+    <string name="order_trip_unavailable">Ce trajet ne peut pas recevoir de nouvelles commandes. Choisissez un autre trajet.</string>
+    <string name="order_access_denied">Nous n’avons pas pu passer cette commande. Le trajet a peut-être changé. Vos articles sont conservés.</string>
     <string name="order_failure_help">Vos articles sont conservés. Corrigez votre commande ou réessayez.</string>
     <string name="order_increase">Augmenter la quantité de %1$s</string>
     <string name="order_decrease">Diminuer la quantité de %1$s ; retirer à une unité</string>
@@ -684,19 +686,21 @@
     <string name="problem_notification">Un participant a signalé un problème. Ouvrez la commande.</string>
     <string name="problem_error">Signalement non confirmé. Actualisez avant de réessayer.</string>
     <string name="earnings_title">Gains</string>
-    <string name="earnings_total">Total gagné : %1$s</string>
     <string name="earnings_empty">Tu n’as pas encore de commande réglée.</string>
     <string name="earnings_unavailable">Les gains sont temporairement indisponibles.</string>
     <string name="earnings_refresh">Actualiser</string>
-    <string name="earnings_pending">Versement en attente</string>
-    <string name="earnings_sent">Envoyé à Stripe</string>
+    <string name="earnings_pending">Transfert de test en attente</string>
+    <string name="earnings_sent">Envoyé au solde test Stripe</string>
     <string name="earnings_no_payout">Aucun versement dû</string>
     <string name="earnings_order">Commande %1$s</string>
     <string name="earnings_updated">Mise à jour le %1$s</string>
     <string name="earnings_amount_status">%1$s · %2$s</string>
-    <string name="earnings_notification_title">Gains envoyés</string>
-    <string name="earnings_notification_body">Les gains de cette commande ont été envoyés sur ton compte Stripe.</string>
+    <string name="earnings_notification_title">Transfert de test envoyé</string>
+    <string name="earnings_notification_body">Les fonds de test de cette commande ont été envoyés vers votre solde test Stripe. Aucun versement bancaire n’a été effectué.</string>
     <string name="earnings_activity">Historique des commandes</string>
     <string name="earnings_total_pending">Versements en attente : %1$s</string>
+    <string name="earnings_sandbox_title">Mode test Stripe</string>
+    <string name="earnings_sandbox_body">Les transferts utilisent des fonds de test. Aucun argent n’est envoyé sur un compte bancaire.</string>
+    <string name="earnings_total_label">Total des commandes réglées · fonds de test</string>
     <string name="trip_details_title">Détails du trajet</string>
 </resources>

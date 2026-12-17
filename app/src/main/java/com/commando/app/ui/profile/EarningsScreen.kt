@@ -31,6 +31,7 @@ import java.time.format.FormatStyle
 internal object EarningsTestTags {
   const val SCREEN = "earnings_screen"
   const val LOADING = "earnings_loading"
+  const val SANDBOX_NOTICE = "earnings_sandbox_notice"
 }
 
 /** Shows settled order totals and the status of transfers to the Stripe connected account. */
@@ -43,6 +44,25 @@ internal fun EarningsScreen(
     modifier: Modifier = Modifier,
 ) {
   ProfileSettingsPage(R.string.earnings_title, onBack, modifier.testTag(EarningsTestTags.SCREEN)) {
+    Surface(
+        modifier =
+            Modifier.fillMaxWidth().padding(top = 12.dp).testTag(EarningsTestTags.SANDBOX_NOTICE),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+      Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            stringResource(R.string.earnings_sandbox_title),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+            stringResource(R.string.earnings_sandbox_body),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+    }
     when (state) {
       EarningsState.Loading ->
           CircularProgressIndicator(Modifier.padding(top = 20.dp).testTag(EarningsTestTags.LOADING))
@@ -93,8 +113,12 @@ private fun EarningsSummary(state: EarningsState.Content, modifier: Modifier = M
   ) {
     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
       Text(
-          stringResource(R.string.earnings_total, money(state.totalCents)),
-          style = MaterialTheme.typography.headlineSmall,
+          stringResource(R.string.earnings_total_label),
+          style = MaterialTheme.typography.labelLarge,
+      )
+      Text(
+          money(state.totalCents),
+          style = MaterialTheme.typography.headlineLarge,
       )
       Text(
           stringResource(R.string.earnings_total_pending, money(state.pendingCents)),

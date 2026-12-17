@@ -17,7 +17,9 @@ import com.commando.app.data.repository.payments.ProviderCheckout
 import com.commando.app.data.repository.payments.StripeCheckoutAttempt
 import com.commando.app.data.repository.payments.StripeCheckoutOptions
 import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.data.repository.trips.TripError
 import com.commando.app.data.repository.trips.TripRepository
+import com.commando.app.data.repository.trips.TripResult
 import com.commando.app.model.*
 import com.commando.app.ui.orders.OrderPaymentFixture.order
 import com.commando.app.ui.orders.OrderPaymentFixture.payment
@@ -26,6 +28,7 @@ import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -88,6 +91,12 @@ class CheckoutViewModelTest {
       PaymentRepository by stored, ProviderCheckout {
     val attempts = mutableListOf<Pair<String, PaymentMethod>>()
     var storedPayment: Payment? = null
+    var nextReadGate: CompletableDeferred<Unit>? = null
+    var paymentReads = 0
+    /** 1-based payment reads that fail with [readFailure] instead of returning the snapshot. */
+    val failingReads = mutableSetOf<Int>()
+    var readFailure = PaymentError.UNKNOWN
+    val updates = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     var loseResponse = false
     var cancellations = 0
     var available: PaymentResult<StripeCheckoutOptions> =
@@ -107,7 +116,16 @@ class CheckoutViewModelTest {
       return available
     }
 
-    override suspend fun getPayment(orderId: String) = RepositoryResult.Success(storedPayment)
+    override fun changes(orderId: String) = updates
+
+    override suspend fun getPayment(orderId: String): PaymentResult<Payment?> {
+      paymentReads++
+      if (paymentReads in failingReads) return RepositoryResult.Error(readFailure)
+      val snapshot = storedPayment
+      val gate = nextReadGate.also { nextReadGate = null }
+      gate?.await()
+      return RepositoryResult.Success(snapshot)
+    }
 
     override suspend fun cancelAttempt(orderId: String): PaymentResult<Unit> {
       cancellations++
@@ -312,6 +330,196 @@ class CheckoutViewModelTest {
     vm.refresh()
     advanceUntilIdle()
     assertEquals(PaymentStatus.CONFIRMED, vm.content().status)
+  }
+
+  @Test
+  fun serverConfirmationDuringAReadIsCoalescedIntoOneFreshRead() = runTest {
+    val provider = SandboxPayments(payments())
+    provider.storedPayment =
+        payment(PaymentStatus.PENDING, PaymentMethod.CARD).copy(provider = "stripe")
+    val gate = CompletableDeferred<Unit>().also { provider.nextReadGate = it }
+    val vm = viewModel(provider)
+    runCurrent()
+    provider.storedPayment =
+        payment(PaymentStatus.CONFIRMED, PaymentMethod.CARD).copy(provider = "stripe")
+    repeat(4) {
+      provider.updates.emit(Unit)
+      runCurrent()
+    }
+    gate.complete(Unit)
+    runCurrent()
+    assertEquals(PaymentStatus.CONFIRMED, vm.content().status)
+    assertEquals(2, provider.paymentReads)
+    assertTrue(provider.attempts.isEmpty())
+  }
+
+  @Test
+  fun sheetCompletionDuringAReadRetainsItsReconciliationNotice() = runTest {
+    val provider = SandboxPayments(payments())
+    provider.storedPayment =
+        payment(PaymentStatus.PENDING, PaymentMethod.CARD).copy(provider = "stripe")
+    val vm = viewModel(provider)
+    runCurrent()
+    val gate = CompletableDeferred<Unit>().also { provider.nextReadGate = it }
+    vm.refresh()
+    runCurrent()
+    vm.providerReturned(failed = false, completed = true)
+    vm.refresh()
+    gate.complete(Unit)
+    runCurrent()
+    assertEquals(PaymentStatus.PENDING, vm.content().status)
+    assertTrue(vm.content().providerNeedsRefresh)
+    assertFalse(vm.content().canResumeProvider)
+    assertEquals(3, provider.paymentReads)
+    assertTrue(provider.attempts.isEmpty())
+  }
+
+  @Test
+  fun queuedConfirmationCannotRestoreCheckoutAfterAccountChange() = runTest {
+    val provider = SandboxPayments(payments())
+    provider.storedPayment =
+        payment(PaymentStatus.PENDING, PaymentMethod.CARD).copy(provider = "stripe")
+    val gate = CompletableDeferred<Unit>().also { provider.nextReadGate = it }
+    val vm = viewModel(provider)
+    runCurrent()
+    provider.updates.emit(Unit)
+    user = "another-account"
+    sessions.value = user
+    runCurrent()
+    gate.complete(Unit)
+    runCurrent()
+    vm.refresh()
+    assertEquals(CheckoutUiState.SessionEnded, vm.uiState.value)
+    assertEquals(1, provider.paymentReads)
+    assertTrue(provider.attempts.isEmpty())
+  }
+
+  @Test
+  fun queuedRefreshRecoversWhenThePreviousReadFails() = runTest {
+    val provider = SandboxPayments(payments())
+    val gate = CompletableDeferred<Unit>().also { provider.nextReadGate = it }
+    val vm = viewModel(provider)
+    runCurrent()
+    provider.storedPayment =
+        payment(PaymentStatus.CONFIRMED, PaymentMethod.CARD).copy(provider = "stripe")
+    provider.updates.emit(Unit)
+    runCurrent()
+    gate.completeExceptionally(IllegalStateException("Transient read failure"))
+    runCurrent()
+    assertEquals(PaymentStatus.CONFIRMED, vm.content().status)
+    assertEquals(2, provider.paymentReads)
+    assertTrue(provider.attempts.isEmpty())
+  }
+
+  @Test
+  fun queuedTransientFailureKeepsTheConfirmedReceipt() = runTest {
+    val vm = confirmedReadFollowedByFailingRead(PaymentError.UNKNOWN)
+    assertEquals(PaymentStatus.CONFIRMED, vm.first.content().status)
+    assertFalse(vm.first.content().canPay)
+    assertEquals(2, vm.second.paymentReads)
+    assertTrue(vm.second.attempts.isEmpty())
+  }
+
+  @Test
+  fun queuedSignOutStillEndsTheSessionAfterAConfirmedRead() = runTest {
+    val vm = confirmedReadFollowedByFailingRead(PaymentError.NOT_AUTHENTICATED)
+    assertEquals(CheckoutUiState.SessionEnded, vm.first.uiState.value)
+    assertTrue(vm.second.attempts.isEmpty())
+  }
+
+  @Test
+  fun queuedAccessDenialHidesTheConfirmedReceiptEvenAfterALaterTransientFailure() = runTest {
+    val (vm, provider) = confirmedReadFollowedByFailingRead(PaymentError.PERMISSION_DENIED)
+    assertEquals(CheckoutUiState.LoadFailed, vm.uiState.value)
+    provider.readFailure = PaymentError.UNKNOWN
+    provider.failingReads += 3
+    vm.refresh()
+    runCurrent()
+    assertEquals(CheckoutUiState.LoadFailed, vm.uiState.value)
+    assertEquals(3, provider.paymentReads)
+    assertTrue(provider.attempts.isEmpty())
+  }
+
+  /** The first read returns CONFIRMED while a server update queues a second read that fails. */
+  private suspend fun kotlinx.coroutines.test.TestScope.confirmedReadFollowedByFailingRead(
+      failure: PaymentError
+  ): Pair<CheckoutViewModel, SandboxPayments> {
+    val provider = SandboxPayments(payments())
+    provider.storedPayment =
+        payment(PaymentStatus.CONFIRMED, PaymentMethod.CARD).copy(provider = "stripe")
+    provider.readFailure = failure
+    provider.failingReads += 2
+    val gate = CompletableDeferred<Unit>().also { provider.nextReadGate = it }
+    val vm = viewModel(provider)
+    runCurrent()
+    provider.updates.emit(Unit)
+    runCurrent()
+    gate.complete(Unit)
+    runCurrent()
+    return vm to provider
+  }
+
+  /** Order and trip reads succeed until a test swaps in a failure for later refreshes. */
+  private class SwitchableReads {
+    var orderRead: () -> OrderResult<Order> = { RepositoryResult.Success(order) }
+    var tripRead: () -> TripResult<Trip> = { RepositoryResult.Success(trip) }
+  }
+
+  /** Loads a stored CONFIRMED receipt, then makes the next order or trip read fail. */
+  private fun kotlinx.coroutines.test.TestScope.confirmedReceiptThenFailingRead(
+      fail: SwitchableReads.() -> Unit
+  ): CheckoutViewModel {
+    val reads = SwitchableReads()
+    val provider = payments(payment(PaymentStatus.CONFIRMED, PaymentMethod.CARD))
+    val vm =
+        CheckoutViewModel(
+            order.id,
+            object : OrderRepository by FakeOrderRepository({ user }, listOf(order)) {
+              override suspend fun getOrderById(orderId: String) = reads.orderRead()
+            },
+            object :
+                TripRepository by FakeTripRepository(trip.ownerId, initialTrips = listOf(trip)) {
+              override suspend fun getTripById(tripId: String) = reads.tripRead()
+            },
+            { provider },
+            { user },
+        )
+    advanceUntilIdle()
+    assertEquals(PaymentStatus.CONFIRMED, vm.content().payment?.status)
+    reads.fail()
+    vm.refresh()
+    advanceUntilIdle()
+    return vm
+  }
+
+  @Test
+  fun orderAccessDenialHidesTheConfirmedReceipt() = runTest {
+    val vm = confirmedReceiptThenFailingRead {
+      orderRead = { RepositoryResult.Error(OrderError.PermissionDenied) }
+    }
+    assertEquals(CheckoutUiState.LoadFailed, vm.uiState.value)
+  }
+
+  @Test
+  fun tripAccessDenialHidesTheConfirmedReceipt() = runTest {
+    val vm = confirmedReceiptThenFailingRead {
+      tripRead = { RepositoryResult.Error(TripError.PermissionDenied) }
+    }
+    assertEquals(CheckoutUiState.LoadFailed, vm.uiState.value)
+  }
+
+  @Test
+  fun transientTripErrorKeepsTheConfirmedReceipt() = runTest {
+    val vm = confirmedReceiptThenFailingRead {
+      tripRead = { RepositoryResult.Error(TripError.NetworkError) }
+    }
+    assertEquals(PaymentStatus.CONFIRMED, vm.content().payment?.status)
+  }
+
+  @Test
+  fun crashedTripReadKeepsTheConfirmedReceipt() = runTest {
+    val vm = confirmedReceiptThenFailingRead { tripRead = { error("connection reset") } }
+    assertEquals(PaymentStatus.CONFIRMED, vm.content().payment?.status)
   }
 
   @Test

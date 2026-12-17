@@ -318,7 +318,7 @@ class FakeOrderRepositoryTest {
   @Test
   fun creationDoesNotInsertWhenInjectedTripLookupFailsOrReturnsAnotherTrip() = runTest {
     val source = trips()
-    val repository = FakeOrderRepository({ userId }, tripRepository = source)
+    val repository = FakeOrderRepository({ userId }, now = { time }, tripRepository = source)
     for ((error, expected) in
         listOf(
             TripError.NotFound to OrderError.NotFound,
@@ -337,7 +337,7 @@ class FakeOrderRepositoryTest {
           override suspend fun getTripById(tripId: String): TripResult<Trip> =
               source.getTripById(this@FakeOrderRepositoryTest.tripId)
         }
-    val wrong = FakeOrderRepository({ userId }, tripRepository = mismatched)
+    val wrong = FakeOrderRepository({ userId }, now = { time }, tripRepository = mismatched)
     assertEquals(failure(OrderError.InvalidData), wrong.createOrder(input.copy(tripId = "another")))
     assertTrue(wrong.getMyOrders().data().isEmpty())
   }
@@ -355,7 +355,7 @@ class FakeOrderRepositoryTest {
             return source.getTripById(tripId)
           }
         }
-    val repository = FakeOrderRepository({ userId }, tripRepository = delayed)
+    val repository = FakeOrderRepository({ userId }, now = { time }, tripRepository = delayed)
     val pending = async { repository.createOrder(input) }
     entered.await()
     userId = "new-account"
@@ -366,13 +366,14 @@ class FakeOrderRepositoryTest {
   }
 
   @Test
-  fun creationOnTripThatIsNotPublishedIsInvalidAndStoresNothing() = runTest {
+  fun creationOnUnpublishedTripReturnsTripUnavailableAndStoresNothing() = runTest {
     for (status in TripStatus.entries - TripStatus.PUBLISHED) {
-      val repository = FakeOrderRepository({ userId }, tripRepository = trips(status = status))
-      assertEquals(status.name, failure(OrderError.InvalidData), repository.createOrder(input))
+      val repository =
+          FakeOrderRepository({ userId }, now = { time }, tripRepository = trips(status = status))
+      assertEquals(status.name, failure(OrderError.TripUnavailable), repository.createOrder(input))
       assertTrue(repository.getMyOrders().data().isEmpty())
     }
-    val published = FakeOrderRepository({ userId }, tripRepository = trips())
+    val published = FakeOrderRepository({ userId }, now = { time }, tripRepository = trips())
     assertTrue(published.createOrder(input) is RepositoryResult.Success)
   }
 
@@ -393,7 +394,7 @@ class FakeOrderRepositoryTest {
               return source.getTripById(tripId)
             }
           }
-      val repository = FakeOrderRepository({ userId }, tripRepository = throwing)
+      val repository = FakeOrderRepository({ userId }, now = { time }, tripRepository = throwing)
       if (scenario == "cancellation") {
         try {
           repository.createOrder(input)
@@ -414,7 +415,23 @@ class FakeOrderRepositoryTest {
     }
   }
 
-  private fun trips(ownerId: String = "commando", status: TripStatus = TripStatus.PUBLISHED) =
+  @Test
+  fun creationRefusesDepartedTripWithoutWriting() = runTest {
+    val repo =
+        FakeOrderRepository(
+            { userId },
+            now = { time },
+            tripRepository = trips(departure = time.minusSeconds(1)),
+        )
+    assertEquals(failure(OrderError.TripUnavailable), repo.createOrder(input))
+    assertTrue(repo.getMyOrders().data().isEmpty())
+  }
+
+  private fun trips(
+      ownerId: String = "commando",
+      status: TripStatus = TripStatus.PUBLISHED,
+      departure: Instant = time.plusSeconds(3600),
+  ) =
       FakeTripRepository(
           ownerId,
           initialTrips =
@@ -423,7 +440,7 @@ class FakeOrderRepositoryTest {
                       tripId,
                       ownerId,
                       Location("Store", 46.5, 6.6),
-                      time,
+                      departure,
                       Location("Campus", 46.5, 6.6),
                       status,
                       time,

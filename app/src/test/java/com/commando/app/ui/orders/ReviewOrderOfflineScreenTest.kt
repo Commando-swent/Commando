@@ -54,6 +54,8 @@ class ReviewOrderOfflineScreenTest {
   private val politeLiveRegion =
       SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
 
+  private var browsed = false
+
   private fun show(withItems: Boolean = true) {
     if (withItems) {
       shared.addItem(OrderItem("milk", "Milk", 220, 2))
@@ -61,7 +63,25 @@ class ReviewOrderOfflineScreenTest {
     }
     val vm =
         ReviewOrderViewModel(fake, shared, null, OrderIntents(SavedStateHandle(), "alice"), online)
-    compose.setContent { CommandoTheme { ReviewOrderRoute(vm, trip, {}, {}, {}) } }
+    compose.setContent {
+      CommandoTheme { ReviewOrderRoute(vm, trip, {}, {}, {}, onBrowseTrips = { browsed = true }) }
+    }
+  }
+
+  @Test fun ownTripCanBrowseOffline() = checkOfflineBrowse(OrderError.OwnTrip)
+
+  @Test fun unavailableTripCanBrowseOffline() = checkOfflineBrowse(OrderError.TripUnavailable)
+
+  private fun checkOfflineBrowse(error: OrderError) {
+    fake.forcedError = error
+    show()
+    submit().performClick()
+    compose.waitForIdle()
+    online.value = false
+    compose.waitForIdle()
+    help().assertTextContains("You are offline", substring = true)
+    compose.onNodeWithTag(ReviewOrderTags.BROWSE).assertIsEnabled().performClick()
+    compose.runOnIdle { assertEquals(true, browsed) }
   }
 
   private fun help() = compose.onNodeWithTag(ReviewOrderTags.HELP)

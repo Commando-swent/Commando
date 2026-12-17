@@ -51,6 +51,24 @@ class CampusWalkingGraphTest {
   }
 
   @Test
+  fun supersededCandidateDoesNotReplaceTheShortestPath() {
+    val graph =
+        CampusWalkingGraph(
+            sequenceOf(
+                "a d 0.1 0.1 0.2 0.31",
+                "d c 0.2 0.31 0.3 0.1",
+                "a b 0.1 0.1 0.26 0.1",
+                "b c 0.26 0.1 0.3 0.1",
+                "c e 0.3 0.1 0.9 0.1",
+            )
+        )
+    assertEquals(
+        listOf(MapPosition(.1, .1), MapPosition(.26, .1), MapPosition(.3, .1), MapPosition(.9, .1)),
+        graph.route(MapPosition(.1, .1), MapPosition(.9, .1)),
+    )
+  }
+
+  @Test
   fun doesNotInventAPathWhenNoMappedEndpointIsCloseEnough() {
     val graph = CampusWalkingGraph(sequenceOf("a b 0.1 0.1 0.4 0.5"))
     assertTrue(graph.route(MapPosition(.1, .15), MapPosition(.4, .5)).isEmpty())

@@ -25,6 +25,18 @@ function remainingCapture(payment, settlement) {
   return settlement.finalAmountCents;
 }
 
+/** True when the stored refund and its Stripe operation describe this order's full refund. */
+function matchingRefund(c, id) {
+  return c.operation && c.refund &&
+    (c.operation.cancellationRequestedAt === undefined || c.operation.cancellationRequestedAt instanceof Timestamp) &&
+    ["PENDING", "CONFIRMED", "FAILED", "UNCERTAIN"].includes(c.refund.status) &&
+    [c.order.requesterId, c.owner].includes(c.refund.requestedBy) && c.refund.operationId === "refund-" + id &&
+    c.refund.orderId === id && c.refund.paymentId === id &&
+    c.refund.requesterId === c.order.requesterId && c.refund.amountCents === remainingCapture(c.payment, c.settlement) &&
+    c.operation.paymentOperationId === c.captured.operationId &&
+    c.operation.intentId === c.captured.intentId && c.operation.amountCents === c.refund.amountCents;
+}
+
 /** Reserves a full captured-payment refund before calling Stripe outside transactions. */
 function createRefundService({ db, provider, now, recoverHandoff }) {
   const ref = (collection, id) => db.collection(collection).doc(id);
@@ -40,17 +52,6 @@ function createRefundService({ db, provider, now, recoverHandoff }) {
       ref("refunds", id), ref("stripeRefunds", id), ref("orderSettlements", id));
     const [payment, captured, refund, operation, settlement] = docs.map((doc) => doc.data());
     return { order, owner, payment, captured, refund, operation, settlement };
-  }
-
-  function matchingRefund(c, id) {
-    return c.operation && c.refund &&
-      (c.operation.cancellationRequestedAt === undefined || c.operation.cancellationRequestedAt instanceof Timestamp) &&
-      ["PENDING", "CONFIRMED", "FAILED", "UNCERTAIN"].includes(c.refund.status) &&
-      [c.order.requesterId, c.owner].includes(c.refund.requestedBy) && c.refund.operationId === "refund-" + id &&
-      c.refund.orderId === id && c.refund.paymentId === id &&
-      c.refund.requesterId === c.order.requesterId && c.refund.amountCents === remainingCapture(c.payment, c.settlement) &&
-      c.operation.paymentOperationId === c.captured.operationId &&
-      c.operation.intentId === c.captured.intentId && c.operation.amountCents === c.refund.amountCents;
   }
 
   async function reserve(uid, id, retryOf = null) {

@@ -36,9 +36,9 @@ internal fun LiveCommandoMarkers(
     viewport: CampusMapViewport,
     onSelect: (List<String>) -> Unit,
     selectedOwner: String?,
+    modifier: Modifier = Modifier,
     showStatus: Boolean = false,
     showHandoffs: Boolean = false,
-    modifier: Modifier = Modifier,
 ) {
   BoxWithConstraints(modifier.fillMaxSize()) {
     people.forEachIndexed { index, person ->

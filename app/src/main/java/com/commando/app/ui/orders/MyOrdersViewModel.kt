@@ -16,10 +16,14 @@ import java.time.Instant
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 
 /** One My Orders row: the stored order and its trip, or null when the trip could not be read. */
@@ -74,7 +78,7 @@ class MyOrdersViewModel(
     // Navigation may own the first load through ON_RESUME, as well as refreshes on return.
     if (observeConnectivityAutomatically) {
       viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-        observeConnectivity()
+        reloadsOnReconnect().collect()
       }
     }
     if (loadImmediately) load()
@@ -86,10 +90,12 @@ class MyOrdersViewModel(
     load()
   }
 
-  /** Routes keep the connectivity observer active only while displaying order state. */
-  internal suspend fun observeConnectivity() {
-    online?.drop(1)?.collect { load() }
-  }
+  /**
+   * Reloads on each connectivity change after the current one while collected. Routes collect it
+   * only while displaying order state.
+   */
+  internal fun reloadsOnReconnect(): Flow<Boolean> =
+      online?.drop(1)?.onEach { load() } ?: emptyFlow()
 
   fun retry() {
     load()

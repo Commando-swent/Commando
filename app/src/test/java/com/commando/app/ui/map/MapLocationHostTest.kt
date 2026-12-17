@@ -23,6 +23,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.commando.app.data.location.*
 import com.commando.app.model.DeviceLocation
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.MutableSharedFlow
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Rule
@@ -41,6 +42,7 @@ class MapLocationHostTest {
   private var visible by mutableStateOf(true)
   private var calls = 0
   private var cancelled = false
+  private val foreground = MutableSharedFlow<DeviceLocationResult>(extraBufferCapacity = 1)
   private var read: suspend () -> DeviceLocationResult = { DeviceLocationResult.ServicesDisabled }
   private var observed: MapLocationUiState = MapLocationUiState.Idle
   private val owner =
@@ -75,26 +77,65 @@ class MapLocationHostTest {
     owner.registry.currentState = Lifecycle.State.RESUMED
   }
 
-  private fun show(granted: Boolean = false, showOnOpen: Boolean = false) {
+  private fun show(
+      granted: Boolean = false,
+      showOnOpen: Boolean = false,
+      follow: Boolean = false,
+  ) {
     if (granted)
         shadowOf(ApplicationProvider.getApplicationContext<Application>())
             .grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION)
-    val provider = DeviceLocationProvider {
-      calls++
-      read()
-    }
+    val provider =
+        object : DeviceLocationProvider {
+          override suspend fun currentLocation(): DeviceLocationResult {
+            calls++
+            return read()
+          }
+
+          override fun locationUpdates() = foreground
+        }
     compose.setContent {
       CompositionLocalProvider(
           LocalLifecycleOwner provides owner,
           LocalActivityResultRegistryOwner provides permissionOwner,
       ) {
         if (visible)
-            MapLocationHost(ended, provider, showOnOpen) { state, locate ->
+            MapLocationHost(ended, provider, showOnOpen, follow) { state, locate ->
               SideEffect { observed = state }
               TextButton(locate, Modifier.testTag(HostTestTags.LOCATE)) { Text("Locate") }
             }
       }
     }
+  }
+
+  @Test
+  fun followsPositionsOnlyWhileResumedAndNeverRecenters() {
+    show(granted = true, follow = true)
+    compose.waitUntil { foreground.subscriptionCount.value == 1 }
+    compose.runOnIdle { foreground.tryEmit(DeviceLocationResult.Unavailable) }
+    compose.waitForIdle()
+    assertEquals(MapLocationUiState.Idle, observed)
+
+    val fix =
+        DeviceLocationResult.Available(
+            DeviceLocation(46.52, 6.56, 30f, SystemClock.elapsedRealtime())
+        )
+    compose.runOnIdle { foreground.tryEmit(fix) }
+    compose.waitForIdle()
+    assertEquals(MapLocationUiState.Resolved(fix, recenter = false), observed)
+    assertEquals(0, calls)
+
+    compose.runOnIdle { owner.registry.currentState = Lifecycle.State.CREATED }
+    compose.waitUntil { foreground.subscriptionCount.value == 0 }
+    compose.waitForIdle()
+    assertEquals(MapLocationUiState.Idle, observed)
+
+    compose.runOnIdle { owner.registry.currentState = Lifecycle.State.RESUMED }
+    compose.waitUntil { foreground.subscriptionCount.value == 1 }
+    compose.runOnIdle { ended = true }
+    compose.waitForIdle()
+    compose.waitUntil { foreground.subscriptionCount.value == 0 }
+    assertEquals(MapLocationUiState.Idle, observed)
   }
 
   @Test

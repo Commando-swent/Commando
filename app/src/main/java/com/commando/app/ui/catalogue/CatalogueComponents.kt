@@ -188,7 +188,11 @@ internal fun ProductImagePlaceholder(modifier: Modifier = Modifier) {
  * "M-Budget Lait 100g".
  */
 @Composable
-internal fun ProductImage(product: Product, modifier: Modifier = Modifier) {
+internal fun ProductImage(
+    product: Product,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
   val imageUrl = product.imageUrl
   var previewOpen by rememberSaveable(imageUrl) { mutableStateOf(false) }
   var loaded by remember(imageUrl) { mutableStateOf(false) }
@@ -198,7 +202,7 @@ internal fun ProductImage(product: Product, modifier: Modifier = Modifier) {
       if (imageUrl == null) tile
       else
           tile
-              .clickable(role = Role.Button) { previewOpen = true }
+              .clickable(enabled = enabled, role = Role.Button) { previewOpen = true }
               .semantics { contentDescription = description }
               .testTag(CatalogueTestTags.PRODUCT_IMAGE),
       contentAlignment = Alignment.Center,
@@ -217,7 +221,7 @@ internal fun ProductImage(product: Product, modifier: Modifier = Modifier) {
       )
     }
   }
-  if (previewOpen && imageUrl != null) {
+  if (enabled && previewOpen && imageUrl != null) {
     ProductImagePreview(product.name, imageUrl, onDismiss = { previewOpen = false })
   }
 }

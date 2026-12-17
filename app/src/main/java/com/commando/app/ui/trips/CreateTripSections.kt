@@ -10,9 +10,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -176,7 +179,9 @@ internal fun TimeRange(
     onPickTime: () -> Unit,
     onPickReturnTime: () -> Unit,
 ) {
+  // Same height for both tiles when a translated label wraps.
   Row(
+      Modifier.height(IntrinsicSize.Min),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(8.dp),
   ) {
@@ -232,7 +237,7 @@ private fun TimeTile(
       border =
           if (isError) BorderStroke(1.5.dp, colors.error)
           else BorderStroke(1.dp, colors.outlineVariant),
-      modifier = modifier.testTag(tag),
+      modifier = modifier.fillMaxHeight().testTag(tag),
   ) {
     Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
       Text(

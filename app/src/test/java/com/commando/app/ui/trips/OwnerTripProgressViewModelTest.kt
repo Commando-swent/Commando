@@ -190,6 +190,43 @@ class OwnerTripProgressViewModelTest {
     assertTrue(writes.isEmpty())
   }
 
+  @Test
+  fun tripStatusOnlyMovesForwardWhenSyncedFromDetails() = runTest {
+    val vm = model(TripStatus.PUBLISHED)
+    advanceUntilIdle()
+    vm.syncStatus(TripStatus.IN_PROGRESS)
+    advanceUntilIdle()
+    assertEquals(CommandoTripStep.SHOPPING, vm.state.value.step)
+    vm.syncStatus(TripStatus.PUBLISHED)
+    advanceUntilIdle()
+    assertEquals(CommandoTripStep.SHOPPING, vm.state.value.step)
+    vm.syncStatus(TripStatus.COMPLETED)
+    advanceUntilIdle()
+    assertEquals(CommandoTripStep.DONE, vm.state.value.step)
+    vm.reportDelay()
+    assertTrue(writes.isEmpty())
+  }
+
+  @Test
+  fun delayIsBlockedUntilDeliveryReadsRecover() = runTest {
+    stage("a").value = RepositoryResult.Error(OrderError.Unknown)
+    val vm = model()
+    advanceUntilIdle()
+    assertTrue(vm.state.value.failed && vm.state.value.online)
+    vm.reportDelay()
+    vm.advance()
+    assertTrue(writes.isEmpty())
+    stage("a").value = RepositoryResult.Success(DeliveryStage.SHOPPING)
+    advanceUntilIdle()
+    assertFalse(vm.state.value.failed)
+    vm.reportDelay()
+    advanceUntilIdle()
+    assertTrue(vm.state.value.delayed)
+    vm.reportDelay()
+    advanceUntilIdle()
+    assertEquals(2, writes.size)
+  }
+
   private fun order(id: String, status: OrderStatus = OrderStatus.ACCEPTED) =
       Order(id, TRIP_ID, "requester-$id", emptyList(), 0, status, NOW)
 

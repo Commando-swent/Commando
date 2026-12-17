@@ -158,13 +158,11 @@
     <string name="category_toys_gifts">Jeux &amp; cadeaux</string>
     <string name="category_other">Autres</string>
     <string name="create_trip_store_label">Magasins</string>
-    <string name="create_trip_store_placeholder">Choisissez un magasin</string>
     <string name="create_trip_store_helper">Les magasins du catalogue visités pendant ce trajet.</string>
     <string name="create_trip_date_label">Date</string>
     <string name="create_trip_date_placeholder">Choisissez une date</string>
     <string name="create_trip_time_label">Heure des courses</string>
     <string name="create_trip_time_placeholder">Choisissez une heure</string>
-    <string name="create_trip_time_helper">Doit être dans le futur</string>
     <string name="create_trip_return_time_label">Heure de retour</string>
     <string name="create_trip_return_helper">Remise par défaut ; chaque commande peut en négocier une autre.</string>
     <string name="create_trip_capacity_label">Capacité de commandes</string>

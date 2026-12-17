@@ -70,7 +70,7 @@ class CreateTripDialogsTest {
         icon = R.drawable.ic_trip_shopping_bag,
         selected = null,
         options = TripLocations.stores,
-        placeholder = R.string.create_trip_store_placeholder,
+        placeholder = R.string.trips_location_placeholder,
         helper = R.string.create_trip_store_helper,
         error = null,
         enabled = enabled,

@@ -1,13 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="create_trip_store_label">Stores</string>
-    <string name="create_trip_store_placeholder">Select a store</string>
     <string name="create_trip_store_helper">Catalogue stores visited on this run.</string>
     <string name="create_trip_date_label">Date</string>
     <string name="create_trip_date_placeholder">Select date</string>
     <string name="create_trip_time_label">Shopping time</string>
     <string name="create_trip_time_placeholder">Select time</string>
-    <string name="create_trip_time_helper">Must be in the future</string>
     <string name="create_trip_return_time_label">Return time</string>
     <string name="create_trip_return_helper">Default handoff time; each order can negotiate another.</string>
     <string name="create_trip_capacity_label">Order capacity</string>

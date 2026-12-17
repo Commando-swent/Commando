@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import com.commando.app.R
 import com.commando.app.model.Location
 import com.commando.app.model.TripLocations
+import com.commando.app.ui.components.isCompactHeight
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime

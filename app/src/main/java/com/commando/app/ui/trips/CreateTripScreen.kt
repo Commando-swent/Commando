@@ -20,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -35,6 +34,7 @@ import com.commando.app.data.repository.trips.TripError
 import com.commando.app.model.Location
 import com.commando.app.model.Trip
 import com.commando.app.model.TripLocations
+import com.commando.app.ui.components.isCompactHeight
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -458,7 +458,3 @@ internal fun PublishBar(state: CreateTripUiState, onPublish: () -> Unit) {
     }
   }
 }
-
-/** True below the 915 dp Figma canvas, where the form tightens so every field stays visible. */
-@Composable
-internal fun isCompactHeight(): Boolean = LocalConfiguration.current.screenHeightDp < 880

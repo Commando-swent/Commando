@@ -17,7 +17,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -32,12 +31,12 @@ import androidx.compose.ui.unit.dp
 import androidx.credentials.Credential
 import com.commando.app.R
 import com.commando.app.model.authentication.AuthUser
+import com.commando.app.ui.components.isCompactHeight
 import com.commando.app.ui.theme.CommandoTheme
 
 // Minimum sizes: controls grow with the system font scale instead of cutting off wrapped labels.
 private val TAB_MIN_HEIGHT: Dp = 48.dp
 private val TAB_LABEL_PADDING: Dp = 8.dp
-private const val COMPACT_HEIGHT_DP = 880
 internal val AUTH_ACTION_MIN_HEIGHT: Dp = 56.dp
 
 /** Stable selectors for the authentication form. */
@@ -104,7 +103,7 @@ internal fun AuthScreen(state: AuthUiState, actions: AuthScreenActions) {
   val focus = LocalFocusManager.current
   // Phones shorter than the 915dp Figma canvas drop the brand row and tighten the gaps so the
   // whole sign-up form, Google included, fits without scrolling.
-  val compact = LocalConfiguration.current.screenHeightDp < COMPACT_HEIGHT_DP
+  val compact = isCompactHeight()
   val gap = if (compact) 6.dp else 10.dp
   val submit = {
     focus.clearFocus()

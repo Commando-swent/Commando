@@ -906,7 +906,8 @@ class CommandoAppTest {
       // The list reloads on every resume: one load on entry plus one per return (Details, Profile).
       assertEquals(4, scripted.upcomingLoads)
       assertTrue(homeLoads > 0)
-      assertEquals(listOf(SEEDED_TRIP_ID), requestedIds)
+      // Commando Home also observes the current trip for its order menu.
+      assertEquals(listOf(SEEDED_TRIP_ID, firstTrip.id), requestedIds)
     }
   }
 
@@ -1033,7 +1034,9 @@ class CommandoAppTest {
     compose.onNodeWithTag(AppTestTags.TOP_BAR).assertIsDisplayed()
     compose.onNodeWithTag(AppTestTags.BOTTOM_BAR).assertIsDisplayed()
     click(AppTestTags.COMMANDO_MODE)
-    compose.onNodeWithTag(TripMapTestTags.NEARBY_MODE).assertIsDisplayed()
+    compose.onNodeWithTag(TripMapTestTags.NEARBY_MODE).assertDoesNotExist()
+    compose.onNodeWithTag(TripMapTestTags.DELIVERIES_MODE).assertDoesNotExist()
+    compose.onNodeWithTag(TripMapTestTags.SURFACE).assertIsDisplayed()
     compose.onNodeWithTag(AppTestTags.MAP_BUTTON).assertIsSelected()
     click(AppTestTags.TRIPS_BUTTON)
     assertScreen(MyTripsTestTags.SCREEN)

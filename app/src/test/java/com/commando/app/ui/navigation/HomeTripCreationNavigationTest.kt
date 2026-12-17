@@ -56,7 +56,7 @@ class HomeTripCreationNavigationTest {
   }
 
   @Test
-  fun publishAnotherTripOpensCreationWithoutLosingTheCurrentTrip() {
+  fun activeTripShowsManageWithoutAnExtraPublishAction() {
     val now = Instant.now()
     val trip =
         Trip(
@@ -71,10 +71,8 @@ class HomeTripCreationNavigationTest {
         )
     show(listOf(trip))
     compose.onNodeWithTag(HomeTestTags.CURRENT_TRIP).assertIsDisplayed()
-    compose.onNodeWithTag(HomeTestTags.TRIP_ACTION).performClick()
-    compose.onNodeWithTag(CreateTripScreenTestTags.PUBLISH_BUTTON).assertIsNotEnabled()
-    compose.onNodeWithTag(CreateTripScreenTestTags.BACK_BUTTON).performClick()
-    compose.onNodeWithTag(HomeTestTags.CURRENT_TRIP).assertIsDisplayed()
+    compose.onNodeWithTag(HomeTestTags.TRIP_ACTION).assertDoesNotExist()
+    compose.onNodeWithTag(HomeTestTags.MANAGE_TRIP).assertIsDisplayed()
     compose.onNodeWithText("Migros").assertIsDisplayed()
   }
 }

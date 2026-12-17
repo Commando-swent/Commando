@@ -20,9 +20,10 @@ import com.commando.app.data.repository.ratings.context
 import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.*
 import com.commando.app.model.authentication.FakeAuthRepository
-import com.commando.app.ui.home.*
 import com.commando.app.ui.navigation.*
 import com.commando.app.ui.orders.OrderDetailsTestTags
+import com.commando.app.ui.profile.ProfileScreen
+import com.commando.app.ui.profile.ProfileUiState
 import com.commando.app.ui.theme.CommandoTheme
 import java.io.File
 import java.time.Instant
@@ -75,19 +76,18 @@ class PositionSharingIntegrationTest {
       CommandoTheme {
         val (state, toggle) = rememberPositionSharingControl(model)
         AppScaffold(
-            CommandoScreens.Home,
+            CommandoScreens.Profile,
             AppMode.Commando,
             onSwitchMode = {},
             onHome = {},
             onProfile = {},
         ) { padding ->
-          HomeScreen(
-              AppMode.Commando,
-              Modifier.padding(padding),
-              tripState = HomeTripUiState.Content(trip),
-              onManageTrip = {},
-              onPublishTrip = {},
-              sharingControl = { PositionSharingCard(state, toggle) },
+          ProfileScreen(
+              ProfileUiState.Content(null, "owner@epfl.ch"),
+              onBack = {},
+              onSignOut = {},
+              modifier = Modifier.padding(padding),
+              locationSharingSettings = { PositionSharingCard(state, toggle) },
           )
         }
       }

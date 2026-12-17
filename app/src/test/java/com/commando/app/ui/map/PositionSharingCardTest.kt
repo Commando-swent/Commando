@@ -6,9 +6,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.commando.app.R
-import com.commando.app.ui.home.HomeScreen
-import com.commando.app.ui.home.HomeTripUiState
-import com.commando.app.ui.navigation.AppMode
+import com.commando.app.ui.profile.ProfileScreen
+import com.commando.app.ui.profile.ProfileUiState
 import com.commando.app.ui.theme.CommandoTheme
 import org.junit.Assert.*
 import org.junit.Rule
@@ -16,7 +15,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-/** Sharing stays visible and retryable across Home loading and failure states. */
+/** Sharing remains reachable in Profile, including after a failed stop. */
 @RunWith(RobolectricTestRunner::class)
 class PositionSharingCardTest {
   @get:Rule val compose = createComposeRule()
@@ -116,15 +115,15 @@ class PositionSharingCardTest {
   }
 
   @Test
-  fun stopRemainsReachableWhenTheHomeTripDisappearsOrFailsToLoad() {
-    var home: HomeTripUiState by mutableStateOf(HomeTripUiState.Empty)
+  fun failedStopCanBeRetriedFromProfile() {
     var stopped = false
     compose.setContent {
       CommandoTheme {
-        HomeScreen(
-            AppMode.Commando,
-            tripState = home,
-            sharingControl = {
+        ProfileScreen(
+            ProfileUiState.Content(null, "commando@epfl.ch"),
+            onBack = {},
+            onSignOut = {},
+            locationSharingSettings = {
               PositionSharingCard(
                   PositionSharingState.Failed(SharingFailureReason.STOP),
                   { stopped = !it },
@@ -138,10 +137,6 @@ class PositionSharingCardTest {
         .performScrollTo()
         .assertIsOn()
         .performClick()
-    compose.runOnIdle {
-      assertTrue(stopped)
-      home = HomeTripUiState.Loading
-    }
-    compose.onNodeWithTag(PositionSharingTestTags.SHARING_TOGGLE).performScrollTo().assertIsOn()
+    compose.runOnIdle { assertTrue(stopped) }
   }
 }

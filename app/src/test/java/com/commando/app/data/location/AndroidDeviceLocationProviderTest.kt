@@ -46,6 +46,7 @@ class AndroidDeviceLocationProviderTest {
     every { context.getSystemService(LocationManager::class.java) } returns manager
     every { context.mainExecutor } returns Executor { it.run() }
     every { manager.isLocationEnabled } returns true
+    every { manager.isProviderEnabled(LocationManager.FUSED_PROVIDER) } returns false
     every { manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) } returns true
     mockkStatic(LocationManagerCompat::class)
     every {
@@ -85,7 +86,7 @@ class AndroidDeviceLocationProviderTest {
   }
 
   @Test
-  fun unavailableNetworkDoesNotRequestFineLocationOrGps() = runTest {
+  fun noEnabledApproximateProviderDoesNotRequestLocation() = runTest {
     every { manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) } returns false
     assertEquals(DeviceLocationResult.Unavailable, provider.currentLocation())
     verify(exactly = 0) {
@@ -97,6 +98,37 @@ class AndroidDeviceLocationProviderTest {
           any(),
       )
     }
+  }
+
+  @Test
+  fun locatesWithApproximatePermissionWhenOnlyFusedProviderIsEnabled() = runTest {
+    every { manager.isProviderEnabled(LocationManager.FUSED_PROVIDER) } returns true
+    every { manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) } returns false
+    every {
+      LocationManagerCompat.getCurrentLocation(
+          manager,
+          LocationManager.FUSED_PROVIDER,
+          any<CancellationSignal>(),
+          any(),
+          capture(callback),
+      )
+    } just Runs
+
+    val pending = async { provider.currentLocation() }
+    runCurrent()
+    callback.captured.accept(
+        Location(LocationManager.FUSED_PROVIDER).apply {
+          latitude = 46.52
+          longitude = 6.56
+          accuracy = 200f
+          elapsedRealtimeNanos = 123_000_000L
+        }
+    )
+    assertEquals(
+        DeviceLocationResult.Available(DeviceLocation(46.52, 6.56, 200f, 123)),
+        pending.await(),
+    )
+    verify(exactly = 0) { manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) }
   }
 
   @Test

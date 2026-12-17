@@ -8,12 +8,14 @@ import com.commando.app.data.repository.orders.DeliveryStage
 import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.data.repository.orders.OrderResult
 import com.commando.app.data.repository.trips.FakeTripRepository
+import com.commando.app.data.repository.trips.TripError
 import com.commando.app.model.Location
 import com.commando.app.model.Order
 import com.commando.app.model.OrderStatus
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
 import java.time.Instant
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -39,6 +41,7 @@ class OwnerTripProgressViewModelTest {
   private val stages = mutableMapOf<String, MutableStateFlow<OrderResult<DeliveryStage?>>>()
   private val writes = mutableListOf<Pair<String, DeliveryStage>>()
   private var writeSucceeds = true
+  private var writeGate: CompletableDeferred<Unit>? = null
 
   private val delivery =
       object : DeliveryProgressRepository {
@@ -46,6 +49,7 @@ class OwnerTripProgressViewModelTest {
 
         override suspend fun update(orderId: String, state: DeliveryStage): OrderResult<Unit> {
           writes += orderId to state
+          writeGate?.await()
           if (!writeSucceeds) return RepositoryResult.Error(OrderError.Unknown)
           stage(orderId).value = RepositoryResult.Success(state)
           return RepositoryResult.Success(Unit)
@@ -55,11 +59,14 @@ class OwnerTripProgressViewModelTest {
   private fun stage(id: String) =
       stages.getOrPut(id) { MutableStateFlow(RepositoryResult.Success(null)) }
 
-  private fun model(status: TripStatus = TripStatus.IN_PROGRESS) =
+  private fun model(
+      status: TripStatus = TripStatus.IN_PROGRESS,
+      trips: FakeTripRepository = FakeTripRepository(OWNER, initialTrips = listOf(trip(status))),
+  ) =
       OwnerTripProgressViewModel(
           TRIP_ID,
           status,
-          FakeTripRepository(OWNER, initialTrips = listOf(trip(status))),
+          trips,
           orders,
           delivery,
           { user },
@@ -225,6 +232,53 @@ class OwnerTripProgressViewModelTest {
     vm.reportDelay()
     advanceUntilIdle()
     assertEquals(2, writes.size)
+  }
+
+  @Test
+  fun lateBatchCompletionDoesNotRestoreProgressAfterSignOut() = runTest {
+    val gate = CompletableDeferred<Unit>()
+    writeGate = gate
+    val vm = model()
+    advanceUntilIdle()
+    vm.advance()
+    advanceUntilIdle()
+    assertTrue(vm.state.value.busy)
+    vm.reportDelay()
+    vm.advance()
+    assertEquals(2, writes.size)
+    user = null
+    sessions.emit(null)
+    vm.retry()
+    vm.syncStatus(TripStatus.COMPLETED)
+    gate.complete(Unit)
+    advanceUntilIdle()
+    assertEquals(CommandoTripStep.DONE, vm.state.value.step)
+    assertFalse(vm.state.value.busy)
+    assertFalse(vm.state.value.online)
+  }
+
+  @Test
+  fun rejectedTripTransitionKeepsTheLastConfirmedStep() = runTest {
+    val stored = FakeTripRepository(OWNER, initialTrips = listOf(trip(TripStatus.PUBLISHED)))
+    val vm = model(TripStatus.PUBLISHED, stored)
+    advanceUntilIdle()
+    stored.forcedError = TripError.Unknown
+    vm.advance()
+    advanceUntilIdle()
+    assertEquals(CommandoTripStep.OPEN, vm.state.value.step)
+    assertTrue(vm.state.value.updateFailed)
+  }
+
+  @Test
+  fun missingSessionNeverStartsDeliveryProgress() = runTest {
+    user = null
+    val vm = model()
+    advanceUntilIdle()
+    vm.advance()
+    vm.reportDelay()
+    assertFalse(vm.state.value.online)
+    assertTrue(stages.isEmpty())
+    assertTrue(writes.isEmpty())
   }
 
   private fun order(id: String, status: OrderStatus = OrderStatus.ACCEPTED) =

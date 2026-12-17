@@ -31,7 +31,8 @@ data class OwnerTripProgressBinding(
  * Trip progress of [trip], shared by the Home card and the map card: both screens use the same
  * ViewModel logic, so one tap updates what both show.
  *
- * The session graph retains the confirmed step across Home and Map, including during a delay.
+ * The session graph retains the shared step across Trip Details, Home and Map, including during a
+ * delay. Its listeners stay attached between those destinations while the session is online.
  *
  * @param onTripChanged Called once the trip was closed or ended, so the screen reloads its trip.
  * @return null when delivery progress is not available (no factory, e.g. in some tests).

@@ -73,6 +73,9 @@ class PersistentOrderJourneyTest {
       val packageSize = requireNotNull(milk.sizeText)
       val products =
           object : ProductRepository {
+            override suspend fun getOrderProducts(productIds: List<String>) =
+                listOf(milk).filter { it.id in productIds }
+
             override suspend fun getProducts(storeId: String, limit: Int) =
                 RepositoryResult.Success(listOf(milk))
 

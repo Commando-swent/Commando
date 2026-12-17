@@ -41,6 +41,10 @@ class TripProgressActionsTest {
     next.assertIsNotEnabled()
     state.value = initial.copy(step = CommandoTripStep.ARRIVED, canComplete = true)
     next.assertIsEnabled().performClick()
+    compose.onNodeWithTag(TripOwnerTestTags.DISMISS).performClick()
+    assertEquals(1, advances)
+    next.performClick()
+    compose.onNodeWithTag(TripOwnerTestTags.CONFIRM).performClick()
     delay.assertDoesNotExist()
     state.value = initial.copy(step = CommandoTripStep.DONE)
     next.assertDoesNotExist()
@@ -59,17 +63,12 @@ class TripProgressActionsTest {
             online = true,
         )
     val state = mutableStateOf(arriving)
-    compose.setContent {
-      CommandoTheme {
-        TripStatusChip(state.value.step, state.value.delayed)
-        TripProgressStepper(state.value.step)
-        OwnerTripProgressActions(state.value, {}, {}, {})
-      }
-    }
+    compose.setContent { CommandoTheme { OwnerTripProgressActions(state.value, {}, {}, {}) } }
     val next = compose.onNodeWithTag(CommandoTripTestTags.NEXT_ACTION)
     val delay = compose.onNodeWithTag(CommandoTripTestTags.REPORT_DELAY)
     next.assertIsNotEnabled()
-    compose.onNodeWithText("1 of 3", substring = true).assertExists()
+    compose.onNodeWithText("1 order handed over out of 3", substring = true).assertExists()
+    compose.onNodeWithTag(CommandoTripTestTags.STEPPER).assertIsDisplayed()
     state.value = arriving.copy(step = CommandoTripStep.SHOPPING, delayed = true)
     compose.onNodeWithText("Delayed").assertExists()
     delay.assertDoesNotExist()

@@ -97,6 +97,29 @@ class OwnerTripProgressViewModelTest {
   }
 
   @Test
+  fun lateAcceptedOrderCatchesUpWithoutMovingArrivedOrdersBackwards() = runTest {
+    orders.value = RepositoryResult.Success(listOf(order("a")))
+    stage("a").value = RepositoryResult.Success(DeliveryStage.ARRIVED)
+    val vm = model()
+    advanceUntilIdle()
+    assertEquals(CommandoTripStep.ARRIVED, vm.state.value.step)
+
+    orders.value = RepositoryResult.Success(listOf(order("a"), order("b")))
+    advanceUntilIdle()
+    vm.advance()
+    advanceUntilIdle()
+    assertEquals(listOf("b" to DeliveryStage.ON_THE_WAY), writes)
+
+    vm.advance()
+    advanceUntilIdle()
+    assertEquals(
+        listOf("b" to DeliveryStage.ON_THE_WAY, "b" to DeliveryStage.ARRIVED),
+        writes,
+    )
+    assertEquals(CommandoTripStep.ARRIVED, vm.state.value.step)
+  }
+
+  @Test
   fun openTripIsClosedByTheFirstTap() = runTest {
     val vm = model(TripStatus.PUBLISHED)
     advanceUntilIdle()

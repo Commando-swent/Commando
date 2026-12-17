@@ -24,7 +24,7 @@ sealed interface CommandoTripAction {
   /** Changes the trip itself ([TripTransition.CLOSE] or [TripTransition.COMPLETE]). */
   data class Transition(val transition: TripTransition) : CommandoTripAction
 
-  /** Moves every active order of the trip to [stage]. */
+  /** Moves the active orders that still need to reach [stage]. */
   data class Deliver(val stage: DeliveryStage) : CommandoTripAction
 }
 
@@ -77,3 +77,9 @@ private val DeliveryStage?.step: CommandoTripStep
         DeliveryStage.DELAYED,
         null -> CommandoTripStep.SHOPPING
       }
+
+/** A late order can catch up independently of orders already at the handoff point. */
+internal fun canAdvanceDelivery(confirmed: DeliveryStage?, target: DeliveryStage): Boolean =
+    if (target == DeliveryStage.DELAYED)
+        confirmed != DeliveryStage.ARRIVED && confirmed != DeliveryStage.DELAYED
+    else confirmed.step < target.step

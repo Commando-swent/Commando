@@ -89,9 +89,14 @@ class ReviewOrderIntentTest {
       owner: String? = "alice",
       editId: String? = null,
   ): ReviewOrderViewModel =
-      ReviewOrderViewModel(repository, shared, editId, OrderIntents(saved, owner), online) {
-            "intent-${++ids}"
-          }
+      ReviewOrderViewModel(
+              repository,
+              shared,
+              editId,
+              OrderIntents(saved, owner),
+              online,
+              newIntentId = { "intent-${++ids}" },
+          )
           .also { store.put("review-${++models}", it as ViewModel) }
 
   private val original = OrderDraft("trip-1", listOf(milk), 150)
@@ -209,9 +214,14 @@ class ReviewOrderIntentTest {
     saved[key] = entry
     val shared = OrderDraftState("trip-1", OrderDraft("trip-1", listOf(milk), 150), 0)
     val vm =
-        ReviewOrderViewModel(edits, shared, "placed", OrderIntents(saved, "alice"), online) {
-          "never"
-        }
+        ReviewOrderViewModel(
+            edits,
+            shared,
+            "placed",
+            OrderIntents(saved, "alice"),
+            online,
+            newIntentId = { "never" },
+        )
     store.put("edit", vm)
     advanceUntilIdle()
     assertFalse(vm.uiState.value.uncertain)

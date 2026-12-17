@@ -109,6 +109,14 @@ class MapLocationHostTest {
   }
 
   @Test
+  fun foregroundFollowingDoesNotSubscribeWithoutPermission() {
+    show(follow = true)
+    compose.waitForIdle()
+    assertEquals(0, foreground.subscriptionCount.value)
+    assertTrue(permissions.isEmpty())
+  }
+
+  @Test
   fun followsPositionsOnlyWhileResumedAndNeverRecenters() {
     show(granted = true, follow = true)
     compose.waitUntil { foreground.subscriptionCount.value == 1 }

@@ -219,6 +219,23 @@ class HomeScreenTest {
   }
 
   @Test
+  fun commandoOrderRowUsesRequesterInitialsAndPersistedStatus() {
+    val order = NegotiationFixture.order
+    compose.setContent {
+      CommandoTheme {
+        HomeScreen(
+            AppMode.Commando,
+            tripState = HomeTripUiState.Content(NegotiationFixture.trip),
+            incomingOrders = listOf(order),
+            requesterNames = mapOf(order.requesterId to " Ada   Lovelace "),
+        )
+      }
+    }
+    compose.onNodeWithText("AL").assertIsDisplayed()
+    text(R.string.order_details_pending).assertIsDisplayed()
+  }
+
+  @Test
   fun pendingOrderKeepsConfirmationAsTheCurrentStep() {
     showOrderOnPublishedTrip(OrderStatus.PENDING)
     assertProgressStep(R.string.home_order_step_confirmation, R.string.home_order_step_current)

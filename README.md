@@ -15,7 +15,7 @@ on campus, for a commission set by the requester.
 
 | Area | What a user can do |
 | --- | --- |
-| Account | Sign in with email/password or Google; only verified `@epfl.ch` accounts enter the app; reset a forgotten password. |
+| Account | Sign in with email/password or Google; only verified accounts (any email domain) enter the app; reset a forgotten password. |
 | Profile | Edit name and photo, set a usual delivery location, switch the app between English and French, read Help & FAQ, set up payouts (Stripe Connect sandbox). |
 | Trips | Publish a trip (store, time, handoff point), browse available trips as a list or on the campus map, see one's own trips and their earnings. |
 | Orders | Pick products from the store's catalogue, review quantities and commission, choose what happens if an item is unavailable, edit a pending order, follow it in My Orders and Order Details. |
@@ -81,7 +81,7 @@ Data contracts are in [`ORDERS_FIRESTORE.md`](ORDERS_FIRESTORE.md),
 Requirements: Android Studio, JDK 21 (the code targets Java 17, but the Firebase emulators need
 Java 21), Android SDK 37, Node 22 with npm for the emulator checks, and an emulator or device on
 Android 9 (API 28) or later. `app/google-services.json` is in the repository, so the debug build
-connects to the team's Firebase project `command-o`; you need a verified `@epfl.ch` account to sign in.
+connects to the team's Firebase project `command-o`; you need a verified email account to sign in.
 
 ```bash
 git clone https://github.com/Commando-swent/Commando.git
@@ -140,13 +140,13 @@ disabled accounts, so it never reveals whether an email is registered. The reque
 the session and the app stores no password or token: the new password is chosen on Firebase's
 hosted page with its default email template. Network, rate-limit and other errors offer a retry.
 
-### Campus verification (#529)
+### Email verification (#529)
 
-Only verified accounts ending exactly in `@epfl.ch` (any case) enter the app, email or Google.
-`CampusEligibility` holds the rule; `isCampusVerified` in `firestore.rules` mirrors it for client
-creates and updates, while reads and owners deleting their own data are unchanged. Sign-up and
-profile email changes refuse other addresses; other signed-in accounts see Verify your email, where
-non-EPFL accounts can only switch account. The rules read `email_verified` from the ID token, so
+Any email domain may register, but only verified accounts enter the app, email or Google.
+`AuthUser.isEmailVerified` is the app's gate; `isVerified` in `firestore.rules` and `endpoint` in
+`functions/src/index.js` mirror it for client creates and updates and for callables, while reads
+and owners deleting their own data are unchanged. Unverified accounts see Verify your email. The
+rules read `email_verified` from the ID token, so
 checking again, and each session start of an eligible account, forces a new token; existing
 unverified accounts must verify before writing again.
 

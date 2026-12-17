@@ -42,10 +42,12 @@ class VerifyEmailViewModelTest {
       }
 
   @Test
-  fun nonCampusAccountsCanOnlySwitchAccount() {
+  fun verifiedNonEpflAccountIsEligibleAndCanSwitchAccount() = runTest {
     val gmail = FakeAuthRepository(AuthUser("g", email = "g@gmail.com", isEmailVerified = true))
     val viewModel = VerifyEmailViewModel(gmail)
-    assertFalse(viewModel.uiState.value.isCampusEmail)
+    viewModel.checkVerified()
+    advanceUntilIdle()
+    assertNull(viewModel.uiState.value.notice)
     gmail.signOutResult = Result.failure(AuthException.Unknown())
     assertFalse(viewModel.useDifferentEmail())
     assertTrue(viewModel.uiState.value.error is AuthException.Unknown)

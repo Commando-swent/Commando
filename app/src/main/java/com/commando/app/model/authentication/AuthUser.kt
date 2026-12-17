@@ -6,6 +6,6 @@ data class AuthUser(
     val displayName: String? = null,
     val email: String? = null,
     val photoUrl: String? = null,
-    /** Whether the provider confirmed [email]; see [CampusEligibility]. */
+    /** Whether the provider confirmed [email]; only verified accounts enter the app. */
     val isEmailVerified: Boolean = false,
 )

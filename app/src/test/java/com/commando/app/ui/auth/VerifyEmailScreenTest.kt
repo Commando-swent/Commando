@@ -75,9 +75,8 @@ class VerifyEmailScreenTest {
   }
 
   @Test
-  fun nonCampusSignOutFailureShowsErrorAndDoesNotNavigate() {
-    val repository =
-        FakeAuthRepository(AuthUser("alex", email = "alex@gmail.com", isEmailVerified = true))
+  fun signOutFailureShowsErrorAndDoesNotNavigate() {
+    val repository = FakeAuthRepository(AuthUser("alex", email = "alex@gmail.com"))
     repository.signOutResult = Result.failure(AuthException.Network())
     var navigated = false
     val viewModel = VerifyEmailViewModel(repository)

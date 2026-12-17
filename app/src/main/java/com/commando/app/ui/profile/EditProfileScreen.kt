@@ -116,7 +116,6 @@ fun EditProfileScreen(
             enabled,
             when {
               state.email.isBlank() -> R.string.profile_edit_email_required
-              state.emailNotCampus -> R.string.auth_campus_email_required
               state.emailInvalid -> R.string.profile_edit_email_invalid
               else -> null
             },

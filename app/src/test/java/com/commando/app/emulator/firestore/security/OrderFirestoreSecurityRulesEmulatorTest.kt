@@ -187,14 +187,14 @@ class OrderFirestoreSecurityRulesEmulatorTest {
   }
 
   @Test
-  fun deliverySummaryAndWitnessRequireCampusEligibility() =
+  fun deliverySummaryAndWitnessRequireAVerifiedEmail() =
       withReliability { owner, requester, order ->
         seedStripeHandoffPayment(
             requester,
             order.id,
         ) // Handoff requires a confirmed payment (#420).
         assertTrue(orders(owner).markReadyForHandoff(order.id) is RepositoryResult.Success)
-        assertCampusWriteRequiresEligibility(requester) { actor ->
+        assertWriteRequiresVerifiedEmail(requester) { actor ->
           actor.firestore
               .runBatch {
                 it.recordDelivery(
@@ -209,9 +209,9 @@ class OrderFirestoreSecurityRulesEmulatorTest {
       }
 
   @Test
-  fun orderDecisionEventsRequireCampusEligibility() = withReliability { owner, requester, order ->
+  fun orderDecisionEventsRequireAVerifiedEmail() = withReliability { owner, requester, order ->
     val pending = createOrder(requester, order.tripId)
-    assertCampusWriteRequiresEligibility(owner) { actor ->
+    assertWriteRequiresVerifiedEmail(owner) { actor ->
       actor.firestore
           .runBatch {
             it.update(

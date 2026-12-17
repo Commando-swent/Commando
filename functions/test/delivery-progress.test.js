@@ -77,8 +77,8 @@ test("signed-out callers cannot update delivery", async () => {
   await assert.rejects(updateDeliveryProgress(db, null, { orderId: randomUUID(), state: "ARRIVED" }), { code: "unauthenticated" });
 });
 
-// Claude Code: the exported callable, not the helper, enforces the verified-campus boundary.
-test("callable requires a verified EPFL trip owner", async () => {
+// Claude Code: the exported callable, not the helper, enforces the verified-email boundary.
+test("callable requires a verified trip owner of any email domain", async () => {
   const functionsHost = process.env.FUNCTIONS_EMULATOR_HOST;
   const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST;
   assert.match(functionsHost ?? "", /^(127\.0\.0\.1|localhost):\d+$/);
@@ -98,15 +98,15 @@ test("callable requires a verified EPFL trip owner", async () => {
     assert.equal(response.status, 200);
     return { uid, idToken: (await response.json()).idToken };
   }
-  const owner = await account("epfl.ch", true), requester = await account("epfl.ch", true);
-  const unverified = await account("epfl.ch", false), offCampus = await account("example.test", true);
+  const owner = await account("example.test", true), requester = await account("epfl.ch", true);
+  const unverified = await account("epfl.ch", false);
   const orderId = randomUUID(), tripId = randomUUID();
   await db.doc("trips/" + tripId).set({ ownerId: owner.uid });
   await db.doc("orders/" + orderId).set({ tripId, requesterId: requester.uid, status: "ACCEPTED" });
   const data = { orderId, state: "ARRIVED" };
   const progress = db.doc("deliveryProgress/" + orderId);
   assert.equal((await invoke(undefined, data)).status, 401);
-  for (const caller of [unverified, offCampus, requester]) {
+  for (const caller of [unverified, requester]) {
     assert.equal((await invoke(caller.idToken, data)).status, 403);
   }
   assert.equal((await progress.get()).exists, false);

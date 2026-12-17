@@ -32,11 +32,11 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class NotificationFirestoreSecurityRulesEmulatorTest {
   @Test
-  fun inboxCreationAndReadUpdatesRequireCampusEligibility() = runTest {
+  fun inboxCreationAndReadUpdatesRequireAVerifiedEmail() = runTest {
     withClients("recipient" to true) { (client) ->
       val event = seed(client)
       val data = Schema.eventData(event) + mapOf(Schema.VISIBLE to true, Schema.IS_READ to false)
-      assertCampusWriteRequiresEligibility(client) { actor ->
+      assertWriteRequiresVerifiedEmail(client) { actor ->
         // Confirm the seeded event through this actor's server stream before materializing it.
         val confirmed =
             try {
@@ -55,7 +55,7 @@ class NotificationFirestoreSecurityRulesEmulatorTest {
         assertEquals(event.recipientId, confirmed.getString("recipientId"))
         entries(actor).document(event.id).set(data).await()
       }
-      assertCampusWriteRequiresEligibility(client) { actor ->
+      assertWriteRequiresVerifiedEmail(client) { actor ->
         entries(actor).document(event.id).update(Schema.IS_READ, true).await()
       }
     }

@@ -429,7 +429,7 @@
     <string name="nav_trip_list">Retour à la liste des trajets</string>
     <string name="nav_orders_demo">Commandes de démonstration · conservées pendant cette session</string>
     <string name="trip_details_created_by">Trajet créé par</string>
-    <string name="trip_details_commando_member">Membre Commando</string>
+    <string name="trip_details_no_feedback">Aucun avis ni historique de fiabilité</string>
     <string name="trip_details_rating_loading">Chargement des évaluations…</string>
     <string name="trip_details_rating_empty">Aucune évaluation pour le moment</string>
     <string name="trip_details_rating_error">Évaluations indisponibles. Réessayez.</string>

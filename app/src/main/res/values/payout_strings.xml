@@ -21,7 +21,6 @@
     <string name="payouts_step_details">Your details</string>
     <string name="payouts_step_review">Stripe review</string>
     <string name="payouts_step_active">Payouts active</string>
-    <string name="payouts_step_done">Done</string>
-    <string name="payouts_step_current">Current step</string>
-    <string name="payouts_step_todo">Not started</string>
+    <string name="payouts_step">Step %1$d of %2$d · %3$s</string>
+    <string name="payouts_all_done">All steps complete</string>
 </resources>

@@ -2,13 +2,20 @@ package com.commando.app.ui.profile
 
 // AI assistance: OpenAI Codex (#484); step tracker and hero restyle: Claude Code.
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,12 +28,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import com.commando.app.R
 import com.commando.app.data.repository.payments.PayoutSetupStatus
@@ -44,7 +55,6 @@ internal fun PayoutOnboardingScreen(
     val content = state.status?.let(PayoutStatusContent::forStatus)
     if (content != null) {
       PayoutStatusCard(content)
-      PayoutSteps(content.currentStep)
       SandboxNote()
     }
     if (state.unavailable) {
@@ -84,6 +94,9 @@ private val PAYOUT_STEPS =
     )
 private const val HERO_ALPHA = 0.16f
 
+/** Selector for the step tracker, used to check its drawn segments. */
+internal const val PAYOUT_TRACKER_TAG = "payout_tracker"
+
 @Composable
 private fun PayoutStatusCard(content: PayoutStatusContent, modifier: Modifier = Modifier) {
   Surface(
@@ -121,70 +134,61 @@ private fun PayoutStatusCard(content: PayoutStatusContent, modifier: Modifier = 
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           style = MaterialTheme.typography.bodyMedium,
       )
+      PayoutTracker(content.currentStep)
     }
   }
 }
 
-/** Steps before [current] are done; [current] past the last step means every step is done. */
+/**
+ * Segmented tracker matching the Order Details journey bar: done steps are filled and the current
+ * one breathes. The bars are hidden from accessibility; the label below is read.
+ */
 @Composable
-private fun PayoutSteps(current: Int) {
-  Surface(
-      Modifier.fillMaxWidth().padding(top = 12.dp),
-      shape = RoundedCornerShape(20.dp),
-      color = MaterialTheme.colorScheme.surfaceContainer,
-  ) {
-    Column(Modifier.padding(16.dp)) {
-      PAYOUT_STEPS.forEachIndexed { index, label ->
-        if (index > 0) {
-          val reached = index <= current
-          Box(
-              Modifier.padding(start = 9.dp, top = 2.dp, bottom = 2.dp)
-                  .size(width = 2.dp, height = 14.dp)
-                  .background(
-                      if (reached) MaterialTheme.colorScheme.primary
-                      else MaterialTheme.colorScheme.outlineVariant
-                  )
+private fun PayoutTracker(current: Int) {
+  val total = PAYOUT_STEPS.size
+  val label =
+      if (current >= total) stringResource(R.string.payouts_all_done)
+      else
+          stringResource(
+              R.string.payouts_step,
+              current + 1,
+              total,
+              stringResource(PAYOUT_STEPS[current]),
           )
-        }
-        PayoutStep(label, done = index < current, active = index == current)
-      }
-    }
-  }
-}
-
-@Composable
-private fun PayoutStep(@StringRes label: Int, done: Boolean, active: Boolean) {
-  val colors = MaterialTheme.colorScheme
-  val state =
-      stringResource(
-          when {
-            done -> R.string.payouts_step_done
-            active -> R.string.payouts_step_current
-            else -> R.string.payouts_step_todo
-          }
-      )
-  Row(
-      Modifier.semantics(mergeDescendants = true) { stateDescription = state },
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
-      verticalAlignment = Alignment.CenterVertically,
+  val pulse by
+      rememberInfiniteTransition(label = "payoutStep")
+          .animateFloat(
+              initialValue = .25f,
+              targetValue = 1f,
+              animationSpec =
+                  infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Reverse),
+              label = "payoutStepPulse",
+          )
+  val content = MaterialTheme.colorScheme.onSurface
+  Column(
+      Modifier.padding(top = 4.dp).testTag(PAYOUT_TRACKER_TAG),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
-    val dot = Modifier.size(20.dp)
-    if (done) {
-      Box(dot.background(colors.primary, CircleShape), contentAlignment = Alignment.Center) {
-        Icon(
-            painterResource(R.drawable.ic_payout_step_done),
-            contentDescription = null,
-            Modifier.size(12.dp),
-            tint = colors.onPrimary,
-        )
+    Canvas(Modifier.fillMaxWidth().height(6.dp).clearAndSetSemantics {}) {
+      val gap = 6.dp.toPx()
+      val radius = CornerRadius(size.height / 2)
+      val width = (size.width - gap * (total - 1)) / total
+      for (index in 0 until total) {
+        val origin = Offset(index * (width + gap), 0f)
+        drawRoundRect(content.copy(alpha = HERO_ALPHA), origin, Size(width, size.height), radius)
+        val fill =
+            when {
+              index < current -> 1f
+              index == current -> pulse
+              else -> 0f
+            }
+        if (fill > 0f) drawRoundRect(content, origin, Size(width * fill, size.height), radius)
       }
-    } else {
-      Box(dot.border(2.dp, if (active) colors.primary else colors.outline, CircleShape))
     }
     Text(
-        stringResource(label),
-        color = if (done || active) colors.onSurface else colors.onSurfaceVariant,
-        style = MaterialTheme.typography.bodyMedium,
+        label,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.labelMedium,
     )
   }
 }

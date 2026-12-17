@@ -3,12 +3,12 @@ package com.commando.app.ui.profile
 // AI assistance: OpenAI Codex (#484); step tracker assertions: Claude Code.
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assert
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -19,14 +19,17 @@ import com.commando.app.R
 import com.commando.app.data.repository.payments.PayoutSetupStatus
 import com.commando.app.ui.theme.CommandoTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "en-rUS-w360dp-h640dp-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PayoutOnboardingScreenTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
@@ -36,9 +39,7 @@ class PayoutOnboardingScreenTest {
     show(PayoutOnboardingState(status = PayoutSetupStatus.Required), onContinue = { continued++ })
 
     text(R.string.payouts_activate).assertIsDisplayed()
-    step(R.string.payouts_step_details, R.string.payouts_step_current)
-    step(R.string.payouts_step_review, R.string.payouts_step_todo)
-    step(R.string.payouts_step_active, R.string.payouts_step_todo)
+    step(1, R.string.payouts_step_details).assertIsDisplayed()
     text(R.string.payment_sandbox_note).performScrollTo().assertIsDisplayed()
     text(R.string.payouts_continue).performScrollTo().performClick()
 
@@ -65,12 +66,22 @@ class PayoutOnboardingScreenTest {
     )
 
     text(R.string.payouts_verification).assertIsDisplayed()
-    step(R.string.payouts_step_details, R.string.payouts_step_done)
-    step(R.string.payouts_step_review, R.string.payouts_step_current)
-    step(R.string.payouts_step_active, R.string.payouts_step_todo)
+    step(2, R.string.payouts_step_review).assertIsDisplayed()
     text(R.string.payouts_check_status).performScrollTo().performClick()
 
     compose.runOnIdle { assertEquals(1, refreshed) }
+  }
+
+  @Test
+  fun trackerFillsDoneSegmentsOnly() {
+    show(PayoutOnboardingState(status = PayoutSetupStatus.VerificationPending))
+
+    val bar = compose.onNodeWithTag(PAYOUT_TRACKER_TAG).captureToImage().toPixelMap()
+    // mdpi: the bar is the top 6 px; segments are a third of the width minus two 6 px gaps.
+    val segment = (bar.width - 12) / 3
+    val done = bar[segment / 2, 3].luminance()
+    val notStarted = bar[bar.width - segment / 2, 3].luminance()
+    assertTrue("done $done should be brighter than not started $notStarted", done > notStarted)
   }
 
   @Test
@@ -79,12 +90,7 @@ class PayoutOnboardingScreenTest {
     show(PayoutOnboardingState(status = PayoutSetupStatus.Ready), onBack = { backed++ })
 
     text(R.string.payouts_active).assertIsDisplayed()
-    listOf(
-            R.string.payouts_step_details,
-            R.string.payouts_step_review,
-            R.string.payouts_step_active,
-        )
-        .forEach { step(it, R.string.payouts_step_done) }
+    text(R.string.payouts_all_done).assertIsDisplayed()
     compose
         .onAllNodesWithContentDescription(compose.activity.getString(R.string.nav_back))
         .assertCountEquals(1)
@@ -124,15 +130,15 @@ class PayoutOnboardingScreenTest {
 
   private fun text(@StringRes id: Int) = compose.onNodeWithText(compose.activity.getString(id))
 
-  private fun step(@StringRes label: Int, @StringRes state: Int) {
-    text(label)
-        .assert(
-            SemanticsMatcher.expectValue(
-                SemanticsProperties.StateDescription,
-                compose.activity.getString(state),
-            )
-        )
-  }
+  private fun step(number: Int, @StringRes label: Int) =
+      compose.onNodeWithText(
+          compose.activity.getString(
+              R.string.payouts_step,
+              number,
+              3,
+              compose.activity.getString(label),
+          )
+      )
 
   private fun show(
       state: PayoutOnboardingState,

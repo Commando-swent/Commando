@@ -21,7 +21,6 @@
     <string name="payouts_step_details">Vos informations</string>
     <string name="payouts_step_review">Vérification Stripe</string>
     <string name="payouts_step_active">Versements actifs</string>
-    <string name="payouts_step_done">Terminé</string>
-    <string name="payouts_step_current">Étape en cours</string>
-    <string name="payouts_step_todo">Pas commencé</string>
+    <string name="payouts_step">Étape %1$d sur %2$d · %3$s</string>
+    <string name="payouts_all_done">Toutes les étapes sont terminées</string>
 </resources>

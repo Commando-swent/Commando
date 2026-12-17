@@ -55,8 +55,8 @@ class CampusWalkingGraphTest {
     val graph =
         CampusWalkingGraph(
             sequenceOf(
-                "a d 0.1 0.1 0.2 0.31",
-                "d c 0.2 0.31 0.3 0.1",
+                "a d 0.1 0.1 0.1 0.15",
+                "d c 0.1 0.15 0.3 0.1",
                 "a b 0.1 0.1 0.26 0.1",
                 "b c 0.26 0.1 0.3 0.1",
                 "c e 0.3 0.1 0.9 0.1",

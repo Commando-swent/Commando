@@ -4,6 +4,7 @@ package com.commando.app.ui.trips
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
@@ -27,11 +28,9 @@ object TripReliabilityTestTags {
   const val RETRY = "trip_reliability_retry"
 }
 
-// Figma #398: 20 dp shield, 8 dp heading gap, 4 dp between lines, 28 dp count inset.
 private val SHIELD_SIZE = 20.dp
 private val HEADING_GAP = 8.dp
 private val LINE_GAP = 4.dp
-private val COUNT_INSET = SHIELD_SIZE + HEADING_GAP
 private val HEADING_FONT_SIZE = 13.sp // Figma reliability label and value.
 
 /** Shows trusted outcomes separately from stars; null [state] means loading, never zero history. */
@@ -68,22 +67,25 @@ internal fun TripReliabilitySummary(
         Modifier.semantics(mergeDescendants = true) {},
         verticalArrangement = Arrangement.spacedBy(LINE_GAP),
     ) {
-      Row(horizontalArrangement = Arrangement.spacedBy(HEADING_GAP)) {
-        Icon(
-            painterResource(R.drawable.ic_trip_reliability),
-            contentDescription = null,
-            modifier = Modifier.size(SHIELD_SIZE),
-            tint = colors.primary,
+      FlowRow(
+          Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(HEADING_GAP),
+          verticalArrangement = Arrangement.spacedBy(LINE_GAP),
+      ) {
+        Text(
+            stringResource(R.string.trip_details_reliability_title),
+            style = headingStyle.copy(fontWeight = FontWeight.SemiBold),
+            color = colors.onSurface,
         )
-        FlowRow(
-            Modifier.weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(HEADING_GAP),
-            verticalArrangement = Arrangement.spacedBy(LINE_GAP),
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-          Text(
-              stringResource(R.string.trip_details_reliability_title),
-              style = headingStyle.copy(fontWeight = FontWeight.SemiBold),
-              color = colors.onSurface,
+          Icon(
+              painterResource(R.drawable.ic_trip_reliability),
+              contentDescription = null,
+              modifier = Modifier.size(SHIELD_SIZE),
+              tint = colors.primary,
           )
           Text(
               value,
@@ -101,7 +103,6 @@ internal fun TripReliabilitySummary(
                 count.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
                 NumberFormat.getIntegerInstance(locale).format(count),
             ),
-            modifier = Modifier.padding(start = COUNT_INSET),
             style = MaterialTheme.typography.bodySmall,
             color = colors.onSurfaceVariant,
         )

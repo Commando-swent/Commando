@@ -71,120 +71,116 @@ internal fun TripRatingSummary(
           (reliabilityState as? RepositoryResult.Success)?.data?.evaluatedCount == 0L
   val detailStyle =
       typography.bodySmall.copy(fontSize = DETAIL_FONT_SIZE, lineHeight = DETAIL_LINE_HEIGHT)
-  Column(
+  Row(
       modifier.fillMaxWidth().testTag(TripRatingTestTags.SECTION),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(CREATOR_GAP),
   ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(CREATOR_GAP),
+    // Constrain the existing avatar's extra action padding; the creator has no photo action.
+    Box(Modifier.size(CREATOR_AVATAR_SIZE)) {
+      ProfileAvatar(null, showPhotoAction = false, diameter = CREATOR_AVATAR_SIZE)
+    }
+    Column(
+        Modifier.weight(1f),
+        verticalArrangement = Arrangement.spacedBy(CREATOR_NAME_SPACING),
     ) {
-      // Constrain the existing avatar's extra action padding; the creator has no photo action.
-      Box(Modifier.size(CREATOR_AVATAR_SIZE)) {
-        ProfileAvatar(null, showPhotoAction = false, diameter = CREATOR_AVATAR_SIZE)
-      }
-      Column(
-          Modifier.weight(1f),
-          verticalArrangement = Arrangement.spacedBy(CREATOR_NAME_SPACING),
+      Text(
+          stringResource(R.string.trip_details_created_by).uppercase(locale),
+          style =
+              typography.labelSmall.copy(
+                  fontSize = CREATOR_LABEL_FONT_SIZE,
+                  letterSpacing = CREATOR_LABEL_LETTER_SPACING,
+              ),
+          color = colors.onSurfaceVariant,
+          modifier = Modifier.semantics { heading() },
+      )
+      FlowRow(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+          verticalArrangement = Arrangement.spacedBy(2.dp),
       ) {
         Text(
-            stringResource(R.string.trip_details_created_by).uppercase(locale),
+            commandoName?.takeUnless(String::isBlank) ?: stringResource(R.string.home_commando),
             style =
-                typography.labelSmall.copy(
-                    fontSize = CREATOR_LABEL_FONT_SIZE,
-                    letterSpacing = CREATOR_LABEL_LETTER_SPACING,
+                typography.titleMedium.copy(
+                    fontSize = CREATOR_NAME_FONT_SIZE,
+                    lineHeight = CREATOR_NAME_LINE_HEIGHT,
                 ),
-            color = colors.onSurfaceVariant,
-            modifier = Modifier.semantics { heading() },
+            color = colors.onSurface,
         )
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-          Text(
-              commandoName?.takeUnless(String::isBlank) ?: stringResource(R.string.home_commando),
-              style =
-                  typography.titleMedium.copy(
-                      fontSize = CREATOR_NAME_FONT_SIZE,
-                      lineHeight = CREATOR_NAME_LINE_HEIGHT,
-                  ),
-              color = colors.onSurface,
-          )
-          if (state is TripRatingUiState.Content) {
-            CreatorStars(state.summary, detailStyle)
-          }
-        }
-        if (noHistory) {
-          Text(
-              stringResource(R.string.trip_details_no_feedback),
-              modifier =
-                  Modifier.testTag(TripRatingTestTags.SUMMARY).semantics {
-                    liveRegion = LiveRegionMode.Polite
-                  },
-              style = detailStyle,
-              color = colors.onSurfaceVariant,
-          )
+        if (state is TripRatingUiState.Content) {
+          CreatorStars(state.summary, detailStyle)
         }
       }
-    }
-    if (state == null || noHistory) return@Column
-    if (state !is TripRatingUiState.Content) {
-      Column(
-          Modifier.fillMaxWidth().testTag(TripRatingTestTags.SUMMARY).semantics {
-            liveRegion = LiveRegionMode.Polite
-          },
-          verticalArrangement = Arrangement.spacedBy(RATING_SPACING),
-      ) {
-        when (state) {
-          TripRatingUiState.Loading -> {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(RATING_SPACING),
-            ) {
-              CircularProgressIndicator(
-                  Modifier.size(RATING_PROGRESS_SIZE),
-                  strokeWidth = RATING_PROGRESS_STROKE_WIDTH,
-              )
-              Text(
-                  stringResource(R.string.trip_details_rating_loading),
-                  style = detailStyle,
-                  color = colors.onSurfaceVariant,
-              )
-            }
-          }
-          is TripRatingUiState.Content -> Unit
-          TripRatingUiState.Empty ->
-              Text(
-                  stringResource(R.string.trip_details_rating_empty),
-                  style = detailStyle,
-                  color = colors.onSurfaceVariant,
-              )
-          is TripRatingUiState.Error -> {
-            Text(
-                stringResource(R.string.trip_details_rating_error),
-                style = detailStyle,
-                color = colors.onSurfaceVariant,
-            )
-            if (state.error != RatingError.NotAuthenticated) {
-              TextButton(
-                  onClick = onRetry,
-                  modifier = Modifier.testTag(TripRatingTestTags.RETRY),
-                  contentPadding = PaddingValues(RETRY_CONTENT_PADDING),
+      if (noHistory) {
+        Text(
+            stringResource(R.string.trip_details_no_feedback),
+            modifier =
+                Modifier.testTag(TripRatingTestTags.SUMMARY).semantics {
+                  liveRegion = LiveRegionMode.Polite
+                },
+            style = detailStyle,
+            color = colors.onSurfaceVariant,
+        )
+      }
+      if (state == null || noHistory) return@Column
+      if (state !is TripRatingUiState.Content) {
+        Column(
+            Modifier.fillMaxWidth().testTag(TripRatingTestTags.SUMMARY).semantics {
+              liveRegion = LiveRegionMode.Polite
+            },
+            verticalArrangement = Arrangement.spacedBy(RATING_SPACING),
+        ) {
+          when (state) {
+            TripRatingUiState.Loading -> {
+              Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(RATING_SPACING),
               ) {
-                Text(stringResource(R.string.trips_retry))
+                CircularProgressIndicator(
+                    Modifier.size(RATING_PROGRESS_SIZE),
+                    strokeWidth = RATING_PROGRESS_STROKE_WIDTH,
+                )
+                Text(
+                    stringResource(R.string.trip_details_rating_loading),
+                    style = detailStyle,
+                    color = colors.onSurfaceVariant,
+                )
+              }
+            }
+            is TripRatingUiState.Content -> Unit
+            TripRatingUiState.Empty ->
+                Text(
+                    stringResource(R.string.trip_details_rating_empty),
+                    style = detailStyle,
+                    color = colors.onSurfaceVariant,
+                )
+            is TripRatingUiState.Error -> {
+              Text(
+                  stringResource(R.string.trip_details_rating_error),
+                  style = detailStyle,
+                  color = colors.onSurfaceVariant,
+              )
+              if (state.error != RatingError.NotAuthenticated) {
+                TextButton(
+                    onClick = onRetry,
+                    modifier = Modifier.testTag(TripRatingTestTags.RETRY),
+                    contentPadding = PaddingValues(RETRY_CONTENT_PADDING),
+                ) {
+                  Text(stringResource(R.string.trips_retry))
+                }
               }
             }
           }
         }
       }
-    }
-    if (showReliability) {
-      TripReliabilitySummary(
-          reliabilityState,
-          onRetryReliability,
-          Modifier.fillMaxWidth(),
-      )
+      if (showReliability) {
+        TripReliabilitySummary(
+            reliabilityState,
+            onRetryReliability,
+            Modifier.fillMaxWidth(),
+        )
+      }
     }
   }
 }

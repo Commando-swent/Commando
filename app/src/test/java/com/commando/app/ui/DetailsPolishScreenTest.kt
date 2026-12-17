@@ -107,9 +107,18 @@ class DetailsPolishScreenTest {
     compose.onNodeWithTag(TripRatingTestTags.SUMMARY).performScrollTo().assertIsDisplayed()
     if (rated) {
       compose.onNodeWithTag(TripReliabilityTestTags.SECTION).performScrollTo().assertIsDisplayed()
-      compose
-          .onNodeWithText(compose.activity.getString(R.string.trip_details_reliability_title))
-          .assertExists()
+      val nameStart = compose.onNodeWithText(creator).getUnclippedBoundsInRoot().left
+      val reliability = compose.activity.getString(R.string.trip_details_reliability_title)
+      val count =
+          compose.activity.resources.getQuantityString(
+              R.plurals.trip_details_reliability_count,
+              9,
+              "9",
+          )
+      for (line in listOf(reliability, count)) {
+        val bounds = compose.onNodeWithText(line, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertEquals(nameStart, bounds.left)
+      }
     } else {
       compose
           .onNodeWithText(compose.activity.getString(R.string.trip_details_no_feedback))

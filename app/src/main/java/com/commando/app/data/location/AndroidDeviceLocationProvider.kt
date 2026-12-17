@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
+import android.os.Build
 import android.os.CancellationSignal
 import android.os.Looper
 import androidx.annotation.RequiresPermission
@@ -21,17 +22,17 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 
-/** Approximate one-shot and foreground updates through Android's network provider. */
+/** Approximate one-shot and foreground updates through Android location services. */
 class AndroidDeviceLocationProvider(context: Context) : DeviceLocationProvider {
   private val application = context.applicationContext
 
   @SuppressLint("MissingPermission") // The provider checks permission before registration.
   override suspend fun currentLocation(): DeviceLocationResult =
-      checkNotNull(withNetworkProvider { read(it) })
+      checkNotNull(withLocationProvider { manager, provider -> read(manager, provider) })
 
   @SuppressLint("MissingPermission") // The provider checks permission before registration.
   override fun locationUpdates(): Flow<DeviceLocationResult> = callbackFlow {
-    val failure = withNetworkProvider { manager ->
+    val failure = withLocationProvider { manager, provider ->
       val listener =
           object : LocationListenerCompat {
             override fun onLocationChanged(location: Location) {
@@ -45,7 +46,7 @@ class AndroidDeviceLocationProvider(context: Context) : DeviceLocationProvider {
             }
           }
       manager.requestLocationUpdates(
-          LocationManager.NETWORK_PROVIDER,
+          provider,
           MIN_UPDATE_INTERVAL_MILLIS,
           0f,
           listener,
@@ -60,8 +61,8 @@ class AndroidDeviceLocationProvider(context: Context) : DeviceLocationProvider {
     }
   }
 
-  private inline fun withNetworkProvider(
-      request: (LocationManager) -> DeviceLocationResult?
+  private inline fun withLocationProvider(
+      request: (LocationManager, String) -> DeviceLocationResult?
   ): DeviceLocationResult? {
     if (
         ContextCompat.checkSelfPermission(
@@ -74,12 +75,17 @@ class AndroidDeviceLocationProvider(context: Context) : DeviceLocationProvider {
         application.getSystemService(LocationManager::class.java)
             ?: return DeviceLocationResult.Unavailable
     return try {
-      when {
-        !manager.isLocationEnabled -> DeviceLocationResult.ServicesDisabled
-        !manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) ->
-            DeviceLocationResult.Unavailable
-        else -> request(manager)
-      }
+      if (!manager.isLocationEnabled) return DeviceLocationResult.ServicesDisabled
+      val provider =
+          when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                manager.isProviderEnabled(LocationManager.FUSED_PROVIDER) ->
+                LocationManager.FUSED_PROVIDER
+            manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) ->
+                LocationManager.NETWORK_PROVIDER
+            else -> return DeviceLocationResult.Unavailable
+          }
+      request(manager, provider)
     } catch (cancelled: CancellationException) {
       throw cancelled
     } catch (_: SecurityException) {
@@ -92,13 +98,13 @@ class AndroidDeviceLocationProvider(context: Context) : DeviceLocationProvider {
   }
 
   @RequiresPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
-  private suspend fun read(manager: LocationManager): DeviceLocationResult =
+  private suspend fun read(manager: LocationManager, provider: String): DeviceLocationResult =
       suspendCancellableCoroutine { continuation ->
         val cancellation = CancellationSignal()
         continuation.invokeOnCancellation { cancellation.cancel() }
         LocationManagerCompat.getCurrentLocation(
             manager,
-            LocationManager.NETWORK_PROVIDER,
+            provider,
             cancellation,
             ContextCompat.getMainExecutor(application),
         ) { fix ->

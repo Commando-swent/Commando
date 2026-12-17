@@ -4,6 +4,8 @@
 # AI assistance: OpenAI Codex.
 
 import argparse
+import gzip
+import io
 from math import dist
 from pathlib import Path
 from xml.etree import ElementTree
@@ -26,6 +28,56 @@ def route_type(attributes):
     if attributes.get("area") == "yes" or attributes.get("tunnel", "no") != "no":
         return None
     return HIGHWAYS.get(attributes.get("highway"))
+
+
+# Keep routing topology separate from render paths, which may be shortened and clipped.
+# Mixed-traffic service roads and tracks need explicit foot access in this export.
+# This can leave gaps where OSM does not record pedestrian access.
+WALKABLE_HIGHWAYS = {"footway", "pedestrian", "path", "steps", "living_street", "residential"}
+PUBLIC_FOOT = {"yes", "designated", "permissive"}
+WALKABLE_BARRIERS = {"kerb", "bollard", "cycle_barrier", "block"}
+
+
+def permits_walking(attributes):
+    if (any(key in attributes for key in ("foot:conditional", "access:conditional"))
+            or attributes.get("area") == "yes" or attributes.get("indoor") == "yes"
+            or attributes.get("highway") in {"proposed", "construction", "motorway", "motorway_link"}):
+        return False
+    access = attributes.get("foot", attributes.get("access"))
+    if access is not None and access not in PUBLIC_FOOT:
+        return False
+    return (attributes.get("highway") in WALKABLE_HIGHWAYS
+            or attributes.get("highway") is not None and attributes.get("foot") in PUBLIC_FOOT)
+
+
+def export_walking_graph(root, asset):
+    nodes = projected_nodes(root)
+    blocked = set()
+    for node in root.findall("node"):
+        attributes = tags(node)
+        access = attributes.get("foot", attributes.get("access"))
+        barrier = attributes.get("barrier")
+        if ((access is not None and access not in PUBLIC_FOOT)
+                or any(key in attributes for key in ("foot:conditional", "access:conditional"))
+                or (barrier is not None and barrier not in WALKABLE_BARRIERS
+                    and attributes.get("foot") not in PUBLIC_FOOT)):
+            blocked.add(node.attrib["id"])
+
+    with asset.open("wb") as raw, gzip.GzipFile(filename="", fileobj=raw, mode="wb", mtime=0) as packed, io.TextIOWrapper(packed, encoding="utf-8", newline="\n") as out:
+        for way in root.findall("way"):
+            attributes = tags(way)
+            if not permits_walking(attributes):
+                continue
+            refs = [node.attrib["ref"] for node in way.findall("nd")]
+            direction = attributes.get("oneway:foot")
+            for start, end in zip(refs, refs[1:]):
+                if (start in blocked or end in blocked or start not in nodes or end not in nodes
+                        or not inside(nodes[start]) or not inside(nodes[end])):
+                    continue
+                if direction != "-1":
+                    out.write(f"{start} {end} {coordinates((nodes[start], nodes[end]))}\n")
+                if direction not in {"yes", "1", "true"}:
+                    out.write(f"{end} {start} {coordinates((nodes[end], nodes[start]))}\n")
 
 
 def land_type(attributes):
@@ -103,5 +155,6 @@ if __name__ == "__main__":
     parser.add_argument("extract", type=Path)
     parser.add_argument("output_dir", type=Path)
     args = parser.parse_args()
-    export(ElementTree.parse(args.extract).getroot(), args.output_dir / "campus_paths.txt",
-           args.output_dir / "campus_land_cover.txt")
+    root = ElementTree.parse(args.extract).getroot()
+    export(root, args.output_dir / "campus_paths.txt", args.output_dir / "campus_land_cover.txt")
+    export_walking_graph(root, args.output_dir / "campus_walking_edges.gz")

@@ -366,7 +366,7 @@ class FakeOrderRepositoryTest {
   }
 
   @Test
-  fun creationOnTripThatIsNotPublishedIsInvalidAndStoresNothing() = runTest {
+  fun creationOnUnpublishedTripReturnsTripUnavailableAndStoresNothing() = runTest {
     for (status in TripStatus.entries - TripStatus.PUBLISHED) {
       val repository =
           FakeOrderRepository({ userId }, now = { time }, tripRepository = trips(status = status))

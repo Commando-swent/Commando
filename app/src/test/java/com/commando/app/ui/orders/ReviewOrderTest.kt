@@ -269,7 +269,10 @@ class ReviewOrderTest {
     compose
         .onNodeWithTag(ReviewOrderTags.ERROR)
         .assertIsDisplayed()
-        .assertTextContains("This trip cannot accept new orders.", substring = true)
+        .assertTextEquals(
+            org.robolectric.RuntimeEnvironment.getApplication()
+                .getString(com.commando.app.R.string.order_trip_unavailable)
+        )
     compose.onNodeWithTag(ReviewOrderTags.BROWSE).performClick()
     compose.runOnIdle {
       assertEquals(listOf("browse"), events)

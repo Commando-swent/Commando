@@ -129,7 +129,7 @@ private fun ReviewHeader(state: ReviewOrderState, onBack: () -> Unit) {
   }
 }
 
-/** Displays validation or repository feedback, preserving the product-limit message priority. */
+/** Selects the error message resource, prioritizing the product limit over repository errors. */
 @StringRes
 private fun visibleReviewError(state: ReviewOrderState): Int? =
     when {

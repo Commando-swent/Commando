@@ -91,7 +91,7 @@ fun TripMapScreen(
   var focusRequested by rememberSaveable(focusedOrderId) { mutableStateOf(focusedOrderId != null) }
   var focusCentered by rememberSaveable(focusedOrderId) { mutableStateOf(false) }
   var selectedOwner by rememberSaveable { mutableStateOf<String?>(null) }
-  var discoverySelection by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+  var discoverySelection by rememberSaveable { mutableStateOf<List<String>>(arrayListOf()) }
   val discovery = liveContent?.takeIf {
     it.mode == LiveMapMode.DISCOVERY && it.criteriaProblem == null
   }

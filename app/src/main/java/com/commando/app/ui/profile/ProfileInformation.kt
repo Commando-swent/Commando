@@ -1,9 +1,9 @@
 package com.commando.app.ui.profile
 
+// AI assistance: OpenAI Codex. Profile sizing and reuse of shared menu visuals (#797).
 import android.graphics.BitmapFactory
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -11,10 +11,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,6 +59,7 @@ internal fun ProfileInformation(
           onPhotoClick = onPhotoClick,
           photoEnabled = photo?.busy != true,
           onAvatarClick = onPreview,
+          diameter = PROFILE_AVATAR_DIAMETER,
       )
       if (fullName != null) {
         Text(
@@ -79,7 +78,7 @@ internal fun ProfileInformation(
           stringResource(R.string.profile_personal_information),
           modifier = Modifier.weight(1f),
           color = MaterialTheme.colorScheme.onSurfaceVariant,
-          style = MaterialTheme.typography.bodySmall,
+          style = MaterialTheme.typography.labelLarge,
       )
       TextButton(
           onClick = { onEdit?.invoke() },
@@ -93,15 +92,14 @@ internal fun ProfileInformation(
       ) {
         Text(
             stringResource(R.string.profile_edit),
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.labelMedium,
         )
       }
     }
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = PROFILE_CARD_SHAPE,
         color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
       Column {
         ProfileField(
@@ -186,29 +184,27 @@ internal fun ProfileAvatar(
       }
     }
     if (!showPhotoAction) return@Box
-    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
-      FilledIconButton(
-          onClick = onPhotoClick ?: {},
-          enabled = onPhotoClick != null && photoEnabled,
-          modifier =
-              Modifier.align(Alignment.BottomEnd)
-                  .offset(x = (-3).dp, y = (-3).dp)
-                  .size(28.dp)
-                  .border(3.dp, MaterialTheme.colorScheme.background, CircleShape)
-                  .semantics { contentDescription = addPhotoDescription }
-                  .testTag(ProfileTestTags.ADD_PHOTO),
-          colors =
-              IconButtonDefaults.filledIconButtonColors(
-                  disabledContainerColor = MaterialTheme.colorScheme.primary,
-                  disabledContentColor = MaterialTheme.colorScheme.onPrimary,
-              ),
-      ) {
-        val plusColor = MaterialTheme.colorScheme.onPrimary
-        Canvas(Modifier.size(12.dp)) {
-          val stroke = 2.dp.toPx()
-          drawLine(plusColor, Offset(0f, center.y), Offset(size.width, center.y), stroke)
-          drawLine(plusColor, Offset(center.x, 0f), Offset(center.x, size.height), stroke)
-        }
+    FilledIconButton(
+        onClick = onPhotoClick ?: {},
+        enabled = onPhotoClick != null && photoEnabled,
+        modifier =
+            Modifier.align(Alignment.BottomEnd)
+                .offset(x = (-3).dp, y = (-3).dp)
+                .size(48.dp)
+                .border(3.dp, MaterialTheme.colorScheme.background, CircleShape)
+                .semantics { contentDescription = addPhotoDescription }
+                .testTag(ProfileTestTags.ADD_PHOTO),
+        colors =
+            IconButtonDefaults.filledIconButtonColors(
+                disabledContainerColor = MaterialTheme.colorScheme.primary,
+                disabledContentColor = MaterialTheme.colorScheme.onPrimary,
+            ),
+    ) {
+      val plusColor = MaterialTheme.colorScheme.onPrimary
+      Canvas(Modifier.size(16.dp)) {
+        val stroke = 2.dp.toPx()
+        drawLine(plusColor, Offset(0f, center.y), Offset(size.width, center.y), stroke)
+        drawLine(plusColor, Offset(center.x, 0f), Offset(center.x, size.height), stroke)
       }
     }
   }
@@ -222,30 +218,21 @@ private fun ProfileField(
     valueTag: String,
 ) {
   Row(
-      Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 14.dp, vertical = 11.dp),
+      Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(16.dp),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(10.dp),
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    Box(
-        Modifier.size(28.dp)
-            .background(
-                MaterialTheme.colorScheme.surfaceContainerHighest,
-                RoundedCornerShape(12.dp),
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-      Image(painterResource(icon), contentDescription = null, modifier = Modifier.size(16.dp))
-    }
+    ProfileMenuIcon(icon, tint = MaterialTheme.colorScheme.primary)
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
       Text(
           stringResource(label),
           color = MaterialTheme.colorScheme.onSurfaceVariant,
-          style = MaterialTheme.typography.bodySmall,
+          style = MaterialTheme.typography.labelMedium,
       )
       Text(
           value?.takeUnless { it.isBlank() } ?: stringResource(R.string.profile_missing_value),
           modifier = Modifier.testTag(valueTag),
-          style = MaterialTheme.typography.bodyMedium,
+          style = MaterialTheme.typography.labelLarge,
       )
     }
   }

@@ -1,11 +1,11 @@
 package com.commando.app.ui.profile
 
+// AI assistance: OpenAI Codex. Profile visual alignment and shared header (#797).
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -52,26 +52,14 @@ fun EditProfileScreen(
           .testTag(ProfileEditTestTags.SCREEN)
           .imePadding()
           .verticalScroll(rememberScrollState())
-          .padding(horizontal = 28.dp, vertical = 4.dp),
+          .padding(horizontal = PROFILE_PAGE_PADDING, vertical = 4.dp),
   ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-      val back = stringResource(R.string.nav_back)
-      IconButton(
-          onClick = onCancel,
-          enabled = !state.isSaving,
-          modifier = Modifier.testTag(ProfileEditTestTags.BACK),
-      ) {
-        Text(
-            "←",
-            Modifier.semantics { contentDescription = back },
-            style = MaterialTheme.typography.titleLarge,
-        )
-      }
-      Text(
-          stringResource(R.string.profile_edit_title),
-          style = MaterialTheme.typography.titleMedium,
-      )
-    }
+    ProfilePageHeader(
+        R.string.profile_edit_title,
+        onCancel,
+        backEnabled = !state.isSaving,
+        backTag = ProfileEditTestTags.BACK,
+    )
     Box(
         Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 24.dp),
         contentAlignment = Alignment.Center,
@@ -85,15 +73,16 @@ fun EditProfileScreen(
           onPhotoClick = onPhotoClick,
           photoEnabled = photo?.busy != true,
           onAvatarClick = onPreview,
+          diameter = PROFILE_AVATAR_DIAMETER,
       )
     }
     Text(
         stringResource(R.string.profile_personal_information),
         Modifier.padding(start = 4.dp, bottom = 8.dp),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.bodySmall,
+        style = MaterialTheme.typography.labelLarge,
     )
-    Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+    Surface(shape = PROFILE_CARD_SHAPE, color = MaterialTheme.colorScheme.surfaceContainer) {
       Column {
         ProfileEditField(
             state.fullName,

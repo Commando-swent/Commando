@@ -17,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -36,6 +37,7 @@ import com.commando.app.ui.theme.CommandoTheme
 // Minimum sizes: controls grow with the system font scale instead of cutting off wrapped labels.
 private val TAB_MIN_HEIGHT: Dp = 48.dp
 private val TAB_LABEL_PADDING: Dp = 8.dp
+private const val COMPACT_HEIGHT_DP = 880
 internal val AUTH_ACTION_MIN_HEIGHT: Dp = 56.dp
 
 /** Stable selectors for the authentication form. */
@@ -100,6 +102,10 @@ internal fun AuthScreen(state: AuthUiState, actions: AuthScreenActions) {
   val enabled = !state.isLoading && state.user == null
   val colors = MaterialTheme.colorScheme
   val focus = LocalFocusManager.current
+  // Phones shorter than the 915dp Figma canvas drop the brand row and tighten the gaps so the
+  // whole sign-up form, Google included, fits without scrolling.
+  val compact = LocalConfiguration.current.screenHeightDp < COMPACT_HEIGHT_DP
+  val gap = if (compact) 6.dp else 10.dp
   val submit = {
     focus.clearFocus()
     actions.onSubmit()
@@ -112,8 +118,8 @@ internal fun AuthScreen(state: AuthUiState, actions: AuthScreenActions) {
         Modifier.widthIn(max = 460.dp)
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(horizontal = 24.dp, vertical = if (compact) 12.dp else 24.dp),
+        verticalArrangement = Arrangement.spacedBy(gap),
     ) {
       AuthHeader(
           stringResource(if (signup) R.string.auth_signup_title else R.string.auth_login_title),
@@ -122,9 +128,10 @@ internal fun AuthScreen(state: AuthUiState, actions: AuthScreenActions) {
           ),
           enabled,
           actions.onBack,
+          showBrand = !compact,
       )
       AuthModeTabs(state.mode, enabled, actions.onModeChange)
-      AuthForm(state, actions, enabled, submit)
+      AuthForm(state, actions, enabled, submit, if (compact) 8.dp else 12.dp)
       AuthAlternativeActions(signup, enabled, actions)
     }
   }
@@ -132,15 +139,22 @@ internal fun AuthScreen(state: AuthUiState, actions: AuthScreenActions) {
 
 /** Brand row, back button and title, shared by the auth and password reset screens. */
 @Composable
-internal fun AuthHeader(title: String, subtitle: String, enabled: Boolean, onBack: () -> Unit) {
+internal fun AuthHeader(
+    title: String,
+    subtitle: String,
+    enabled: Boolean,
+    onBack: () -> Unit,
+    showBrand: Boolean = true,
+) {
   val colors = MaterialTheme.colorScheme
-  Row(
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
-  ) {
-    Image(painterResource(R.drawable.home_logo), null, Modifier.size(32.dp))
-    Text(stringResource(R.string.auth_brand), style = MaterialTheme.typography.titleMedium)
-  }
+  if (showBrand)
+      Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        Image(painterResource(R.drawable.home_logo), null, Modifier.size(32.dp))
+        Text(stringResource(R.string.auth_brand), style = MaterialTheme.typography.titleMedium)
+      }
   TextButton(
       onClick = onBack,
       enabled = enabled,
@@ -212,9 +226,10 @@ private fun AuthForm(
     actions: AuthScreenActions,
     enabled: Boolean,
     submit: () -> Unit,
+    gap: Dp,
 ) {
   val signup = state.mode == AuthMode.SIGN_UP
-  Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+  Column(verticalArrangement = Arrangement.spacedBy(gap)) {
     if (signup)
         AuthField(
             state.fullName,

@@ -56,6 +56,12 @@ fun WelcomeScreen(onLogIn: () -> Unit, onCreateAccount: () -> Unit, modifier: Mo
   ) {
     // Match the 915dp Figma canvas while keeping the actions visible on shorter displays.
     val topSpacing = (maxHeight - 855.dp).coerceIn(24.dp, 60.dp)
+    // Below the Figma height, shrink the headline gap, then the bottom gap; the artwork absorbs
+    // the rest so both actions stay on a typical phone screen without scrolling.
+    val shortfall = (879.dp - maxHeight).coerceAtLeast(0.dp)
+    val headlineGap = (56.dp - shortfall).coerceAtLeast(16.dp)
+    val bottomGap = (48.dp - (shortfall - 40.dp).coerceAtLeast(0.dp)).coerceAtLeast(24.dp)
+    val screenHeight = maxHeight
     Box(Modifier.widthIn(max = 460.dp).fillMaxWidth().clipToBounds()) {
       Image(
           painterResource(R.drawable.welcome_ellipse),
@@ -63,7 +69,10 @@ fun WelcomeScreen(onLogIn: () -> Unit, onCreateAccount: () -> Unit, modifier: Mo
           // Export contains the 250 × 270 portion visible inside the Figma screen.
           Modifier.offset(x = 162.dp).size(width = 250.dp, height = 270.dp),
       )
-      Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+      // The minimum height lets the artwork's weight fill the free space inside the scroll.
+      Column(
+          Modifier.fillMaxWidth().heightIn(min = screenHeight).verticalScroll(rememberScrollState())
+      ) {
         Row(
             Modifier.padding(start = 24.dp, end = 24.dp, top = topSpacing),
             verticalAlignment = Alignment.CenterVertically,
@@ -80,7 +89,7 @@ fun WelcomeScreen(onLogIn: () -> Unit, onCreateAccount: () -> Unit, modifier: Mo
                   ),
           )
         }
-        Spacer(Modifier.height(56.dp))
+        Spacer(Modifier.height(headlineGap))
         Column(
             Modifier.padding(horizontal = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -107,19 +116,19 @@ fun WelcomeScreen(onLogIn: () -> Unit, onCreateAccount: () -> Unit, modifier: Mo
               style = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp, lineHeight = 26.sp),
           )
         }
-        // The artwork's transparent top overlaps the subtitle's layout in the Figma composition.
-        BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(412f / 341f).zIndex(-1f)) {
+        // The artwork takes the free height, anchored to the bottom: its transparent top goes
+        // first on shorter screens, then the sky above the bag.
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).clipToBounds().zIndex(-1f)) {
           Image(
               painterResource(R.drawable.welcome_groceries),
               null,
-              Modifier.fillMaxWidth()
-                  .wrapContentSize(Alignment.TopStart, unbounded = true)
-                  .requiredSize(width = maxWidth, height = maxWidth * (380f / 412f))
-                  .offset(y = -maxWidth * (39f / 412f)),
+              Modifier.fillMaxSize()
+                  .wrapContentSize(Alignment.BottomCenter, unbounded = true)
+                  .requiredSize(width = maxWidth, height = maxWidth * (380f / 412f)),
           )
         }
         Column(
-            Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 48.dp),
+            Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = bottomGap),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
           Button(

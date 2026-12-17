@@ -78,7 +78,8 @@ class MyTripsViewModel(
     val overdue =
         trips
             .filter { it.status == TripStatus.PUBLISHED && (it.returnAt ?: it.scheduledAt) <= now }
-            .mapTo(mutableSetOf(), Trip::id)
+            .map(Trip::id)
+            .toSet()
     val state = MyTripsUiState.Content(trips, overdue)
     val (past, active) = trips.partition(state::isPast)
     return state.copy(

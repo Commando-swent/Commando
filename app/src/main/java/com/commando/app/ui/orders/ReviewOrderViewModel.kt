@@ -162,7 +162,7 @@ class ReviewOrderViewModel(
           val products = runUiOperation(onFailure = { emptyList() }) { lookup(missing) }
           val current = form.value
           if (shared.draft.value.tripId == tripId && current.order == null) {
-            val active = current.draft.items.map(OrderItem::productId).toSet()
+            val active = current.draft.items.mapTo(mutableSetOf(), OrderItem::productId)
             shared.rememberPreviewProducts(products.filter { it.id in active && it.id in missing })
             form.update { it.copy(products = shared.previewProducts(it.draft)) }
           }

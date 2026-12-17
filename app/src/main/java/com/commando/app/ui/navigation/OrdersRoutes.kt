@@ -70,6 +70,7 @@ import com.commando.app.ui.orders.ShoppingChecklistViewModel
 import com.commando.app.ui.orders.refreshAfterNegotiation
 import com.commando.app.ui.orders.withNegotiation
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.map
 
 /** Set by chat and checkout on return so Order Details reloads the persisted order. */
@@ -640,6 +641,8 @@ internal fun RefreshMyOrdersWhileVisible(model: MyOrdersViewModel) {
   val owner = LocalLifecycleOwner.current
   RefreshOnResume(model, model::retry)
   LaunchedEffect(owner, model) {
-    owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { model.observeConnectivity() }
+    owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+      model.reloadsOnReconnect().collect()
+    }
   }
 }

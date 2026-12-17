@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -154,7 +155,7 @@ fun CreateTripContent(
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
                 .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isCompactHeight()) 12.dp else 20.dp),
     ) {
       Text(
           text = stringResource(R.string.create_trip_intro),
@@ -298,9 +299,8 @@ private fun formatDate(date: LocalDate, today: LocalDate): String =
 private fun CreateTripTopBar(backEnabled: Boolean, onBack: () -> Unit) {
   Row(
       modifier =
-          Modifier.fillMaxWidth()
-              .statusBarsPadding()
-              .padding(start = 16.dp, end = 24.dp, top = 12.dp, bottom = 12.dp),
+          // AppScaffold already pads for the status bar; adding it here doubled the gap.
+          Modifier.fillMaxWidth().padding(start = 16.dp, end = 24.dp, top = 12.dp, bottom = 12.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(12.dp),
   ) {
@@ -400,12 +400,18 @@ private fun PublishBanner(
 @Composable
 internal fun PublishBar(state: CreateTripUiState, onPublish: () -> Unit) {
   val colors = MaterialTheme.colorScheme
+  val compact = isCompactHeight()
   val publishing = state.isPublishing
   Box(
+      // AppScaffold already pads for the navigation bar; compact phones also trim the margins.
       Modifier.fillMaxWidth()
           .background(colors.background)
-          .navigationBarsPadding()
-          .padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 28.dp)
+          .padding(
+              start = 24.dp,
+              end = 24.dp,
+              top = if (compact) 8.dp else 12.dp,
+              bottom = if (compact) 12.dp else 28.dp,
+          )
   ) {
     Button(
         onClick = onPublish,
@@ -452,3 +458,7 @@ internal fun PublishBar(state: CreateTripUiState, onPublish: () -> Unit) {
     }
   }
 }
+
+/** True below the 915 dp Figma canvas, where the form tightens so every field stays visible. */
+@Composable
+internal fun isCompactHeight(): Boolean = LocalConfiguration.current.screenHeightDp < 880

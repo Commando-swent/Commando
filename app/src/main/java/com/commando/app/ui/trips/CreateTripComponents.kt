@@ -63,7 +63,10 @@ internal fun FormField(
     helperArgs: List<Any> = emptyList(),
     input: @Composable () -> Unit,
 ) {
-  Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+  Column(
+      modifier = modifier,
+      verticalArrangement = Arrangement.spacedBy(if (isCompactHeight()) 4.dp else 8.dp),
+  ) {
     Text(
         text = stringResource(label),
         style = tripTextStyle(13, 18, FontWeight.SemiBold),

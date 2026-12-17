@@ -102,6 +102,6 @@
     <string name="earnings_activity">Order activity</string>
     <string name="earnings_total_pending">Pending transfers: %1$s</string>
     <string name="earnings_sandbox_title">Stripe test mode</string>
-    <string name="earnings_sandbox_body">Transfers use test funds. No money is sent to a bank account.</string>
+    <string name="earnings_sandbox_body">Transfers use test funds. Each amount covers the groceries you bought and your commission. No money is sent to a bank account.</string>
     <string name="earnings_total_label">Settled order total · test funds</string>
 </resources>

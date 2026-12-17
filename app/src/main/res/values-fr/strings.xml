@@ -686,7 +686,7 @@
     <string name="problem_notification">Un participant a signalé un problème. Ouvrez la commande.</string>
     <string name="problem_error">Signalement non confirmé. Actualisez avant de réessayer.</string>
     <string name="earnings_title">Gains</string>
-    <string name="earnings_empty">Tu n’as pas encore de commande réglée.</string>
+    <string name="earnings_empty">Vous n’avez pas encore de commande réglée.</string>
     <string name="earnings_unavailable">Les gains sont temporairement indisponibles.</string>
     <string name="earnings_refresh">Actualiser</string>
     <string name="earnings_pending">Transfert de test en attente</string>
@@ -700,7 +700,7 @@
     <string name="earnings_activity">Historique des commandes</string>
     <string name="earnings_total_pending">Versements en attente : %1$s</string>
     <string name="earnings_sandbox_title">Mode test Stripe</string>
-    <string name="earnings_sandbox_body">Les transferts utilisent des fonds de test. Aucun argent n’est envoyé sur un compte bancaire.</string>
+    <string name="earnings_sandbox_body">Les transferts utilisent des fonds de test. Chaque montant couvre les courses achetées et votre commission. Aucun argent n’est envoyé sur un compte bancaire.</string>
     <string name="earnings_total_label">Total des commandes réglées · fonds de test</string>
     <string name="trip_details_title">Détails du trajet</string>
 </resources>

@@ -102,7 +102,7 @@ class CreateTripScreenTest {
 
   @Test
   fun quickChoices_forwardTheTappedValues() {
-    state = READY.copy(capacity = "3")
+    state = READY
     setContent()
 
     option(TripLocations.stores[1].name).performClick()
@@ -158,10 +158,9 @@ class CreateTripScreenTest {
     state = READY.copy(canPublish = false, isPublishing = true)
     setContent()
 
-    listOf(
-        CreateTripScreenTestTags.BACK_BUTTON,
-        CreateTripScreenTestTags.PUBLISH_BUTTON,
-    ) + FIELD_TAGS.forEach { node(it).assertIsNotEnabled() }
+    (listOf(CreateTripScreenTestTags.BACK_BUTTON, CreateTripScreenTestTags.PUBLISH_BUTTON) +
+            FIELD_TAGS)
+        .forEach { node(it).assertIsNotEnabled() }
     node(CreateTripScreenTestTags.BACK_BUTTON).performClick()
 
     composeTestRule.runOnIdle { assertEquals(emptyList<String>(), events) }
@@ -415,6 +414,7 @@ class CreateTripScreenTest {
             date = TODAY,
             time = LocalTime.of(17, 30),
             returnTime = LocalTime.of(18, 30),
+            capacity = "3",
             handoffLocation = HANDOFF,
             canPublish = true,
         )
@@ -434,6 +434,8 @@ class CreateTripScreenTest {
           TIME_FIELD,
           RETURN_TIME_FIELD,
           locationOption(HANDOFF.name),
+          CAPACITY_DECREASE,
+          CAPACITY_FIELD,
           CAPACITY_INCREASE,
       )
     }

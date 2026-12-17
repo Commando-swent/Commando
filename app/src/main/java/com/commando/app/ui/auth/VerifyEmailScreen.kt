@@ -44,37 +44,33 @@ fun VerifyEmailScreen(viewModel: VerifyEmailViewModel, onSignedOut: () -> Unit) 
     )
     Text(stringResource(R.string.verify_email_subtitle), color = colors.onSurfaceVariant)
     Text(state.email.orEmpty(), color = colors.primary, style = MaterialTheme.typography.labelLarge)
-    if (state.isCampusEmail) {
-      Text(stringResource(R.string.verify_email_body))
-      when (state.notice) {
-        VerifyEmailNotice.SENT ->
-            Text(
-                stringResource(R.string.verify_email_sent),
-                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                colors.primary,
-            )
-        VerifyEmailNotice.NOT_VERIFIED ->
-            AuthError(stringResource(R.string.verify_email_not_verified, state.email.orEmpty()))
-        null -> Unit
-      }
-      Button(viewModel::checkVerified, wide.testTag(VerifyEmailTestTags.CHECK), enabled) {
-        val checking = state.pending == VerifyEmailAction.CHECK
-        Text(
-            stringResource(
-                if (checking) R.string.verify_email_checking else R.string.verify_email_check
-            )
-        )
-      }
-      OutlinedButton(viewModel::resend, wide.testTag(VerifyEmailTestTags.RESEND), enabled) {
-        val sending = state.pending == VerifyEmailAction.RESEND
-        Text(
-            stringResource(
-                if (sending) R.string.verify_email_sending else R.string.verify_email_resend
-            )
-        )
-      }
-    } else {
-      AuthError(stringResource(R.string.verify_email_not_campus))
+    Text(stringResource(R.string.verify_email_body))
+    when (state.notice) {
+      VerifyEmailNotice.SENT ->
+          Text(
+              stringResource(R.string.verify_email_sent),
+              Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+              colors.primary,
+          )
+      VerifyEmailNotice.NOT_VERIFIED ->
+          AuthError(stringResource(R.string.verify_email_not_verified, state.email.orEmpty()))
+      null -> Unit
+    }
+    Button(viewModel::checkVerified, wide.testTag(VerifyEmailTestTags.CHECK), enabled) {
+      val checking = state.pending == VerifyEmailAction.CHECK
+      Text(
+          stringResource(
+              if (checking) R.string.verify_email_checking else R.string.verify_email_check
+          )
+      )
+    }
+    OutlinedButton(viewModel::resend, wide.testTag(VerifyEmailTestTags.RESEND), enabled) {
+      val sending = state.pending == VerifyEmailAction.RESEND
+      Text(
+          stringResource(
+              if (sending) R.string.verify_email_sending else R.string.verify_email_resend
+          )
+      )
     }
     state.error?.let { AuthError(stringResource(it.messageResource())) }
     TextButton(

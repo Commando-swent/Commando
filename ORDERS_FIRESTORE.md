@@ -48,6 +48,16 @@ no payment or refund document. A proposal advances the revision. A valid request
 advances it, so actions for the old revision abort. With an absent offer or a structurally valid
 older `OPEN` offer, the current implicit offer uses the requester, order fee and trip handoff.
 Malformed, future and incompatible stored offers fail closed.
+
+For #790, the negotiation transaction checks each new proposal against the pending order’s
+current `commissionCents`. Equality is allowed, including zero. A higher counteroffer does not
+raise the minimum. A requester edit changes the minimum for the new revision.
+A lower proposal returns `invalid-argument`. Accepting a legacy low offer returns
+`failed-precondition` before reserving capacity. The recipient can still replace or decline it.
+Neither denial creates a receipt or event. Exact receipt replays and frozen agreements are
+unchanged. Firestore rules deny all client writes to offers and receipts, including batches.
+The callable enforces the minimum because its Admin SDK writes bypass those rules.
+
 For #590, the Android mapper must apply these same fallback rules. Its server rescheduling guard
 must compare the validated offer timestamp with the current trip schedule before acceptance.
 

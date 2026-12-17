@@ -277,7 +277,6 @@ private fun AuthForm(
         password = false,
         done = false,
         onSubmit = submit,
-        supportingText = if (signup) R.string.auth_campus_email_required else null,
     )
     AuthField(
         state.password,

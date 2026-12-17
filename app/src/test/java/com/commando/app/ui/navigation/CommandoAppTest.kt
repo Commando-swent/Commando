@@ -459,13 +459,17 @@ class CommandoAppTest {
   }
 
   @Test
-  fun nonCampusAccountIsRefusedAndCanSwitchAccount() {
+  fun verifiedNonEpflAccountEntersTheApp() {
+    show(FakeAuthRepository(AuthUser("g", email = "g@gmail.com", isEmailVerified = true)))
+    assertScreen(NavigationTestTags.HOME_SCREEN)
+  }
+
+  @Test
+  fun unverifiedNonEpflAccountVerifiesAndCanSwitchAccount() {
     val picker = Picker().apply { clearError = ClearCredentialUnknownException() }
-    val auth = FakeAuthRepository(AuthUser("g", email = "g@gmail.com", isEmailVerified = true))
-    show(auth, picker)
+    show(FakeAuthRepository(AuthUser("g", email = "g@gmail.com")), picker)
     assertScreen(VerifyEmailTestTags.SCREEN)
-    compose.onNodeWithTag(VerifyEmailTestTags.CHECK).assertDoesNotExist()
-    compose.onNodeWithTag(NavigationTestTags.HOME_SCREEN).assertDoesNotExist()
+    compose.onNodeWithTag(VerifyEmailTestTags.CHECK).assertExists()
     click(VerifyEmailTestTags.OTHER_EMAIL)
     assertScreen(WelcomeTestTags.SCREEN)
     compose.runOnIdle { assertEquals(1, picker.clearCalls) }
@@ -1699,9 +1703,6 @@ class CommandoAppTest {
     click(AppTestTags.PROFILE_BUTTON)
     click(ProfileTestTags.EDIT)
     compose.onNodeWithTag(ProfileEditTestTags.EMAIL).performTextReplacement("new@example.com")
-    compose.onNodeWithText("Use your EPFL email (@epfl.ch)").assertIsDisplayed()
-    compose.onNodeWithTag(ProfileEditTestTags.SAVE).assertIsNotEnabled()
-    compose.onNodeWithTag(ProfileEditTestTags.EMAIL).performTextReplacement("new@epfl.ch")
     click(ProfileEditTestTags.SAVE)
     compose
         .onNodeWithText("Please sign out and sign in again before saving your profile.")
@@ -1711,7 +1712,7 @@ class CommandoAppTest {
     compose
         .onNodeWithTag(ProfileEditTestTags.FEEDBACK)
         .assertTextEquals(
-            "A verification link was sent to new@epfl.ch. Your current email stays unchanged until you verify the new address."
+            "A verification link was sent to new@example.com. Your current email stays unchanged until you verify the new address."
         )
     pressBack()
     assertProfile("Alice Smith", "alice@epfl.ch", "AS")
@@ -1813,7 +1814,7 @@ class CommandoAppTest {
     click(NavigationTestTags.SIGN_OUT_BUTTON)
     assertScreen(com.commando.app.ui.auth.WelcomeTestTags.SCREEN)
     compose.onNodeWithTag(WelcomeTestTags.LOGIN).performScrollTo().performClick()
-    compose.onNodeWithTag("auth_email").assertTextEquals("", "Your EPFL email")
+    compose.onNodeWithTag("auth_email").assertTextEquals("", "Your email")
     pressBack()
     assertScreen(WelcomeTestTags.SCREEN)
     pressBack()

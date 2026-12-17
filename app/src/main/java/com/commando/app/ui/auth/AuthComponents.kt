@@ -33,7 +33,7 @@ private val ARROW_GAP: Dp = 8.dp
 
 /**
  * Labelled auth text field. The visible label is hidden from TalkBack because the field already
- * announces it; [supportingText] is a neutral hint shown until a field error replaces it.
+ * announces it.
  */
 @Composable
 internal fun AuthField(
@@ -48,7 +48,6 @@ internal fun AuthField(
     done: Boolean,
     keyboard: KeyboardOptions =
         KeyboardOptions(keyboardType = if (password) KeyboardType.Password else KeyboardType.Email),
-    supportingText: Int? = null,
     onSubmit: () -> Unit,
 ) {
   val colors = MaterialTheme.colorScheme
@@ -58,7 +57,6 @@ internal fun AuthField(
         when (it) {
           FieldError.REQUIRED -> R.string.auth_required
           FieldError.INVALID_EMAIL -> R.string.auth_invalid_email
-          FieldError.NOT_CAMPUS_EMAIL -> R.string.auth_campus_email_required
           FieldError.PASSWORD_MISMATCH -> R.string.auth_password_mismatch
         }
     )
@@ -107,15 +105,7 @@ internal fun AuthField(
           }
         },
     )
-    when {
-      errorText != null -> AuthError(errorText)
-      supportingText != null ->
-          Text(
-              stringResource(supportingText),
-              color = colors.onSurfaceVariant,
-              style = MaterialTheme.typography.bodySmall,
-          )
-    }
+    errorText?.let { AuthError(it) }
   }
 }
 

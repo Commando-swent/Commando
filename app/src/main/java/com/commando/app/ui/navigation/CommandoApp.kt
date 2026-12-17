@@ -82,7 +82,6 @@ import com.commando.app.data.repository.trips.TripRepository
 import com.commando.app.model.authentication.AuthException
 import com.commando.app.model.authentication.AuthRepository
 import com.commando.app.model.authentication.AuthRepositoryProvider
-import com.commando.app.model.authentication.CampusEligibility
 import com.commando.app.ui.auth.AndroidGoogleCredentialClient
 import com.commando.app.ui.auth.AuthMode
 import com.commando.app.ui.auth.GoogleCredentialClient
@@ -177,7 +176,7 @@ fun CommandoApp(
   // authenticated graph, rather than leaving protected destinations behind the login screen.
   // Becoming eligible rebuilds the graph, leaving no verification screen behind.
   val user = sessionUiState.user
-  val eligible = user != null && CampusEligibility.isEligible(user)
+  val eligible = user?.isEmailVerified == true
   key(user?.uid, eligible) {
     val navController = rememberNavController()
     val signedIn = user != null

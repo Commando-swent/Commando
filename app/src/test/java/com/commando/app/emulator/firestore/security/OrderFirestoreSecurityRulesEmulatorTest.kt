@@ -187,14 +187,14 @@ class OrderFirestoreSecurityRulesEmulatorTest {
   }
 
   @Test
-  fun deliverySummaryAndWitnessRequireCampusEligibility() =
+  fun deliverySummaryAndWitnessRequireAVerifiedEmail() =
       withReliability { owner, requester, order ->
         seedStripeHandoffPayment(
             requester,
             order.id,
         ) // Handoff requires a confirmed payment (#420).
         assertTrue(orders(owner).markReadyForHandoff(order.id) is RepositoryResult.Success)
-        assertCampusWriteRequiresEligibility(requester) { actor ->
+        assertWriteRequiresVerifiedEmail(requester) { actor ->
           actor.firestore
               .runBatch {
                 it.recordDelivery(
@@ -209,9 +209,9 @@ class OrderFirestoreSecurityRulesEmulatorTest {
       }
 
   @Test
-  fun orderDecisionEventsRequireCampusEligibility() = withReliability { owner, requester, order ->
+  fun orderDecisionEventsRequireAVerifiedEmail() = withReliability { owner, requester, order ->
     val pending = createOrder(requester, order.tripId)
-    assertCampusWriteRequiresEligibility(owner) { actor ->
+    assertWriteRequiresVerifiedEmail(owner) { actor ->
       actor.firestore
           .runBatch {
             it.update(
@@ -369,6 +369,35 @@ class OrderFirestoreSecurityRulesEmulatorTest {
       val ownerOffer = owner.firestore.collection("orderOffers").document(order.id)
       assertPermissionDenied { ownerOffer.update("status", "AGREED").await() }
       assertEquals(terms, ownerOffer.get(Source.SERVER).await().data)
+    }
+  }
+
+  @Test
+  fun requesterCannotBatchAValidEditWithABelowMinimumOffer() = runTest {
+    withClients("owner" to true, "requester" to true) { (owner, requester) ->
+      val order = createOrder(requester, publish(owner))
+      val db = requester.firestore
+      val orderRef = db.collection("orders").document(order.id)
+      val offerRef = db.collection("orderOffers").document(order.id)
+      val before = orderRef.get(Source.SERVER).await().data
+      val edit = mapOf("commissionCents" to 200L, "revision" to 1L)
+      val lowOffer =
+          mapOf(
+              "revision" to 1L,
+              "proposerId" to order.requesterId,
+              "feeCents" to 199L,
+              "location" to "EPFL",
+              "at" to Timestamp(4102444800L, 0),
+              "status" to "OPEN",
+          )
+      assertPermissionDenied {
+        db.batch().update(orderRef, edit).set(offerRef, lowOffer).commit().await()
+      }
+      assertEquals(before, orderRef.get(Source.SERVER).await().data)
+      assertFalse(offerRef.get(Source.SERVER).await().exists())
+      // The same order edit is legal on its own.
+      orderRef.update(edit).await()
+      assertEquals(200L, orderRef.get(Source.SERVER).await().getLong("commissionCents"))
     }
   }
 

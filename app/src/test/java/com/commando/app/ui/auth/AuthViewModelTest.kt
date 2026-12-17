@@ -83,13 +83,14 @@ class AuthViewModelTest {
   }
 
   @Test
-  fun signUpRefusesNonCampusEmailsWithoutCreatingAnAccount() = runTest {
+  fun signUpAcceptsAnyEmailDomain() = runTest {
     fillForm(AuthMode.SIGN_UP)
     viewModel.updateEmail("alex@gmail.com")
     viewModel.submitEmail()
     advanceUntilIdle()
-    assertEquals(FieldError.NOT_CAMPUS_EMAIL, viewModel.uiState.value.emailError)
-    assertEquals(0, repository.calls)
+    assertNull(viewModel.uiState.value.emailError)
+    assertEquals(1, repository.calls)
+    assertEquals("alex@gmail.com", repository.email)
   }
 
   @Test

@@ -55,8 +55,7 @@ interface AuthRepository {
   /**
    * Reloads the signed-in account and refreshes its ID token when verified, then republishes it.
    * Returns null when no session exists and a failure if the account differs when the reload
-   * finishes. Verification alone does not imply campus eligibility; use
-   * [CampusEligibility.isEligible].
+   * finishes. Only a verified account enters the app.
    */
   suspend fun reloadCurrentUser(): Result<AuthUser?>
 

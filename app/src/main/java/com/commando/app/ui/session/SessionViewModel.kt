@@ -5,7 +5,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.commando.app.model.authentication.AuthException
 import com.commando.app.model.authentication.AuthRepository
-import com.commando.app.model.authentication.CampusEligibility
 import com.commando.app.ui.common.runUiOperation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -39,7 +38,7 @@ class SessionViewModel(private val repository: AuthRepository) : ViewModel() {
         if (user?.uid != sessionUid) {
           resetRefresh(user?.uid)
         }
-        if (user != null && CampusEligibility.isEligible(user) && !refreshStarted) {
+        if (user?.isEmailVerified == true && !refreshStarted) {
           refreshToken()
         }
         mutableState.update { state ->
@@ -67,7 +66,7 @@ class SessionViewModel(private val repository: AuthRepository) : ViewModel() {
     if (
         !refreshed &&
             refreshJob?.isActive != true &&
-            repository.currentUser?.let(CampusEligibility::isEligible) == true
+            repository.currentUser?.isEmailVerified == true
     ) {
       refreshToken()
     }

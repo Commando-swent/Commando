@@ -13,7 +13,7 @@
     <string name="auth_full_name">Nom complet</string>
     <string name="auth_full_name_hint">Votre nom complet</string>
     <string name="auth_email">E-mail</string>
-    <string name="auth_email_hint">Votre e-mail EPFL</string>
+    <string name="auth_email_hint">Votre e-mail</string>
     <string name="auth_password">Mot de passe</string>
     <string name="auth_password_hint">Saisissez votre mot de passe</string>
     <string name="auth_confirmation">Confirmation du mot de passe</string>
@@ -158,20 +158,21 @@
     <string name="category_toys_gifts">Jeux &amp; cadeaux</string>
     <string name="category_other">Autres</string>
     <string name="create_trip_store_label">Magasins</string>
-    <string name="create_trip_store_placeholder">Choisissez un magasin</string>
     <string name="create_trip_store_helper">Les magasins du catalogue visités pendant ce trajet.</string>
     <string name="create_trip_date_label">Date</string>
     <string name="create_trip_date_placeholder">Choisissez une date</string>
-    <string name="create_trip_date_helper">Aujourd’hui ou plus tard</string>
     <string name="create_trip_time_label">Heure des courses</string>
     <string name="create_trip_time_placeholder">Choisissez une heure</string>
-    <string name="create_trip_time_helper">Doit être dans le futur</string>
     <string name="create_trip_return_time_label">Heure de retour</string>
     <string name="create_trip_return_helper">Remise par défaut ; chaque commande peut en négocier une autre.</string>
     <string name="create_trip_capacity_label">Capacité de commandes</string>
+    <string name="create_trip_when_title">Quand</string>
+    <string name="create_trip_summary">%1$s · %2$s · %3$s → %4$s · %5$s</string>
+    <string name="create_trip_summary_store_separator">" + "</string>
+    <string name="create_trip_capacity_decrease">Moins de commandes</string>
+    <string name="create_trip_capacity_increase">Plus de commandes</string>
     <string name="create_trip_capacity_helper">Nombre maximal de commandes acceptées.</string>
     <string name="create_trip_handoff_label">Lieu de retour</string>
-    <string name="create_trip_handoff_placeholder">Choisissez un point de rencontre</string>
     <string name="create_trip_handoff_helper">Le lieu où les demandeurs récupèrent leurs courses.</string>
     <string name="create_trip_error_store_required">Choisissez un magasin.</string>
     <string name="create_trip_error_date_required">Choisissez une date.</string>
@@ -429,7 +430,7 @@
     <string name="nav_trip_list">Retour à la liste des trajets</string>
     <string name="nav_orders_demo">Commandes de démonstration · conservées pendant cette session</string>
     <string name="trip_details_created_by">Trajet créé par</string>
-    <string name="trip_details_commando_member">Membre Commando</string>
+    <string name="trip_details_no_feedback">Aucun avis ni historique de fiabilité</string>
     <string name="trip_details_rating_loading">Chargement des évaluations…</string>
     <string name="trip_details_rating_empty">Aucune évaluation pour le moment</string>
     <string name="trip_details_rating_error">Évaluations indisponibles. Réessayez.</string>
@@ -686,7 +687,7 @@
     <string name="problem_notification">Un participant a signalé un problème. Ouvrez la commande.</string>
     <string name="problem_error">Signalement non confirmé. Actualisez avant de réessayer.</string>
     <string name="earnings_title">Gains</string>
-    <string name="earnings_empty">Tu n’as pas encore de commande réglée.</string>
+    <string name="earnings_empty">Vous n’avez pas encore de commande réglée.</string>
     <string name="earnings_unavailable">Les gains sont temporairement indisponibles.</string>
     <string name="earnings_refresh">Actualiser</string>
     <string name="earnings_pending">Transfert de test en attente</string>
@@ -700,7 +701,7 @@
     <string name="earnings_activity">Historique des commandes</string>
     <string name="earnings_total_pending">Versements en attente : %1$s</string>
     <string name="earnings_sandbox_title">Mode test Stripe</string>
-    <string name="earnings_sandbox_body">Les transferts utilisent des fonds de test. Aucun argent n’est envoyé sur un compte bancaire.</string>
+    <string name="earnings_sandbox_body">Les transferts utilisent des fonds de test. Chaque montant couvre les courses achetées et votre commission. Aucun argent n’est envoyé sur un compte bancaire.</string>
     <string name="earnings_total_label">Total des commandes réglées · fonds de test</string>
     <string name="trip_details_title">Détails du trajet</string>
 </resources>

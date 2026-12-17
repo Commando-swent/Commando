@@ -29,7 +29,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** Registration regressions for the EPFL hint, enlarged fonts, small screens and TalkBack. */
+/** Registration regressions for the email field, enlarged fonts, small screens and TalkBack. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "en-rUS-w412dp-h915dp-mdpi")
 class AuthAccessibilityTest {
@@ -58,27 +58,22 @@ class AuthAccessibilityTest {
   }
 
   @Test
-  fun signupStatesTheEpflRequirementBeforeAnySubmission() {
+  fun signupStatesNoEmailDomainRequirement() {
     show()
-    node(AuthTestTags.EMAIL).assertTextEquals("", "Your EPFL email")
-    compose.onNodeWithText("Use your EPFL email (@epfl.ch)").assertIsDisplayed()
-    node(AuthTestTags.TAB_LOGIN).performClick()
-    compose.onNodeWithText("Use your EPFL email (@epfl.ch)").assertDoesNotExist()
+    node(AuthTestTags.EMAIL).assertTextEquals("", "Your email")
+    compose.onNodeWithText("EPFL", substring = true).assertDoesNotExist()
   }
 
   @Test
-  fun campusErrorReplacesTheHintInsteadOfRepeatingIt() {
+  fun emailErrorIsAnnouncedOnce() {
     show()
     node(AuthTestTags.FULL_NAME).performTextInput("Alex Martin")
-    node(AuthTestTags.EMAIL).performTextInput("alex@gmail.com")
+    node(AuthTestTags.EMAIL).performTextInput("alex@")
     node(AuthTestTags.SUBMIT).performScrollTo().performClick()
-    compose.onAllNodesWithText("Use your EPFL email (@epfl.ch)").assertCountEquals(1)
+    compose.onAllNodesWithText("Enter a valid email address.").assertCountEquals(1)
     node(AuthTestTags.EMAIL)
         .assert(
-            SemanticsMatcher.expectValue(
-                SemanticsProperties.Error,
-                "Use your EPFL email (@epfl.ch)",
-            )
+            SemanticsMatcher.expectValue(SemanticsProperties.Error, "Enter a valid email address.")
         )
   }
 

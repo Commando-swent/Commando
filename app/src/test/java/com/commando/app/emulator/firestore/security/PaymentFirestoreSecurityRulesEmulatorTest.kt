@@ -42,8 +42,8 @@ class PaymentFirestoreSecurityRulesEmulatorTest {
   private lateinit var order: Order
 
   @Test
-  fun refundsRequireCampusEligibility() = withOrder {
-    assertCampusWriteRequiresEligibility(requester) { actor ->
+  fun refundsRequireAVerifiedEmail() = withOrder {
+    assertWriteRequiresVerifiedEmail(requester) { actor ->
       doc("refunds", client = actor).set(refund().firestoreFields()).await()
     }
   }

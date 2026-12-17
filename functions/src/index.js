@@ -62,9 +62,9 @@ function endpoint(handler, dependsOnStripe = true) {
   return onCall({ region, secrets: dependsOnStripe ? [stripeKey] : [] }, async (request) => {
     if (!request.auth?.uid) throw new HttpsError("unauthenticated", "Sign in to continue.");
     const { email, email_verified: emailVerified } = request.auth.token;
-    // Match the campus eligibility rule used by the app and Firestore (#529).
-    if (emailVerified !== true || typeof email !== "string" || !/^[^@\s]+@epfl\.ch$/i.test(email)) {
-      throw new HttpsError("permission-denied", "Verify your EPFL email to continue.");
+    // Match the verified-email rule used by the app and Firestore (#529); any domain is accepted.
+    if (emailVerified !== true || typeof email !== "string") {
+      throw new HttpsError("permission-denied", "Verify your email to continue.");
     }
     try {
       return await handler(dependsOnStripe ? service() : null, request.auth.uid, request.data, email);

@@ -23,15 +23,14 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-/** Writes need a verified exact `@epfl.ch` token (#529); reads keep their existing rules. */
+/** Writes need a verified token of any email domain (#529); reads keep their existing rules. */
 @RunWith(RobolectricTestRunner::class)
-class CampusVerificationSecurityRulesEmulatorTest {
+class EmailVerificationSecurityRulesEmulatorTest {
   @Test
-  fun onlyVerifiedCampusAccountsWriteWhileReadsAreUnchanged() = runTest {
+  fun anyVerifiedAccountWritesWhileUnverifiedOnesOnlyReadAndDelete() = runTest {
     withClients("campus" to false, "unverified" to false, "outsider" to false, "other" to true) {
         (campus, unverified, outsider, requester) ->
-      // The rule ignores case, whatever the provider stores in the token.
-      campus.auth.signInNewUser("Upper-${UUID.randomUUID()}@EPFL.CH")
+      campus.auth.signInNewUser("campus-${UUID.randomUUID()}@epfl.ch")
       unverified.auth.signInNewUser(verified = false)
       outsider.auth.signInNewUser("outsider-${UUID.randomUUID()}@gmail.com")
       val trip = (trips(campus).publishTrip(newTrip) as RepositoryResult.Success).data
@@ -39,7 +38,12 @@ class CampusVerificationSecurityRulesEmulatorTest {
       val stored =
           trips(campus).getTripById(trip.id).also { assertTrue(it is RepositoryResult.Success) }
       val draft = OrderDraft(trip.id, listOf(OrderItem("milk", "Milk", 220, 1)), 100)
-      for (client in listOf(unverified, outsider)) {
+      // A verified non-EPFL account writes like an EPFL one.
+      val outsiderTrip = trips(outsider).publishTrip(newTrip)
+      assertTrue("$outsiderTrip", outsiderTrip is RepositoryResult.Success)
+      val outsiderOrder = orders(outsider).createOrder(draft)
+      assertTrue("$outsiderOrder", outsiderOrder is RepositoryResult.Success)
+      unverified.let { client ->
         assertEquals(
             RepositoryResult.Error(TripError.PermissionDenied),
             trips(client).publishTrip(newTrip),
@@ -65,18 +69,10 @@ class CampusVerificationSecurityRulesEmulatorTest {
 
   /** Covers trips, orders, chat, payments, positions and profile/preferences writes. */
   @Test
-  fun coreWritesNeedAVerifiedExactCampusEmail() = runTest {
-    val clients = listOf("campus", "unverified", "gmail", "sub", "suffix", "prefix")
+  fun coreWritesNeedAVerifiedEmailOfAnyDomain() = runTest {
+    val clients = listOf("campus", "unverified", "gmail")
     withClients(*clients.map { it to false }.toTypedArray()) { all ->
-      val emails =
-          listOf(
-              "@epfl.ch",
-              "@epfl.ch",
-              "@gmail.com",
-              "@sub.epfl.ch",
-              "@epfl.ch.evil.com",
-              "@notepfl.ch",
-          )
+      val emails = listOf("@epfl.ch", "@epfl.ch", "@gmail.com")
       all.zip(emails).forEachIndexed { index, (client, domain) ->
         client.auth.signInNewUser("x-${UUID.randomUUID()}$domain", verified = index != 1)
       }
@@ -98,7 +94,7 @@ class CampusVerificationSecurityRulesEmulatorTest {
                     {
                       val draft = OrderDraft(other, listOf(OrderItem("milk", "Milk", 220, 1)), 100)
                       val result = orders(client).createOrder(draft)
-                      if (index == 0) assertTrue("$result", result is RepositoryResult.Success)
+                      if (index != 1) assertTrue("$result", result is RepositoryResult.Success)
                       else assertEquals(RepositoryResult.Error(OrderError.PermissionDenied), result)
                     },
                 "chat message" to
@@ -169,7 +165,7 @@ class CampusVerificationSecurityRulesEmulatorTest {
                     },
             )
         for ((description, write) in writes) {
-          if (index == 0 || description == "order create") write()
+          if (index != 1 || description == "order create") write()
           else assertPermissionDenied("${clients[index]} $description") { write() }
         }
       }

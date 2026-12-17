@@ -45,7 +45,7 @@ internal fun WriteBatch.moveOpenOrderCount(
   )
 }
 
-/** Runs [test] with one client per configuration, signed in as a verified campus user if `true`. */
+/** Runs [test] with one client per configuration, signed in as a verified user if `true`. */
 internal suspend fun withClients(
     vararg configurations: Pair<String, Boolean>,
     firestoreEndpointOverride: Pair<String, Int>? = null,
@@ -264,8 +264,8 @@ private suspend fun createClient(
 
 /**
  * Creates an Auth emulator account, verified unless [verified] is false (writes need a verified
- * campus email, #529), as the emulator owner, and signs it in with an unsigned custom token: the
- * SDK's email sign-in waits on the main looper. Returns the new user's ID.
+ * email of any domain, #529), as the emulator owner, and signs it in with an unsigned custom token:
+ * the SDK's email sign-in waits on the main looper. Returns the new user's ID.
  */
 internal suspend fun FirebaseAuth.signInNewUser(
     email: String = "user-${UUID.randomUUID()}@epfl.ch",
@@ -384,10 +384,10 @@ private const val FIREBASE_AUTH_EMULATOR_HOST_ENVIRONMENT_VARIABLE = "FIREBASE_A
 
 /**
  * Uses fresh SDK connections for the same UID and valid fixture, avoiding an existing Firestore
- * stream's cached token. Rejects unverified campus and verified non-campus tokens, then allows a
- * verified campus token. Only the account's email and verification flag change.
+ * stream's cached token. Rejects an unverified token, then allows a verified non-EPFL token: any
+ * domain is eligible. Only the account's email and verification flag change.
  */
-internal suspend fun assertCampusWriteRequiresEligibility(
+internal suspend fun assertWriteRequiresVerifiedEmail(
     client: EmulatorClient,
     write: suspend (EmulatorClient) -> Unit,
 ) {
@@ -402,9 +402,8 @@ internal suspend fun assertCampusWriteRequiresEligibility(
     )
   }
   try {
-    withClients("unverified" to false, "non-campus" to false, "eligible" to false) { clients ->
-      val cases =
-          listOf(email to false, "outsider-${UUID.randomUUID()}@gmail.com" to true, email to true)
+    withClients("unverified" to false, "verified-gmail" to false) { clients ->
+      val cases = listOf(email to false, "outsider-${UUID.randomUUID()}@gmail.com" to true)
       for ((index, actor) in clients.withIndex()) {
         val (address, verified) = cases[index]
         account(address, verified)
@@ -412,11 +411,11 @@ internal suspend fun assertCampusWriteRequiresEligibility(
         val claims = actor.auth.currentUser!!.getIdToken(false).await().claims
         assertEquals(address, claims["email"])
         assertEquals(verified, claims["email_verified"])
-        // Bind the write stream to the token whose campus claims were just checked.
+        // Bind the write stream to the token whose claims were just checked.
         actor.firestore.disableNetwork().await()
         actor.firestore.enableNetwork().await()
-        if (index == 2) write(actor)
-        else assertPermissionDenied("campus eligibility case $index") { write(actor) }
+        if (index == 1) write(actor)
+        else assertPermissionDenied("unverified email") { write(actor) }
       }
     }
   } finally {

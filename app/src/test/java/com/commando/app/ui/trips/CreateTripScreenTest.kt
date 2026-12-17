@@ -59,12 +59,14 @@ class CreateTripScreenTest {
     setContent()
 
     composeTestRule.onNodeWithText("Publish a trip").assertExists()
-    node(CreateTripScreenTestTags.STORE_FIELD).assertTextContains("Select a store")
-    node(CreateTripScreenTestTags.DATE_FIELD).assertTextContains("Select date")
+    TripLocations.stores.forEach { option(it.name).assertIsOff() }
+    node(CreateTripScreenTestTags.DATE_FIELD)
+        .assertTextContains("Select date")
+        .assertIsNotSelected()
     node(CreateTripScreenTestTags.TIME_FIELD).assertTextContains("Select time")
-    node(CreateTripScreenTestTags.HANDOFF_LOCATION_FIELD)
-        .assertTextContains("Select a meeting point")
+    TripLocations.handoffPoints.forEach { option(it.name).assertIsNotSelected() }
     node(CreateTripScreenTestTags.PUBLISH_BUTTON).assertIsNotEnabled()
+    node(CreateTripScreenTestTags.PUBLISH_SUMMARY).assertDoesNotExist()
     (ERROR_TAGS + CreateTripScreenTestTags.ERROR_BANNER).forEach { node(it).assertDoesNotExist() }
   }
 
@@ -114,18 +116,75 @@ class CreateTripScreenTest {
     state = READY
     setContent()
 
-    node(CreateTripScreenTestTags.STORE_FIELD).assertTextContains(STORE.name)
-    node(CreateTripScreenTestTags.HANDOFF_LOCATION_FIELD).assertTextContains(HANDOFF.name)
-    node(CreateTripScreenTestTags.DATE_FIELD).assertTextContains("Today, 5 Oct")
+    option(STORE.name).assertIsOn()
+    option(HANDOFF.name).assertIsSelected()
+    node(CreateTripScreenTestTags.dayOption(0))
+        .assertTextContains("Today, 5 Oct")
+        .assertIsSelected()
     node(CreateTripScreenTestTags.TIME_FIELD).assertTextContains("17:30")
+    node(CreateTripScreenTestTags.PUBLISH_SUMMARY)
+        .assertTextContains("${STORE.name} · Today, 5 Oct · 17:30 → 18:30", substring = true)
     node(CreateTripScreenTestTags.PUBLISH_BUTTON).assertIsEnabled().performClick()
     state = READY.copy(date = TODAY.plusDays(1))
-    node(CreateTripScreenTestTags.DATE_FIELD).assertTextContains("Tomorrow, 6 Oct")
+    node(CreateTripScreenTestTags.dayOption(1))
+        .assertTextContains("Tomorrow, 6 Oct")
+        .assertIsSelected()
     state = READY.copy(date = TODAY.plusDays(2))
-    node(CreateTripScreenTestTags.DATE_FIELD).assertTextContains("Wed, 7 Oct")
+    node(CreateTripScreenTestTags.dayOption(2)).assertTextContains("Wed, 7 Oct").assertIsSelected()
+    // A day past the quick chips is shown on the calendar chip.
+    state = READY.copy(date = TODAY.plusDays(7))
+    node(CreateTripScreenTestTags.DATE_FIELD).assertTextContains("Mon, 12 Oct").assertIsSelected()
     node(CreateTripScreenTestTags.BACK_BUTTON).performClick()
 
     composeTestRule.runOnIdle { assertEquals(listOf("publish", "back"), events) }
+  }
+
+  @Test
+  fun quickChoices_forwardTheTappedValues() {
+    state = READY
+    setContent()
+
+    option(TripLocations.stores[1].name).performClick()
+    node(CreateTripScreenTestTags.dayOption(1)).performClick()
+    option(TripLocations.handoffPoints[1].name).performClick()
+    node(CreateTripScreenTestTags.CAPACITY_INCREASE).performClick()
+    node(CreateTripScreenTestTags.CAPACITY_DECREASE).performClick()
+    node(CreateTripScreenTestTags.DATE_FIELD).performClick()
+    node(CreateTripScreenTestTags.DATE_PICKER).assertExists()
+
+    composeTestRule.runOnIdle {
+      assertEquals(
+          listOf(
+              "store ${TripLocations.stores[1].name}",
+              "date ${TODAY.plusDays(1)}",
+              "handoff ${TripLocations.handoffPoints[1].name}",
+              "capacity 4",
+              "capacity 2",
+          ),
+          events,
+      )
+    }
+  }
+
+  @Test
+  fun capacityStepper_startsFromOneAndNeverGoesBelowIt() {
+    setContent()
+
+    node(CreateTripScreenTestTags.CAPACITY_DECREASE).assertIsNotEnabled()
+    node(CreateTripScreenTestTags.CAPACITY_INCREASE).performClick()
+    state = state.copy(capacity = "1")
+    node(CreateTripScreenTestTags.CAPACITY_DECREASE).assertIsNotEnabled()
+
+    composeTestRule.runOnIdle { assertEquals(listOf("capacity 1"), events) }
+  }
+
+  @Test
+  fun capacityStepper_stopsAtTheLargestNumber() {
+    state = READY.copy(capacity = Int.MAX_VALUE.toString())
+    setContent()
+
+    node(CreateTripScreenTestTags.CAPACITY_INCREASE).assertIsNotEnabled()
+    node(CreateTripScreenTestTags.CAPACITY_DECREASE).assertIsEnabled()
   }
 
   @Test
@@ -147,14 +206,8 @@ class CreateTripScreenTest {
     state = READY.copy(canPublish = false, isPublishing = true)
     setContent()
 
-    listOf(
-            CreateTripScreenTestTags.BACK_BUTTON,
-            CreateTripScreenTestTags.STORE_FIELD,
-            CreateTripScreenTestTags.DATE_FIELD,
-            CreateTripScreenTestTags.TIME_FIELD,
-            CreateTripScreenTestTags.HANDOFF_LOCATION_FIELD,
-            CreateTripScreenTestTags.PUBLISH_BUTTON,
-        )
+    (listOf(CreateTripScreenTestTags.BACK_BUTTON, CreateTripScreenTestTags.PUBLISH_BUTTON) +
+            FIELD_TAGS)
         .forEach { node(it).assertIsNotEnabled() }
     node(CreateTripScreenTestTags.BACK_BUTTON).performClick()
 
@@ -168,8 +221,8 @@ class CreateTripScreenTest {
 
     node(CreateTripScreenTestTags.ERROR_BANNER).assertExists()
     node(CreateTripScreenTestTags.UNCERTAIN_BANNER).assertDoesNotExist()
-    node(CreateTripScreenTestTags.STORE_FIELD).assertTextContains(STORE.name)
-    node(CreateTripScreenTestTags.HANDOFF_LOCATION_FIELD).assertTextContains(HANDOFF.name)
+    option(STORE.name).assertIsOn()
+    option(HANDOFF.name).assertIsSelected()
     node(CreateTripScreenTestTags.PUBLISH_BUTTON).assertTextContains("Try again")
   }
 
@@ -384,6 +437,7 @@ class CreateTripScreenTest {
           onReturnTimeSelected = { events += "return $it" },
           onHandoffLocationSelected = { events += "handoff ${it.name}" },
           onPublish = { events += "publish" },
+          onCapacityChanged = { events += "capacity $it" },
           today = TODAY,
       )
     }
@@ -448,6 +502,8 @@ class CreateTripScreenTest {
   private fun node(tag: String): SemanticsNodeInteraction =
       composeTestRule.onNodeWithTag(tag).also { runCatching { it.performScrollTo() } }
 
+  private fun option(name: String) = node(CreateTripScreenTestTags.locationOption(name))
+
   private companion object {
     val ZONE: ZoneId = ZoneId.of("Europe/Zurich")
     val NOW: Instant = Instant.parse("2026-10-05T10:00:00Z")
@@ -460,6 +516,8 @@ class CreateTripScreenTest {
             store = STORE,
             date = TODAY,
             time = LocalTime.of(17, 30),
+            returnTime = LocalTime.of(18, 30),
+            capacity = "3",
             handoffLocation = HANDOFF,
             canPublish = true,
         )
@@ -471,8 +529,18 @@ class CreateTripScreenTest {
             CreateTripScreenTestTags.TIME_ERROR,
             CreateTripScreenTestTags.HANDOFF_LOCATION_ERROR,
         )
-    val FIELD_TAGS =
-        CreateTripScreenTestTags.run { listOf(STORE_FIELD, DATE_FIELD, TIME_FIELD) } +
-            CreateTripScreenTestTags.HANDOFF_LOCATION_FIELD
+    val FIELD_TAGS = CreateTripScreenTestTags.run {
+      listOf(
+          locationOption(STORE.name),
+          dayOption(0),
+          DATE_FIELD,
+          TIME_FIELD,
+          RETURN_TIME_FIELD,
+          locationOption(HANDOFF.name),
+          CAPACITY_DECREASE,
+          CAPACITY_FIELD,
+          CAPACITY_INCREASE,
+      )
+    }
   }
 }

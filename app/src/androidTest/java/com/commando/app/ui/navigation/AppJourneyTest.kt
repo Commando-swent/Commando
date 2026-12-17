@@ -223,8 +223,10 @@ class AppJourneyTest {
   }
 
   private fun publishTrip() {
-    compose.onNodeWithTag(CreateTripScreenTestTags.STORE_FIELD).performScrollTo().performClick()
-    click(CreateTripScreenTestTags.locationOption(TripLocations.stores[0].name))
+    compose
+        .onNodeWithTag(CreateTripScreenTestTags.locationOption(TripLocations.stores[0].name))
+        .performScrollTo()
+        .performClick()
     compose.onNodeWithTag(CreateTripScreenTestTags.DATE_FIELD).performScrollTo().performClick()
     compose.onNodeWithContentDescription("Switch to text input mode").performClick()
     compose
@@ -243,10 +245,9 @@ class AppJourneyTest {
         .performScrollTo()
         .performTextInput("1")
     compose
-        .onNodeWithTag(CreateTripScreenTestTags.HANDOFF_LOCATION_FIELD)
+        .onNodeWithTag(CreateTripScreenTestTags.locationOption(TripLocations.handoffPoints[0].name))
         .performScrollTo()
         .performClick()
-    click(CreateTripScreenTestTags.locationOption(TripLocations.handoffPoints[0].name))
     compose.onNodeWithTag(CreateTripScreenTestTags.PUBLISH_BUTTON).assertIsEnabled().performClick()
   }
 

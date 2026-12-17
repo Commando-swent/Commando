@@ -3,6 +3,7 @@ package com.commando.app.ui.profile
 // AI assistance: OpenAI Codex (notification menu entries). Claude Code: sign-out in progress
 // (#464).
 // AI assistance: Claude Code (#546); OpenAI Codex (review fixes).
+// AI assistance: OpenAI Codex. Profile scale and shared page header (#797).
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
@@ -31,7 +32,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.credentials.Credential
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -93,22 +93,15 @@ fun ProfileScreen(
           .fillMaxSize()
           .background(MaterialTheme.colorScheme.background)
           .testTag(NavigationTestTags.PROFILE_SCREEN)
-          .padding(horizontal = 36.dp)
+          .padding(horizontal = PROFILE_PAGE_PADDING)
           .padding(top = 4.dp, bottom = 24.dp),
   ) {
-    Row(
-        Modifier.fillMaxWidth().height(40.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Text(
-          stringResource(R.string.nav_profile),
-          modifier = Modifier.weight(1f).testTag(NavigationTestTags.SCREEN_TITLE),
-          style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.5.sp),
-      )
-      TextButton(onClick = onBack, modifier = Modifier.testTag(NavigationTestTags.BACK_BUTTON)) {
-        Text(stringResource(R.string.nav_back), style = MaterialTheme.typography.labelSmall)
-      }
-    }
+    ProfilePageHeader(
+        R.string.nav_profile,
+        onBack,
+        backTag = NavigationTestTags.BACK_BUTTON,
+        titleModifier = Modifier.testTag(NavigationTestTags.SCREEN_TITLE),
+    )
     Column(
         Modifier.weight(1f).fillMaxWidth().clipToBounds().verticalScroll(settingsScroll),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -239,7 +232,7 @@ fun ProfileScreen(
         colors =
             ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
     ) {
-      Text(stringResource(R.string.nav_sign_out), style = MaterialTheme.typography.labelSmall)
+      Text(stringResource(R.string.nav_sign_out), style = MaterialTheme.typography.labelLarge)
     }
   }
 }

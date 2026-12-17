@@ -23,12 +23,13 @@ class CampusRouteOverlayTest {
 
   @Test
   fun packagedNetworkDrawsARouteAndDropsItWhenDestinationIsCleared() {
+    val start = mutableStateOf<MapPosition?>(MapPosition(.23439, .47888))
     val destination = mutableStateOf<MapPosition?>(MapPosition(.25584, .42238))
     val route = hasTestTag("campus_remaining_route")
     compose.setContent {
       CommandoTheme {
         CampusRouteOverlay(
-            rememberCampusRoute(MapPosition(.23439, .47888), destination.value),
+            rememberCampusRoute(start.value, destination.value),
             CampusMapViewport(MapCamera(), relief = false),
             Modifier.size(240.dp),
         )
@@ -36,6 +37,10 @@ class CampusRouteOverlayTest {
     }
     compose.waitUntil(10_000) { compose.onAllNodes(route).fetchSemanticsNodes().size == 1 }
     compose.onNode(route).assertIsDisplayed().captureToImage()
+    compose.runOnIdle { start.value = null }
+    compose.onNode(route).assertDoesNotExist()
+    compose.runOnIdle { start.value = MapPosition(.23439, .47888) }
+    compose.waitUntil(10_000) { compose.onAllNodes(route).fetchSemanticsNodes().size == 1 }
     compose.runOnIdle { destination.value = null }
     compose.onNode(route).assertDoesNotExist()
   }

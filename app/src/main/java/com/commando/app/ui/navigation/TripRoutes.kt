@@ -141,80 +141,92 @@ private fun NavGraphBuilder.tripDetailsRoute(
       arguments =
           listOf(navArgument(CommandoScreens.TRIP_ID_ARGUMENT) { type = NavType.StringType }),
   ) { entry ->
-    val tripId =
-        requireNotNull(entry.arguments?.getString(CommandoScreens.TRIP_ID_ARGUMENT)) {
-          "Trip Details requires the ${CommandoScreens.TRIP_ID_ARGUMENT} argument"
-        }
-    val tripDetailsViewModel: TripDetailsViewModel =
-        viewModel(viewModelStoreOwner = entry) {
-          TripDetailsViewModel(
-              tripRepository,
-              tripId,
-              session.publicProfiles,
-              session.currentUserId,
-              session.sessionChanges,
-              session.cache,
-              isOnline,
-              loadImmediately = false,
-          )
-        }
-    // Expiry and other order changes may release capacity while this entry is on the back stack.
-    RefreshOnResume(tripDetailsViewModel, tripDetailsViewModel::refresh)
-    val tripState by tripDetailsViewModel.uiState.collectAsState()
-    val connected by isOnline.collectAsState()
-    val content = tripState as? TripDetailsUiState.Content
-    val ownerId = content?.trip?.ownerId
-    val isOwner = ownerId == session.userId
-    val canReadLive = connected && content != null && content.cachedAt == null
-    val reputation =
-        rememberTripReputation(ownerId, entry, session, canReadLive, tripDetailsViewModel)
-    val isTripOwner = session.mode() == AppMode.Commando && isOwner
-    val allowOrdering = session.mode() == AppMode.Requester && !isOwner
-    val showOwnerActions = isTripOwner && (canReadLive || content.transitionInProgress)
-    val progress =
-        rememberDetailsProgress(
-            content?.takeIf { isTripOwner && canReadLive }?.trip,
-            session.ownerProgress,
-            navController,
-            entry,
-            tripRepository,
-            isOnline,
-            tripDetailsViewModel::retry,
-        )
-    TripDetailsScreen(
-        ownerProgress = progress,
-        viewModel = tripDetailsViewModel,
-        onBack = { navController.popBackStack() },
-        onAddItems =
-            if (canReadLive && allowOrdering) {
-              { selectedTripId ->
-                navController.navigate(CommandoScreens.catalogueRoute(selectedTripId))
-              }
-            } else null,
-        onViewOrders =
-            if (isTripOwner) {
-              { selectedTripId ->
-                navController.navigate(CommandoScreens.incomingOrdersRoute(selectedTripId)) {
-                  launchSingleTop = true
-                }
-              }
-            } else null,
-        showOwnerActions = showOwnerActions,
-        allowOrdering = allowOrdering,
-        ratingState = reputation.rating,
-        onRetryRating = { reputation.model?.retry() },
-        reliabilityState = reputation.reliability,
-        onRetryReliability = { reputation.model?.retryReliability() },
-        commandoName = reputation.publicName,
-        earningsViewModel =
-            rememberTripEarnings(
-                isTripOwner && canReadLive,
-                tripId,
-                entry,
-                session.orderRepository,
-            ),
-    )
+    TripDetailsRoute(entry, navController, tripRepository, session, isOnline)
   }
+}
+
+/** Trip Details with its ratings, reliability, earnings and role-dependent actions. */
+@Composable
+private fun TripDetailsRoute(
+    entry: NavBackStackEntry,
+    navController: NavHostController,
+    tripRepository: TripRepository,
+    session: TripRouteSession,
+    isOnline: StateFlow<Boolean>,
+) {
+  val tripId =
+      requireNotNull(entry.arguments?.getString(CommandoScreens.TRIP_ID_ARGUMENT)) {
+        "Trip Details requires the ${CommandoScreens.TRIP_ID_ARGUMENT} argument"
+      }
+  val tripDetailsViewModel: TripDetailsViewModel =
+      viewModel(viewModelStoreOwner = entry) {
+        TripDetailsViewModel(
+            tripRepository,
+            tripId,
+            session.publicProfiles,
+            session.currentUserId,
+            session.sessionChanges,
+            session.cache,
+            isOnline,
+            loadImmediately = false,
+        )
+      }
+  // Expiry and other order changes may release capacity while this entry is on the back stack.
+  RefreshOnResume(tripDetailsViewModel, tripDetailsViewModel::refresh)
+  val tripState by tripDetailsViewModel.uiState.collectAsState()
+  val connected by isOnline.collectAsState()
+  val content = tripState as? TripDetailsUiState.Content
+  val ownerId = content?.trip?.ownerId
+  val isOwner = ownerId == session.userId
+  val canReadLive = connected && content != null && content.cachedAt == null
+  val reputation =
+      rememberTripReputation(ownerId, entry, session, canReadLive, tripDetailsViewModel)
+  val isTripOwner = session.mode() == AppMode.Commando && isOwner
+  val allowOrdering = session.mode() == AppMode.Requester && !isOwner
+  val showOwnerActions = isTripOwner && (canReadLive || content.transitionInProgress)
+  val progress =
+      rememberDetailsProgress(
+          content?.takeIf { isTripOwner && canReadLive }?.trip,
+          session.ownerProgress,
+          navController,
+          entry,
+          tripRepository,
+          isOnline,
+          tripDetailsViewModel::retry,
+      )
+  TripDetailsScreen(
+      ownerProgress = progress,
+      viewModel = tripDetailsViewModel,
+      onBack = { navController.popBackStack() },
+      onAddItems =
+          if (canReadLive && allowOrdering) {
+            { selectedTripId ->
+              navController.navigate(CommandoScreens.catalogueRoute(selectedTripId))
+            }
+          } else null,
+      onViewOrders =
+          if (isTripOwner) {
+            { selectedTripId ->
+              navController.navigate(CommandoScreens.incomingOrdersRoute(selectedTripId)) {
+                launchSingleTop = true
+              }
+            }
+          } else null,
+      showOwnerActions = showOwnerActions,
+      allowOrdering = allowOrdering,
+      ratingState = reputation.rating,
+      onRetryRating = { reputation.model?.retry() },
+      reliabilityState = reputation.reliability,
+      onRetryReliability = { reputation.model?.retryReliability() },
+      commandoName = reputation.publicName,
+      earningsViewModel =
+          rememberTripEarnings(
+              isTripOwner && canReadLive,
+              tripId,
+              entry,
+              session.orderRepository,
+          ),
+  )
 }
 
 private data class TripReputation(

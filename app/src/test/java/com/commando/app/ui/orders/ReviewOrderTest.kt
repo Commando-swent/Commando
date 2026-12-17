@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
 import com.commando.app.data.repository.*
 import com.commando.app.data.repository.common.RepositoryResult
@@ -77,6 +78,77 @@ class ReviewOrderTest {
     }
     compose.waitForIdle()
     assertEquals(listOf(listOf("migros:tea", "migros:milk")), products.orderProductRequests)
+  }
+
+  @Test
+  fun photoPreviewIsDisabledWhileSubmittingAnOrder() {
+    val gate = CompletableDeferred<Unit>()
+    val repository =
+        object : OrderRepository by fake {
+          override suspend fun createOrder(
+              draft: OrderDraft,
+              intentId: String?,
+          ): OrderResult<Order> {
+            gate.await()
+            return fake.createOrder(draft, intentId)
+          }
+        }
+    shared.addProduct(Product("migros:milk", "migros", "Milk", 220, "https://example.org/milk.jpg"))
+    show(repository = repository, item = shared.draft.value.items.single())
+    val photo = compose.onNodeWithTag(CatalogueTestTags.PRODUCT_IMAGE)
+    photo.performScrollTo().assertIsEnabled().assertWidthIsAtLeast(48.dp)
+    compose.onNodeWithTag(ReviewOrderTags.SUBMIT).performClick()
+    photo.assertIsNotEnabled()
+    gate.complete(Unit)
+  }
+
+  @Test
+  fun ignoresLookupResultsForAnItemRemovedWhileLoading() {
+    val gate = CompletableDeferred<List<Product>>()
+    shared.addItem(OrderItem("migros:tea", "Tea", 350, 1))
+    vm =
+        ReviewOrderViewModel(
+            fake,
+            shared,
+            intents = OrderIntents(SavedStateHandle(), null),
+            loadProducts = { gate.await() },
+        )
+    compose.setContent { CommandoTheme { ReviewOrderRoute(vm, trip, {}, {}, events::add) } }
+    compose.runOnIdle {
+      shared.removeProduct("migros:tea")
+      gate.complete(successfulPhotos("tea").data)
+    }
+    compose.runOnIdle {
+      assertTrue(vm.uiState.value.products.isEmpty())
+      assertTrue(
+          shared
+              .previewProducts(OrderDraft(trip.id, listOf(OrderItem("migros:tea", "Tea", 350, 1))))
+              .isEmpty()
+      )
+    }
+  }
+
+  @Test
+  fun ignoresLookupResultsAfterSwitchingTrips() {
+    val gate = CompletableDeferred<List<Product>>()
+    shared.addItem(OrderItem("migros:tea", "Tea", 350, 1))
+    vm =
+        ReviewOrderViewModel(
+            fake,
+            shared,
+            intents = OrderIntents(SavedStateHandle(), null),
+            loadProducts = { gate.await() },
+        )
+    compose.setContent { CommandoTheme { ReviewOrderRoute(vm, trip, {}, {}, events::add) } }
+    compose.runOnIdle {
+      shared.startTrip("new-trip")
+      shared.addItem(OrderItem("migros:tea", "Tea", 350, 1))
+      gate.complete(successfulPhotos("tea").data)
+    }
+    compose.runOnIdle {
+      assertFalse(vm.uiState.value.tripMatches)
+      assertTrue(vm.uiState.value.products.isEmpty())
+    }
   }
 
   private fun successfulPhotos(vararg names: String) =

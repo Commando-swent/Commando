@@ -12,7 +12,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.commando.app.R
+import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.model.*
 import com.commando.app.ui.components.DETAILS_HANDOFF_MAP_TAG
 import com.commando.app.ui.components.DetailsHandoffMap
@@ -24,6 +26,7 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -64,6 +67,46 @@ class DetailsPolishScreenTest {
           OrderStatus.PENDING,
           time,
       )
+
+  @Test fun creatorEnglish() = renderCreator("creator-en", false)
+
+  @Test
+  @Config(qualifiers = "fr-rFR-w412dp-h915dp-mdpi")
+  fun creatorFrench() = renderCreator("creator-fr", true)
+
+  @Test
+  @Config(qualifiers = "fr-rFR-w320dp-h740dp-mdpi")
+  fun creatorLargeText() = renderCreator("creator-large-fr", true, 2f)
+
+  private fun renderCreator(name: String, rated: Boolean, fontScale: Float = 1f) {
+    val creator = if (rated) "Camille Martin" else "Commando"
+    page(fontScale) {
+      TripDetailsScreen(
+          TripDetailsUiState.Content(trip),
+          {},
+          {},
+          {},
+          ratingState =
+              if (rated) TripRatingUiState.Content(RatingSummary("owner", 8, 4.5))
+              else TripRatingUiState.Empty,
+          commandoName = creator,
+          reliabilityState =
+              RepositoryResult.Success(ReliabilitySummary("owner", if (rated) 9 else 0, 0)),
+      )
+    }
+    if (fontScale == 1f) {
+      val section = compose.onNodeWithTag(TripRatingTestTags.SECTION).getUnclippedBoundsInRoot()
+      assertTrue("Creator content exceeds 140 dp", section.bottom - section.top <= 140.dp)
+    }
+    compose.onNodeWithText(creator).performScrollTo().assertIsDisplayed()
+    compose.onNodeWithTag(TripRatingTestTags.SUMMARY).performScrollTo().assertIsDisplayed()
+    compose.onNodeWithTag(TripReliabilityTestTags.SECTION).performScrollTo().assertIsDisplayed()
+    compose
+        .onNodeWithText(compose.activity.getString(R.string.trip_details_add_items))
+        .performScrollTo()
+        .assertIsEnabled()
+    capture(name)
+  }
 
   @Test fun tripEnglish() = renderTrip("trip-en")
 

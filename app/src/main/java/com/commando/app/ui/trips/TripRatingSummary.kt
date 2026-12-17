@@ -27,10 +27,8 @@ object TripRatingTestTags {
   const val RETRY = "trip_rating_retry"
 }
 
-// Figma aligns the summary with the name: a 52 dp avatar followed by a 14 dp gap.
-private val CREATOR_AVATAR_SIZE = 52.dp
-private val CREATOR_GAP = 14.dp
-private val CREATOR_TEXT_INSET = CREATOR_AVATAR_SIZE + CREATOR_GAP
+private val CREATOR_AVATAR_SIZE = 40.dp
+private val CREATOR_GAP = 10.dp
 private val DETAIL_FONT_SIZE = 13.sp
 private val DETAIL_LINE_HEIGHT = 18.sp
 private val CREATOR_LABEL_FONT_SIZE = 11.sp
@@ -51,6 +49,7 @@ private val RETRY_CONTENT_PADDING = 0.dp
  * provide independent reliability loading (null), results and retry below customer stars.
  */
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 internal fun TripRatingSummary(
     state: TripRatingUiState?,
     onRetry: () -> Unit,
@@ -67,18 +66,8 @@ internal fun TripRatingSummary(
       typography.bodySmall.copy(fontSize = DETAIL_FONT_SIZE, lineHeight = DETAIL_LINE_HEIGHT)
   Column(
       modifier.fillMaxWidth().testTag(TripRatingTestTags.SECTION),
-      verticalArrangement = Arrangement.spacedBy(CREATOR_GAP),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
-    Text(
-        stringResource(R.string.trip_details_created_by).uppercase(locale),
-        style =
-            typography.labelSmall.copy(
-                fontSize = CREATOR_LABEL_FONT_SIZE,
-                letterSpacing = CREATOR_LABEL_LETTER_SPACING,
-            ),
-        color = colors.onSurfaceVariant,
-        modifier = Modifier.semantics { heading() },
-    )
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(CREATOR_GAP),
@@ -92,27 +81,43 @@ internal fun TripRatingSummary(
           verticalArrangement = Arrangement.spacedBy(CREATOR_NAME_SPACING),
       ) {
         Text(
-            commandoName?.takeUnless(String::isBlank) ?: stringResource(R.string.home_commando),
+            stringResource(R.string.trip_details_created_by).uppercase(locale),
             style =
-                typography.titleMedium.copy(
-                    fontSize = CREATOR_NAME_FONT_SIZE,
-                    lineHeight = CREATOR_NAME_LINE_HEIGHT,
+                typography.labelSmall.copy(
+                    fontSize = CREATOR_LABEL_FONT_SIZE,
+                    letterSpacing = CREATOR_LABEL_LETTER_SPACING,
                 ),
-            color = colors.onSurface,
-        )
-        Text(
-            stringResource(R.string.trip_details_commando_member),
-            style = detailStyle,
             color = colors.onSurfaceVariant,
+            modifier = Modifier.semantics { heading() },
         )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+          Text(
+              commandoName?.takeUnless(String::isBlank) ?: stringResource(R.string.home_commando),
+              modifier = Modifier.alignByBaseline(),
+              style =
+                  typography.titleMedium.copy(
+                      fontSize = CREATOR_NAME_FONT_SIZE,
+                      lineHeight = CREATOR_NAME_LINE_HEIGHT,
+                  ),
+              color = colors.onSurface,
+          )
+          Text(
+              stringResource(R.string.trip_details_commando_member),
+              modifier = Modifier.alignByBaseline(),
+              style = detailStyle,
+              color = colors.onSurfaceVariant,
+          )
+        }
       }
     }
     if (state == null) return@Column
     Column(
-        Modifier.fillMaxWidth()
-            .padding(start = CREATOR_TEXT_INSET)
-            .testTag(TripRatingTestTags.SUMMARY)
-            .semantics { liveRegion = LiveRegionMode.Polite },
+        Modifier.fillMaxWidth().testTag(TripRatingTestTags.SUMMARY).semantics {
+          liveRegion = LiveRegionMode.Polite
+        },
         verticalArrangement = Arrangement.spacedBy(RATING_SPACING),
     ) {
       when (state) {
@@ -183,7 +188,7 @@ internal fun TripRatingSummary(
       TripReliabilitySummary(
           reliabilityState,
           onRetryReliability,
-          Modifier.fillMaxWidth().padding(start = CREATOR_TEXT_INSET),
+          Modifier.fillMaxWidth(),
       )
     }
   }

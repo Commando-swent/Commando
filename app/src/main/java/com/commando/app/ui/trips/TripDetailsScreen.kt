@@ -149,7 +149,9 @@ fun TripDetailsScreen(
           }
           TripDetailsContent(state.trip) {
             if (ratingState != null || commandoName != null) {
-              TripDetailsCard {
+              TripDetailsCard(
+                  contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+              ) {
                 TripRatingSummary(
                     ratingState,
                     onRetryRating,
@@ -327,6 +329,7 @@ private fun TripDetailsError(message: String, onRetry: (() -> Unit)?) {
 @Composable
 internal fun TripDetailsCard(
     modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(20.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
   Card(
@@ -336,7 +339,7 @@ internal fun TripDetailsCard(
       border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
   ) {
     Column(
-        modifier = Modifier.fillMaxWidth().padding(20.dp),
+        modifier = Modifier.fillMaxWidth().padding(contentPadding),
         verticalArrangement = Arrangement.spacedBy(20.dp),
         content = content,
     )

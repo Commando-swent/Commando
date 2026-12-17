@@ -242,6 +242,11 @@ class CheckoutNavigationTest {
           .isNotEmpty()
     }
     compose.onNodeWithTag(MyOrdersTestTags.ORDER_CARD_PREFIX + order.id).performClick()
+    waitForTag(OrderDetailsTestTags.ITEMS)
+    compose
+        .onNodeWithTag(com.commando.app.ui.orders.OrderDetailsTestTags.ITEMS)
+        .performScrollTo()
+        .performClick()
     compose.waitUntil(5_000) {
       compose.onAllNodesWithText("Milk", substring = true).fetchSemanticsNodes().isNotEmpty()
     }

@@ -1,16 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="negotiation_trip_started">Trip started · offers closed</string>
+    <string name="negotiation_closed">Offers closed</string>
     <string name="negotiation_fee">Delivery fee</string>
     <string name="negotiation_your_turn">Your turn</string>
     <string name="negotiation_waiting_owner">Waiting for the Commando</string>
     <string name="negotiation_waiting_requester">Waiting for the requester</string>
-    <string name="negotiation_agreed">Locked · you both accepted these terms</string>
+    <string name="negotiation_agreed">Agreed terms</string>
     <string name="negotiation_declined">Terms declined · order closed</string>
     <string name="negotiation_saved">Your response was saved.</string>
     <string name="negotiation_superseded">These terms changed. Check the latest offer before responding.</string>
     <string name="negotiation_offline">Reconnect to propose or respond.</string>
     <string name="negotiation_failed">Could not load the latest terms. Try again.</string>
-    <string name="negotiation_uncertain">This response may have been saved. Check its status or retry the same response.</string>
+    <string name="negotiation_uncertain">Response unconfirmed. Retry to check.</string>
     <string name="negotiation_checkout">Continue to payment · %1$s</string>
     <string name="negotiation_send">Send counteroffer</string>
     <string name="negotiation_fee_decrease">Lower fee by %1$s</string>

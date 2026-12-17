@@ -98,7 +98,7 @@ class StripePaymentJourneyTest {
         openIncomingOrder(order)
         click(hasTestTag(NegotiationTestTags.ACCEPT))
         waitFor(status(OrderStatus.ACCEPTED))
-        waitFor(hasTestTag(OrderDetailsTestTags.HANDOFF_AWAITS_PAYMENT))
+        waitFor(hasTestTag(OrderDetailsTestTags.HANDOFF_PAYMENT_REFRESH))
 
         show(accounts.requester, requesterFunctions, stripe)
         openRequesterOrder(order)

@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -51,23 +52,27 @@ import com.commando.app.model.OrderItem
 import com.commando.app.model.OrderStatus
 import com.commando.app.model.Payment
 import com.commando.app.model.PaymentStatus
+import com.commando.app.model.Product
 import com.commando.app.model.Rating
 import com.commando.app.model.RefundStatus
 import com.commando.app.model.Trip
 import com.commando.app.model.TripStatus
+import com.commando.app.model.sharesHandoffDetails
 import com.commando.app.model.totalCents
+import com.commando.app.ui.catalogue.ProductImage
 import com.commando.app.ui.chat.OrderChatEntry
+import com.commando.app.ui.common.runUiOperation
 import com.commando.app.ui.components.DetailsHandoffMap
+import com.commando.app.ui.components.ExpandableRow
 import com.commando.app.ui.theme.CommandoTheme
 import com.commando.app.ui.theme.RatingAmber
 import com.commando.app.ui.trips.formatTripDeparture
 import com.commando.app.ui.trips.localizedPlaceName
 import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 /** Stable action selectors, independent of the presentation language. */
 object OrderDetailsTestTags {
+  const val ITEMS = "order_details_items"
   const val CHAT = "order_details_chat"
   const val TRACK = "order_details_track"
   const val ACCEPT = "order_details_accept"
@@ -77,7 +82,6 @@ object OrderDetailsTestTags {
   const val CONFIRM_CANCEL = "order_details_confirm_cancel"
   const val KEEP_ORDER = "order_details_keep_order"
   const val MARK_READY_FOR_HANDOFF = "order_details_mark_ready_for_handoff"
-  const val HANDOFF_AWAITS_PAYMENT = "order_details_handoff_awaits_payment"
   const val HANDOFF_PAYMENT_REFRESH = "order_details_handoff_payment_refresh"
   const val CONFIRM_RECEIPT = "order_details_confirm_receipt"
   const val SUBMITTED_RATING = "order_details_submitted_rating"
@@ -107,7 +111,7 @@ object OrderDetailsTestTags {
  *   (accepted order) confirms the dialog.
  * @param notice Optional contextual feedback rendered below the safe header in the scroll area.
  * @param onConfirmReceipt Requests receipt confirmation for the eligible requester.
- * @param onChat Opens the selected conversation; pending orders display a locked entry.
+ * @param onChat Opens the selected conversation; the button floats while chat is available.
  * @param onTrack Opens the selected active order's commando map for its requester.
  * @param ratingState Transient receipt rating input and submission feedback.
  * @param onRatingScore Selects stars; [onRatingComment] edits the optional comment.
@@ -147,15 +151,16 @@ fun OrderDetailsScreen(
     handoff: (@Composable () -> Unit)? = null,
     onExpire: () -> Unit = {},
     replacements: (@Composable () -> Unit)? = null,
+    agreedNegotiation: Boolean = false,
+    loadProducts: suspend (List<String>) -> List<Product> = { emptyList() },
 ) {
   val compact = state is OrderDetailsUiState.Content && state.showsLiveOffer(negotiation != null)
   val colors = MaterialTheme.colorScheme
   Column(modifier.fillMaxSize().background(colors.background).safeDrawingPadding()) {
     // Back stays outside the viewport, including while loading or displaying an error.
     Column(
-        Modifier.fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = if (compact) 4.dp else 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
       Row(
           verticalAlignment = Alignment.CenterVertically,
@@ -183,9 +188,20 @@ fun OrderDetailsScreen(
             style =
                 if (compact) MaterialTheme.typography.titleMedium
                 else
-                    MaterialTheme.typography.titleMedium.copy(fontSize = 26.sp, lineHeight = 35.sp),
+                    MaterialTheme.typography.titleMedium.copy(
+                        fontSize = 21.sp,
+                        lineHeight = 28.sp,
+                    ),
         )
         if (compact) OrderStatusBadge(OrderStatus.PENDING, false)
+        if (
+            onChat != null &&
+                state is OrderDetailsUiState.Content &&
+                state.canOpenChat &&
+                !state.isSaving
+        ) {
+          OrderChatEntry(state, onChat)
+        }
       }
       // The compact offer header keeps the pending status alongside the title.
       when (state) {
@@ -199,8 +215,13 @@ fun OrderDetailsScreen(
         Modifier.weight(1f)
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+            .padding(
+                start = 16.dp,
+                end = 16.dp,
+                top = 4.dp,
+                bottom = 16.dp,
+            ),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
       notice?.let { Text(it, color = colors.error, style = MaterialTheme.typography.bodyMedium) }
       when (state) {
@@ -213,7 +234,6 @@ fun OrderDetailsScreen(
                 onEdit,
                 onConfirmReceipt,
                 onTrack,
-                onChat,
                 ratingState,
                 onPay,
                 onRefundRefresh,
@@ -225,6 +245,8 @@ fun OrderDetailsScreen(
                 handoff,
                 onExpire,
                 replacements,
+                agreedNegotiation,
+                loadProducts,
             )
         OrderDetailsUiState.OfflineUnavailable ->
             OrderDetailsMessage(true, onRetry, R.string.offline_no_copy)
@@ -269,7 +291,6 @@ private fun OrderDetailsContent(
     onEdit: (() -> Unit)?,
     onConfirmReceipt: () -> Unit,
     onTrack: () -> Unit,
-    onChat: (() -> Unit)?,
     ratingState: RatingDialogState,
     onPay: (() -> Unit)?,
     onRefundRefresh: () -> Unit,
@@ -281,6 +302,8 @@ private fun OrderDetailsContent(
     handoff: (@Composable () -> Unit)?,
     onExpire: () -> Unit,
     replacements: (@Composable () -> Unit)?,
+    agreedNegotiation: Boolean,
+    loadProducts: suspend (List<String>) -> List<Product>,
 ) {
   val stage = state.stage()
   state.cachedAt?.let { com.commando.app.ui.components.CachedDataLabel(it) }
@@ -299,7 +322,17 @@ private fun OrderDetailsContent(
   val compact = state.showsLiveOffer(termsInNegotiation)
   if (!compact) OrderStageHero(state, stage)
   // Keys keep drafts, dialogs and camera results when a stage change reorders sections.
-  orderSections(stage).forEach { section ->
+  val sections =
+      orderSections(stage)
+          .map { section ->
+            when (section) {
+              OrderSection.TRIP,
+              OrderSection.HANDOFF -> OrderSection.ITEMS
+              else -> section
+            }
+          }
+          .distinct()
+  sections.forEach { section ->
     key(section) {
       when (section) {
         OrderSection.TRACK -> if (!compact && state.canTrack) OrderTrackButton(onTrack)
@@ -307,7 +340,7 @@ private fun OrderDetailsContent(
         OrderSection.TERMS -> {
           if (compact) {
             Column(Modifier.testTag(OrderStageTestTags.stage(stage.name))) { negotiation?.invoke() }
-          } else if (state.order.paymentDueAt == null) negotiation?.invoke()
+          } else if (!agreedNegotiation && state.order.paymentDueAt == null) negotiation?.invoke()
           OrderPaymentSection(
               state,
               onPay.takeIf { negotiation == null },
@@ -315,19 +348,28 @@ private fun OrderDetailsContent(
               onExpire,
               onRefundRefresh,
           )
-          if (state.order.paymentDueAt != null) negotiation?.invoke()
+          if (!agreedNegotiation && state.order.paymentDueAt != null) negotiation?.invoke()
         }
-        OrderSection.ITEMS -> OrderItemsCard(state.order, termsInNegotiation)
-        OrderSection.TRIP ->
-            OrderTripSummary(state.trip, onTrack.takeIf { compact && state.canTrack })
-        OrderSection.HANDOFF -> handoff?.invoke()
+        OrderSection.ITEMS ->
+            OrderDetailsCard(contentPadding = 12.dp, spacing = 8.dp) {
+              val track = onTrack.takeIf { compact && state.canTrack }
+              if (agreedNegotiation && negotiation != null) {
+                if (track != null) TripTrackingHeader(track)
+                negotiation()
+              } else OrderTripSummary(state.trip, track)
+              if (handoff != null && state.order.status.sharesHandoffDetails) {
+                handoff()
+              }
+              HorizontalDivider()
+              OrderItems(state.order, termsInNegotiation, loadProducts)
+            }
+        OrderSection.TRIP,
+        OrderSection.HANDOFF -> Unit
         OrderSection.MAP -> if (!termsInNegotiation) OrderHandoffMap(state)
         OrderSection.DELIVERY -> delivery?.invoke()
         OrderSection.REPLACEMENTS -> replacements?.invoke()
         OrderSection.PROBLEM -> problem?.invoke()
         OrderSection.RECEIPT -> receipt?.invoke()
-        OrderSection.CHAT ->
-            if (onChat != null && state.isChatParticipant) OrderChatEntry(state, onChat)
         OrderSection.RATING -> OrderRatingFeedback(state, ratingState)
         // A requester edit advances the order revision and supersedes any open offer.
         OrderSection.EDIT -> if (state.canEdit && onEdit != null) OrderEditButton(state, onEdit)
@@ -338,7 +380,6 @@ private fun OrderDetailsContent(
                 onMarkReadyForHandoff,
                 onCancel,
                 onConfirmReceipt,
-                onPaymentRefresh ?: onRefundRefresh,
                 decisionsManaged = negotiation != null,
             )
       }
@@ -408,7 +449,6 @@ private fun OrderStatusActions(
     onMarkReadyForHandoff: () -> Unit,
     onCancel: () -> Unit,
     onConfirmReceipt: () -> Unit,
-    onPaymentRefresh: () -> Unit,
     decisionsManaged: Boolean,
 ) {
   val canCancel = state.canCancel || state.canCancelAccepted
@@ -468,23 +508,6 @@ private fun OrderStatusActions(
         modifier = Modifier.fillMaxWidth().testTag(OrderDetailsTestTags.MARK_READY_FOR_HANDOFF),
     ) {
       Text(stringResource(R.string.order_mark_ready_for_handoff))
-    }
-  }
-  if (state.awaitsHandoffPayment) {
-    // An unreadable payment may already be confirmed; its status card says so, so only offer
-    // refresh.
-    if (!state.deadlinePassed && state.payment !is RepositoryResult.Error)
-        Text(
-            stringResource(R.string.order_handoff_awaits_payment),
-            Modifier.testTag(OrderDetailsTestTags.HANDOFF_AWAITS_PAYMENT),
-            style = MaterialTheme.typography.bodyMedium,
-        )
-    TextButton(
-        onPaymentRefresh,
-        enabled = !state.isSaving,
-        modifier = Modifier.testTag(OrderDetailsTestTags.HANDOFF_PAYMENT_REFRESH),
-    ) {
-      Text(stringResource(R.string.order_handoff_payment_refresh))
     }
   }
   if (state.canConfirmReceipt) {
@@ -578,118 +601,92 @@ private fun TripTrackingHeader(onTrackTrip: () -> Unit) {
   }
 }
 
-/** Store and shopping time; the large clock repeats the accessible full timestamp. */
+/** Store and shopping time in the order summary. */
 @Composable
 private fun OrderTripSummary(trip: Trip, onTrackTrip: (() -> Unit)?) {
   val locale = LocalConfiguration.current.locales[0]
   val colors = MaterialTheme.colorScheme
-  Card(
-      shape = RoundedCornerShape(24.dp),
-      colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
+  if (onTrackTrip != null) TripTrackingHeader(onTrackTrip)
+  Row(
+      Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    if (onTrackTrip != null) {
-      Box(Modifier.padding(start = 18.dp, end = 18.dp, top = 4.dp)) {
-        TripTrackingHeader(onTrackTrip)
-      }
-    }
-    Row(
-        Modifier.fillMaxWidth()
-            .padding(
-                start = 18.dp,
-                end = 18.dp,
-                top = if (onTrackTrip == null) 18.dp else 2.dp,
-                bottom = 18.dp,
-            ),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-      Box(
-          Modifier.size(48.dp).background(colors.primaryContainer, CircleShape),
-          contentAlignment = Alignment.Center,
-      ) {
-        Icon(
-            painterResource(R.drawable.ic_catalogue_store),
-            null,
-            Modifier.size(22.dp),
-            tint = colors.onPrimaryContainer,
-        )
-      }
-      Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-            stringResource(R.string.order_details_store),
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.onSurfaceVariant,
-        )
-        Text(trip.store.name, style = MaterialTheme.typography.titleMedium)
-        Text(
-            formatTripDeparture(trip.scheduledAt, locale),
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.onSurfaceVariant,
-        )
-      }
+    Icon(
+        painterResource(R.drawable.ic_catalogue_store),
+        null,
+        Modifier.size(22.dp),
+        tint = colors.primary,
+    )
+    Column(Modifier.weight(1f)) {
+      Text(trip.store.name, style = MaterialTheme.typography.titleSmall)
       Text(
-          DateTimeFormatter.ofPattern("HH:mm", locale)
-              .withZone(ZoneId.systemDefault())
-              .format(trip.scheduledAt),
-          Modifier.clearAndSetSemantics {},
-          style =
-              MaterialTheme.typography.headlineMedium.copy(fontSize = 30.sp, lineHeight = 36.sp),
-          color = colors.primary,
+          formatTripDeparture(trip.scheduledAt, locale),
+          style = MaterialTheme.typography.bodySmall,
+          color = colors.onSurfaceVariant,
       )
     }
   }
 }
 
 @Composable
-private fun OrderItemsCard(order: Order, termsInNegotiation: Boolean) {
-  OrderDetailsCard {
-    OrderDetailsSection(stringResource(R.string.order_details_items))
+private fun OrderItems(
+    order: Order,
+    termsInNegotiation: Boolean,
+    loadProducts: suspend (List<String>) -> List<Product>,
+) {
+  var expanded by rememberSaveable(order.id) { mutableStateOf(false) }
+  val count = order.items.size
+  ExpandableRow(
+      title = pluralStringResource(R.plurals.order_details_item_options, count, count),
+      expanded = expanded,
+      onToggle = { expanded = !expanded },
+      modifier = Modifier.testTag(OrderDetailsTestTags.ITEMS),
+  )
+  if (expanded) {
+    val ids = remember(order.items) { order.items.map { it.productId } }
+    val products by
+        produceState(emptyMap<String, Product>(), ids) {
+          value =
+              runUiOperation(onFailure = { emptyMap() }) {
+                loadProducts(ids).associateBy(Product::id)
+              }
+        }
     order.items.forEachIndexed { index, item ->
       if (index > 0) OrderTicketDivider()
       Row(
-          Modifier.fillMaxWidth().heightIn(min = 40.dp),
+          Modifier.fillMaxWidth().heightIn(min = 48.dp),
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(12.dp),
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        Icon(
-            painterResource(R.drawable.ic_catalogue_cart),
-            null,
-            Modifier.size(20.dp),
-            tint = MaterialTheme.colorScheme.primary,
-        )
+        val product = products[item.productId]
+        if (product != null) ProductImage(product, Modifier.size(40.dp))
+        else
+            Icon(
+                painterResource(R.drawable.ic_catalogue_cart),
+                null,
+                Modifier.padding(10.dp).size(20.dp),
+                tint = MaterialTheme.colorScheme.primary,
+            )
         Text(
             stringResource(
                 R.string.order_details_item,
                 item.quantity,
                 orderProductLabel(item.name, item.sizeText),
             ),
-            Modifier.fillMaxWidth(),
-            style =
-                MaterialTheme.typography.bodyLarge.copy(
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold,
-                ),
+            style = MaterialTheme.typography.bodyMedium,
         )
       }
     }
-    if (!termsInNegotiation) {
-      OrderTicketDivider()
-      Row(
-          Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
-          verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Text(
-            stringResource(R.string.order_details_commission),
-            Modifier.weight(1f).semantics { heading() },
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.labelMedium,
-        )
-        Text(
-            money(order.commissionCents),
-            color = MaterialTheme.colorScheme.primary,
-            style = MaterialTheme.typography.titleMedium.copy(fontSize = 22.sp),
-        )
-      }
+  }
+  if (!termsInNegotiation) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      Text(
+          stringResource(R.string.order_details_commission),
+          Modifier.weight(1f),
+          style = MaterialTheme.typography.labelMedium,
+      )
+      Text(money(order.commissionCents), style = MaterialTheme.typography.labelLarge)
     }
   }
 }
@@ -702,13 +699,9 @@ private fun OrderPaymentSection(
     onExpire: () -> Unit,
     onRefundRefresh: () -> Unit,
 ) {
-  if (state.payment != null || state.order.paymentDueAt != null) {
-    OrderPaymentStatus(state, state.payment, onPay, onPaymentRefresh)
-  }
-  if (state.canExpire) {
-    Button(onExpire, Modifier.fillMaxWidth(), enabled = !state.isSaving) {
-      Text(stringResource(R.string.payment_close_expired))
-    }
+  if (state.payment != null || state.order.paymentDueAt != null || state.awaitsHandoffPayment) {
+    val refresh = onPaymentRefresh ?: onRefundRefresh.takeIf { state.awaitsHandoffPayment }
+    OrderPaymentStatus(state, state.payment, onPay, refresh, onExpire)
   }
   OrderRefundStatus(state.refund, onRefundRefresh)
 }
@@ -719,25 +712,34 @@ private fun OrderPaymentStatus(
     payment: PaymentResult<Payment?>?,
     onPay: (() -> Unit)?,
     onPaymentRefresh: (() -> Unit)?,
+    onExpire: () -> Unit,
 ) {
   val stored = (payment as? RepositoryResult.Success)?.data
-  OrderDetailsCard {
-    OrderDetailsSection(stringResource(R.string.payment_status_label))
-    Text(
-        // Same validated state as the stage header: an untrusted confirmation is never "Paid".
-        if (state.hasUnverifiedConfirmation()) stringResource(R.string.payment_status_unverified)
-        else paymentStatusText(stored, readFailed = payment !is RepositoryResult.Success),
-        Modifier.testTag(OrderDetailsTestTags.PAYMENT_STATUS).semantics {
-          liveRegion = LiveRegionMode.Polite
-        },
-        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-    )
-    Text(
-        money(state.order.totalCents),
-        style = MaterialTheme.typography.titleMedium.copy(fontSize = 26.sp, lineHeight = 35.sp),
-    )
+  OrderDetailsCard(contentPadding = 12.dp, spacing = 6.dp) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+          // Same validated state as the stage header: an untrusted confirmation is never "Paid".
+          if (state.hasUnverifiedConfirmation()) stringResource(R.string.payment_status_unverified)
+          else paymentStatusText(stored, readFailed = payment !is RepositoryResult.Success),
+          Modifier.weight(1f).testTag(OrderDetailsTestTags.PAYMENT_STATUS).semantics {
+            liveRegion = LiveRegionMode.Polite
+          },
+          style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+      )
+      Text(
+          money(state.order.totalCents),
+          style = MaterialTheme.typography.titleMedium,
+      )
+    }
     state.order.paymentDueAt?.let { deadline ->
-      if (state.order.expiredUnpaid || state.order.status == OrderStatus.ACCEPTED) {
+      if (
+          state.order.expiredUnpaid ||
+              (state.order.status == OrderStatus.ACCEPTED && state.stage() != OrderStage.CONFIRMED)
+      ) {
         val date = formatTripDeparture(deadline, LocalConfiguration.current.locales[0])
         val message =
             when {
@@ -748,13 +750,19 @@ private fun OrderPaymentStatus(
               state.deadlinePassed && state.paymentUnresolved -> R.string.payment_expiry_wait
               state.deadlinePassed && stored?.status != PaymentStatus.CONFIRMED ->
                   R.string.payment_expiry_refresh
-              else -> R.string.payment_deadline_hint
+              else -> null
             }
-        PaymentNotice(
+        Text(
             stringResource(R.string.payment_deadline_at, date),
-            stringResource(message),
-            isError = state.deadlinePassed && stored?.status != PaymentStatus.CONFIRMED,
+            style = MaterialTheme.typography.labelLarge,
+            color =
+                if (state.deadlinePassed && stored?.status != PaymentStatus.CONFIRMED)
+                    MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (message != null) {
+          Text(stringResource(message), style = MaterialTheme.typography.bodySmall)
+        }
       }
     }
     stored?.let { paid ->
@@ -794,17 +802,37 @@ private fun OrderPaymentStatus(
           Modifier.semantics { liveRegion = LiveRegionMode.Polite },
       )
     }
-    if (
+    val canRefresh =
         onPaymentRefresh != null &&
-            !(state.deadlinePassed && state.paymentUnresolved && state.awaitsHandoffPayment) &&
-            (stored?.status != PaymentStatus.CONFIRMED ||
-                state.hasMismatchedConfirmation() ||
-                stored.settlement?.status?.let { it != RefundStatus.CONFIRMED } == true) &&
-            state.live &&
-            state.order.status == OrderStatus.ACCEPTED
-    ) {
-      OutlinedButton(onClick = onPaymentRefresh, enabled = !state.isSaving) {
-        Text(stringResource(R.string.payment_check_status))
+            (state.awaitsHandoffPayment ||
+                (state.live &&
+                    state.order.status == OrderStatus.ACCEPTED &&
+                    (stored?.status != PaymentStatus.CONFIRMED ||
+                        state.hasMismatchedConfirmation() ||
+                        stored.settlement?.status?.let { it != RefundStatus.CONFIRMED } == true)))
+    if (canRefresh || state.canExpire) {
+      FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (canRefresh && onPaymentRefresh != null)
+            TextButton(
+                onClick = onPaymentRefresh,
+                modifier =
+                    if (state.awaitsHandoffPayment)
+                        Modifier.testTag(OrderDetailsTestTags.HANDOFF_PAYMENT_REFRESH)
+                    else Modifier,
+                enabled = !state.isSaving,
+            ) {
+              Text(
+                  stringResource(
+                      if (state.awaitsHandoffPayment) R.string.order_handoff_payment_refresh
+                      else R.string.payment_check_status
+                  )
+              )
+            }
+        if (state.canExpire) {
+          FilledTonalButton(onExpire, enabled = !state.isSaving) {
+            Text(stringResource(R.string.payment_close_expired))
+          }
+        }
       }
     }
     if (state.canPay && onPay != null) {
@@ -915,8 +943,19 @@ private fun SubmittedOrderRating(rating: Rating) {
 @Composable
 internal fun OrderDetailsCard(
     modifier: Modifier = Modifier,
+    embedded: Boolean = false,
+    contentPadding: androidx.compose.ui.unit.Dp = 18.dp,
+    spacing: androidx.compose.ui.unit.Dp = 14.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+  if (embedded) {
+    Column(
+        modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        content = content,
+    )
+    return
+  }
   Card(
       modifier = modifier.fillMaxWidth(),
       shape = RoundedCornerShape(24.dp),
@@ -928,8 +967,8 @@ internal fun OrderDetailsCard(
       border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
   ) {
     Column(
-        Modifier.fillMaxWidth().padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        Modifier.fillMaxWidth().padding(contentPadding),
+        verticalArrangement = Arrangement.spacedBy(spacing),
         content = content,
     )
   }

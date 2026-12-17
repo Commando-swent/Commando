@@ -505,6 +505,7 @@ private fun AuthenticatedApp(
           deliveryFactory = deliveryFactory,
       )
       ordersRoutes(
+          products = productRepository,
           online = connectivity.isOnline,
           navController = navController,
           session = session,

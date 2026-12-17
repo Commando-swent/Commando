@@ -26,6 +26,8 @@ import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
+import com.commando.app.data.repository.catalogue.ProductRepository
+import com.commando.app.data.repository.catalogue.ProductRepositoryFirestore
 import com.commando.app.data.repository.common.PhotoEncoder
 import com.commando.app.data.repository.orders.DeliveryProgressRepository
 import com.commando.app.data.repository.orders.HandoffDetailsRepository
@@ -36,6 +38,7 @@ import com.commando.app.data.repository.orders.SubstitutionRepository
 import com.commando.app.data.repository.orders.SubstitutionRepositoryFirestore
 import com.commando.app.data.repository.payments.PaymentRepository
 import com.commando.app.data.repository.ratings.RatingRepository
+import com.commando.app.model.OfferStatus
 import com.commando.app.model.OrderStatus
 import com.commando.app.ui.orders.CheckoutScreen
 import com.commando.app.ui.orders.CheckoutViewModel
@@ -102,6 +105,7 @@ internal fun NavGraphBuilder.ordersRoutes(
     callbacks: OrdersRouteCallbacks,
     online: StateFlow<Boolean>,
     negotiation: OrderNegotiationIntegration? = null,
+    products: ProductRepository? = null,
 ) {
   val (
       ratingRepositoryFactory,
@@ -244,7 +248,35 @@ internal fun NavGraphBuilder.ordersRoutes(
         }
     replacements?.let { RefreshOnResume(it, it::refresh) }
     val ratingState by model.ratingState.collectAsState()
+    val offerState =
+        negotiationModel?.uiState?.collectAsStateWithLifecycle()?.value
+            as? OrderNegotiationState.Content
+    val currentOrder = (state as? OrderDetailsUiState.Content)?.order
+    // A counteroffer advances the order revision. Acceptance changes status at the same revision.
+    // Keep the read separate from retries so receiving an update never repeats a write.
+    val staleOffer =
+        currentOrder != null &&
+            offerState != null &&
+            offerState.snapshot.status == OfferStatus.OPEN &&
+            offerState.snapshot.order.status == OrderStatus.PENDING &&
+            currentOrder.id == offerState.snapshot.order.id &&
+            (currentOrder.revision > offerState.snapshot.order.revision ||
+                (currentOrder.revision == offerState.snapshot.order.revision &&
+                    currentOrder.status != OrderStatus.PENDING))
+    LaunchedEffect(negotiationModel, staleOffer, currentOrder?.revision, currentOrder?.status) {
+      if (staleOffer) negotiationModel?.refresh()
+    }
+    val agreed =
+        currentOrder != null &&
+            offerState?.snapshot?.let {
+              it.status == OfferStatus.AGREED &&
+                  it.order.id == currentOrder.id &&
+                  it.order.revision == currentOrder.revision
+            } == true
+    val catalog = remember(products) { lazy { products ?: ProductRepositoryFirestore() } }
     OrderDetailsScreen(
+        loadProducts = { ids -> catalog.value.getOrderProducts(ids) },
+        agreedNegotiation = agreed,
         receipt = receipt?.let { controller -> { ReceiptEntry(controller) } },
         replacements =
             replacements?.let { controller ->
@@ -257,7 +289,12 @@ internal fun NavGraphBuilder.ordersRoutes(
             handoff?.let { controller ->
               {
                 (state as? OrderDetailsUiState.Content)?.order?.let {
-                  HandoffEntry(controller, it.status, isRequester = it.requesterId == userId)
+                  HandoffEntry(
+                      controller,
+                      it.status,
+                      isRequester = it.requesterId == userId,
+                      embedded = true,
+                  )
                 }
               }
             },
@@ -319,6 +356,7 @@ internal fun NavGraphBuilder.ordersRoutes(
               {
                 NegotiationEntry(
                     controller,
+                    embedded = agreed,
                     // Same persisted-payment guard as the Pay button: hidden once confirmed.
                     canPay = (state as? OrderDetailsUiState.Content)?.canPay == true,
                     onCheckout =
@@ -544,6 +582,7 @@ internal fun HandoffEntry(
     model: HandoffDetailsViewModel,
     status: OrderStatus,
     isRequester: Boolean,
+    embedded: Boolean = false,
 ) {
   RefreshOnResume(model, model::resume)
   val state by model.state.collectAsState()
@@ -557,6 +596,7 @@ internal fun HandoffEntry(
       onCancel = model::cancelEdit,
       onSave = model::save,
       onRetry = model::retry,
+      embedded = embedded,
   )
 }
 
@@ -570,6 +610,7 @@ private fun NegotiationEntry(
     model: OrderNegotiationViewModel,
     canPay: Boolean,
     onCheckout: (() -> Unit)?,
+    embedded: Boolean = false,
 ) {
   val state by model.uiState.collectAsStateWithLifecycle()
   val navigate by rememberUpdatedState(onCheckout)
@@ -589,6 +630,7 @@ private fun NegotiationEntry(
       model::propose,
       model::respond,
       model::retry,
+      embedded = embedded,
       onCheckout =
           if (
               onCheckout != null &&

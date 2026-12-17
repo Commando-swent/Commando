@@ -722,4 +722,11 @@
     <string name="commando_trip_hint_handover">%1$d commande(s) remise(s) sur %2$d</string>
     <string name="commando_trip_hint_can_end">Toutes les commandes sont réglées</string>
     <string name="commando_trip_hint_done">Trajet terminé</string>
+    <string name="disclosure_expanded">Déplié</string>
+    <string name="disclosure_collapsed">Replié</string>
+    <plurals name="order_details_item_options">
+        <item quantity="one">%1$d article</item>
+        <item quantity="other">%1$d articles</item>
+    </plurals>
+    <string name="home_order_pending">En attente d’une réponse à l’offre</string>
 </resources>

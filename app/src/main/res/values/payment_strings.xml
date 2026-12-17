@@ -3,8 +3,8 @@
     <string name="payment_deadline_at">Payment due %1$s</string>
     <string name="payment_deadline_hint">An unpaid order can be closed after the deadline.</string>
     <string name="payment_deadline_passed">Payment deadline passed</string>
-    <string name="payment_close_expired">Close expired order</string>
-    <string name="payment_expiry_eligible">Close this unpaid order without affecting your reliability score.</string>
+    <string name="payment_close_expired">Close order</string>
+    <string name="payment_expiry_eligible">Closing keeps your reliability score intact.</string>
     <string name="payment_expiry_refresh">Refresh to check the latest payment and order status.</string>
     <string name="payment_expiry_wait">The deadline has passed. Refresh to check the payment. This order can only be closed once the payment is resolved.</string>
     <string name="payment_order_expired">Order expired</string>

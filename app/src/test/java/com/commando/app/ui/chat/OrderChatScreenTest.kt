@@ -416,14 +416,22 @@ class OrderChatScreenTest {
         compose.runOnIdle {
           content = content.copy(order = content.order.copy(status = status), viewerId = viewer)
         }
-        val entry = tag(OrderDetailsTestTags.CHAT).performScrollTo()
-        if (status == OrderStatus.PENDING) entry.assertIsNotEnabled()
-        else entry.assertIsEnabled().performClick()
+        val entry = tag(OrderDetailsTestTags.CHAT)
+        if (status == OrderStatus.PENDING) entry.assertDoesNotExist()
+        else {
+          val chatBounds = entry.assertIsEnabled().fetchSemanticsNode().boundsInRoot
+          val titleBounds =
+              compose.onNodeWithText("Order details").fetchSemanticsNode().boundsInRoot
+          org.junit.Assert.assertTrue(
+              chatBounds.top < titleBounds.bottom && chatBounds.bottom > titleBounds.top
+          )
+          entry.performClick()
+        }
       }
     }
     assertEquals((OrderStatus.entries.size - 1) * 2, sends)
     compose.runOnIdle { content = content.copy(mutation = OrderMutationState.Saving) }
-    tag(OrderDetailsTestTags.CHAT).assertIsNotEnabled()
+    tag(OrderDetailsTestTags.CHAT).assertDoesNotExist()
     compose.runOnIdle { content = content.copy(viewerId = "outsider") }
     tag(OrderDetailsTestTags.CHAT).assertDoesNotExist()
   }

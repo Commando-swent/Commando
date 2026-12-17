@@ -347,6 +347,51 @@ class LiveMapViewModelTest {
   }
 
   @Test
+  fun focusedRouteUsesOnlyTheTripAuthorizedForItsOrder() = modelTest {
+    val otherTrip = a.copy(id = "c")
+    val person =
+        LiveCommando(
+            a.ownerId,
+            listOf(a, otherTrip),
+            listOf(order("first"), order("second", "c")),
+            position = fixes.value,
+            positionTripId = otherTrip.id,
+        )
+    val live = LiveMapState.Content(LiveMapMode.TRACKING, listOf(person))
+    val destination = CAMPUS_MAP_PROJECTION.project(otherTrip.handoffLocation)
+
+    assertNull(mapRouteEndpoints(null, null, null, live, null, "first").end)
+    assertEquals(destination, mapRouteEndpoints(null, null, null, live, null, "second").end)
+    assertEquals(destination, mapRouteEndpoints(null, null, null, live, null, null).end)
+  }
+
+  @Test
+  fun liveOwnerRouteDefaultsToTheStoreBeforeDepartureAndHandoffAfterwards() = modelTest {
+    val fix = DeviceLocation(46.522, 6.566, 30f, 0L)
+    val start = CAMPUS_MAP_PROJECTION.project(Location("", fix.latitude, fix.longitude))
+    val published = a.copy(store = a.store.copy(latitude = 46.523, longitude = 6.567))
+    val preview = mapRouteEndpoints(published, null, null, null, null, null)
+    assertTrue(preview.preview)
+    assertEquals(CAMPUS_MAP_PROJECTION.project(published.handoffLocation), preview.end)
+
+    assertEquals(
+        MapRouteEndpoints(start, CAMPUS_MAP_PROJECTION.project(published.store)),
+        mapRouteEndpoints(published, null, fix, null, null, null),
+    )
+    assertEquals(
+        MapRouteEndpoints(start, CAMPUS_MAP_PROJECTION.project(published.handoffLocation)),
+        mapRouteEndpoints(
+            published.copy(status = TripStatus.IN_PROGRESS),
+            null,
+            fix,
+            null,
+            null,
+            null,
+        ),
+    )
+  }
+
+  @Test
   fun focusedOrderChoosesItsTripAsTheFirstPositionWitness() = modelTest {
     orders.value = RepositoryResult.Success(listOf(order("first"), order("focused", "c")))
     val vm = model(preferredOrderId = "focused")

@@ -373,6 +373,35 @@ class OrderFirestoreSecurityRulesEmulatorTest {
   }
 
   @Test
+  fun requesterCannotBatchAValidEditWithABelowMinimumOffer() = runTest {
+    withClients("owner" to true, "requester" to true) { (owner, requester) ->
+      val order = createOrder(requester, publish(owner))
+      val db = requester.firestore
+      val orderRef = db.collection("orders").document(order.id)
+      val offerRef = db.collection("orderOffers").document(order.id)
+      val before = orderRef.get(Source.SERVER).await().data
+      val edit = mapOf("commissionCents" to 200L, "revision" to 1L)
+      val lowOffer =
+          mapOf(
+              "revision" to 1L,
+              "proposerId" to order.requesterId,
+              "feeCents" to 199L,
+              "location" to "EPFL",
+              "at" to Timestamp(4102444800L, 0),
+              "status" to "OPEN",
+          )
+      assertPermissionDenied {
+        db.batch().update(orderRef, edit).set(offerRef, lowOffer).commit().await()
+      }
+      assertEquals(before, orderRef.get(Source.SERVER).await().data)
+      assertFalse(offerRef.get(Source.SERVER).await().exists())
+      // The same order edit is legal on its own.
+      orderRef.update(edit).await()
+      assertEquals(200L, orderRef.get(Source.SERVER).await().getLong("commissionCents"))
+    }
+  }
+
+  @Test
   fun participantsCannotForgeReadOrModifyNegotiationReceipts() = runTest {
     withClients("owner" to true, "requester" to true) { (owner, requester) ->
       val order = createOrder(requester, publish(owner))

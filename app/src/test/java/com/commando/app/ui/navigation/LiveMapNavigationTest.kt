@@ -1,7 +1,9 @@
 package com.commando.app.ui.navigation
 
 // AI assistance: OpenAI Codex.
+import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.lifecycle.Lifecycle
@@ -22,6 +24,7 @@ import com.commando.app.ui.orders.OrderDetailsTestTags
 import com.commando.app.ui.theme.CommandoTheme
 import com.commando.app.ui.trips.RecordingRatings
 import com.commando.app.ui.trips.discoveryTrip
+import java.io.File
 import java.time.Instant
 import kotlinx.coroutines.flow.*
 import org.junit.*
@@ -29,6 +32,7 @@ import org.junit.Assert.*
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** Exercises exact details destinations, automatic modes and session cleanup through the app. */
 @RunWith(RobolectricTestRunner::class)
@@ -117,6 +121,7 @@ class LiveMapNavigationTest {
   }
 
   @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
   fun requesterOrderDetailsOpenTheTrackingMap() {
     showApp()
     compose.onNodeWithTag(AppTestTags.ORDERS_BUTTON).performClick()
@@ -134,6 +139,10 @@ class LiveMapNavigationTest {
     compose.onNodeWithTag(TripMapTestTags.NEARBY_MODE).assertExists()
     compose.onNodeWithTag(LiveMapTags.ORDER + all.first().id).assertExists()
     compose.onNodeWithTag(LiveMapTags.ORDER + all.last().id).assertDoesNotExist()
+    val image = compose.onRoot().captureToImage().asAndroidBitmap()
+    val file = File("build/reports/live-map/requester-tracking.png")
+    file.parentFile?.mkdirs()
+    file.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
     back()
     compose.onNodeWithTag(com.commando.app.ui.orders.OrderDetailsTestTags.TRACK).assertExists()
   }

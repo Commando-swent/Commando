@@ -11,6 +11,7 @@ import androidx.credentials.Credential
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
 import com.commando.app.data.repository.*
 import com.commando.app.data.repository.common.RepositoryResult
+import com.commando.app.data.repository.location.FakeCommandoPositionRepository
 import com.commando.app.data.repository.orders.FakeOrderRepository
 import com.commando.app.data.repository.trips.FakeTripRepository
 import com.commando.app.model.*
@@ -21,6 +22,7 @@ import com.commando.app.ui.catalogue.StubProductRepository
 import com.commando.app.ui.orders.*
 import com.commando.app.ui.theme.CommandoTheme
 import java.time.Instant
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
@@ -78,6 +80,8 @@ class EditOrderNavigationTest {
           trips,
           credentials,
           productRepository = products,
+          // The edit journey uses an in-memory signed-in session, including map position access.
+          positionRepositoryFactory = { FakeCommandoPositionRepository(MutableStateFlow(it())) },
           orderRepositoryFactory = { repo },
           connectivityMonitor = FakeConnectivityMonitor(),
       )

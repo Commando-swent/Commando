@@ -33,7 +33,9 @@ import com.commando.app.R
 import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.model.MAX_ORDER_PRODUCTS
 import com.commando.app.model.OrderItem
+import com.commando.app.model.Product
 import com.commando.app.model.Trip
+import com.commando.app.ui.catalogue.ProductImage
 import com.commando.app.ui.catalogue.chainName
 import com.commando.app.ui.trips.localizedPlaceName
 import com.commando.app.ui.trips.tripStoreNames
@@ -221,7 +223,13 @@ private fun ReviewItems(
           // Item and its details form one group, closer than two items are to each other.
           Column(verticalArrangement = Arrangement.spacedBy(ITEM_DETAILS_SPACING)) {
             val store = if (multiStore) chainName(productStoreId(item.productId)) else null
-            ProductRow(item, store, state.editable, onQuantity)
+            ProductRow(
+                item,
+                state.products[item.productId],
+                store,
+                state.editable,
+                onQuantity,
+            )
             itemDetails(item, state.editable)
           }
         }
@@ -359,6 +367,7 @@ private fun ReviewSavingIndicator() {
 @Composable
 private fun ProductRow(
     item: OrderItem,
+    product: Product?,
     store: String?,
     enabled: Boolean,
     onQuantity: (String, Int) -> Unit,
@@ -371,7 +380,8 @@ private fun ProductRow(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    OrderIcon(R.drawable.order_bag, 24)
+    if (product?.imageUrl.isNullOrBlank()) OrderIcon(R.drawable.order_bag, 24)
+    else ProductImage(product, Modifier.size(48.dp), enabled = enabled)
     Column(Modifier.weight(1f)) {
       Label(orderProductLabel(item.name, item.sizeText), 15, true)
       store?.let { Label(it, 12, color = c.onSurfaceVariant) }

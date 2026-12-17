@@ -7,6 +7,7 @@ import androidx.core.content.edit
 import androidx.lifecycle.SavedStateHandle
 import com.commando.app.model.OrderDraft
 import com.commando.app.model.OrderItem
+import com.commando.app.model.Product
 import com.commando.app.model.isValidOrderItemSizeText
 import java.util.Collections
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -191,6 +192,29 @@ class OrderDraftState(
   val draft = mutableDraft.asStateFlow()
   private var recovery: OrderDraft? = null
 
+  // Display data stays with this basket and is never sent with the order.
+  private val catalogue = mutableMapOf<String, Product>()
+
+  internal fun addProduct(product: Product) {
+    catalogue[product.id] = product
+    addItem(
+        OrderItem(
+            product.id,
+            product.name,
+            product.priceCents,
+            1,
+            product.sizeText?.takeIf(String::isValidOrderItemSizeText),
+        )
+    )
+  }
+
+  internal fun previewProducts(draft: OrderDraft): Map<String, Product> =
+      draft.items.mapNotNull { item -> catalogue[item.productId] }.associateBy(Product::id)
+
+  internal fun rememberPreviewProducts(products: List<Product>) {
+    products.forEach { catalogue.putIfAbsent(it.id, it) }
+  }
+
   /** Retains a new-order basket for the next compatible trip chosen after own-trip rejection. */
   fun prepareTripRecovery() {
     recovery = draft.value.takeIf { expectedRevision == null }
@@ -239,8 +263,9 @@ class OrderDraftState(
         }
   }
 
-  fun removeProduct(productId: String) = editItems { items ->
-    items.filterNot { it.productId == productId }
+  fun removeProduct(productId: String) {
+    catalogue.remove(productId)
+    editItems { items -> items.filterNot { it.productId == productId } }
   }
 
   fun updateCommission(commissionCents: Int) {
@@ -249,6 +274,7 @@ class OrderDraftState(
   }
 
   fun clear() {
+    catalogue.clear()
     recovery = null
     mutableDraft.update { OrderDraft(it.tripId, emptyList()) }
   }

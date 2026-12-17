@@ -49,7 +49,7 @@ internal fun NavGraphBuilder.orderFlowRoutes(
     cache: SessionCache?,
 ) {
   catalogueRoute(navController, orders, tripRepository, productRepository, online, cache)
-  reviewOrderRoute(navController, orders, tripRepository, online)
+  reviewOrderRoute(navController, orders, tripRepository, online, productRepository)
 }
 
 private fun NavGraphBuilder.catalogueRoute(
@@ -104,6 +104,7 @@ private fun NavGraphBuilder.reviewOrderRoute(
     orders: SessionOrderViewModel,
     tripRepository: TripRepository,
     online: StateFlow<Boolean>,
+    productRepository: ProductRepository?,
 ) {
   composable(
       route = CommandoScreens.ReviewOrder.route,
@@ -131,6 +132,9 @@ private fun NavGraphBuilder.reviewOrderRoute(
                 editId,
                 orders.intents,
                 online,
+                loadProducts = { ids ->
+                  (productRepository ?: ProductRepositoryFirestore()).getOrderProducts(ids)
+                },
             )
           }
       // New orders only (#490): editing a placed order does not change its saved choices.

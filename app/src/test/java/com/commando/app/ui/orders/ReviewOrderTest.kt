@@ -4,14 +4,18 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
 import com.commando.app.data.repository.*
+import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.common.field
 import com.commando.app.data.repository.orders.FakeOrderRepository
 import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.data.repository.orders.OrderRepository
 import com.commando.app.data.repository.orders.OrderResult
 import com.commando.app.model.*
+import com.commando.app.ui.catalogue.CatalogueTestTags
+import com.commando.app.ui.catalogue.StubProductRepository
 import com.commando.app.ui.theme.CommandoTheme
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
@@ -35,6 +39,122 @@ class ReviewOrderTest {
   private val spot = Location("EPFL", 46.52, 6.56)
   private val time = Instant.parse("2030-01-01T12:00:00Z")
   private val trip = Trip("trip-1", "owner", store, time, spot, TripStatus.PUBLISHED, time, time)
+
+  private fun photosReview(products: StubProductRepository): ReviewOrderViewModel =
+      ReviewOrderViewModel(
+          fake,
+          shared,
+          intents = OrderIntents(SavedStateHandle(), null),
+          loadProducts = products::getOrderProducts,
+      )
+
+  @Test
+  fun reviewShowsBasketAndRestoredPhotos() {
+    shared.addProduct(Product("migros:milk", "migros", "Milk", 220, "https://example.org/milk.jpg"))
+    shared.addItem(OrderItem("migros:tea", "Tea", 350, 1))
+    val products = StubProductRepository(successfulPhotos("tea"))
+    vm = photosReview(products)
+    compose.setContent { CommandoTheme { ReviewOrderRoute(vm, trip, {}, {}, events::add) } }
+    compose.onAllNodesWithTag(CatalogueTestTags.PRODUCT_IMAGE).assertCountEquals(2)
+    assertEquals(listOf(listOf("migros:tea")), products.orderProductRequests)
+  }
+
+  @Test
+  fun editingAndReopeningReviewReuseRestoredPhotos() {
+    shared.addItem(OrderItem("migros:tea", "Tea", 350, 1))
+    shared.addItem(OrderItem("migros:milk", "Milk", 220, 1))
+    val products = StubProductRepository(successfulPhotos("tea", "milk"))
+    vm = photosReview(products)
+    compose.setContent { CommandoTheme { ReviewOrderRoute(vm, trip, {}, {}, events::add) } }
+    compose.onAllNodesWithTag(CatalogueTestTags.PRODUCT_IMAGE).assertCountEquals(2)
+    compose.runOnIdle {
+      shared.updateQuantity("migros:tea", 2)
+      shared.removeProduct("migros:milk")
+    }
+    compose.onAllNodesWithTag(CatalogueTestTags.PRODUCT_IMAGE).assertCountEquals(1)
+    compose.runOnIdle {
+      val reopened = photosReview(products)
+      assertEquals(setOf("migros:tea"), reopened.uiState.value.products.keys)
+    }
+    compose.waitForIdle()
+    assertEquals(listOf(listOf("migros:tea", "migros:milk")), products.orderProductRequests)
+  }
+
+  @Test
+  fun photoPreviewIsDisabledWhileSubmittingAnOrder() {
+    val gate = CompletableDeferred<Unit>()
+    val repository =
+        object : OrderRepository by fake {
+          override suspend fun createOrder(
+              draft: OrderDraft,
+              intentId: String?,
+          ): OrderResult<Order> {
+            gate.await()
+            return fake.createOrder(draft, intentId)
+          }
+        }
+    shared.addProduct(Product("migros:milk", "migros", "Milk", 220, "https://example.org/milk.jpg"))
+    show(repository = repository, item = shared.draft.value.items.single())
+    val photo = compose.onNodeWithTag(CatalogueTestTags.PRODUCT_IMAGE)
+    photo.performScrollTo().assertIsEnabled().assertWidthIsAtLeast(48.dp)
+    compose.onNodeWithTag(ReviewOrderTags.SUBMIT).performClick()
+    photo.assertIsNotEnabled()
+    gate.complete(Unit)
+  }
+
+  @Test
+  fun ignoresLookupResultsForAnItemRemovedWhileLoading() {
+    val gate = CompletableDeferred<List<Product>>()
+    shared.addItem(OrderItem("migros:tea", "Tea", 350, 1))
+    vm =
+        ReviewOrderViewModel(
+            fake,
+            shared,
+            intents = OrderIntents(SavedStateHandle(), null),
+            loadProducts = { gate.await() },
+        )
+    compose.setContent { CommandoTheme { ReviewOrderRoute(vm, trip, {}, {}, events::add) } }
+    compose.runOnIdle {
+      shared.removeProduct("migros:tea")
+      gate.complete(successfulPhotos("tea").data)
+    }
+    compose.runOnIdle {
+      assertTrue(vm.uiState.value.products.isEmpty())
+      assertTrue(
+          shared
+              .previewProducts(OrderDraft(trip.id, listOf(OrderItem("migros:tea", "Tea", 350, 1))))
+              .isEmpty()
+      )
+    }
+  }
+
+  @Test
+  fun ignoresLookupResultsAfterSwitchingTrips() {
+    val gate = CompletableDeferred<List<Product>>()
+    shared.addItem(OrderItem("migros:tea", "Tea", 350, 1))
+    vm =
+        ReviewOrderViewModel(
+            fake,
+            shared,
+            intents = OrderIntents(SavedStateHandle(), null),
+            loadProducts = { gate.await() },
+        )
+    compose.setContent { CommandoTheme { ReviewOrderRoute(vm, trip, {}, {}, events::add) } }
+    compose.runOnIdle {
+      shared.startTrip("new-trip")
+      shared.addItem(OrderItem("migros:tea", "Tea", 350, 1))
+      gate.complete(successfulPhotos("tea").data)
+    }
+    compose.runOnIdle {
+      assertFalse(vm.uiState.value.tripMatches)
+      assertTrue(vm.uiState.value.products.isEmpty())
+    }
+  }
+
+  private fun successfulPhotos(vararg names: String) =
+      RepositoryResult.Success(
+          names.map { Product("migros:$it", "migros", it, 100, "https://example.org/$it.jpg") }
+      )
 
   private fun show(
       repository: OrderRepository = fake,

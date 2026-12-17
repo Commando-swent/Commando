@@ -68,6 +68,9 @@ class AppJourneyTest {
     val oat = Product("migros:oat", "migros", "Oat drink", 220)
     val products =
         object : ProductRepository {
+          override suspend fun getOrderProducts(productIds: List<String>) =
+              listOf(oat).filter { it.id in productIds }
+
           override suspend fun getProducts(storeId: String, limit: Int) =
               RepositoryResult.Success(listOf(oat).filter { it.storeId == storeId }.take(limit))
 

@@ -8,6 +8,7 @@ import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.data.repository.orders.OrderRepository
 import com.commando.app.model.*
+import com.commando.app.ui.common.runUiOperation
 import java.math.BigDecimal
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
@@ -45,6 +46,7 @@ data class ReviewOrderState(
      * a retry with the same ID settles it (docs/offline-writes.md).
      */
     val uncertain: Boolean = false,
+    val products: Map<String, Product> = emptyMap(),
 ) {
   val commissionCents
     get() = commissionCents(commission)
@@ -95,6 +97,7 @@ class ReviewOrderViewModel(
     private val intents: OrderIntents,
     private val online: StateFlow<Boolean> = MutableStateFlow(true),
     private val newIntentId: () -> String = repository::newOrderId,
+    private val loadProducts: (suspend (List<String>) -> List<Product>)? = null,
 ) : ViewModel() {
   private val expectedRevision =
       if (editOrderId != null) requireNotNull(shared.expectedRevision) else null
@@ -119,6 +122,7 @@ class ReviewOrderViewModel(
                 draft,
                 money(draft.commissionCents).removePrefix("CHF "),
                 editing = editOrderId != null,
+                products = shared.previewProducts(draft),
                 offline = !online.value,
                 uncertain = intent != null,
                 error = intent?.let { OrderError.Unknown },
@@ -131,14 +135,38 @@ class ReviewOrderViewModel(
     viewModelScope.launch {
       shared.draft.collect { draft ->
         form.update { state ->
+          val displayed = if (state.order == null && !state.uncertain) draft else state.draft
           state.copy(
-              draft = if (state.order == null && !state.uncertain) draft else state.draft,
+              draft = displayed,
               tripMatches = draft.tripId == tripId,
+              products = shared.previewProducts(displayed),
           )
         }
       }
     }
     viewModelScope.launch { online.collect { up -> form.update { it.copy(offline = !up) } } }
+    loadProducts?.let { lookup -> viewModelScope.launch { hydratePreviews(lookup) } }
+  }
+
+  private suspend fun hydratePreviews(lookup: suspend (List<String>) -> List<Product>) {
+    val attempted = mutableSetOf<String>()
+    uiState
+        .map { state ->
+          if (state.offline || !state.tripMatches || state.order != null) emptyList()
+          else state.draft.items.map(OrderItem::productId).filterNot(state.products::containsKey)
+        }
+        .distinctUntilChanged()
+        .collect { ids ->
+          val missing = ids.filter(attempted::add)
+          if (missing.isEmpty()) return@collect
+          val products = runUiOperation(onFailure = { emptyList() }) { lookup(missing) }
+          val current = form.value
+          if (shared.draft.value.tripId == tripId && current.order == null) {
+            val active = current.draft.items.mapTo(mutableSetOf(), OrderItem::productId)
+            shared.rememberPreviewProducts(products.filter { it.id in active && it.id in missing })
+            form.update { it.copy(products = shared.previewProducts(it.draft)) }
+          }
+        }
   }
 
   fun updateCommission(value: String) {

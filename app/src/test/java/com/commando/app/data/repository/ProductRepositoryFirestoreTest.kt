@@ -32,6 +32,65 @@ import org.robolectric.RobolectricTestRunner
 class ProductRepositoryFirestoreTest {
 
   @Test
+  fun orderThumbnailsUseExactStoreAndProductIds() = runTest {
+    val source = InMemoryProductFirestoreDataSource()
+    source.documentsByStore["coop"] =
+        listOf(
+            productDocument("coop:42", imageUrl = "https://e.test/coop.png"),
+            productDocument("coop:23", removedAt = REMOVED_AT),
+        )
+    source.documentsByStore["migros"] =
+        listOf(productDocument("migros:42", imageUrl = "https://e.test/migros.png"))
+    val products =
+        ProductRepositoryFirestore(source)
+            .getOrderProducts(listOf("coop:42", "migros:42", "coop:23", "coop:42", "legacy"))
+    assertEquals(
+        mapOf("coop:42" to "https://e.test/coop.png", "migros:42" to "https://e.test/migros.png"),
+        products.associate { it.id to it.imageUrl },
+    )
+  }
+
+  @Test
+  fun orderThumbnailsIgnoreMalformedIdsWithoutReading() = runTest {
+    val source =
+        object : ProductFirestoreDataSource by InMemoryProductFirestoreDataSource() {
+          override suspend fun getProductsByDocumentIds(
+              storeId: String,
+              documentIds: List<String>,
+          ): List<ProductFirestoreDocument> = throw AssertionError("Unexpected catalogue read")
+        }
+    assertTrue(
+        ProductRepositoryFirestore(source)
+            .getOrderProducts(listOf("coop:", "migros", "legacy"))
+            .isEmpty()
+    )
+  }
+
+  @Test
+  fun orderThumbnailsKeepOtherStoresOnFailure() = runTest {
+    val store = InMemoryProductFirestoreDataSource()
+    store.documentsByStore["migros"] = listOf(productDocument("migros:42"))
+    val reads = mutableListOf<String>()
+    val source =
+        object : ProductFirestoreDataSource by store {
+          override suspend fun getProductsByDocumentIds(
+              storeId: String,
+              documentIds: List<String>,
+          ): List<ProductFirestoreDocument> {
+            reads += storeId
+            if (storeId == "coop") throw IllegalStateException("Catalogue unavailable")
+            return store.getProductsByDocumentIds(storeId, documentIds)
+          }
+        }
+    val repo = ProductRepositoryFirestore(source)
+    assertEquals(
+        listOf("migros:42"),
+        repo.getOrderProducts(listOf("coop:42", "migros:42")).map { it.id },
+    )
+    assertEquals(setOf("coop", "migros"), reads.toSet())
+  }
+
+  @Test
   fun getProducts_mapsSwissCliDocumentsAndExcludesRemovedOnes() = runTest {
     val example =
         productDocument(

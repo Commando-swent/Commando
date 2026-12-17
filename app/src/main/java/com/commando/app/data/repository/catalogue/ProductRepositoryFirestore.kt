@@ -22,6 +22,9 @@ import java.text.Normalizer
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.tasks.await
@@ -38,6 +41,29 @@ internal constructor(
       firestore: FirebaseFirestore = FirebaseFirestore.getInstance(),
       currentUserId: () -> String? = { FirebaseAuth.getInstance(firestore.app).currentUser?.uid },
   ) : this(FirebaseProductFirestoreDataSource(firestore), currentUserId)
+
+  override suspend fun getOrderProducts(productIds: List<String>): List<Product> = coroutineScope {
+    productIds
+        .distinct()
+        .groupBy { it.substringBefore(':') }
+        .filterKeys { it in SUPPORTED_STORE_IDS }
+        .mapNotNull { (store, ids) ->
+          val documentIds = ids.map { it.substringAfter(':', "") }.filter { it.isValidDocumentId() }
+          if (documentIds.isEmpty()) return@mapNotNull null
+          async {
+            val result = runProductRepositoryOperation {
+              RepositoryResult.Success(
+                  dataSource.getProductsByDocumentIds(store, documentIds).mapNotNull {
+                    it.toProduct(store)
+                  }
+              )
+            }
+            (result as? RepositoryResult.Success)?.data.orEmpty()
+          }
+        }
+        .awaitAll()
+        .flatten()
+  }
 
   override suspend fun getProducts(storeId: String, limit: Int): ProductResult<List<Product>> =
       when (val result = searchProducts(storeId, query = "", limit = limit)) {

@@ -262,13 +262,10 @@
     <string name="my_trips_status_cancelled">Annulé</string>
     <string name="order_details_title">Détails de la commande</string>
     <string name="order_details_trip">TRAJET</string>
-    <string name="order_details_store">Magasin</string>
     <string name="order_details_handoff">Remise</string>
-    <string name="order_details_items">ARTICLES</string>
     <string name="order_details_item">%1$d × %2$s</string>
     <string name="order_details_commission">COMMISSION</string>
     <string name="handoff_details_title">POINT DE RENCONTRE · PRIVÉ</string>
-    <string name="handoff_details_locked">Les instructions précises apparaissent une fois la commande acceptée.</string>
     <string name="handoff_details_edit">Modifier</string>
     <string name="handoff_details_edit_description">Modifier les instructions précises</string>
     <string name="handoff_details_label">Instructions précises</string>
@@ -719,7 +716,10 @@
     <string name="commando_trip_hint_open">Ferme le trajet aux nouvelles commandes</string>
     <string name="commando_trip_hint_shopping">Les demandeurs verront « En route »</string>
     <string name="commando_trip_hint_on_the_way">Les demandeurs sont prévenus de votre arrivée</string>
-    <string name="commando_trip_hint_handover">%1$d commande(s) remise(s) sur %2$d</string>
+    <plurals name="commando_trip_hint_handover">
+        <item quantity="one">%1$d commande remise sur %2$d</item>
+        <item quantity="other">%1$d commandes remises sur %2$d</item>
+    </plurals>
     <string name="commando_trip_hint_can_end">Toutes les commandes sont réglées</string>
     <string name="commando_trip_hint_done">Trajet terminé</string>
     <string name="disclosure_expanded">Déplié</string>

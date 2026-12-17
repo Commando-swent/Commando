@@ -59,6 +59,14 @@ internal class StubProductRepository(
   var pageError: ProductError? = null
   var thrown: Exception? = null
 
+  val orderProductRequests = mutableListOf<List<String>>()
+
+  override suspend fun getOrderProducts(productIds: List<String>): List<Product> {
+    orderProductRequests.add(productIds)
+    val products = (result as? RepositoryResult.Success)?.data.orEmpty()
+    return products.filter { it.id in productIds }
+  }
+
   override suspend fun getProducts(storeId: String, limit: Int) = result
 
   override suspend fun searchProducts(

@@ -22,6 +22,7 @@ import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.data.repository.ratings.RatingError
 import com.commando.app.data.repository.trips.TripError
 import com.commando.app.model.*
+import com.commando.app.ui.catalogue.CatalogueTestTags
 import com.commando.app.ui.theme.CommandoTheme
 import java.time.Instant
 import java.time.ZoneId
@@ -447,6 +448,37 @@ class OrderDetailsScreenTest {
   fun setUp() {
     originalTimeZone = TimeZone.getDefault()
     TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+  }
+
+  @Test
+  fun itemListStartsCollapsedAndShowsAvailablePhotosAndFallbacksWhenOpened() {
+    val milk = order.items.first()
+    val photo = Product(milk.productId, "migros", milk.name, 220, "https://example.org/milk.jpg")
+    var loads = 0
+    compose.setContent {
+      CommandoTheme {
+        OrderDetailsScreen(
+            state.value,
+            {},
+            {},
+            productPhotos = mapOf(photo.id to photo),
+            onLoadProductPhotos = { loads++ },
+        )
+      }
+    }
+    val image = compose.onNodeWithTag(CatalogueTestTags.PRODUCT_IMAGE)
+    val fallback = compose.onNodeWithTag(OrderDetailsTestTags.ITEM_PHOTO_FALLBACK)
+    image.assertDoesNotExist()
+    fallback.assertDoesNotExist()
+    assertEquals(0, loads)
+
+    val items = compose.onNodeWithTag(OrderDetailsTestTags.ITEMS)
+    items.performScrollTo().performClick()
+    image.assertExists()
+    fallback.assertExists()
+    assertEquals(1, loads)
+    items.performClick()
+    image.assertDoesNotExist()
   }
 
   @Test

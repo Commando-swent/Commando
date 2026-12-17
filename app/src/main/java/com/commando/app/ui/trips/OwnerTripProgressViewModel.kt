@@ -57,7 +57,7 @@ class OwnerTripProgressViewModel(
   private val mutable =
       MutableStateFlow(OwnerTripProgressState(commandoTripStep(initialStatus, emptyList())))
   /** Orders a delivery write applies to: accepted or ready for handoff. */
-  private var activeOrderIds: List<String> = emptyList()
+  private var activeStages: Map<String, DeliveryStage?> = emptyMap()
 
   /** Confirmed progress of the trip; never ahead of the server. */
   val state: StateFlow<OwnerTripProgressState> = mutable.asStateFlow()
@@ -82,8 +82,10 @@ class OwnerTripProgressViewModel(
                     .flatMapLatest(::withStages)
                     .combine(status) { snapshot, tripStatus -> snapshot to tripStatus }
                     .collect { (snapshot, tripStatus) ->
-                      if (validSession())
-                          mutable.update { it.from(snapshot, tripStatus).copy(online = true) }
+                      if (validSession()) {
+                        activeStages = snapshot?.stages.orEmpty()
+                        mutable.update { it.from(snapshot, tripStatus).copy(online = true) }
+                      }
                     }
           }
     }
@@ -142,8 +144,10 @@ class OwnerTripProgressViewModel(
             }
         is CommandoTripAction.Deliver ->
             coroutineScope {
-              activeOrderIds
-                  .map { async { delivery.update(it, action.stage) } }
+              activeStages
+                  .filterValues { confirmed -> canAdvanceDelivery(confirmed, action.stage) }
+                  .keys
+                  .map { id -> async { delivery.update(id, action.stage) } }
                   .awaitAll()
                   .all { it is RepositoryResult.Success }
             }
@@ -154,12 +158,15 @@ class OwnerTripProgressViewModel(
     val orders = (result as? RepositoryResult.Success)?.data ?: return flowOf(null)
     val mine = orders.filter { it.tripId == tripId }
     val active = mine.filter { it.status in ACTIVE_STATUSES }
-    activeOrderIds = active.map(Order::id)
-    if (active.isEmpty()) return flowOf(TripSnapshot(mine, emptyList(), readFailed = false))
+    if (active.isEmpty()) return flowOf(TripSnapshot(mine, emptyMap(), readFailed = false))
     return combine(active.map { order -> delivery.observe(order.id) }) { results ->
       TripSnapshot(
           mine,
-          results.map { (it as? RepositoryResult.Success)?.data },
+          active
+              .mapIndexed { index, order ->
+                order.id to (results[index] as? RepositoryResult.Success)?.data
+              }
+              .toMap(),
           readFailed = results.any { it is RepositoryResult.Error },
       )
     }
@@ -176,8 +183,10 @@ class OwnerTripProgressViewModel(
         step =
             if (tripStatus == TripStatus.IN_PROGRESS && snapshot.stages.isEmpty())
                 CommandoTripStep.ARRIVED
-            else commandoTripStep(tripStatus, snapshot.stages, beforeDelay = step),
-        delayed = DeliveryStage.DELAYED in snapshot.stages,
+            // The pre-delay step lives in memory. A new session starts at Shopping when all
+            // orders are delayed because their saved delivery stage carries no earlier step.
+            else commandoTripStep(tripStatus, snapshot.stages.values, beforeDelay = step),
+        delayed = DeliveryStage.DELAYED in snapshot.stages.values,
         hasPending = snapshot.orders.any { it.status == OrderStatus.PENDING },
         orderCount = counted.size,
         deliveredCount = counted.count { it.status == OrderStatus.DELIVERED },
@@ -190,7 +199,7 @@ class OwnerTripProgressViewModel(
 
   private data class TripSnapshot(
       val orders: List<Order>,
-      val stages: List<DeliveryStage?>,
+      val stages: Map<String, DeliveryStage?>,
       val readFailed: Boolean,
   )
 

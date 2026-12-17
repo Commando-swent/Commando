@@ -31,6 +31,8 @@ def route_type(attributes):
 
 
 # Keep routing topology separate from render paths, which may be shortened and clipped.
+# Mixed-traffic service roads and tracks need explicit foot access in this export.
+# This can leave gaps where OSM does not record pedestrian access.
 WALKABLE_HIGHWAYS = {"footway", "pedestrian", "path", "steps", "living_street", "residential"}
 PUBLIC_FOOT = {"yes", "designated", "permissive"}
 WALKABLE_BARRIERS = {"kerb", "bollard", "cycle_barrier", "block"}

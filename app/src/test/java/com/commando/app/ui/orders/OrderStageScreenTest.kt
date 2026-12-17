@@ -154,7 +154,7 @@ class OrderStageScreenTest {
       assertEquals(sections.size, sections.distinct().size)
     }
     assertEquals(OrderSection.TERMS, orderSections(OrderStage.PAYMENT_DUE).first())
-    assertEquals(OrderSection.HANDOFF, orderSections(OrderStage.HANDOFF).first())
+    assertEquals(OrderSection.ITEMS, orderSections(OrderStage.HANDOFF).first())
     assertEquals(OrderSection.RATING, orderSections(OrderStage.DELIVERED).first())
   }
 

@@ -47,4 +47,5 @@
     <string name="negotiation_confirm_body">This will close the order. To change the fee or handoff, make a counteroffer.</string>
     <string name="negotiation_change">%1$s CHF vs. initial offer</string>
     <string name="negotiation_track">Track</string>
+    <string name="negotiation_action_unavailable">Offer actions are currently unavailable</string>
 </resources>

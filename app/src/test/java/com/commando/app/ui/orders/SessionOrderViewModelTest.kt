@@ -42,6 +42,9 @@ class SessionOrderViewModelTest {
   private val trips = FakeTripRepository("alice", initialTrips = listOf(trip))
   private val products =
       object : ProductRepository {
+        override suspend fun getOrderProducts(productIds: List<String>) =
+            listOf(Product("milk", "migros", "Milk", 220)).filter { it.id in productIds }
+
         override suspend fun getProducts(storeId: String, limit: Int) =
             RepositoryResult.Success(listOf(Product("milk", "migros", "Milk", 220)))
 

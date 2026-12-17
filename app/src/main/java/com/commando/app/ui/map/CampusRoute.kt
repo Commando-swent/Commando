@@ -80,15 +80,20 @@ internal class CampusWalkingGraph(edges: Sequence<String>) {
   private fun nearby(point: MapPosition): Map<String, Double> = buildMap {
     points.forEach { (id, position) ->
       val distance = separation(point, position)
-      if (distance <= MAX_ENDPOINT_OFFSET) put(id, distance * 4)
+      if (distance <= MAX_ENDPOINT_OFFSET) put(id, distance * OFF_PATH_PENALTY)
     }
   }
 
-  private fun separation(a: MapPosition, b: MapPosition) = hypot((a.x - b.x) * .963, a.y - b.y)
+  private fun separation(a: MapPosition, b: MapPosition) =
+      hypot((a.x - b.x) * MAP_WIDTH_TO_HEIGHT, a.y - b.y)
 
   private companion object {
     // The map is 1.11 km high. Limit endpoint matching to roughly 28 meters.
     const val MAX_ENDPOINT_OFFSET = .025
+    // Prefer entrances closer to the requested start and destination.
+    const val OFF_PATH_PENALTY = 4
+    // Correct distances for the map's projected width relative to its height.
+    const val MAP_WIDTH_TO_HEIGHT = .963
   }
 }
 
@@ -144,9 +149,10 @@ internal fun rememberCampusRoute(
       }
   val network = graph ?: return emptyList()
   if (start == null || destination == null) return emptyList()
-  return key(network, start, destination) {
+  // Keep the current path during a new live fix, but clear it when the destination changes.
+  return key(network, destination) {
     val path by
-        produceState(emptyList<MapPosition>()) {
+        produceState(emptyList<MapPosition>(), start) {
           value = withContext(Dispatchers.Default) { network.route(start, destination) }
         }
     path

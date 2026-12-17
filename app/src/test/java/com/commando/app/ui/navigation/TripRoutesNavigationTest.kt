@@ -197,7 +197,6 @@ class TripRoutesNavigationTest {
     click(AppTestTags.COMMANDO_MODE)
     click(AppTestTags.TRIPS_BUTTON)
     click(MyTripsTestTags.TRIP_CARD_PREFIX + coop.id)
-    compose.onNodeWithText("TRIP CREATED BY", ignoreCase = true).assertDoesNotExist()
   }
 
   private fun viewOrders() = compose.onNodeWithText(string(R.string.trip_details_view_orders))

@@ -262,13 +262,10 @@
     <string name="my_trips_status_cancelled">Annulé</string>
     <string name="order_details_title">Détails de la commande</string>
     <string name="order_details_trip">TRAJET</string>
-    <string name="order_details_store">Magasin</string>
     <string name="order_details_handoff">Remise</string>
-    <string name="order_details_items">ARTICLES</string>
     <string name="order_details_item">%1$d × %2$s</string>
     <string name="order_details_commission">COMMISSION</string>
     <string name="handoff_details_title">POINT DE RENCONTRE · PRIVÉ</string>
-    <string name="handoff_details_locked">Les instructions précises apparaissent une fois la commande acceptée.</string>
     <string name="handoff_details_edit">Modifier</string>
     <string name="handoff_details_edit_description">Modifier les instructions précises</string>
     <string name="handoff_details_label">Instructions précises</string>
@@ -719,7 +716,10 @@
     <string name="commando_trip_hint_open">Ferme le trajet aux nouvelles commandes</string>
     <string name="commando_trip_hint_shopping">Les demandeurs verront « En route »</string>
     <string name="commando_trip_hint_on_the_way">Les demandeurs sont prévenus de votre arrivée</string>
-    <string name="commando_trip_hint_handover">%1$d commande(s) remise(s) sur %2$d</string>
+    <plurals name="commando_trip_hint_handover">
+        <item quantity="one">%1$d commande remise sur %2$d</item>
+        <item quantity="other">%1$d commandes remises sur %2$d</item>
+    </plurals>
     <string name="commando_trip_hint_can_end">Toutes les commandes sont réglées</string>
     <string name="commando_trip_hint_done">Trajet terminé</string>
     <string name="disclosure_expanded">Déplié</string>
@@ -741,18 +741,6 @@
     <string name="home_order_waiting_payment">En attente du paiement</string>
     <string name="home_order_payment_confirmed">Paiement confirmé</string>
     <string name="home_order_handoff_ready">Prête pour la remise</string>
-    <string name="commando_trip_minutes_left">%1$d min</string>
-    <string name="commando_trip_caption_first_stop">Premier arrêt</string>
-    <string name="commando_trip_caption_at">Vous êtes à</string>
-    <string name="commando_trip_caption_hand_over">Remise à</string>
-    <plurals name="commando_trip_figure_orders">
-        <item quantity="one">%1$d commande</item>
-        <item quantity="other">%1$d commandes</item>
-    </plurals>
-    <string name="commando_trip_figure_opens">départ</string>
-    <string name="commando_trip_figure_return">retour</string>
-    <string name="commando_trip_figure_handed">remises</string>
-    <string name="commando_trip_figure_ratio">%1$d/%2$d</string>
     <string name="home_review_replacement">Voir le remplacement</string>
     <string name="home_manage_order">Gérer ma commande</string>
 </resources>

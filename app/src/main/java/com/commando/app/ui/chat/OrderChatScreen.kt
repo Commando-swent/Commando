@@ -29,6 +29,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.commando.app.R
 import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.model.*
+import com.commando.app.ui.orders.OrderDetailsTestTags
+import com.commando.app.ui.orders.OrderDetailsUiState
 import com.commando.app.ui.orders.OrderStatusBadge
 import com.commando.app.ui.orders.orderStatusLabel
 import com.commando.app.ui.theme.*
@@ -543,7 +545,7 @@ private fun ChatComposer(
 /** Order Details entry uses only the selected persisted order, with no fabricated unread count. */
 @Composable
 internal fun OrderChatEntry(
-    state: com.commando.app.ui.orders.OrderDetailsUiState.Content,
+    state: OrderDetailsUiState.Content,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -554,7 +556,8 @@ internal fun OrderChatEntry(
       )
   FilledTonalIconButton(
       onClick = onOpen,
-      modifier = modifier.testTag(com.commando.app.ui.orders.OrderDetailsTestTags.CHAT),
+      enabled = !state.isSaving,
+      modifier = modifier.testTag(OrderDetailsTestTags.CHAT),
   ) {
     Icon(
         painterResource(R.drawable.chat_message),

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="commando_trip_minutes_left">%1$d min</string>
+    <string name="commando_trip_caption_first_stop">First stop</string>
+    <string name="commando_trip_caption_at">You are at</string>
+    <string name="commando_trip_caption_hand_over">Hand over at</string>
+    <plurals name="commando_trip_figure_orders">
+        <item quantity="one">%1$d order</item>
+        <item quantity="other">%1$d orders</item>
+    </plurals>
+    <string name="commando_trip_figure_opens">start</string>
+    <string name="commando_trip_figure_return">return</string>
+    <string name="commando_trip_figure_handed">handed over</string>
+    <string name="commando_trip_figure_ratio">%1$d/%2$d</string>
+</resources>

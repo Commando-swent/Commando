@@ -25,10 +25,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -159,8 +164,10 @@ fun TripNextActionButton(
     modifier: Modifier = Modifier,
 ) {
   val action = state.nextAction ?: return
+  val completing = action == CommandoTripAction.Transition(TripTransition.COMPLETE)
+  var confirmEnd by rememberSaveable(completing, state.canAdvance) { mutableStateOf(false) }
   Button(
-      onClick = onAdvance,
+      onClick = { if (completing) confirmEnd = true else onAdvance() },
       enabled = state.canAdvance,
       modifier =
           modifier.fillMaxWidth().height(ACTION_HEIGHT).testTag(CommandoTripTestTags.NEXT_ACTION),
@@ -189,6 +196,16 @@ fun TripNextActionButton(
           Modifier.size(ACTION_ICON),
       )
     }
+  }
+  if (confirmEnd && completing && state.canAdvance) {
+    TripTransitionConfirmation(
+        TripTransition.COMPLETE,
+        onConfirm = {
+          confirmEnd = false
+          onAdvance()
+        },
+        onDismiss = { confirmEnd = false },
+    )
   }
 }
 
@@ -251,7 +268,13 @@ private fun OwnerTripProgressState.hint(): String =
       CommandoTripStep.ARRIVED ->
           if (canComplete) stringResource(R.string.commando_trip_hint_can_end)
           else if (hasPending) stringResource(R.string.commando_pending_end)
-          else stringResource(R.string.commando_trip_hint_handover, deliveredCount, orderCount)
+          else
+              pluralStringResource(
+                  R.plurals.commando_trip_hint_handover,
+                  deliveredCount,
+                  deliveredCount,
+                  orderCount,
+              )
       CommandoTripStep.DONE -> stringResource(R.string.commando_trip_hint_done)
     }
 
@@ -302,6 +325,8 @@ fun OwnerTripProgressActions(
     modifier: Modifier = Modifier,
 ) {
   Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(STEPPER_LABEL_GAP)) {
+    TripStatusChip(state.step, state.delayed)
+    TripProgressStepper(state.step)
     TripNextActionButton(state, onAdvance)
     TripActionHint(state, onReportDelay, onRetry)
   }

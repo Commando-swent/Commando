@@ -62,6 +62,7 @@ import com.commando.app.data.connectivity.AndroidConnectivityMonitor
 import com.commando.app.data.connectivity.ConnectivityMonitor
 import com.commando.app.data.location.DeviceLocationProvider
 import com.commando.app.data.repository.catalogue.ProductRepository
+import com.commando.app.data.repository.catalogue.ProductRepositoryFirestore
 import com.commando.app.data.repository.chat.OrderChatRepository
 import com.commando.app.data.repository.chat.OrderChatRepositoryFirestore
 import com.commando.app.data.repository.common.RepositoryResult
@@ -334,6 +335,8 @@ private fun AuthenticatedApp(
 ) {
   val orders = session.orders
   val tripRepository = session.trips
+  val orderProducts =
+      remember(productRepository) { lazy { productRepository ?: ProductRepositoryFirestore() } }
   val myOrders: MyOrdersViewModel = viewModel {
     MyOrdersViewModel(
         orders.repository,
@@ -609,7 +612,7 @@ private fun AuthenticatedApp(
           deliveryFactory = deliveryFactory,
       )
       ordersRoutes(
-          products = productRepository,
+          products = orderProducts,
           online = connectivity.isOnline,
           navController = navController,
           session = session,

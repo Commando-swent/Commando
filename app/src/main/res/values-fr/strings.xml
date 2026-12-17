@@ -727,6 +727,7 @@
     <string name="disclosure_collapsed">Replié</string>
     <plurals name="order_details_item_options">
         <item quantity="one">%1$d article</item>
+        <item quantity="many">%1$d articles</item>
         <item quantity="other">%1$d articles</item>
     </plurals>
 </resources>

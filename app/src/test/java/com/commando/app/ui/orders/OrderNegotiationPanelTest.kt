@@ -87,16 +87,42 @@ class OrderNegotiationPanelTest {
     show()
     tag(NegotiationTestTags.ACCEPT).performScrollTo().performClick()
     assertEquals(listOf(OrderDecision.ACCEPT), decisions)
+    compose.onNodeWithText("Initial offer").assertExists()
     compose.onNodeWithText("CHF 3.00").assertExists()
     capture("panel-owner-en")
   }
 
   @Test
   fun requesterCanAnswerTheCommandosCounteroffer() {
-    state.value = state.value.copy(snapshot = counter, viewerId = original.order.requesterId)
+    val newOffer = counter.offer.copy(terms = counter.offer.terms.copy(feeCents = 350))
+    state.value =
+        state.value.copy(
+            snapshot = counter.copy(offer = newOffer),
+            viewerId = original.order.requesterId,
+        )
+    show()
+    compose.onNodeWithText("Counteroffer received").assertExists()
+    compose.onNodeWithText("10.40 CHF").assertExists()
+    compose.onNodeWithText("CHF 3.50").assertExists()
+    compose.onNodeWithText("+0.50 CHF vs. initial offer").assertExists()
+    compose.onNodeWithText("From the Commando").assertExists()
+    tag(NegotiationTestTags.DECLINE).performScrollTo().performClick()
+    assertTrue(decisions.isEmpty())
+    tag(NegotiationTestTags.CONFIRM_DECLINE).performClick()
+    assertEquals(listOf(OrderDecision.REJECT), decisions)
+  }
+
+  @Test
+  fun newerRevisionDismissesPendingDecline() {
     show()
     tag(NegotiationTestTags.DECLINE).performScrollTo().performClick()
-    assertEquals(listOf(OrderDecision.REJECT), decisions)
+    tag(NegotiationTestTags.CONFIRM_DECLINE).assertExists()
+    compose.runOnIdle {
+      state.value =
+          state.value.copy(snapshot = original.copy(offer = original.offer.copy(revision = 2)))
+    }
+    tag(NegotiationTestTags.CONFIRM_DECLINE).assertDoesNotExist()
+    assertTrue(decisions.isEmpty())
   }
 
   @Test

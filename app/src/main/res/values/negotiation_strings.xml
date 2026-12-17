@@ -1,13 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="negotiation_title">Order terms · offer %1$d</string>
     <string name="negotiation_fee">Delivery fee</string>
     <string name="negotiation_your_turn">Your turn</string>
     <string name="negotiation_waiting_owner">Waiting for the Commando</string>
     <string name="negotiation_waiting_requester">Waiting for the requester</string>
     <string name="negotiation_agreed">Locked · you both accepted these terms</string>
     <string name="negotiation_declined">Terms declined · order closed</string>
-    <string name="negotiation_suggest">Suggest other terms</string>
     <string name="negotiation_saved">Your response was saved.</string>
     <string name="negotiation_superseded">These terms changed. Check the latest offer before responding.</string>
     <string name="negotiation_offline">Reconnect to propose or respond.</string>
@@ -30,4 +28,22 @@
     <string name="negotiation_invalid_location">Enter a valid handoff location.</string>
     <string name="negotiation_invalid_time">Choose a future time at or after the trip start (%1$s).</string>
     <string name="negotiation_minimum">Minimum fee is %1$s CHF.</string>
+    <string name="negotiation_validation">Enter a non-negative CHF fee, a meeting location and a future handoff after the shopping time.</string>
+    <string name="negotiation_initial_offer">Initial offer</string>
+    <string name="negotiation_counteroffer">Counteroffer</string>
+    <string name="negotiation_offer_yours">From you</string>
+    <string name="negotiation_offer_commando">From the Commando</string>
+    <string name="negotiation_offer_requester">From the requester</string>
+    <string name="negotiation_offer_unavailable">Suggest a valid handoff time to keep this order open.</string>
+    <string name="negotiation_accept_offer">Accept offer</string>
+    <string name="negotiation_make_counteroffer">Make an offer</string>
+    <string name="negotiation_received_offer">Counteroffer received</string>
+    <string name="negotiation_order">Order</string>
+    <string name="negotiation_new_fee">New delivery fee</string>
+    <string name="negotiation_fee_with_currency">%1$s CHF</string>
+    <string name="negotiation_total">Proposed total</string>
+    <string name="negotiation_confirm_title">Decline this offer?</string>
+    <string name="negotiation_confirm_body">This will close the order. To change the fee or handoff, make a counteroffer.</string>
+    <string name="negotiation_change">%1$s CHF vs. initial offer</string>
+    <string name="negotiation_track">Track</string>
 </resources>

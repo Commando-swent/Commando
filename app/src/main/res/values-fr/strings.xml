@@ -167,6 +167,8 @@
     <string name="create_trip_return_helper">Remise par défaut ; chaque commande peut en négocier une autre.</string>
     <string name="create_trip_capacity_label">Capacité de commandes</string>
     <string name="create_trip_when_title">Quand</string>
+    <string name="create_trip_summary">%1$s · %2$s · %3$s → %4$s · %5$s</string>
+    <string name="create_trip_summary_store_separator">" + "</string>
     <string name="create_trip_capacity_decrease">Moins de commandes</string>
     <string name="create_trip_capacity_increase">Plus de commandes</string>
     <string name="create_trip_capacity_helper">Nombre maximal de commandes acceptées.</string>

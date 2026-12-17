@@ -255,13 +255,16 @@ private fun tripSummary(state: CreateTripUiState, today: LocalDate): String? {
   val returnTime = state.returnTime ?: return null
   val handoff = state.handoffLocation ?: return null
   if (state.stores.isEmpty()) return null
-  return listOf(
-          state.stores.joinToString(" + ") { it.name },
-          formatDate(date, today),
-          "${time.format(TimeFormatter)} → ${returnTime.format(TimeFormatter)}",
-          localizedPlaceName(handoff),
-      )
-      .joinToString(" · ")
+  return stringResource(
+      R.string.create_trip_summary,
+      state.stores.joinToString(stringResource(R.string.create_trip_summary_store_separator)) {
+        it.name
+      },
+      formatDate(date, today),
+      time.format(TimeFormatter),
+      returnTime.format(TimeFormatter),
+      localizedPlaceName(handoff),
+  )
 }
 
 @Composable

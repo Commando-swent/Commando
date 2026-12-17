@@ -72,6 +72,10 @@ class DetailsPolishScreenTest {
 
   @Test
   @Config(qualifiers = "fr-rFR-w412dp-h915dp-mdpi")
+  fun creatorEmptyFrench() = renderCreator("creator-empty-fr", false)
+
+  @Test
+  @Config(qualifiers = "fr-rFR-w412dp-h915dp-mdpi")
   fun creatorFrench() = renderCreator("creator-fr", true)
 
   @Test
@@ -96,11 +100,22 @@ class DetailsPolishScreenTest {
     }
     if (fontScale == 1f) {
       val section = compose.onNodeWithTag(TripRatingTestTags.SECTION).getUnclippedBoundsInRoot()
-      assertTrue("Creator content exceeds 140 dp", section.bottom - section.top <= 140.dp)
+      val limit = if (rated) 120.dp else 80.dp
+      assertTrue("Creator content exceeds $limit", section.bottom - section.top <= limit)
     }
     compose.onNodeWithText(creator).performScrollTo().assertIsDisplayed()
     compose.onNodeWithTag(TripRatingTestTags.SUMMARY).performScrollTo().assertIsDisplayed()
-    compose.onNodeWithTag(TripReliabilityTestTags.SECTION).performScrollTo().assertIsDisplayed()
+    if (rated) {
+      compose.onNodeWithTag(TripReliabilityTestTags.SECTION).performScrollTo().assertIsDisplayed()
+      compose
+          .onNodeWithText(compose.activity.getString(R.string.trip_details_reliability_title))
+          .assertExists()
+    } else {
+      compose
+          .onNodeWithText(compose.activity.getString(R.string.trip_details_no_feedback))
+          .assertIsDisplayed()
+      compose.onNodeWithTag(TripReliabilityTestTags.SECTION).assertDoesNotExist()
+    }
     compose
         .onNodeWithText(compose.activity.getString(R.string.trip_details_add_items))
         .performScrollTo()

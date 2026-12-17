@@ -11,11 +11,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.commando.app.R
+import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.ratings.RatingError
 import com.commando.app.data.repository.ratings.RatingResult
+import com.commando.app.model.RatingSummary
 import com.commando.app.model.ReliabilitySummary
 import com.commando.app.ui.profile.ProfileAvatar
 import com.commando.app.ui.theme.RatingAmber
@@ -62,6 +65,10 @@ internal fun TripRatingSummary(
   val colors = MaterialTheme.colorScheme
   val typography = MaterialTheme.typography
   val locale = LocalConfiguration.current.locales[0]
+  val noHistory =
+      showReliability &&
+          state == TripRatingUiState.Empty &&
+          (reliabilityState as? RepositoryResult.Success)?.data?.evaluatedCount == 0L
   val detailStyle =
       typography.bodySmall.copy(fontSize = DETAIL_FONT_SIZE, lineHeight = DETAIL_LINE_HEIGHT)
   Column(
@@ -91,12 +98,12 @@ internal fun TripRatingSummary(
             modifier = Modifier.semantics { heading() },
         )
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
           Text(
               commandoName?.takeUnless(String::isBlank) ?: stringResource(R.string.home_commando),
-              modifier = Modifier.alignByBaseline(),
               style =
                   typography.titleMedium.copy(
                       fontSize = CREATOR_NAME_FONT_SIZE,
@@ -104,81 +111,69 @@ internal fun TripRatingSummary(
                   ),
               color = colors.onSurface,
           )
+          if (state is TripRatingUiState.Content) {
+            CreatorStars(state.summary, detailStyle)
+          }
+        }
+        if (noHistory) {
           Text(
-              stringResource(R.string.trip_details_commando_member),
-              modifier = Modifier.alignByBaseline(),
+              stringResource(R.string.trip_details_no_feedback),
+              modifier =
+                  Modifier.testTag(TripRatingTestTags.SUMMARY).semantics {
+                    liveRegion = LiveRegionMode.Polite
+                  },
               style = detailStyle,
               color = colors.onSurfaceVariant,
           )
         }
       }
     }
-    if (state == null) return@Column
-    Column(
-        Modifier.fillMaxWidth().testTag(TripRatingTestTags.SUMMARY).semantics {
-          liveRegion = LiveRegionMode.Polite
-        },
-        verticalArrangement = Arrangement.spacedBy(RATING_SPACING),
-    ) {
-      when (state) {
-        TripRatingUiState.Loading -> {
-          Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(RATING_SPACING),
-          ) {
-            CircularProgressIndicator(
-                Modifier.size(RATING_PROGRESS_SIZE),
-                strokeWidth = RATING_PROGRESS_STROKE_WIDTH,
-            )
-            Text(
-                stringResource(R.string.trip_details_rating_loading),
-                style = detailStyle,
-                color = colors.onSurfaceVariant,
-            )
-          }
-        }
-        is TripRatingUiState.Content -> {
-          val summary = state.summary
-          val average = String.format(locale, "%.1f", summary.averageScore)
-          val count =
-              pluralStringResource(
-                  R.plurals.trip_details_rating_count,
-                  summary.ratingCount,
-                  summary.ratingCount,
-              )
-          val description = stringResource(R.string.trip_details_rating_description, average, count)
-          Row(
-              Modifier.clearAndSetSemantics { contentDescription = description },
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(RATING_SPACING),
-          ) {
-            Text("★", color = RatingAmber, fontSize = RATING_STAR_SIZE)
-            Text(
-                stringResource(R.string.trip_details_rating_value, average, count),
-                style = detailStyle,
-                color = colors.onSurfaceVariant,
-            )
-          }
-        }
-        TripRatingUiState.Empty ->
-            Text(
-                stringResource(R.string.trip_details_rating_empty),
-                style = detailStyle,
-                color = colors.onSurfaceVariant,
-            )
-        is TripRatingUiState.Error -> {
-          Text(
-              stringResource(R.string.trip_details_rating_error),
-              style = detailStyle,
-              color = colors.onSurfaceVariant,
-          )
-          if (state.error != RatingError.NotAuthenticated) {
-            TextButton(
-                onClick = onRetry,
-                modifier = Modifier.testTag(TripRatingTestTags.RETRY),
-                contentPadding = PaddingValues(RETRY_CONTENT_PADDING),
+    if (state == null || noHistory) return@Column
+    if (state !is TripRatingUiState.Content) {
+      Column(
+          Modifier.fillMaxWidth().testTag(TripRatingTestTags.SUMMARY).semantics {
+            liveRegion = LiveRegionMode.Polite
+          },
+          verticalArrangement = Arrangement.spacedBy(RATING_SPACING),
+      ) {
+        when (state) {
+          TripRatingUiState.Loading -> {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(RATING_SPACING),
             ) {
-              Text(stringResource(R.string.trips_retry))
+              CircularProgressIndicator(
+                  Modifier.size(RATING_PROGRESS_SIZE),
+                  strokeWidth = RATING_PROGRESS_STROKE_WIDTH,
+              )
+              Text(
+                  stringResource(R.string.trip_details_rating_loading),
+                  style = detailStyle,
+                  color = colors.onSurfaceVariant,
+              )
+            }
+          }
+          is TripRatingUiState.Content -> Unit
+          TripRatingUiState.Empty ->
+              Text(
+                  stringResource(R.string.trip_details_rating_empty),
+                  style = detailStyle,
+                  color = colors.onSurfaceVariant,
+              )
+          is TripRatingUiState.Error -> {
+            Text(
+                stringResource(R.string.trip_details_rating_error),
+                style = detailStyle,
+                color = colors.onSurfaceVariant,
+            )
+            if (state.error != RatingError.NotAuthenticated) {
+              TextButton(
+                  onClick = onRetry,
+                  modifier = Modifier.testTag(TripRatingTestTags.RETRY),
+                  contentPadding = PaddingValues(RETRY_CONTENT_PADDING),
+              ) {
+                Text(stringResource(R.string.trips_retry))
+              }
             }
           }
         }
@@ -191,5 +186,32 @@ internal fun TripRatingSummary(
           Modifier.fillMaxWidth(),
       )
     }
+  }
+}
+
+@Composable
+private fun CreatorStars(summary: RatingSummary, detailStyle: TextStyle) {
+  val average = String.format(LocalConfiguration.current.locales[0], "%.1f", summary.averageScore)
+  val count =
+      pluralStringResource(
+          R.plurals.trip_details_rating_count,
+          summary.ratingCount,
+          summary.ratingCount,
+      )
+  val description = stringResource(R.string.trip_details_rating_description, average, count)
+  Row(
+      Modifier.testTag(TripRatingTestTags.SUMMARY).clearAndSetSemantics {
+        contentDescription = description
+        liveRegion = LiveRegionMode.Polite
+      },
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(RATING_SPACING),
+  ) {
+    Text("★", color = RatingAmber, fontSize = RATING_STAR_SIZE)
+    Text(
+        stringResource(R.string.trip_details_rating_value, average, count),
+        style = detailStyle,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
   }
 }

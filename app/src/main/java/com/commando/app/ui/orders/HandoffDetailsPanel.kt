@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -32,7 +33,6 @@ import com.commando.app.ui.components.CachedDataLabel
 
 object HandoffDetailsTestTags {
   const val CARD = "handoffDetailsCard"
-  const val LOCKED = "handoffDetailsLocked"
   const val TEXT = "handoffDetailsText"
   const val EDIT = "handoffDetailsEdit"
   const val FIELD = "handoffDetailsField"
@@ -42,11 +42,7 @@ object HandoffDetailsTestTags {
   const val SAVE_ERROR = "handoffDetailsSaveError"
 }
 
-/**
- * The private meeting point of an order (Figma #495, section C). Before acceptance it only says
- * that instructions come later; while the order is active it shows them, and the requester edits
- * them online. Ended orders show nothing.
- */
+/** Shows private meeting instructions for eligible orders. The requester can edit them online. */
 @Composable
 fun HandoffDetailsPanel(
     state: HandoffDetailsState,
@@ -58,21 +54,14 @@ fun HandoffDetailsPanel(
     onCancel: () -> Unit,
     onSave: () -> Unit,
     onRetry: () -> Unit,
+    embedded: Boolean = false,
 ) {
-  if (status == OrderStatus.PENDING) {
-    OrderDetailsCard(Modifier.testTag(HandoffDetailsTestTags.LOCKED)) {
-      Text(
-          stringResource(R.string.handoff_details_locked),
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          style = MaterialTheme.typography.bodyMedium,
-      )
-    }
-    return
-  }
   if (!status.sharesHandoffDetails) return
   LaunchedEffect(Unit) { onStart() }
+  if (embedded && !isRequester && state.instructions == "" && state.cachedAt == null) return
+  if (embedded) HorizontalDivider()
   val editDescription = stringResource(R.string.handoff_details_edit_description)
-  OrderDetailsCard(Modifier.testTag(HandoffDetailsTestTags.CARD)) {
+  OrderDetailsCard(Modifier.testTag(HandoffDetailsTestTags.CARD), embedded = embedded) {
     Row(verticalAlignment = Alignment.CenterVertically) {
       Text(
           stringResource(R.string.handoff_details_title),
@@ -96,11 +85,13 @@ fun HandoffDetailsPanel(
     when {
       draft != null -> HandoffDetailsEditor(state, draft, onDraft, onCancel, onSave)
       state.instructions != null -> {
-        Text(
-            state.instructions.ifEmpty { stringResource(R.string.handoff_details_empty) },
-            Modifier.testTag(HandoffDetailsTestTags.TEXT),
-            style = MaterialTheme.typography.bodyLarge,
-        )
+        if (!embedded || state.instructions.isNotEmpty()) {
+          Text(
+              state.instructions.ifEmpty { stringResource(R.string.handoff_details_empty) },
+              Modifier.testTag(HandoffDetailsTestTags.TEXT),
+              style = MaterialTheme.typography.bodyLarge,
+          )
+        }
         state.cachedAt?.let {
           CachedDataLabel(it)
           // Online, the copy is shown because a read failed: offer Retry instead of the offline

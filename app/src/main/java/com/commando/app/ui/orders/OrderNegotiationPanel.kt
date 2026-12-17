@@ -20,11 +20,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.commando.app.R
 import com.commando.app.model.*
+import com.commando.app.ui.components.TripItinerary
 import com.commando.app.ui.trips.formatTripDeparture
 import com.commando.app.ui.trips.localizedPlaceName
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import kotlinx.coroutines.delay
 
 object NegotiationTestTags {
@@ -57,6 +60,7 @@ fun OrderNegotiationPanel(
     modifier: Modifier = Modifier,
     onCheckout: ((Order, OrderTerms) -> Unit)? = null,
     clock: Clock = Clock.systemDefaultZone(),
+    embedded: Boolean = false,
 ) {
   Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
     when (state) {
@@ -78,6 +82,7 @@ fun OrderNegotiationPanel(
             onRetry,
             onCheckout,
             clock,
+            embedded,
         )
       }
     }
@@ -92,6 +97,7 @@ private fun NegotiationContent(
     onRetry: () -> Unit,
     onCheckout: ((Order, OrderTerms) -> Unit)?,
     clock: Clock,
+    embedded: Boolean,
 ) {
   val snapshot = state.snapshot
   val offer = snapshot.offer
@@ -118,6 +124,7 @@ private fun NegotiationContent(
       onCheckout = onCheckout,
       validNow = snapshot.acceptsTerms(offer.terms, now),
       clock = clock,
+      embedded = embedded,
   )
   val notice =
       if (!state.online && state.notice != NegotiationNotice.UNCERTAIN) NegotiationNotice.OFFLINE
@@ -137,6 +144,7 @@ private fun NegotiationContent(
         Modifier.testTag(NegotiationTestTags.NOTICE).semantics {
           liveRegion = LiveRegionMode.Polite
         },
+        style = MaterialTheme.typography.bodySmall,
     )
     if (it in setOf(NegotiationNotice.FAILED, NegotiationNotice.UNCERTAIN)) {
       TextButton(
@@ -172,10 +180,16 @@ private fun OfferCard(
     onCheckout: ((Order, OrderTerms) -> Unit)?,
     validNow: Boolean,
     clock: Clock,
+    embedded: Boolean,
 ) {
   val snapshot = state.snapshot
+  if (snapshot.status == OfferStatus.AGREED) {
+    AgreedOfferCard(state, onCheckout, clock, embedded)
+    return
+  }
   val offer = snapshot.offer
   val canRespond = snapshot.canRespond(state.viewerId)
+  val offersOpen = snapshot.canRespond(snapshot.nextActorId)
   val colors = MaterialTheme.colorScheme
   val typography = MaterialTheme.typography
   val source =
@@ -195,7 +209,11 @@ private fun OfferCard(
   ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
       Box(Modifier.weight(1f)) { OrderNegotiationStatus(state) }
-      if (snapshot.status == OfferStatus.OPEN && state.notice == null) {
+      if (
+          offersOpen &&
+              state.notice != NegotiationNotice.UNCERTAIN &&
+              state.notice != NegotiationNotice.FAILED
+      ) {
         IconButton(
             onRefresh,
             Modifier.testTag(NegotiationTestTags.REFRESH),
@@ -209,6 +227,21 @@ private fun OfferCard(
           )
         }
       }
+    }
+    if (!offersOpen) {
+      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            stringResource(R.string.negotiation_fee),
+            Modifier.weight(1f),
+            style = typography.bodyMedium,
+        )
+        Text(money(offer.terms.feeCents), style = typography.titleSmall, color = colors.primary)
+      }
+      OfferHandoffSummary(
+          localizedPlaceName(offer.terms.location),
+          formatTripDeparture(offer.terms.at, LocalConfiguration.current.locales[0], clock.zone),
+      )
+      return@Column
     }
     Text(stringResource(title), Modifier.semantics { heading() }, style = OfferTypography.title)
     Text(
@@ -259,10 +292,90 @@ private fun OfferCard(
       }
       OfferActions(state, validNow, clock, onCounter, onRespond)
     }
+  }
+}
+
+@Composable
+private fun AgreedItinerary(snapshot: OrderNegotiation, clock: Clock) {
+  val locale = LocalConfiguration.current.locales[0]
+  val terms = snapshot.offer.terms
+  val start = snapshot.trip.scheduledAt.atZone(clock.zone)
+  val end = terms.at.atZone(clock.zone)
+  val date = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)
+  val colors = MaterialTheme.colorScheme
+  val type = MaterialTheme.typography
+  Row(
+      Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    Text(
+        stringResource(R.string.negotiation_agreed),
+        Modifier.weight(1f).semantics { heading() },
+        style = type.titleSmall,
+        color = colors.primary,
+    )
+  }
+  Row(
+      Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    Text(
+        date.format(start),
+        Modifier.weight(1f),
+        style = type.labelMedium,
+        color = colors.onSurfaceVariant,
+    )
+    Text(
+        stringResource(R.string.negotiation_fee),
+        style = type.bodySmall,
+        color = colors.onSurfaceVariant,
+    )
+    Text(money(terms.feeCents), style = type.titleSmall, color = colors.primary)
+  }
+  TripItinerary(snapshot.trip.store.name, localizedPlaceName(terms.location), start, end)
+}
+
+@Composable
+private fun AgreedOfferCard(
+    state: OrderNegotiationState.Content,
+    onCheckout: ((Order, OrderTerms) -> Unit)?,
+    clock: Clock,
+    embedded: Boolean,
+) {
+  val snapshot = state.snapshot
+  val terms = snapshot.offer.terms
+  val typography = MaterialTheme.typography
+  Column(
+      Modifier.fillMaxWidth().testTag(NegotiationTestTags.CARD),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    if (embedded) AgreedItinerary(snapshot, clock)
+    else
+        OrderDetailsCard {
+          Text(
+              stringResource(R.string.negotiation_agreed),
+              Modifier.semantics { heading() },
+              style = typography.titleSmall,
+          )
+          Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                stringResource(R.string.negotiation_fee),
+                Modifier.weight(1f),
+                style = typography.bodyMedium,
+            )
+            Text(money(terms.feeCents), style = typography.labelLarge)
+          }
+          OfferHandoffSummary(
+              localizedPlaceName(terms.location),
+              formatTripDeparture(terms.at, LocalConfiguration.current.locales[0], clock.zone),
+          )
+        }
     val order = snapshot.checkoutOrder
     if (onCheckout != null && order != null && state.viewerId == order.requesterId) {
       Button(
-          { onCheckout(order, offer.terms) },
+          { onCheckout(order, terms) },
           Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(NegotiationTestTags.CHECKOUT),
           enabled = state.online && !state.busy && state.notice != NegotiationNotice.UNCERTAIN,
           shape = RoundedCornerShape(14.dp),
@@ -419,15 +532,18 @@ private fun OrderNegotiationStatus(content: OrderNegotiationState.Content) {
         OfferStatus.AGREED -> R.string.negotiation_agreed
         OfferStatus.DECLINED -> R.string.negotiation_declined
         OfferStatus.OPEN ->
-            when (snapshot.nextActorId) {
-              viewerId -> R.string.negotiation_your_turn
-              snapshot.trip.ownerId -> R.string.negotiation_waiting_owner
+            when {
+              snapshot.trip.status == TripStatus.IN_PROGRESS -> R.string.negotiation_trip_started
+              !snapshot.canRespond(snapshot.nextActorId) -> R.string.negotiation_closed
+              content.canAct -> R.string.negotiation_your_turn
+              snapshot.nextActorId == viewerId -> R.string.negotiation_action_unavailable
+              snapshot.nextActorId == snapshot.trip.ownerId -> R.string.negotiation_waiting_owner
               else -> R.string.negotiation_waiting_requester
             }
       }
   OfferStatusPill(
       stringResource(status),
-      highlighted = snapshot.canRespond(viewerId) || snapshot.status == OfferStatus.AGREED,
+      highlighted = content.canAct || snapshot.status == OfferStatus.AGREED,
   )
 }
 

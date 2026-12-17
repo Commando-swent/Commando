@@ -5,6 +5,7 @@ package com.commando.app.ui.orders
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.commando.app.data.cache.SessionCache
+import com.commando.app.data.repository.catalogue.ProductRepository
 import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.data.repository.orders.OrderRepository
@@ -22,9 +23,11 @@ import com.commando.app.model.MAX_RATING_COMMENT_LENGTH
 import com.commando.app.model.NewRating
 import com.commando.app.model.Order
 import com.commando.app.model.OrderDecision
+import com.commando.app.model.OrderItem
 import com.commando.app.model.OrderStatus
 import com.commando.app.model.Payment
 import com.commando.app.model.PaymentStatus
+import com.commando.app.model.Product
 import com.commando.app.model.Rating
 import com.commando.app.model.RefundStatus
 import com.commando.app.model.Trip
@@ -32,6 +35,7 @@ import com.commando.app.model.TripStatus
 import com.commando.app.model.authorizesHandoff
 import com.commando.app.model.isActiveForTracking
 import com.commando.app.model.normalizeRatingComment
+import com.commando.app.ui.common.runUiOperation
 import com.commando.app.ui.session.SessionGuard
 import java.time.Instant
 import kotlin.time.toKotlinDuration
@@ -311,11 +315,16 @@ class OrderDetailsViewModel(
     paymentRepositoryFactory: ((() -> String?) -> PaymentRepository)? = null,
     private val cache: SessionCache? = null,
     private val online: StateFlow<Boolean>? = null,
+    private val productRepository: Lazy<ProductRepository>? = null,
     /** Current time used for deadline snapshots and waits; injectable for deterministic tests. */
     private val now: () -> Instant = Instant::now,
 ) : ViewModel() {
   private val mutableState = MutableStateFlow<OrderDetailsUiState>(OrderDetailsUiState.Loading)
   val uiState: StateFlow<OrderDetailsUiState> = mutableState.asStateFlow()
+  private val mutableProductPhotos = MutableStateFlow<Map<String, Product>>(emptyMap())
+  val productPhotos = mutableProductPhotos.asStateFlow()
+  private var photoJob: Job? = null
+  private var photoRequestIds = emptyList<String>()
   private val mutableRating = MutableStateFlow(RatingDialogState())
   val ratingState: StateFlow<RatingDialogState> = mutableRating.asStateFlow()
   private var ratingOffered = false
@@ -376,6 +385,7 @@ class OrderDetailsViewModel(
           refunds?.endSession()
           invalidateRatingRead()
           invalidatePaymentRead()
+          clearItemPhotos()
           mutableState.value = OrderDetailsUiState.SessionEnded
           mutableRating.value = RatingDialogState()
         }
@@ -390,6 +400,36 @@ class OrderDetailsViewModel(
       }
     }
     load()
+  }
+
+  /** Hydrates missing photos when the item list is open. Confirmed photos survive collapse. */
+  fun loadItemPhotos() {
+    val repository = productRepository ?: return
+    if (endSessionIfChanged() || isOffline) return
+    val content = mutableState.value as? OrderDetailsUiState.Content ?: return
+    if (!content.live) return
+    val missing =
+        content.order.items.map(OrderItem::productId).filterNot(productPhotos.value::containsKey)
+    if (missing.isEmpty() || (photoJob?.isActive == true && photoRequestIds == missing)) return
+    photoJob?.cancel()
+    photoRequestIds = missing
+    photoJob = viewModelScope.launch {
+      val photos =
+          runUiOperation(onFailure = { emptyList() }) { repository.value.getOrderProducts(missing) }
+      ensureActive()
+      if (!endSessionIfChanged()) {
+        val current = mutableState.value as? OrderDetailsUiState.Content
+        val active = current?.order?.items.orEmpty().mapTo(mutableSetOf(), OrderItem::productId)
+        mutableProductPhotos.update { saved ->
+          saved + photos.filter { it.id in active && it.id in missing }.associateBy(Product::id)
+        }
+      }
+    }
+  }
+
+  private fun clearItemPhotos() {
+    photoJob?.cancel()
+    mutableProductPhotos.value = emptyMap()
   }
 
   /** Collected only by the visible route; cancellation removes the repository listener. */
@@ -628,6 +668,7 @@ class OrderDetailsViewModel(
       refunds?.endSession()
       invalidateRatingRead()
       invalidatePaymentRead()
+      clearItemPhotos()
       mutableState.value = OrderDetailsUiState.SessionEnded
       mutableRating.value = RatingDialogState()
       return true

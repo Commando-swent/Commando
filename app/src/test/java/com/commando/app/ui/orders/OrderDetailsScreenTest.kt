@@ -22,6 +22,7 @@ import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.data.repository.ratings.RatingError
 import com.commando.app.data.repository.trips.TripError
 import com.commando.app.model.*
+import com.commando.app.ui.catalogue.CatalogueTestTags
 import com.commando.app.ui.theme.CommandoTheme
 import java.time.Instant
 import java.time.ZoneId
@@ -105,7 +106,11 @@ class OrderDetailsScreenTest {
         )
       }
     }
-    val deadline = compose.onNodeWithText(context.getString(R.string.payment_deadline_hint))
+    val deadline =
+        compose.onNode(
+            hasText(context.getString(R.string.payment_deadline_at, ""), substring = true) and
+                !hasTestTag(OrderStageTestTags.TITLE)
+        )
     deadline.performScrollTo()
     val deadlinePosition = deadline.fetchSemanticsNode().positionInRoot.y
     val entry = compose.onNodeWithText("Guarded checkout entry")
@@ -142,9 +147,9 @@ class OrderDetailsScreenTest {
     for (stored in listOf(null, OrderPaymentFixture.payment(PaymentStatus.CONFIRMED))) {
       state.value =
           owner.copy(viewerId = due.requesterId, payment = RepositoryResult.Success(stored))
-      val message =
-          if (stored == null) R.string.payment_expiry_refresh else R.string.payment_deadline_hint
-      compose.onNodeWithText(context.getString(message)).assertExists()
+      if (stored == null) {
+        compose.onNodeWithText(context.getString(R.string.payment_expiry_refresh)).assertExists()
+      }
       compose.onNodeWithText(context.getString(R.string.payment_close_expired)).assertDoesNotExist()
     }
     state.value =
@@ -152,7 +157,12 @@ class OrderDetailsScreenTest {
             order = due.copy(paymentDueAt = Instant.now().plusSeconds(3600)),
             deadlinePassed = false,
         )
-    compose.onNodeWithText(context.getString(R.string.payment_deadline_hint)).assertExists()
+    compose
+        .onNode(
+            hasText(context.getString(R.string.payment_deadline_at, ""), substring = true) and
+                !hasTestTag(OrderStageTestTags.TITLE)
+        )
+        .assertExists()
     state.value =
         owner.copy(
             deadlinePassed = false,
@@ -330,7 +340,7 @@ class OrderDetailsScreenTest {
     }
     compose.onNodeWithTag(OrderDetailsTestTags.CONFIRM_RECEIPT).assertDoesNotExist()
     compose.onNodeWithTag(RatingDialogTestTags.DIALOG).assertDoesNotExist()
-    compose.onAllNodes(hasClickAction()).assertCountEquals(1)
+    compose.onAllNodes(hasClickAction()).assertCountEquals(2)
   }
 
   @Test
@@ -441,6 +451,37 @@ class OrderDetailsScreenTest {
   }
 
   @Test
+  fun itemListStartsCollapsedAndShowsAvailablePhotosAndFallbacksWhenOpened() {
+    val milk = order.items.first()
+    val photo = Product(milk.productId, "migros", milk.name, 220, "https://example.org/milk.jpg")
+    var loads = 0
+    compose.setContent {
+      CommandoTheme {
+        OrderDetailsScreen(
+            state.value,
+            {},
+            {},
+            productPhotos = mapOf(photo.id to photo),
+            onLoadProductPhotos = { loads++ },
+        )
+      }
+    }
+    val image = compose.onNodeWithTag(CatalogueTestTags.PRODUCT_IMAGE)
+    val fallback = compose.onNodeWithTag(OrderDetailsTestTags.ITEM_PHOTO_FALLBACK)
+    image.assertDoesNotExist()
+    fallback.assertDoesNotExist()
+    assertEquals(0, loads)
+
+    val items = compose.onNodeWithTag(OrderDetailsTestTags.ITEMS)
+    items.performScrollTo().performClick()
+    image.assertExists()
+    fallback.assertExists()
+    assertEquals(1, loads)
+    items.performClick()
+    image.assertDoesNotExist()
+  }
+
+  @Test
   fun requesterAndCommandoSeeSavedPackageSizeAndCanReadLegacyRows() {
     val sizedItem = order.items.first().copy(sizeText = "1 l")
     val legacyItem = order.items.last()
@@ -454,6 +495,8 @@ class OrderDetailsScreenTest {
         context.getString(R.string.order_details_item, legacyItem.quantity, legacyItem.name)
 
     show(content)
+    compose.onNodeWithText(sizedRow).assertDoesNotExist()
+    openItems()
     compose.onNodeWithText(sizedRow).performScrollTo().assertIsDisplayed()
     compose.onNodeWithText(legacyRow).performScrollTo().assertIsDisplayed()
     compose.runOnIdle { state.value = content.copy(viewerId = trip.ownerId) }
@@ -560,6 +603,7 @@ class OrderDetailsScreenTest {
     compose.setContent { OrderCancellationConfirmedPreview() }
     compose.onNodeWithText("CANCELLED").assertIsDisplayed()
     compose.onNodeWithText("Migros EPFL").assertIsDisplayed()
+    openItems()
     compose.onNodeWithText("2 × Milk").performScrollTo().assertIsDisplayed()
     compose.onNodeWithTag(OrderDetailsTestTags.CANCEL).assertDoesNotExist()
   }
@@ -762,7 +806,7 @@ class OrderDetailsScreenTest {
         )
     )
     compose.onNodeWithText("READY FOR HANDOFF").assertIsDisplayed()
-    compose.onAllNodes(hasClickAction()).assertCountEquals(1)
+    compose.onAllNodes(hasClickAction()).assertCountEquals(2)
     compose.onNodeWithText("Accept").assertDoesNotExist()
     compose.onNodeWithText("Reject").assertDoesNotExist()
   }
@@ -853,6 +897,7 @@ class OrderDetailsScreenTest {
 
   private fun assertReadOnlyContent(status: OrderStatus, label: String) {
     show(OrderDetailsUiState.Content(order.copy(status = status), trip))
+    openItems()
     for (text in
         listOf(
             "Stored store",
@@ -867,10 +912,13 @@ class OrderDetailsScreenTest {
     compose.onAllNodesWithText(label).assertCountEquals(1)
     compose.onNodeWithText(label).assertIsDisplayed()
     // Exhaustive action checks also exclude editing, Accept/Reject and submission controls.
-    compose.onAllNodes(hasClickAction()).assertCountEquals(1)
+    compose.onAllNodes(hasClickAction()).assertCountEquals(2)
     compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.SetText)).assertCountEquals(0)
     backWorks()
   }
+
+  private fun openItems() =
+      compose.onNodeWithTag(OrderDetailsTestTags.ITEMS).performScrollTo().performClick()
 
   @Test
   fun loadingHasAccessibleProgressWithoutProtectedContent() {
@@ -998,6 +1046,7 @@ class OrderDetailsScreenTest {
                 "You don't have permission to access or modify this order.",
         )) {
       compose.runOnIdle { state.value = OrderDetailsUiState.Content(order, trip) }
+      openItems()
       compose.onNodeWithText("2 × Stored oat milk").performScrollTo().assertIsDisplayed()
       compose.onNodeWithText("Stored handoff").performScrollTo().assertIsDisplayed()
       compose.runOnIdle { state.value = next }
@@ -1033,6 +1082,7 @@ class OrderDetailsScreenTest {
     for (text in listOf(store, handoff)) {
       compose.onNodeWithText(text).performScrollTo().assertIsDisplayed()
     }
+    openItems()
     compose.onNodeWithText("12 × $name").performScrollTo().assertIsDisplayed()
     compose.onNodeWithText("CHF 4.05").performScrollTo().assertIsDisplayed()
     backWorks()

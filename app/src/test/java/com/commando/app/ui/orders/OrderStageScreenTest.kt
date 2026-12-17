@@ -154,14 +154,17 @@ class OrderStageScreenTest {
       assertEquals(sections.size, sections.distinct().size)
     }
     assertEquals(OrderSection.TERMS, orderSections(OrderStage.PAYMENT_DUE).first())
-    assertEquals(OrderSection.HANDOFF, orderSections(OrderStage.HANDOFF).first())
+    assertEquals(OrderSection.ITEMS, orderSections(OrderStage.HANDOFF).first())
     assertEquals(OrderSection.RATING, orderSections(OrderStage.DELIVERED).first())
   }
 
   @Test
   fun commandoIsNotAskedToPayAndRequesterIs() {
     page { OrderDetailsScreen(content(due, viewer = trip.ownerId), {}, {}, onPay = {}) }
-    compose.onNodeWithText(string(R.string.order_stage_payment_due_owner)).assertIsDisplayed()
+    compose
+        .onNodeWithTag(OrderStageTestTags.TITLE)
+        .assertTextEquals(string(R.string.order_stage_payment_due_title))
+    compose.onNodeWithText("The requester has not paid yet", substring = true).assertDoesNotExist()
     compose.onNodeWithTag(OrderDetailsTestTags.PAY).assertDoesNotExist()
     page { OrderDetailsScreen(content(due), {}, {}, onPay = {}) }
     compose.onNodeWithText(string(R.string.order_stage_payment_due_requester)).assertIsDisplayed()

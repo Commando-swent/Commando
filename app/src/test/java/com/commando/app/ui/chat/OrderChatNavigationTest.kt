@@ -118,7 +118,7 @@ class OrderChatNavigationTest {
   private fun click(tag: String) = compose.onNodeWithTag(tag).performClick()
 
   private fun openFromDetails() {
-    compose.onNodeWithTag(OrderDetailsTestTags.CHAT).performScrollTo().performClick()
+    compose.onNodeWithTag(OrderDetailsTestTags.CHAT).assertIsDisplayed().performClick()
     compose.waitUntil(5_000) { subscriptions == 1 }
     compose.onNodeWithTag(OrderChatTestTags.MESSAGE + "incoming").assertIsDisplayed()
     assertEquals(order.id, opened.last())
@@ -173,7 +173,7 @@ class OrderChatNavigationTest {
     compose.waitUntil(5_000) { subscriptions == 0 }
     compose.onNodeWithTag(OrderChatTestTags.CACHED).assertExists()
     click(OrderChatTestTags.BACK)
-    compose.onNodeWithTag(OrderDetailsTestTags.CHAT).performScrollTo().performClick()
+    compose.onNodeWithTag(OrderDetailsTestTags.CHAT).assertIsDisplayed().performClick()
     compose.onNodeWithTag(OrderChatTestTags.MESSAGE + "incoming").assertIsDisplayed()
     compose.onNodeWithTag(OrderChatTestTags.CACHED).assertExists()
     compose.onNodeWithTag(OrderChatTestTags.INPUT).assertTextContains("Keep my draft")

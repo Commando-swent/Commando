@@ -54,6 +54,33 @@ class OrderNegotiationPanelTest {
   private val proposals = mutableListOf<OrderTerms>()
   private val checkout = mutableListOf<Order>()
 
+  @Test
+  fun startedTripDoesNotPromptTheOwnerToRespond() {
+    state.value =
+        state.value.copy(
+            snapshot = original.copy(trip = original.trip.copy(status = TripStatus.IN_PROGRESS))
+        )
+    show()
+    compose.onNodeWithText("Trip started · offers closed").assertIsDisplayed()
+    compose.onNodeWithText("Initial offer").assertDoesNotExist()
+    compose.onNodeWithText("From the requester").assertDoesNotExist()
+    tag(NegotiationTestTags.REFRESH).assertDoesNotExist()
+    compose.onNodeWithText(money(original.offer.terms.feeCents)).assertExists()
+    state.value =
+        state.value.copy(
+            snapshot = counter.copy(trip = counter.trip.copy(status = TripStatus.IN_PROGRESS)),
+            viewerId = counter.order.requesterId,
+        )
+    compose.onNodeWithText("Counteroffer").assertDoesNotExist()
+    tag(NegotiationTestTags.SUGGEST).assertDoesNotExist()
+    state.value = state.value.copy(viewerId = original.trip.ownerId)
+    compose.onNodeWithText("Your turn").assertDoesNotExist()
+    tag(NegotiationTestTags.ACCEPT).assertDoesNotExist()
+    state.value = state.value.copy(snapshot = original)
+    compose.onNodeWithText("Your turn").assertIsDisplayed()
+    tag(NegotiationTestTags.ACCEPT).assertIsEnabled()
+  }
+
   private fun show(
       override: OrderNegotiationState? = null,
       clock: Clock = Clock.fixed(NegotiationFixture.now, ZoneOffset.UTC),
@@ -161,9 +188,12 @@ class OrderNegotiationPanelTest {
 
   @Test
   fun acceptedFeeReachesCheckoutUsingTheConfirmedOrder() {
-    val accepted = agreed(400)
+    val accepted = agreed(400).let { it.copy(offer = it.offer.copy(revision = 1)) }
     state.value = state.value.copy(snapshot = accepted, viewerId = accepted.order.requesterId)
     show()
+    compose.onNodeWithText("Agreed terms").assertIsDisplayed()
+    compose.onNodeWithText("CHF 4.00").assertIsDisplayed()
+    compose.onNodeWithText("Counteroffer").assertDoesNotExist()
     tag(NegotiationTestTags.CHECKOUT)
         .assertTextEquals("Continue to payment · CHF 10.90")
         .performScrollTo()
@@ -602,6 +632,7 @@ class OrderNegotiationPanelTest {
     state.value = state.value.copy(notice = NegotiationNotice.SAVED)
     show()
     tag(NegotiationTestTags.NOTICE).assertExists()
+    tag(NegotiationTestTags.REFRESH).assertIsEnabled()
     tag(NegotiationTestTags.RETRY).assertDoesNotExist()
   }
 

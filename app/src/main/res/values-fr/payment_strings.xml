@@ -1,10 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="payment_deadline_at">Paiement avant le %1$s</string>
-    <string name="payment_deadline_hint">Une commande impayée peut être clôturée après cette échéance.</string>
     <string name="payment_deadline_passed">Délai de paiement dépassé</string>
-    <string name="payment_close_expired">Clôturer la commande expirée</string>
-    <string name="payment_expiry_eligible">Clôturez cette commande impayée sans affecter votre score de fiabilité.</string>
+    <string name="payment_close_expired">Clôturer la commande</string>
+    <string name="payment_expiry_eligible">La clôture préserve votre score de fiabilité.</string>
     <string name="payment_expiry_refresh">Actualisez pour vérifier le paiement et l’état de la commande.</string>
     <string name="payment_expiry_wait">L’échéance est passée. Actualisez pour vérifier le paiement. La commande ne peut être clôturée qu’une fois le paiement résolu.</string>
     <string name="payment_order_expired">Commande expirée</string>

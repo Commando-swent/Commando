@@ -6,7 +6,6 @@
     <string name="order_stage_negotiating_owner">Check the basket and the terms. Either of you can answer or make a counter-offer.</string>
     <string name="order_stage_payment_due_title">Payment due</string>
     <string name="order_stage_payment_due_requester">Your order was accepted. Pay the agreed total to confirm it.</string>
-    <string name="order_stage_payment_due_owner">The requester has not paid yet. You can prepare the handoff once the payment is confirmed.</string>
     <string name="order_stage_payment_overdue_title">Payment deadline passed</string>
     <string name="order_stage_payment_overdue_requester">No payment was confirmed before the deadline. The order stays open until it is checked or closed.</string>
     <string name="order_stage_payment_overdue_owner">No payment was confirmed before the deadline. Check the payment or close the order below.</string>

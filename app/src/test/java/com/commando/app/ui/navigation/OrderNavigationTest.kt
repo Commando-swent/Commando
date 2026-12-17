@@ -301,6 +301,10 @@ class OrderNavigationTest {
     card().assertIsDisplayed()
     card().performClick()
     compose.onNodeWithText("Order details").assertIsDisplayed()
+    compose
+        .onNodeWithTag(com.commando.app.ui.orders.OrderDetailsTestTags.ITEMS)
+        .performScrollTo()
+        .performClick()
     compose.onNodeWithText("Milk", substring = true).assertExists()
     compose.onNodeWithContentDescription("Back").performClick()
     card().assertIsDisplayed().performClick()

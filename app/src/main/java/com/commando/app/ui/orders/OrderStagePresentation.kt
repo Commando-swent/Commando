@@ -80,14 +80,11 @@ internal enum class OrderSection {
   TRACK,
   TERMS,
   ITEMS,
-  TRIP,
-  HANDOFF,
   MAP,
   DELIVERY,
   REPLACEMENTS,
   PROBLEM,
   RECEIPT,
-  CHAT,
   RATING,
   EDIT,
   ACTIONS,
@@ -160,8 +157,6 @@ internal fun orderSections(stage: OrderStage): List<OrderSection> {
             listOf(
                 OrderSection.TERMS,
                 OrderSection.ITEMS,
-                OrderSection.TRIP,
-                OrderSection.HANDOFF,
                 OrderSection.EDIT,
                 OrderSection.ACTIONS,
                 OrderSection.TRACK,
@@ -174,7 +169,6 @@ internal fun orderSections(stage: OrderStage): List<OrderSection> {
                 OrderSection.TERMS,
                 OrderSection.ACTIONS,
                 OrderSection.ITEMS,
-                OrderSection.TRIP,
                 OrderSection.MAP,
             )
         OrderStage.CONFIRMED,
@@ -184,18 +178,14 @@ internal fun orderSections(stage: OrderStage): List<OrderSection> {
                 OrderSection.DELIVERY,
                 OrderSection.REPLACEMENTS,
                 OrderSection.ACTIONS,
-                OrderSection.CHAT,
-                OrderSection.TRIP,
-                OrderSection.MAP,
-                OrderSection.HANDOFF,
                 OrderSection.ITEMS,
+                OrderSection.MAP,
             )
         OrderStage.HANDOFF ->
             listOf(
-                OrderSection.HANDOFF,
+                OrderSection.ITEMS,
                 OrderSection.MAP,
                 OrderSection.ACTIONS,
-                OrderSection.CHAT,
                 OrderSection.TRACK,
                 OrderSection.REPLACEMENTS,
                 OrderSection.DELIVERY,
@@ -206,12 +196,10 @@ internal fun orderSections(stage: OrderStage): List<OrderSection> {
                 OrderSection.RECEIPT,
                 OrderSection.TERMS,
                 OrderSection.ITEMS,
-                OrderSection.CHAT,
             )
         OrderStage.CANCELLED,
         OrderStage.REJECTED,
-        OrderStage.EXPIRED ->
-            listOf(OrderSection.ACTIONS, OrderSection.TRIP, OrderSection.TERMS, OrderSection.ITEMS)
+        OrderStage.EXPIRED -> listOf(OrderSection.ACTIONS, OrderSection.ITEMS, OrderSection.TERMS)
       }
   // Every remaining module keeps rendering after the primary ones, so nothing is lost by stage.
   return primary + OrderSection.entries.filterNot { it in primary }
@@ -220,7 +208,7 @@ internal fun orderSections(stage: OrderStage): List<OrderSection> {
 private data class StageCopy(
     @StringRes val title: Int,
     @StringRes val requesterBody: Int,
-    @StringRes val ownerBody: Int,
+    @StringRes val ownerBody: Int?,
     @DrawableRes val illustration: Int,
 )
 
@@ -237,7 +225,7 @@ private fun OrderStage.copy(): StageCopy =
           StageCopy(
               R.string.order_stage_payment_due_title,
               R.string.order_stage_payment_due_requester,
-              R.string.order_stage_payment_due_owner,
+              R.string.order_handoff_awaits_payment,
               R.drawable.order_bag,
           )
       OrderStage.PAYMENT_OVERDUE ->
@@ -364,7 +352,7 @@ internal fun OrderStageHero(state: OrderDetailsUiState.Content, stage: OrderStag
   val muted = if (highlight) colors.onPrimary.copy(alpha = .72f) else colors.onSurfaceVariant
   Surface(
       Modifier.fillMaxWidth().testTag(OrderStageTestTags.HERO),
-      shape = RoundedCornerShape(32.dp),
+      shape = RoundedCornerShape(20.dp),
       color = container,
       contentColor = content,
   ) {
@@ -383,8 +371,8 @@ internal fun OrderStageHero(state: OrderDetailsUiState.Content, stage: OrderStag
         }
       }
       Column(
-          Modifier.fillMaxWidth().testTag(OrderStageTestTags.stage(stage.name)).padding(22.dp),
-          verticalArrangement = Arrangement.spacedBy(14.dp),
+          Modifier.fillMaxWidth().testTag(OrderStageTestTags.stage(stage.name)).padding(14.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         val title: @Composable (Modifier) -> Unit = { modifier ->
           Text(
@@ -392,8 +380,8 @@ internal fun OrderStageHero(state: OrderDetailsUiState.Content, stage: OrderStag
               modifier.testTag(OrderStageTestTags.TITLE).semantics { heading() },
               style =
                   MaterialTheme.typography.headlineMedium.copy(
-                      fontSize = 32.sp,
-                      lineHeight = 38.sp,
+                      fontSize = 24.sp,
+                      lineHeight = 30.sp,
                       letterSpacing = (-1).sp,
                       fontWeight = FontWeight.ExtraBold,
                   ),
@@ -409,12 +397,12 @@ internal fun OrderStageHero(state: OrderDetailsUiState.Content, stage: OrderStag
             StageIllustration(copy.illustration, stage, highlight)
           }
         }
-        Text(
-            stringResource(if (owner) copy.ownerBody else copy.requesterBody),
-            color = muted,
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        if (stage.showsAmount()) StageAmount(state, muted)
+        (if (owner) copy.ownerBody else copy.requesterBody)?.let { body ->
+          Text(stringResource(body), color = muted, style = MaterialTheme.typography.bodyMedium)
+        }
+        if (stage.showsAmount() && state.payment == null && state.order.paymentDueAt == null) {
+          StageAmount(state, muted)
+        }
         StageTracker(stage, content, muted)
       }
     }
@@ -461,13 +449,13 @@ private fun StageIllustration(
   val colors = MaterialTheme.colorScheme
   val framed = illustration != R.drawable.home_groceries && illustration != R.drawable.home_scooter
   if (!framed) {
-    Image(painterResource(illustration), null, Modifier.size(if (stage.closed) 88.dp else 112.dp))
+    Image(painterResource(illustration), null, Modifier.size(if (stage.closed) 40.dp else 52.dp))
     return
   }
   // Icon-style artwork sits in a medallion so it carries the same weight as the scenes.
   Box(
       Modifier.padding(start = 8.dp)
-          .size(84.dp)
+          .size(40.dp)
           .background(
               when {
                 highlight -> colors.onPrimary
@@ -478,7 +466,7 @@ private fun StageIllustration(
           ),
       contentAlignment = Alignment.Center,
   ) {
-    Image(painterResource(illustration), null, Modifier.size(48.dp))
+    Image(painterResource(illustration), null, Modifier.size(24.dp))
   }
 }
 

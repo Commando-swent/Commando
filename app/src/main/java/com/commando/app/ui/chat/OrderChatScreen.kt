@@ -29,6 +29,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.commando.app.R
 import com.commando.app.data.repository.orders.OrderError
 import com.commando.app.model.*
+import com.commando.app.ui.orders.OrderDetailsTestTags
+import com.commando.app.ui.orders.OrderDetailsUiState
 import com.commando.app.ui.orders.OrderStatusBadge
 import com.commando.app.ui.orders.orderStatusLabel
 import com.commando.app.ui.theme.*
@@ -543,7 +545,7 @@ private fun ChatComposer(
 /** Order Details entry uses only the selected persisted order, with no fabricated unread count. */
 @Composable
 internal fun OrderChatEntry(
-    state: com.commando.app.ui.orders.OrderDetailsUiState.Content,
+    state: OrderDetailsUiState.Content,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -552,35 +554,15 @@ internal fun OrderChatEntry(
           if (state.viewerId == state.order.requesterId) R.string.home_commando
           else R.string.home_requester
       )
-  Surface(
-      modifier = modifier,
-      shape = RoundedCornerShape(19.dp),
-      color = ChatSurface,
-      border = BorderStroke(1.dp, ChatOutline),
+  FilledTonalIconButton(
+      onClick = onOpen,
+      enabled = !state.isSaving,
+      modifier = modifier.testTag(OrderDetailsTestTags.CHAT),
   ) {
-    Column(
-        Modifier.fillMaxWidth().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-      Text(role, style = MaterialTheme.typography.titleMedium)
-      Button(
-          onOpen,
-          Modifier.fillMaxWidth().testTag(com.commando.app.ui.orders.OrderDetailsTestTags.CHAT),
-          enabled = state.canOpenChat && !state.isSaving,
-          colors =
-              ButtonDefaults.buttonColors(
-                  containerColor = MaterialTheme.colorScheme.primaryContainer,
-                  contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-              ),
-      ) {
-        Icon(painterResource(R.drawable.chat_message), null, Modifier.size(21.dp))
-        Text(stringResource(R.string.chat_message_partner, role), Modifier.padding(start = 8.dp))
-      }
-      if (!state.canOpenChat)
-          Text(
-              stringResource(R.string.chat_locked_pending),
-              style = MaterialTheme.typography.bodySmall,
-          )
-    }
+    Icon(
+        painterResource(R.drawable.chat_message),
+        stringResource(R.string.chat_message_partner, role),
+        Modifier.size(24.dp),
+    )
   }
 }

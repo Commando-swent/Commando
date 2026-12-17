@@ -28,6 +28,7 @@ class HandoffDetailsPanelTest {
       state: HandoffDetailsState,
       status: OrderStatus = OrderStatus.ACCEPTED,
       isRequester: Boolean = true,
+      embedded: Boolean = false,
   ) {
     compose.setContent {
       HandoffDetailsPanel(
@@ -40,16 +41,17 @@ class HandoffDetailsPanelTest {
           onCancel = { calls += "cancel" },
           onSave = { calls += "save" },
           onRetry = { calls += "retry" },
+          embedded = embedded,
       )
     }
   }
 
   @Test
-  fun pendingOrderOnlySaysInstructionsComeAfterAcceptance() {
+  fun pendingOrderHidesPrivateInstructions() {
     show(HandoffDetailsState(), OrderStatus.PENDING)
     compose
         .onNodeWithText("Precise instructions appear once the order is accepted.")
-        .assertIsDisplayed()
+        .assertDoesNotExist()
     compose.onNodeWithTag(HandoffDetailsTestTags.CARD).assertDoesNotExist()
     assertEquals(emptyList<String>(), calls)
   }
@@ -58,7 +60,6 @@ class HandoffDetailsPanelTest {
   fun endedOrderShowsNothing() {
     show(HandoffDetailsState(instructions = "By the café"), OrderStatus.DELIVERED)
     compose.onNodeWithTag(HandoffDetailsTestTags.CARD).assertDoesNotExist()
-    compose.onNodeWithTag(HandoffDetailsTestTags.LOCKED).assertDoesNotExist()
     assertEquals(emptyList<String>(), calls)
   }
 
@@ -75,6 +76,35 @@ class HandoffDetailsPanelTest {
     show(HandoffDetailsState(instructions = "", online = true), isRequester = false)
     compose.onNodeWithText("No precise instructions yet.").assertIsDisplayed()
     compose.onNodeWithTag(HandoffDetailsTestTags.EDIT).assertDoesNotExist()
+  }
+
+  @Test
+  fun embeddedEmptyInstructionsHideTheOwnersPanel() {
+    show(
+        HandoffDetailsState(instructions = "", online = true),
+        isRequester = false,
+        embedded = true,
+    )
+    compose.onNodeWithTag(HandoffDetailsTestTags.CARD).assertDoesNotExist()
+    assertEquals(listOf("start"), calls)
+  }
+
+  @Test
+  fun embeddedRequesterCanAddTheFirstInstructions() {
+    show(HandoffDetailsState(instructions = "", online = true), embedded = true)
+    compose.onNodeWithTag(HandoffDetailsTestTags.TEXT).assertDoesNotExist()
+    compose.onNodeWithTag(HandoffDetailsTestTags.EDIT).assertIsEnabled().performClick()
+  }
+
+  @Test
+  fun embeddedOwnerKeepsAnEmptyCachedCopy() {
+    show(
+        HandoffDetailsState(instructions = "", cachedAt = Instant.EPOCH, online = true),
+        isRequester = false,
+        embedded = true,
+    )
+    compose.onNodeWithTag(HandoffDetailsTestTags.CARD).assertIsDisplayed()
+    compose.onNodeWithTag(HandoffDetailsTestTags.RETRY).assertIsDisplayed()
   }
 
   @Test

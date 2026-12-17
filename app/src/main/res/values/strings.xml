@@ -106,4 +106,10 @@
     <string name="earnings_total_label">Settled order total · test funds</string>
     <string name="map_walking_estimate">Estimated walking route</string>
     <string name="map_start_shopping">Start shopping</string>
+    <string name="disclosure_expanded">Expanded</string>
+    <string name="disclosure_collapsed">Collapsed</string>
+    <plurals name="order_details_item_options">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
 </resources>

@@ -22,9 +22,7 @@
     <string name="order_details_delivered">DELIVERED</string>
     <string name="order_details_title">Order details</string>
     <string name="order_details_trip">TRIP</string>
-    <string name="order_details_store">Store</string>
     <string name="order_details_handoff">Handoff</string>
-    <string name="order_details_items">ITEMS</string>
     <string name="order_details_item">%1$d × %2$s</string>
     <string name="order_details_commission">COMMISSION</string>
     <string name="order_details_pending">PENDING</string>
@@ -32,7 +30,6 @@
     <string name="order_details_rejected">REJECTED</string>
     <string name="order_details_ready_for_handoff">READY FOR HANDOFF</string>
     <string name="order_mark_ready_for_handoff">Mark ready for handoff</string>
-    <string name="order_handoff_awaits_payment">You can mark this order ready once the requester\'s payment is confirmed.</string>
     <string name="order_handoff_payment_rejected">The requester\'s payment is not confirmed yet, so the order was not marked ready.</string>
     <string name="order_handoff_payment_refresh">Refresh payment status</string>
     <string name="order_status_saving">Saving order status…</string>
@@ -60,7 +57,6 @@
     <string name="order_details_authentication_required">Authentication is required. Sign in again to view this order.</string>
     <string name="order_details_permission_denied">You don\'t have permission to access or modify this order.</string>
     <string name="handoff_details_title">MEETING POINT · PRIVATE</string>
-    <string name="handoff_details_locked">Precise instructions appear once the order is accepted.</string>
     <string name="handoff_details_edit">Edit</string>
     <string name="handoff_details_edit_description">Edit precise instructions</string>
     <string name="handoff_details_label">Precise instructions</string>
@@ -72,4 +68,5 @@
     <string name="handoff_details_save_failed">Couldn\'t save the instructions. Try again.</string>
     <string name="handoff_details_cancel">Cancel</string>
     <string name="handoff_details_save">Save</string>
+    <string name="order_handoff_awaits_payment">You can mark this order ready once the requester\'s payment is confirmed.</string>
 </resources>

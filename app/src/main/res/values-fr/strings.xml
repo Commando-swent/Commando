@@ -262,13 +262,10 @@
     <string name="my_trips_status_cancelled">Annulé</string>
     <string name="order_details_title">Détails de la commande</string>
     <string name="order_details_trip">TRAJET</string>
-    <string name="order_details_store">Magasin</string>
     <string name="order_details_handoff">Remise</string>
-    <string name="order_details_items">ARTICLES</string>
     <string name="order_details_item">%1$d × %2$s</string>
     <string name="order_details_commission">COMMISSION</string>
     <string name="handoff_details_title">POINT DE RENCONTRE · PRIVÉ</string>
-    <string name="handoff_details_locked">Les instructions précises apparaissent une fois la commande acceptée.</string>
     <string name="handoff_details_edit">Modifier</string>
     <string name="handoff_details_edit_description">Modifier les instructions précises</string>
     <string name="handoff_details_label">Instructions précises</string>
@@ -726,4 +723,11 @@
     </plurals>
     <string name="commando_trip_hint_can_end">Toutes les commandes sont réglées</string>
     <string name="commando_trip_hint_done">Trajet terminé</string>
+    <string name="disclosure_expanded">Déplié</string>
+    <string name="disclosure_collapsed">Replié</string>
+    <plurals name="order_details_item_options">
+        <item quantity="one">%1$d article</item>
+        <item quantity="many">%1$d articles</item>
+        <item quantity="other">%1$d articles</item>
+    </plurals>
 </resources>

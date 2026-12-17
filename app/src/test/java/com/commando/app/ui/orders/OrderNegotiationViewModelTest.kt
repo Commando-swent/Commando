@@ -37,6 +37,43 @@ internal class OrderNegotiationViewModelTest : NegotiationViewModelTestBase() {
   }
 
   @Test
+  fun newerOrderRevisionRefreshesTheOfferWithoutWriting() = runTest {
+    val vm = loaded()
+    val revised = initial.order.copy(revision = initial.order.revision + 1)
+    val latest = counter.copy(order = revised)
+    read = { RepositoryResult.Success(latest) }
+
+    vm.onOrderChanged(revised)
+    advanceUntilIdle()
+    assertEquals(latest, content(vm).snapshot)
+    assertTrue(writes.isEmpty())
+  }
+
+  @Test
+  fun acceptanceAtTheSameRevisionRefreshesTheOffer() = runTest {
+    val vm = loaded()
+    val accepted = initial.order.copy(status = OrderStatus.ACCEPTED)
+    val latest = initial.copy(order = accepted, status = OfferStatus.AGREED)
+    read = { RepositoryResult.Success(latest) }
+
+    vm.onOrderChanged(accepted)
+    advanceUntilIdle()
+    assertEquals(latest, content(vm).snapshot)
+    assertTrue(writes.isEmpty())
+  }
+
+  @Test
+  fun anUnrelatedOrderDoesNotRefreshTheOffer() = runTest {
+    val vm = loaded()
+    val readsBeforeUpdate = reads
+
+    vm.onOrderChanged(initial.order.copy(id = "other", revision = initial.order.revision + 1))
+    advanceUntilIdle()
+    assertEquals(readsBeforeUpdate, reads)
+    assertTrue(writes.isEmpty())
+  }
+
+  @Test
   fun ownerCanAcceptOriginalTermsWithoutCountering() = runTest {
     write = {
       RepositoryResult.Success(

@@ -32,6 +32,25 @@ class CampusWalkingGraphTest {
   }
 
   @Test
+  fun takesTheShortRouteAndDoesNotExpandADistantDetour() {
+    val graph =
+        CampusWalkingGraph(
+            sequenceOf(
+                "a b 0.1 0.1 0.2 0.1",
+                "b c 0.2 0.1 0.3 0.1",
+                "a d 0.1 0.1 0.8 0.8",
+                "d c 0.8 0.8 0.3 0.1",
+            )
+        )
+    val start = MapPosition(.1, .1)
+    assertEquals(
+        listOf(start, MapPosition(.2, .1), MapPosition(.3, .1)),
+        graph.route(start, MapPosition(.3, .1)),
+    )
+    assertTrue(graph.route(start, MapPosition(.9, .1)).isEmpty())
+  }
+
+  @Test
   fun doesNotInventAPathWhenNoMappedEndpointIsCloseEnough() {
     val graph = CampusWalkingGraph(sequenceOf("a b 0.1 0.1 0.4 0.5"))
     assertTrue(graph.route(MapPosition(.1, .15), MapPosition(.4, .5)).isEmpty())

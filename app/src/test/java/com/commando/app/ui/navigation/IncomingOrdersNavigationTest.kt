@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.credentials.Credential
+import com.commando.app.R
 import com.commando.app.data.connectivity.FakeConnectivityMonitor
 import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.orders.DeliveryProgressRepository
@@ -249,7 +250,8 @@ class IncomingOrdersNavigationTest {
     back()
     click(IncomingOrdersTestTags.OPEN_CHECKLIST)
     val milk = compose.onNodeWithTag(ShoppingChecklistTestTags.ITEM_PREFIX + "milk|Milk|220")
-    milk.assertIsOff().assert(hasText("Qty 2", substring = true)).performClick()
+    val expectedQuantity = compose.activity.getString(R.string.shopping_checklist_quantity, 2)
+    milk.assertIsOff().assert(hasText(expectedQuantity)).performClick()
     milk.assertIsOn()
     // A new checklist screen restores the saved progress.
     click(AppTestTags.BACK_BUTTON)

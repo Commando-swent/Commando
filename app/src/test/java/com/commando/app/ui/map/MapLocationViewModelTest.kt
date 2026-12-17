@@ -38,6 +38,43 @@ class MapLocationViewModelTest {
       (model.uiState.value as MapLocationUiState.Resolved).result
 
   @Test
+  fun foregroundFixIgnoresStaleAndOlderCoordinatesAndNeverRecenters() = runTest {
+    val model = model()
+    val older =
+        DeviceLocationResult.Available(position.location.copy(elapsedRealtimeMillis = 199_999))
+    val stale = DeviceLocationResult.Available(position.location.copy(elapsedRealtimeMillis = 0))
+    model.acceptForegroundFix(stale)
+    runCurrent()
+    assertEquals(MapLocationUiState.Idle, model.uiState.value)
+    model.acceptForegroundFix(older)
+    runCurrent()
+    assertEquals(MapLocationUiState.Resolved(older, recenter = false), model.uiState.value)
+    model.acceptForegroundFix(position)
+    runCurrent()
+    model.acceptForegroundFix(older)
+    runCurrent()
+    assertEquals(MapLocationUiState.Resolved(position, recenter = false), model.uiState.value)
+    assertEquals(0, calls)
+    advanceUntilIdle()
+    assertEquals(MapLocationUiState.Idle, model.uiState.value)
+  }
+
+  @Test
+  fun foregroundFixDoesNotInterruptExplicitLocate() = runTest {
+    val pending = CompletableDeferred<DeviceLocationResult>()
+    read = { pending.await() }
+    val model = model()
+    model.request(true)
+    runCurrent()
+    model.acceptForegroundFix(position)
+    runCurrent()
+    assertEquals(MapLocationUiState.Loading, model.uiState.value)
+    pending.complete(position)
+    runCurrent()
+    assertEquals(position, result(model))
+  }
+
+  @Test
   fun constructionDoesNotReadLocation() = runTest {
     val model = model()
     advanceUntilIdle()

@@ -5,10 +5,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.commando.app.data.repository.common.RepositoryResult
 import com.commando.app.data.repository.location.CommandoPositionRepository
+import com.commando.app.data.repository.orders.OrderNegotiationRepository
 import com.commando.app.data.repository.orders.OrderRepository
+import com.commando.app.data.repository.orders.SubstitutionRepository
+import com.commando.app.data.repository.payments.PaymentRepository
 import com.commando.app.data.repository.trips.TripRepository
 import com.commando.app.model.*
 import com.commando.app.ui.common.runUiOperation
+import com.commando.app.ui.home.observeHomeOrderUpdates
 import com.commando.app.ui.session.SessionGuard
 import java.time.Clock
 import java.time.Instant
@@ -57,12 +61,58 @@ class LiveMapViewModel(
     private val clock: Clock = Clock.systemDefaultZone(),
     initialMode: LiveMapMode? = null,
     private val preferredOrderId: String? = null,
+    online: StateFlow<Boolean> = MutableStateFlow(true),
+    negotiation: Lazy<OrderNegotiationRepository>? = null,
+    payments: Lazy<PaymentRepository>? = null,
+    replacements: Lazy<SubstitutionRepository>? = null,
 ) : ViewModel() {
   private val session = SessionGuard(currentUserId)
   private val mutableState = MutableStateFlow<LiveMapState>(LiveMapState.Loading)
   val uiState = mutableState.asStateFlow()
   private val requestedMode = MutableStateFlow(initialMode)
   val selectedMode = requestedMode.asStateFlow()
+
+  /** A foreground collector enables the updates for confirmed deliveries shown on this map. */
+  val orderUpdates =
+      combine(uiState, online) { state, connected ->
+            val tracking =
+                (state as? LiveMapState.Content)?.takeIf { it.mode == LiveMapMode.TRACKING }
+            if (!connected || session.hasEnded() || tracking == null) emptyList()
+            else tracking.commandos.flatMap { it.orders }.distinctBy(Order::id)
+          }
+          .distinctUntilChanged()
+          .flatMapLatest { displayed ->
+            if (displayed.isEmpty()) flowOf(emptyMap())
+            else
+                flow {
+                  emit(emptyMap())
+                  emitAll(
+                      observeHomeOrderUpdates(
+                          displayed,
+                          checkNotNull(session.initialUserId),
+                          requester = true,
+                          negotiation =
+                              negotiation
+                                  ?.takeIf { displayed.any { it.status == OrderStatus.PENDING } }
+                                  ?.value,
+                          payments =
+                              payments
+                                  ?.takeIf { displayed.any { it.status == OrderStatus.ACCEPTED } }
+                                  ?.value,
+                          replacements =
+                              replacements
+                                  ?.takeIf { displayed.any { it.status == OrderStatus.ACCEPTED } }
+                                  ?.value,
+                          clock = clock,
+                      )
+                  )
+                }
+          }
+          .stateIn(
+              viewModelScope,
+              SharingStarted.WhileSubscribed(replayExpirationMillis = 0),
+              emptyMap(),
+          )
 
   fun selectMode(mode: LiveMapMode) {
     if (!session.hasEnded()) requestedMode.value = mode
@@ -196,7 +246,11 @@ class LiveMapViewModel(
           val origin = point?.takeIf { it.hasValidCoordinates() } ?: CAMPUS_DISCOVERY_CENTER
           val current = commandos.mapNotNull { person ->
             val fix = person.position?.takeIf { it.isFresh(now) }
-            if (mode == LiveMapMode.TRACKING) return@mapNotNull person.copy(position = fix)
+            if (mode == LiveMapMode.TRACKING)
+                return@mapNotNull person.copy(
+                    position = fix,
+                    positionTripId = person.positionTripId.takeIf { fix != null },
+                )
             val nearbyFix = fix?.takeIf {
               distanceMeters(origin, Location("", it.latitude, it.longitude)) <=
                   HANDOFF_RADIUS_METERS

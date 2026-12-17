@@ -15,6 +15,7 @@ import com.commando.app.model.ReplacementStatus
 import com.commando.app.model.authorizesHandoff
 import com.commando.app.model.statusAt
 import com.commando.app.ui.common.runUiOperation
+import java.time.Clock
 import java.time.Instant
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flow
@@ -45,7 +46,12 @@ internal fun Order.homeUpdate(requester: Boolean): HomeOrderUpdate? =
       else -> null
     }
 
-/** Refreshes offer and payment reads while Home is visible. The order feed owns order identity. */
+private const val ORDER_UPDATE_INTERVAL_MILLIS = 15_000L
+
+/**
+ * Reads the update relevant to each visible order: open offers, or replacement/payment status.
+ * Callers keep the flow active only while their screen is visible and online.
+ */
 internal fun observeHomeOrderUpdates(
     orders: List<Order>,
     userId: String,
@@ -53,8 +59,10 @@ internal fun observeHomeOrderUpdates(
     negotiation: OrderNegotiationRepository?,
     payments: PaymentRepository?,
     replacements: SubstitutionRepository? = null,
+    clock: Clock = Clock.systemUTC(),
 ) = flow {
   while (true) {
+    val now = clock.instant()
     emit(
         orders
             .mapNotNull { order ->
@@ -62,7 +70,8 @@ internal fun observeHomeOrderUpdates(
               val update =
                   runUiOperation(onFailure = { _ -> fallback }) {
                     when (order.status) {
-                      OrderStatus.PENDING -> pendingUpdate(order, userId, requester, negotiation)
+                      OrderStatus.PENDING ->
+                          pendingUpdate(order, userId, requester, negotiation, now)
                       OrderStatus.ACCEPTED -> {
                         val proposals =
                             if (requester && order.requesterId == userId)
@@ -72,12 +81,12 @@ internal fun observeHomeOrderUpdates(
                             else null
                         if (
                             order.items.any {
-                              proposals?.get(it.productId)?.statusAt(Instant.now()) ==
+                              proposals?.get(it.productId)?.statusAt(now) ==
                                   ReplacementStatus.PENDING
                             }
                         )
                             HomeOrderUpdate.REPLACEMENT
-                        else acceptedUpdate(order, requester, payments)
+                        else acceptedUpdate(order, requester, payments, now)
                       }
                       else -> fallback
                     }
@@ -86,7 +95,7 @@ internal fun observeHomeOrderUpdates(
             }
             .toMap()
     )
-    delay(15_000)
+    delay(ORDER_UPDATE_INTERVAL_MILLIS)
   }
 }
 
@@ -95,6 +104,7 @@ private suspend fun pendingUpdate(
     userId: String,
     requester: Boolean,
     repository: OrderNegotiationRepository?,
+    now: Instant,
 ): HomeOrderUpdate {
   val snapshot = (repository?.get(order.id) as? RepositoryResult.Success)?.data
   if (
@@ -103,7 +113,7 @@ private suspend fun pendingUpdate(
           snapshot.order.revision != order.revision ||
           snapshot.status != OfferStatus.OPEN ||
           !snapshot.isParticipant(userId) ||
-          !snapshot.acceptsTerms(snapshot.offer.terms, Instant.now())
+          !snapshot.acceptsTerms(snapshot.offer.terms, now)
   )
       return HomeOrderUpdate.PENDING
   if (!snapshot.canRespond(snapshot.nextActorId)) return HomeOrderUpdate.OFFERS_CLOSED
@@ -119,6 +129,7 @@ private suspend fun acceptedUpdate(
     order: Order,
     requester: Boolean,
     repository: PaymentRepository?,
+    now: Instant,
 ): HomeOrderUpdate {
   val result = repository?.getPayment(order.id)
   if (result !is RepositoryResult.Success) return HomeOrderUpdate.ACCEPTED
@@ -127,7 +138,7 @@ private suspend fun acceptedUpdate(
   if (payment != null && payment.status != PaymentStatus.FAILED) return HomeOrderUpdate.ACCEPTED
   val deadline = order.paymentDueAt ?: return HomeOrderUpdate.ACCEPTED
   return when {
-    deadline <= Instant.now() -> HomeOrderUpdate.PAYMENT_OVERDUE
+    deadline <= now -> HomeOrderUpdate.PAYMENT_OVERDUE
     requester -> HomeOrderUpdate.PAY
     else -> HomeOrderUpdate.WAITING_FOR_PAYMENT
   }

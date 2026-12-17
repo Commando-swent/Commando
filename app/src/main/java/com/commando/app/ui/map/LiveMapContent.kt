@@ -1,6 +1,7 @@
 package com.commando.app.ui.map
 
 // AI assistance: OpenAI Codex.
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -25,6 +26,7 @@ import com.commando.app.R
 import com.commando.app.model.CommandoPosition
 import com.commando.app.model.Order
 import com.commando.app.model.Trip
+import com.commando.app.ui.home.HomeOrderUpdate
 import com.commando.app.ui.orders.orderStatusLabel
 import com.commando.app.ui.trips.formatTripDeparture
 import com.commando.app.ui.trips.localizedPlaceName
@@ -113,7 +115,7 @@ internal fun LiveCommandoMarkers(
                     shape = CircleShape,
                     color = colors.surfaceContainerHigh,
                     contentColor = colors.onSurface,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant),
+                    border = BorderStroke(1.dp, colors.outlineVariant),
                     shadowElevation = 3.dp,
                 ) {
                   Row(
@@ -209,7 +211,7 @@ internal fun LiveMapSummary(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
     focusedOrderId: String? = null,
-    orderUpdates: Map<String, com.commando.app.ui.home.HomeOrderUpdate> = emptyMap(),
+    orderUpdates: Map<String, HomeOrderUpdate> = emptyMap(),
 ) {
   val mode = (state as? LiveMapState.Content)?.mode
   val scroll = key(mode, selectedOwner) { rememberScrollState() }
@@ -273,7 +275,7 @@ private fun LiveMapPersonOrders(
     showTitle: Boolean,
     compact: Boolean,
     focusedOrderId: String?,
-    orderUpdates: Map<String, com.commando.app.ui.home.HomeOrderUpdate>,
+    orderUpdates: Map<String, HomeOrderUpdate>,
     onOrderDetails: (String) -> Unit,
 ) {
   Column(Modifier.fillMaxWidth().testTag(LiveMapTags.GROUP + person.ownerId)) {
@@ -309,7 +311,7 @@ private fun LiveMapPersonOrders(
 private fun TrackingOrderButton(
     order: Order,
     trip: Trip?,
-    update: com.commando.app.ui.home.HomeOrderUpdate?,
+    update: HomeOrderUpdate?,
     onClick: () -> Unit,
 ) {
   val item = order.items.singleOrNull()?.name

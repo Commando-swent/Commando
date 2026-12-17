@@ -8,10 +8,10 @@ import androidx.compose.runtime.DontMemoize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
@@ -28,8 +28,6 @@ import com.commando.app.data.repository.orders.DeliveryProgressRepository
 import com.commando.app.data.repository.orders.SubstitutionRepository
 import com.commando.app.data.repository.payments.PaymentRepository
 import com.commando.app.data.repository.trips.TripRepository
-import com.commando.app.ui.home.HomeOrderUpdate
-import com.commando.app.ui.home.observeHomeOrderUpdates
 import com.commando.app.ui.map.DiscoverySharingState
 import com.commando.app.ui.map.LiveMapHost
 import com.commando.app.ui.map.LiveMapMode
@@ -102,43 +100,20 @@ internal fun NavGraphBuilder.mapRoutes(
               locationFilter.criteria,
               initialMode = LiveMapMode.TRACKING.takeIf { orderId != null },
               preferredOrderId = orderId,
+              online = online,
+              negotiation =
+                  negotiation?.let { lazy { it.repositoryFactory(orders::currentUserId) } },
+              payments = paymentFactory?.let { lazy { it(orders::currentUserId) } },
+              replacements = replacementFactory?.let { lazy { it(orders::currentUserId) } },
           )
         }
     val mode by map.selectedMode.collectAsState()
+    val orderUpdates by
+        map.orderUpdates.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.RESUMED)
     MapLocationHost(orders.currentUserId() != userId, locationProvider, showOnOpen = true) {
         location,
         locate ->
       LiveMapHost(map) { state, retry ->
-        val displayedOrders =
-            (state as? LiveMapState.Content)
-                ?.takeIf { it.mode == LiveMapMode.TRACKING }
-                ?.commandos
-                .orEmpty()
-                .flatMap { it.orders }
-                .distinctBy { it.id }
-        val connected by online.collectAsStateWithLifecycle()
-        val orderUpdates =
-            if (connected && displayedOrders.isNotEmpty()) {
-              val updates =
-                  remember(
-                      displayedOrders,
-                      orders,
-                      negotiation,
-                      replacementFactory,
-                      paymentFactory,
-                  ) {
-                    observeHomeOrderUpdates(
-                        displayedOrders,
-                        userId,
-                        true,
-                        negotiation?.repositoryFactory?.invoke(orders::currentUserId),
-                        paymentFactory?.invoke(orders::currentUserId),
-                        replacementFactory?.invoke(orders::currentUserId),
-                    )
-                  }
-              updates.collectAsStateWithLifecycle(emptyMap<String, HomeOrderUpdate>()).value
-            } else emptyMap()
-
         TripMapScreen(
             TripMapUiState.Content(emptyList()),
             retry,

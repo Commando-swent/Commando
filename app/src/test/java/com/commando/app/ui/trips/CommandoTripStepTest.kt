@@ -88,4 +88,11 @@ class CommandoTripStepTest {
     assertFalse(OwnerTripProgressState(CommandoTripStep.SHOPPING).canAdvance)
     assertFalse(OwnerTripProgressState(CommandoTripStep.DONE, online = true).canAdvance)
   }
+
+  @Test
+  fun delayOnlyAppliesToOrdersThatAreStillUnderway() {
+    assertTrue(canAdvanceDelivery(DeliveryStage.SHOPPING, DeliveryStage.DELAYED))
+    assertFalse(canAdvanceDelivery(DeliveryStage.ARRIVED, DeliveryStage.DELAYED))
+    assertFalse(canAdvanceDelivery(DeliveryStage.DELAYED, DeliveryStage.DELAYED))
+  }
 }

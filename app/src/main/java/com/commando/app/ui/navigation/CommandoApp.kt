@@ -603,16 +603,14 @@ private fun AuthenticatedApp(
                   publicProfiles = session.publicProfiles,
                   currentUserId = orders::currentUserId,
                   sessionChanges = orders.sessionChanges,
+                  ownerProgress = deliveryFactory?.let { OwnerTripProgressIntegration(orders, it) },
               ),
           locationFilter = locationFilter,
           savedSearchViewModel = savedSearchViewModel,
           isOnline = connectivity.isOnline,
           usualLocation = usualLocation,
-          ownerOrders = orders,
-          deliveryFactory = deliveryFactory,
       )
       ordersRoutes(
-          products = orderProducts,
           online = connectivity.isOnline,
           navController = navController,
           session = session,
@@ -620,6 +618,7 @@ private fun AuthenticatedApp(
           myOrders = myOrders,
           callbacks =
               OrdersRouteCallbacks(
+                  products = orderProducts,
                   ratingRepositoryFactory = ratingRepositoryFactory,
                   paymentRepositoryFactory = paymentRepositoryFactory,
                   deliveryFactory = deliveryFactory,

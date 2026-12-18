@@ -105,16 +105,6 @@ fun HomeScreen(
         style = MaterialTheme.typography.headlineMedium,
         textAlign = TextAlign.Center,
     )
-    Text(
-        stringResource(
-            if (requester) R.string.home_requester_description
-            else R.string.home_commando_description
-        ),
-        modifier = Modifier.widthIn(max = 300.dp),
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = TextAlign.Center,
-    )
     val action = if (requester) onFindTrip else onPublishTrip
     Button(
         onClick = { action?.invoke() },

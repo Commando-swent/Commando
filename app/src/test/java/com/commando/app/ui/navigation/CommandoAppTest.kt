@@ -1862,7 +1862,7 @@ class CommandoAppTest {
     click("auth_google")
     compose.runOnIdle {
       assertEquals(
-          "Google sign-in needs Firebase configuration. Please use email and password for now.",
+          "Google sign-in is unavailable. Sign in with email.",
           ShadowToast.getTextOfLatestToast(),
       )
       assertNull(repository.currentUser)

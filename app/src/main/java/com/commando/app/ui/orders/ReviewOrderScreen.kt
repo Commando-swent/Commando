@@ -333,19 +333,21 @@ private fun ReviewFooter(
       if (state.saving) ReviewSavingIndicator()
       Text(stringResource(reviewActionTitle(state)), style = MaterialTheme.typography.labelLarge)
     }
-    Text(
-        stringResource(
-            when {
-              order != null || empty -> null
-              state.uncertain -> R.string.order_uncertain_help
-              state.offline -> R.string.order_offline_help
-              else -> null
-            } ?: if (isDemo) R.string.order_submit_help else R.string.order_persistent_help
-        ),
-        Modifier.testTag(ReviewOrderTags.HELP).semantics { liveRegion = LiveRegionMode.Polite },
-        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, lineHeight = 15.4.sp),
-        color = c.onSurfaceVariant,
-    )
+    val help =
+        when {
+          order == null && !empty && state.uncertain -> R.string.order_uncertain_help
+          order == null && !empty && state.offline -> R.string.order_offline_help
+          isDemo -> R.string.order_submit_help
+          else -> null
+        }
+    if (help != null) {
+      Text(
+          stringResource(help),
+          Modifier.testTag(ReviewOrderTags.HELP).semantics { liveRegion = LiveRegionMode.Polite },
+          style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, lineHeight = 15.4.sp),
+          color = c.onSurfaceVariant,
+      )
+    }
   }
 }
 

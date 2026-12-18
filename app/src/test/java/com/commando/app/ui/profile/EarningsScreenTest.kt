@@ -137,10 +137,7 @@ class EarningsScreenTest {
     }
     compose.onNodeWithText("Vous n’avez pas encore de commande réglée.").assertIsDisplayed()
     compose
-        .onNodeWithText(
-            "Les transferts utilisent des fonds de test. Chaque montant couvre les courses " +
-                "achetées et votre commission. Aucun argent n’est envoyé sur un compte bancaire."
-        )
+        .onNodeWithText("Courses et commission incluses. Aucun versement bancaire.")
         .assertIsDisplayed()
   }
 

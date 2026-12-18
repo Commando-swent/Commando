@@ -36,7 +36,7 @@
     <string name="auth_network_error">Vérifiez votre connexion et réessayez.</string>
     <string name="auth_too_many_requests">Trop de tentatives. Réessayez plus tard.</string>
     <string name="auth_unknown_error">Connexion impossible. Réessayez.</string>
-    <string name="auth_google_unavailable">La connexion Google doit encore être configurée. Utilisez votre e-mail et votre mot de passe pour le moment.</string>
+    <string name="auth_google_unavailable">Connexion Google indisponible. Connectez-vous par e-mail.</string>
     <string name="auth_google_clear_error">Impossible de réinitialiser le choix du compte Google. Réessayez plus tard.</string>
     <string name="auth_forgot_password">Mot de passe oublié ?</string>
     <string name="auth_reset_title">Mot de passe oublié ?</string>
@@ -117,7 +117,6 @@
     <string name="catalogue_category_all">Tout</string>
     <string name="catalogue_category_products">%1$s · %2$d</string>
     <string name="catalogue_category_products_more">%1$s · %2$d+</string>
-    <string name="catalogue_category_other_hint">Produits que le magasin n’a classés dans aucune catégorie. Ils restent aussi sous Tout.</string>
     <string name="catalogue_category_no_match_title">Aucun produit « %1$s » ne correspond à « %2$s »</string>
     <string name="catalogue_category_no_match_body">Essayez de chercher dans toutes les catégories. Vos articles sélectionnés sont conservés.</string>
     <string name="catalogue_category_empty_title">Aucun produit dans « %1$s »</string>
@@ -201,7 +200,6 @@
     <string name="create_trip_offline_title">Vous étiez hors ligne</string>
     <string name="create_trip_offline_body">Rien n’a été envoyé. Connectez-vous, puis touchez « Réessayer ». Vos informations sont conservées.</string>
     <string name="create_trip_title">Publier un trajet</string>
-    <string name="create_trip_intro">Indiquez où et quand vous faites vos courses. Les autres pourront ajouter quelques articles à votre trajet.</string>
     <string name="create_trip_back">Retour</string>
     <string name="create_trip_date_today">Aujourd’hui, %1$s</string>
     <string name="create_trip_date_tomorrow">Demain, %1$s</string>
@@ -321,8 +319,7 @@
     <string name="order_add">Ajouter des produits</string>
     <string name="order_sent">Votre commande est envoyée</string>
     <string name="order_view">Voir mes commandes</string>
-    <string name="order_submit_help">Démonstration · commandes conservées en mémoire</string>
-    <string name="order_persistent_help">Vos commandes sont enregistrées dans votre compte.</string>
+    <string name="order_submit_help">Commande de démonstration</string>
     <string name="order_offline_help">Vous êtes hors ligne. Votre panier est conservé ; envoyez-le une fois reconnecté.</string>
     <string name="order_uncertain_help">Nous n’avons pas pu confirmer votre commande. Elle est peut-être déjà envoyée : réessayez pour vérifier, elle ne sera pas envoyée deux fois.</string>
     <string name="order_trip_unavailable">Ce trajet ne peut pas recevoir de nouvelles commandes. Choisissez un autre trajet.</string>
@@ -417,15 +414,13 @@
     <string name="home_requester">Demandeur</string>
     <string name="home_commando">Commando</string>
     <string name="home_requester_title">Besoin de quelques courses ?</string>
-    <string name="home_requester_description">Quelqu’un sur le campus va sans doute au magasin. Ajoutez vos articles à son trajet et retrouvez-le au point de remise.</string>
     <string name="home_commando_title">Vous allez bientôt au magasin ?</string>
-    <string name="home_commando_description">Publiez votre prochain trajet et laissez les autres ajouter quelques articles. Vous choisissez les commandes à accepter.</string>
     <string name="home_find_trip">Trouver un trajet</string>
     <string name="home_publish_trip">Publier un trajet</string>
     <string name="home_trips">Trajets</string>
     <string name="nav_map">Carte</string>
     <string name="nav_trip_list">Retour à la liste des trajets</string>
-    <string name="nav_orders_demo">Commandes de démonstration · conservées pendant cette session</string>
+    <string name="nav_orders_demo">Commandes de démonstration · cette session uniquement</string>
     <string name="trip_details_created_by">Trajet créé par</string>
     <string name="trip_details_no_feedback">Aucun avis ni historique de fiabilité</string>
     <string name="trip_details_rating_loading">Chargement des évaluations…</string>
@@ -536,7 +531,6 @@
     <string name="order_details_authentication_required">Une authentification est nécessaire. Reconnectez-vous pour consulter cette commande.</string>
     <string name="order_details_permission_denied">Vous n\'avez pas l\'autorisation de consulter ou de modifier cette commande.</string>
     <string name="incoming_orders_title">Commandes reçues</string>
-    <string name="incoming_orders_subtitle">Commandes passées sur ce trajet.</string>
     <string name="incoming_orders_loading">Chargement des commandes reçues</string>
     <string name="incoming_orders_empty">Aucune commande sur ce trajet pour le moment.</string>
     <string name="incoming_orders_refresh">Actualiser</string>
@@ -704,7 +698,7 @@
     <string name="earnings_activity">Historique des commandes</string>
     <string name="earnings_total_pending">Versements en attente : %1$s</string>
     <string name="earnings_sandbox_title">Mode test Stripe</string>
-    <string name="earnings_sandbox_body">Les transferts utilisent des fonds de test. Chaque montant couvre les courses achetées et votre commission. Aucun argent n’est envoyé sur un compte bancaire.</string>
+    <string name="earnings_sandbox_body">Courses et commission incluses. Aucun versement bancaire.</string>
     <string name="earnings_total_label">Total des commandes réglées · fonds de test</string>
     <string name="trip_details_title">Détails du trajet</string>
     <string name="map_walking_estimate">Itinéraire à pied estimé</string>

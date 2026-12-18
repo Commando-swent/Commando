@@ -60,7 +60,6 @@
     <string name="catalogue_category_all">All</string>
     <string name="catalogue_category_products">%1$s · %2$d</string>
     <string name="catalogue_category_products_more">%1$s · %2$d+</string>
-    <string name="catalogue_category_other_hint">Products the store hasn’t put in a category. They also stay under All.</string>
     <string name="catalogue_category_no_match_title">No %1$s products match “%2$s”</string>
     <string name="catalogue_category_no_match_body">Try searching in all categories. Your selected items are kept.</string>
     <string name="catalogue_category_empty_title">No products in %1$s</string>

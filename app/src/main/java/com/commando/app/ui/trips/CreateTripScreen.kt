@@ -156,11 +156,6 @@ fun CreateTripContent(
                 .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(if (isCompactHeight()) 12.dp else 16.dp),
     ) {
-      Text(
-          text = stringResource(R.string.create_trip_intro),
-          style = tripTextStyle(14, 20),
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
       // One banner: the last tap's offline refusal, else the outcome. An uncertain attempt may have
       // created the trip, so it is never shown as a failure.
       when {

@@ -8,7 +8,6 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -97,7 +96,7 @@ class ReviewOrderOfflineScreenTest {
     online.value = true
     compose.waitForIdle()
     submit().assertIsEnabled()
-    help().assertTextEquals("Orders are saved to your account.")
+    help().assertDoesNotExist()
   }
 
   @Test
@@ -105,7 +104,7 @@ class ReviewOrderOfflineScreenTest {
     online.value = false
     show(withItems = false)
     submit().assertIsEnabled().assertTextContains("Add products")
-    help().assertTextEquals("Orders are saved to your account.")
+    help().assertDoesNotExist()
   }
 
   @Test

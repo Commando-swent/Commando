@@ -386,16 +386,6 @@ private fun LazyListScope.catalogueProducts(
     item(key = "offline") { OfflinePagesNote(state.offline, content.confirmedAt, onRetry) }
   }
   item(key = "label") { ResultsLabel(content) }
-  if (content.category == OTHER_CATEGORY) {
-    item(key = "other_hint") {
-      Text(
-          stringResource(R.string.catalogue_category_other_hint),
-          ListItemPadding,
-          style = catalogueText(13),
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-    }
-  }
   productRows(loaded, state, rows)
   // Scrolling near the end requests the next page; only a failed page needs a button.
   if (content.isLoadingMore) {

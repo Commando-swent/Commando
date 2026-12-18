@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -94,18 +94,12 @@ fun IncomingOrdersScreen(
       modifier.fillMaxSize().background(colors.background).padding(horizontal = SCREEN_PADDING),
       verticalArrangement = Arrangement.spacedBy(SECTION_SPACING),
   ) {
-    Column(Modifier.padding(start = HEADER_START_PADDING, top = HEADER_TOP_PADDING)) {
-      Text(
-          stringResource(R.string.incoming_orders_title),
-          color = colors.onBackground,
-          style = MaterialTheme.typography.headlineMedium,
-      )
-      Text(
-          stringResource(R.string.incoming_orders_subtitle),
-          color = colors.onSurfaceVariant,
-          style = MaterialTheme.typography.bodySmall,
-      )
-    }
+    Text(
+        stringResource(R.string.incoming_orders_title),
+        Modifier.padding(start = HEADER_START_PADDING, top = HEADER_TOP_PADDING),
+        color = colors.onBackground,
+        style = MaterialTheme.typography.headlineMedium,
+    )
     if (onOpenChecklist != null) {
       OutlinedButton(
           onClick = onOpenChecklist,
@@ -144,8 +138,10 @@ fun IncomingOrdersScreen(
                   verticalArrangement = Arrangement.spacedBy(SECTION_SPACING),
                   contentPadding = PaddingValues(bottom = SCREEN_PADDING),
               ) {
-                items(state.rows, key = { it.order.id }) { row ->
-                  IncomingOrderCard(row) { onOrderClick(row.order.id) }
+                itemsIndexed(state.rows, key = { _, row -> row.order.id }) { index, row ->
+                  IncomingOrderCard(row, orderNumber = state.rows.size - index) {
+                    onOrderClick(row.order.id)
+                  }
                 }
               }
       IncomingOrdersUiState.Empty -> EmptyOrders(onRefresh)
@@ -173,9 +169,9 @@ private fun EmptyOrders(onRefresh: () -> Unit) =
         onAction = onRefresh,
     )
 
-/** One order: its ID, public requester name, status, item count and total. */
+/** One order: its trip number, public requester name, status, item count and total. */
 @Composable
-private fun IncomingOrderCard(row: IncomingOrderRow, onClick: () -> Unit) {
+private fun IncomingOrderCard(row: IncomingOrderRow, orderNumber: Int, onClick: () -> Unit) {
   val colors = MaterialTheme.colorScheme
   // The plural only needs the category; the displayed count stays exact.
   val quantity = row.itemCount.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
@@ -192,7 +188,7 @@ private fun IncomingOrderCard(row: IncomingOrderRow, onClick: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(CARD_CONTENT_SPACING),
     ) {
       Text(
-          stringResource(R.string.incoming_orders_order, row.order.id),
+          stringResource(R.string.incoming_orders_order, orderNumber),
           color = colors.onSurface,
           style = MaterialTheme.typography.titleMedium,
           maxLines = 1,

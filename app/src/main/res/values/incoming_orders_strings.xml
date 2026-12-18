@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="incoming_orders_title">Incoming orders</string>
-    <string name="incoming_orders_subtitle">Orders placed on this trip.</string>
     <string name="incoming_orders_loading">Loading incoming orders</string>
     <string name="incoming_orders_empty">No orders on this trip yet.</string>
     <string name="incoming_orders_refresh">Refresh</string>

@@ -47,7 +47,6 @@
     <string name="create_trip_offline_body">Nothing was sent. Connect, then tap “Try again”. Your details are kept.</string>
 
     <string name="create_trip_title">Publish a trip</string>
-    <string name="create_trip_intro">Share where and when you\'re shopping. Others can then add a few items to your run.</string>
     <string name="create_trip_back">Back</string>
     <string name="create_trip_date_today">Today, %1$s</string>
     <string name="create_trip_date_tomorrow">Tomorrow, %1$s</string>

@@ -37,7 +37,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.commando.app.R
@@ -178,7 +177,6 @@ internal fun PaymentBottomBar(
     onClick: () -> Unit,
     enabled: Boolean,
     processing: Boolean,
-    footer: String,
     modifier: Modifier = Modifier,
 ) {
   val colors = MaterialTheme.colorScheme
@@ -211,12 +209,6 @@ internal fun PaymentBottomBar(
     ) {
       Text(label, fontWeight = FontWeight.Bold, fontSize = 16.sp)
     }
-    Text(
-        footer,
-        color = colors.onSurfaceVariant,
-        textAlign = TextAlign.Center,
-        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-    )
   }
 }
 

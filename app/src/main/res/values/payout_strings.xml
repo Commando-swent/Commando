@@ -15,7 +15,6 @@
     <string name="payouts_check_status">Check status</string>
     <string name="payouts_ready">Ready</string>
     <string name="payouts_active">Payout setup is complete</string>
-    <string name="payouts_ready_body">Stripe verified your payout details in test mode.</string>
     <string name="payouts_unavailable">Could not reach payout setup. Check your connection and try again.</string>
     <string name="payouts_retry">Retry</string>
     <string name="payouts_step_details">Your details</string>

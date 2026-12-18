@@ -157,7 +157,6 @@ private fun ColumnScope.PaymentForm(
     onRefresh: () -> Unit,
     onCancelAttempt: (() -> Unit)?,
 ) {
-  val colors = MaterialTheme.colorScheme
   Column(
       Modifier.weight(1f)
           .fillMaxWidth()
@@ -168,18 +167,12 @@ private fun ColumnScope.PaymentForm(
     val notice = paymentNotice(state)
     if (notice != null)
         PaymentNotice(stringResource(notice.title), stringResource(notice.message), notice.isError)
-    else {
-      Text(
-          stringResource(R.string.payment_heading),
-          Modifier.semantics { heading() },
-          style = MaterialTheme.typography.titleMedium.copy(fontSize = 24.sp, lineHeight = 35.sp),
-      )
-      Text(
-          stringResource(R.string.payment_intro),
-          color = colors.onSurfaceVariant,
-          style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
-      )
-    }
+    else
+        Text(
+            stringResource(R.string.payment_heading),
+            Modifier.semantics { heading() },
+            style = MaterialTheme.typography.titleMedium.copy(fontSize = 24.sp, lineHeight = 35.sp),
+        )
     PaymentCard {
       Text(
           state.trip.store.name,
@@ -231,13 +224,11 @@ private fun ColumnScope.PaymentForm(
     if (state.canResumeProvider && state.methodLocked && !state.processing) {
       Button(onClick = onRefresh) { Text(stringResource(R.string.payment_check_status)) }
     }
-    SecondaryText(
-        stringResource(
-            if (state.providerMethods != null) R.string.payment_sandbox_note
-            else if (state.status == PaymentStatus.FAILED) R.string.payment_recovery
-            else R.string.payment_note
-        )
-    )
+    if (state.providerMethods != null) {
+      SecondaryText(stringResource(R.string.payment_sandbox_note))
+    } else if (state.method == PaymentMethod.CARD) {
+      SecondaryText(stringResource(R.string.payment_simulated_card))
+    }
   }
   val total = money(state.order.totalCents)
   if (state.methodLocked && onCancelAttempt != null && !state.providerNeedsRefresh) {
@@ -268,14 +259,6 @@ private fun ColumnScope.PaymentForm(
       onClick = if (refreshOnly) onRefresh else onPay,
       enabled = !state.processing && (state.canPay || refreshOnly),
       processing = state.processing,
-      footer =
-          stringResource(
-              when {
-                state.method == PaymentMethod.TWINT -> R.string.payment_footer_twint
-                state.providerMethods != null -> R.string.payment_provider_card_footer
-                else -> R.string.payment_footer_card
-              }
-          ),
   )
 }
 
@@ -361,12 +344,6 @@ private fun ColumnScope.ConfirmedPayment(state: CheckoutUiState.Content, onDone:
           color = colors.primary,
           style = MaterialTheme.typography.titleMedium.copy(fontSize = 36.sp, lineHeight = 52.sp),
       )
-      Text(
-          stringResource(R.string.payment_confirmed_message),
-          color = colors.onSurfaceVariant,
-          textAlign = TextAlign.Center,
-          style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
-      )
     }
     PaymentBreakdown(state.order, paid = true)
     PaymentCard {
@@ -387,7 +364,6 @@ private fun ColumnScope.ConfirmedPayment(state: CheckoutUiState.Content, onDone:
       onClick = onDone,
       enabled = true,
       processing = false,
-      footer = stringResource(R.string.payment_confirmed_footer),
   )
 }
 

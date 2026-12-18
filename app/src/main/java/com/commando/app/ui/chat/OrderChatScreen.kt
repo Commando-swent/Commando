@@ -356,7 +356,6 @@ private fun ChatHistory(state: OrderChatUiState, onRespond: (String, MeetupRespo
         }
       }
       Text(stringResource(R.string.chat_empty_title), style = MaterialTheme.typography.titleMedium)
-      Text(stringResource(R.string.chat_empty_body))
     }
   } else
       LazyColumn(

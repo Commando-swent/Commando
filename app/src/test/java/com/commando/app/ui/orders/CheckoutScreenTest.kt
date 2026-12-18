@@ -73,14 +73,13 @@ class CheckoutScreenTest {
   }
 
   @Test
-  fun twintIsTheDefaultRadioChoiceAndExplainsAppConfirmation() {
+  fun twintIsTheDefaultRadioChoice() {
     showUnpaid()
     compose
         .onNodeWithTag(CheckoutTestTags.METHOD_TWINT)
         .assertIsSelected()
         .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
     compose.onNodeWithTag(CheckoutTestTags.METHOD_CARD).assertIsNotSelected()
-    compose.onNodeWithText("You’ll confirm the payment in your TWINT app.").assertExists()
   }
 
   @Test
@@ -95,6 +94,11 @@ class CheckoutScreenTest {
         )
     )
     compose.onNodeWithText("3 × Milk").performScrollTo().assertIsDisplayed()
+    compose
+        .onNodeWithText("Stripe test mode · test details only")
+        .performScrollTo()
+        .assertIsDisplayed()
+    compose.onNodeWithText("Enter your test card in the Stripe payment sheet.").assertDoesNotExist()
     compose.onNodeWithText("Check payment status").performScrollTo().performClick()
     compose.onNodeWithTag(CheckoutTestTags.METHOD_TWINT).assertDoesNotExist()
     compose.onNodeWithText("Cancel payment attempt").performClick()
@@ -144,10 +148,7 @@ class CheckoutScreenTest {
     show(
         CheckoutUiState.Content(order, trip, null, PaymentMethod.CARD, providerMethods = emptySet())
     )
-    compose
-        .onNodeWithText("No payment method is available in this sandbox.")
-        .performScrollTo()
-        .assertExists()
+    compose.onNodeWithText("No payment method available.").performScrollTo().assertExists()
     compose.onNodeWithTag(CheckoutTestTags.PRIMARY).assertIsNotEnabled()
   }
 
@@ -173,12 +174,10 @@ class CheckoutScreenTest {
   }
 
   @Test
-  fun cardSelectionExplainsThatNoCardDetailsAreRequested() {
+  fun legacyCardSelectionIsLabeledAsSimulated() {
     show(CheckoutUiState.Content(order, trip, null, PaymentMethod.CARD))
     compose.onNodeWithTag(CheckoutTestTags.METHOD_CARD).assertIsSelected()
-    compose
-        .onNodeWithText("Simulated card payment: no card details are requested or stored.")
-        .assertExists()
+    compose.onNodeWithText("Simulated card payment").assertExists()
   }
 
   @Test

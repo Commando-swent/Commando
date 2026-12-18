@@ -115,7 +115,7 @@ class CatalogueCategoryScreenTest {
   }
 
   @Test
-  fun otherExplainsItsProductsAndAnEmptyCategoryOffersEveryCategory() {
+  fun emptySearchInOtherOffersEveryCategory() {
     show()
     compose.runOnIdle {
       viewModel.add(card.id)
@@ -124,7 +124,6 @@ class CatalogueCategoryScreenTest {
     compose.onNodeWithTag(CatalogueTestTags.category(OTHER_CATEGORY)).performClick()
     compose.waitForIdle()
     compose.onNodeWithText("OTHER · 1").assertIsDisplayed()
-    compose.onNodeWithText("They also stay under All", substring = true).assertIsDisplayed()
 
     compose.onNodeWithTag(CatalogueTestTags.SEARCH).performTextReplacement("chocolat")
     compose.waitForIdle()

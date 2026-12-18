@@ -31,15 +31,13 @@
     <string name="home_requester">Requester</string>
     <string name="home_commando">Commando</string>
     <string name="home_requester_title">Need a few things?</string>
-    <string name="home_requester_description">Someone on campus is probably heading to the shop. Add your items to their trip and meet at the handoff.</string>
     <string name="home_commando_title">Heading to the shop soon?</string>
-    <string name="home_commando_description">Publish your next trip and let others add a few items. You choose which requests to take.</string>
     <string name="home_find_trip">Find a trip</string>
     <string name="home_publish_trip">Publish a trip</string>
     <string name="home_trips">Trips</string>
     <string name="nav_map">Map</string>
     <string name="nav_trip_list">Back to trip list</string>
-    <string name="nav_orders_demo">Demo orders · stored only for this session</string>
+    <string name="nav_orders_demo">Demo orders · this session only</string>
     <string name="position_sharing_title">Share my live position</string>
     <string name="position_sharing_off">Position sharing is off</string>
     <string name="position_sharing_starting">Connecting to position sharing…</string>
@@ -129,7 +127,7 @@
     <string name="earnings_activity">Order activity</string>
     <string name="earnings_total_pending">Pending transfers: %1$s</string>
     <string name="earnings_sandbox_title">Stripe test mode</string>
-    <string name="earnings_sandbox_body">Transfers use test funds. Each amount covers the groceries you bought and your commission. No money is sent to a bank account.</string>
+    <string name="earnings_sandbox_body">Groceries and commission included. No bank payout.</string>
     <string name="earnings_total_label">Settled order total · test funds</string>
     <string name="home_review_replacement">Review replacement</string>
     <string name="home_manage_order">Manage my order</string>

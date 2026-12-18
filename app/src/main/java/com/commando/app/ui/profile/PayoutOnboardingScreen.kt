@@ -129,11 +129,13 @@ private fun PayoutStatusCard(content: PayoutStatusContent, modifier: Modifier = 
         )
       }
       Text(stringResource(content.title), style = MaterialTheme.typography.headlineSmall)
-      Text(
-          stringResource(content.description),
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          style = MaterialTheme.typography.bodyMedium,
-      )
+      if (content.description != null) {
+        Text(
+            stringResource(content.description),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+      }
       PayoutTracker(content.currentStep)
     }
   }
@@ -220,7 +222,7 @@ private fun SandboxNote() {
 private data class PayoutStatusContent(
     @param:StringRes val label: Int,
     @param:StringRes val title: Int,
-    @param:StringRes val description: Int,
+    @param:StringRes val description: Int?,
     @param:StringRes val action: Int?,
     val currentStep: Int,
 ) {
@@ -255,7 +257,7 @@ private data class PayoutStatusContent(
               PayoutStatusContent(
                   R.string.payouts_ready,
                   R.string.payouts_active,
-                  R.string.payouts_ready_body,
+                  null,
                   null,
                   PAYOUT_STEPS.size,
               )

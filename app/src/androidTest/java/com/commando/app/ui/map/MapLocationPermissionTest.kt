@@ -52,6 +52,7 @@ class MapLocationPermissionTest {
     val device = UiDevice.getInstance(instrumentation)
     device.wakeUp()
     device.executeShellCommand("wm dismiss-keyguard")
+    focusTestActivity(device)
     var reads = 0
     val now = Instant.now()
     val point = TripLocations.handoffPoints.first { it.name == "CM building" }
@@ -90,7 +91,6 @@ class MapLocationPermissionTest {
     }
     compose.onNodeWithTag(MapLocationTestTags.POSITION).assertDoesNotExist()
     assertEquals(0, reads)
-    focusTestActivity(device)
     val permissionWasGranted = hasLocationPermission()
     val locate = compose.onNodeWithTag(TripMapTestTags.LOCATE).assertIsDisplayed()
     locate.performSemanticsAction(SemanticsActions.OnClick) { it() }
@@ -115,25 +115,28 @@ class MapLocationPermissionTest {
   /**
    * RESUMED alone does not guarantee that Android can show a permission request for us, so bring
    * this test activity forward without recreating its Compose content. On slow CI emulators a
-   * system dialog (for example "System UI isn't responding") can hold the focus: close it and
-   * retry. Focus is best effort; the permission dialog wait below reports what held the focus.
+   * system dialog (for example "System UI isn't responding") can hold the focus: close it and retry
+   * before attaching the Compose content.
    */
   private fun focusTestActivity(device: UiDevice) {
+    if (activityHasFocus()) return
     val component = compose.runOnUiThread { compose.activity.componentName.flattenToShortString() }
     repeat(FOCUS_ATTEMPTS) {
       device.executeShellCommand("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS")
-      device.executeShellCommand("am start --activity-reorder-to-front -n $component")
-      val focused = runCatching {
-        compose.waitUntil(FOCUS_WAIT_MILLIS) {
-          compose.runOnUiThread {
-            compose.activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
-                compose.activity.hasWindowFocus()
-          }
-        }
+      device.executeShellCommand("am start -W --activity-reorder-to-front -n $component")
+      try {
+        compose.waitUntil(FOCUS_WAIT_MILLIS) { activityHasFocus() }
+        return
+      } catch (_: ComposeTimeoutException) {
+        // A system dialog may still hold focus. Retry before setting content.
       }
-          .isSuccess
-      if (focused) return
     }
+    fail("Location permission test activity did not get focus. ${focusReport(device)}")
+  }
+
+  private fun activityHasFocus(): Boolean = compose.runOnUiThread {
+    compose.activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+        compose.activity.hasWindowFocus()
   }
 
   /** The window that holds the focus, so a CI failure names the dialog that blocked the test. */

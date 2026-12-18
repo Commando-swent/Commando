@@ -25,6 +25,7 @@ import com.commando.app.ui.orders.orderStatusLabel
 import com.commando.app.ui.theme.CommandoTheme
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
 import org.json.JSONObject
@@ -195,13 +196,27 @@ class OfflineOrderDetailsJourneyTest {
   }
 
   /** Model an access correction by the administrator while keeping the requester signed in. */
-  private fun reassignOrderOnEmulator(id: String, requesterId: String) {
+  private suspend fun reassignOrderOnEmulator(id: String, requesterId: String) {
     val host =
         requireNotNull(InstrumentationRegistry.getArguments().getString("firebaseEmulatorHost"))
     val address =
         URL(
             "http://$host:$ORDER_JOURNEY_FIRESTORE_PORT/v1/projects/$ORDER_JOURNEY_PROJECT/databases/(default)/documents/orders/$id?updateMask.fieldPaths=requesterId"
         )
+    val fields = JSONObject().put("requesterId", JSONObject().put("stringValue", requesterId))
+    val payload = JSONObject().put("fields", fields).toString().toByteArray()
+    repeat(REASSIGN_ATTEMPTS) { attempt ->
+      val (status, error) = patchEmulator(address, payload)
+      if (status == HttpURLConnection.HTTP_OK) return
+      // Setting the same requester ID is idempotent if an emulator error follows the write.
+      if (status != HttpURLConnection.HTTP_INTERNAL_ERROR || attempt == REASSIGN_ATTEMPTS - 1) {
+        fail("Firestore emulator could not reassign the order (HTTP $status): $error")
+      }
+      delay(REASSIGN_RETRY_DELAY_MILLIS)
+    }
+  }
+
+  private fun patchEmulator(address: URL, payload: ByteArray): Pair<Int, String?> {
     val connection = address.openConnection() as HttpURLConnection
     try {
       connection.requestMethod = "PATCH"
@@ -210,13 +225,16 @@ class OfflineOrderDetailsJourneyTest {
       connection.connectTimeout = ORDER_JOURNEY_WAIT_MILLIS.toInt()
       connection.readTimeout = ORDER_JOURNEY_WAIT_MILLIS.toInt()
       connection.doOutput = true
-      val fields = JSONObject().put("requesterId", JSONObject().put("stringValue", requesterId))
-      connection.outputStream.use {
-        it.write(JSONObject().put("fields", fields).toString().toByteArray())
-      }
-      assertEquals(HttpURLConnection.HTTP_OK, connection.responseCode)
+      connection.outputStream.use { it.write(payload) }
+      val status = connection.responseCode
+      return status to connection.errorStream?.bufferedReader()?.use { it.readText() }
     } finally {
       connection.disconnect()
     }
+  }
+
+  private companion object {
+    const val REASSIGN_ATTEMPTS = 3
+    const val REASSIGN_RETRY_DELAY_MILLIS = 300L
   }
 }
